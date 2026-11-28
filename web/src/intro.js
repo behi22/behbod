@@ -64,6 +64,8 @@ export function makeDoor({ gate, loading, film, coarse, startSound }) {
     // so the real progress only nudges the speed, slowly: never dead still, never darting. Short of ready it eases to
     // a stop near the end of the line; once home is ready it rolls on a touch quicker to the end.
     const dt = Math.max(0, Math.min(2.5, (now - last) / 1000)); last = now;
+    // "Almost home" only once the last stretch has begun; while the house waits for my story it keeps telling what
+    // it is doing.
     const cap = isReady ? 1 : 0.92, want = isReady ? 0.3 : Math.min(0.2, Math.max(0.06, 0.12 + 0.3 * (f - shown)));
     speed += (want - speed) * Math.min(1, dt * 0.5);
     shown = Math.min(cap, shown + speed * dt * Math.min(1, Math.max(0.1, (cap - shown) / 0.1)));
@@ -79,7 +81,7 @@ export function makeDoor({ gate, loading, film, coarse, startSound }) {
     if (done && going) { goIn(); return; }
     if (!done && now - lineAt > 1900) {
       lineAt = now; say.classList.add('out');
-      setTimeout(() => { if (!isReady) { say.textContent = shown > 0.9 ? 'Almost home' : order[lineIdx++ % order.length]; say.classList.remove('out'); } }, 250);
+      setTimeout(() => { if (!isReady) { say.textContent = shown > 0.9 && f >= 0.95 ? 'Almost home' : order[lineIdx++ % order.length]; say.classList.remove('out'); } }, 250);
     }
     if (done) { say.textContent = 'Home is ready'; say.classList.remove('out'); enter.setAttribute('aria-disabled', 'false'); enter.textContent = 'Skip it and go in'; }
     else enter.textContent = `You can skip it once home is ready · ${p}%`;

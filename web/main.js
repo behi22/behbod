@@ -488,7 +488,7 @@ const SAY = {
   albums: 'Album art from my top tracks, once Spotify is connected.',
   tea: 'Fresh tea from the samovar.',
   resume: 'My resume is coming with the LinkedIn update.',
-  secret_room: 'Locked. Three stars on every stage of the range, on Hard, opens it.',
+  secret_room: 'Coming soon. Three stars on every stage of the range, on Hard, will open it.',
   loadout: 'The gun wall. More guns hang here as you earn stars at the line.',
   claude: 'A tribute to Claude, who helped me bring this idea to life.',
   wall: 'The weather and this month, holidays circled.',
@@ -549,7 +549,7 @@ function act(it) {
   if (it.id === 'book') { earn('book'); return panels.book(); }
   if (it.id === 'about' || it.id === 'guestbook' || it.id === 'mailbox') return panels[it.id]();
   if (it.id === 'printer' && printer) return enterPrinter();
-  if (it.id === 'secret_room' && progress.unlocked().includes('vault')) { earn('vault'); return toast('The secret room is yours. It opens in the next build.'); }
+  if (it.id === 'secret_room' && progress.unlocked().includes('vault')) { earn('vault'); return toast('The secret room is yours. It opens soon.'); }
   // The TV shows the live match: join it as striker or keeper, switch to my videos (it flips through them in turn), or play my film.
   if (it.id === 'tv') return playGame('tv', { videos: () => { const n = videos().length; playVideo(n ? tvNext++ % n : 0); }, film: () => playFilm() });
   if (/^video\d$/.test(it.id)) return playVideo(+it.id.slice(5));
