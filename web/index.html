@@ -152,6 +152,7 @@
     .i-name h1 { font-size: clamp(30px, 9vw, 60px); }
     .i-load, .i-load.over { left: 24px; right: 24px; width: auto; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); display: grid; grid-template-columns: none; gap: 8px; }
     .i-load.over .meta { display: flex; }
+    .i-load.over .i-gauge, .i-load.over .meta, .i-load.over .say, .i-load.over .pct { order: 0; }
     .i-load.over .i-gauge { margin: 48px 0 0; }
     .i-load.over .i-bh { width: 32px; height: 40px; }
     .i-row { flex-direction: column; width: 100%; max-width: 240px; }
