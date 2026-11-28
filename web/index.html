@@ -74,10 +74,11 @@
   /* Their own display would beat the hidden attribute, so hidden is spelt out. */
   .i-load[hidden], .i-skip[hidden] { display: none; }
   .i-load .meta { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
-  .i-load .say { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity .25s; min-width: 0; }
+  /* A long line wraps onto a second line rather than being cut short with dots. */
+  .i-load .say { transition: opacity .25s; min-width: 0; text-wrap: balance; }
   .i-load .say.out { opacity: 0; }
   .i-load .pct { color: var(--bp-soft); font-variant-numeric: tabular-nums; }
-  .i-load.over { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: min(620px, 56vw); grid-template-columns: minmax(0, 1fr) auto minmax(0, 190px); align-items: end; gap: 16px; }
+  .i-load.over { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: min(680px, 60vw); grid-template-columns: minmax(110px, 1fr) auto minmax(0, max-content); align-items: end; gap: 16px; }
   .i-load.over .meta { display: contents; }
   .i-load.over .i-gauge { order: 1; margin: 0 0 3px; } .i-load.over .pct { order: 2; } .i-load.over .say { order: 3; }
   .i-load.over .i-bh { width: 28px; height: 35px; }
