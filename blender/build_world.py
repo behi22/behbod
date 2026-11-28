@@ -9,6 +9,7 @@ blender -b --factory-startup -P blender/build_world.py -- only=gallery,shell   (
 blender -b --factory-startup -P blender/build_world.py -- meta  (only write web/assets/world.json, for the layout checks)
 blender -b --factory-startup -P blender/build_world.py -- only=studio cpu=8   (bake on 8 processor cores instead of the graphics chip)
 blender -b --factory-startup -P blender/build_world.py -- sealed  (check that no ray gets through the walls, ceiling or floor; no bake)
+blender -b --factory-startup -P blender/build_world.py -- clear  (check that the entry's pieces run into nothing; no bake)
 """
 import bpy, os, sys, random
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace(os.sep, '/')
@@ -36,6 +37,9 @@ if 'meta' in ARGS:
         json.dump(META, f, indent=1)
     print('world.json written (layout only)')
     sys.exit(0)
+if 'clear' in ARGS:
+    from lib import clear
+    sys.exit(0 if clear.check() else 1)
 if 'sealed' in ARGS:
     from lib import sealed
     from zones.layout import W, D, H, WALL

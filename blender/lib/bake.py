@@ -58,8 +58,10 @@ def world_uv(me, name='UVMap'):
 def join(zid):
     objs = GROUPS[zid]['baked']
     for o in objs:
+        # Cloth and other soft pieces bake with smooth normals, or their folds bake as facets.
+        smooth = bool(o.get('smooth'))
         for f in o.data.polygons:
-            f.use_smooth = False
+            f.use_smooth = smooth
     bpy.ops.object.select_all(action='DESELECT')
     for o in objs:
         o.select_set(True)

@@ -259,22 +259,37 @@ export function makePanels(surface, ctx) {
     text(g, '22', 360, 600, 220, '#e8e3d8', 700, MONO, 'center');
   });
 
-  // The welcome mat: a line from Mr. Robot.
+  // The welcome mat: a line from Mr. Robot, turned to read for a visitor inside, looking back at the door.
   add('doormat', 960, 540, g => {
-    g.fillStyle = '#3a2a1c'; g.fillRect(0, 0, 960, 540);
-    for (let i = 0; i < 4000; i++) { g.fillStyle = `rgba(0,0,0,${0.08 + (i % 7) * 0.02})`; g.fillRect((i * 37) % 960, (i * 53) % 540, 2, 2); }
+    // Coir in a basket weave: blocks of fibres running one way, then the other, each fibre its own shade.
+    g.fillStyle = '#2f2216'; g.fillRect(0, 0, 960, 540);
+    const C = 24, tone = (i, k) => 52 + ((i * 7919 + k * 104729) % 23);
+    for (let cy = 0; cy < 540; cy += C) for (let cx = 0; cx < 960; cx += C) {
+      const across = ((cx + cy) / C) % 2 === 0;
+      for (let f = 0; f < 6; f++) {
+        const t = tone(cx + f * 13, cy + f * 31);
+        g.fillStyle = `rgb(${t + 26},${t},${Math.round(t * 0.62)})`;
+        if (across) g.fillRect(cx + 1, cy + 1 + f * 4, C - 2, 3); else g.fillRect(cx + 1 + f * 4, cy + 1, 3, C - 2);
+      }
+    }
+    g.strokeStyle = 'rgba(12,8,4,0.85)'; g.lineWidth = 22; g.strokeRect(11, 11, 938, 518);
+    g.save(); g.translate(960, 540); g.rotate(Math.PI);
     text(g, 'are you a 1 or a 0?', 480, 300, 72, '#d9c7a3', 700, MONO, 'center');
+    g.restore();
   });
 
-  // The QR code by the door points at my GitHub until behbod.dev is live.
-  add('qr', 220, 220, g => { g.fillStyle = '#fff'; g.fillRect(0, 0, 220, 220); text(g, 'github.com/behi22', 110, 115, 14, '#111', 700, MONO, 'center'); });
-  import('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm').then(m => {
-    const qr = (m.default || m)(0, 'M'); qr.addData('https://github.com/behi22'); qr.make();
-    const { g } = S.qr, n = qr.getModuleCount(), cell = Math.floor(200 / n), off = (220 - cell * n) / 2;
-    g.fillStyle = '#fff'; g.fillRect(0, 0, 220, 220); g.fillStyle = '#111';
-    for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) g.fillRect(off + k * cell, off + r * cell, cell, cell);
-    S.qr.t.needsUpdate = true;
-  }).catch(() => {});
+  // The mailbox's brass plate.
+  add('mailbox', 680, 224, g => {
+    const grd = g.createLinearGradient(0, 0, 0, 224);
+    grd.addColorStop(0, '#e2c27c'); grd.addColorStop(0.5, '#c9a35a'); grd.addColorStop(1, '#b38c45');
+    g.fillStyle = grd; g.fillRect(0, 0, 680, 224);
+    g.strokeStyle = '#6e5222'; g.lineWidth = 5; g.strokeRect(14, 14, 652, 196);
+    g.letterSpacing = '18px';
+    text(g, 'MAIL', 349, 112, 84, '#2a1f0e', 700, MONO, 'center');
+    g.letterSpacing = '2px';
+    text(g, 'leave me a message', 340, 180, 40, '#3a2c14', 500, MONO, 'center');
+    g.letterSpacing = '0px';
+  });
 
   // The holiday corner: today's holiday from the README's calendar, or the next one.
   add('holiday', 1020, 620, g => {
@@ -296,11 +311,19 @@ export function makePanels(surface, ctx) {
     });
   });
 
-  add('resume', 200, 270, g => {
-    g.fillStyle = '#f2efe6'; g.fillRect(0, 0, 200, 270);
-    text(g, 'RESUME', 100, 36, 22, '#222', 700, MONO, 'center');
-    for (let i = 0; i < 9; i++) { g.fillStyle = '#c9c4b8'; g.fillRect(24, 60 + i * 20, i % 3 === 0 ? 100 : 152, 6); }
-    text(g, 'coming soon', 100, 250, 14, '#888', 400, MONO, 'center');
+  add('resume', 400, 540, g => {
+    g.fillStyle = '#f2efe6'; g.fillRect(0, 0, 400, 540);
+    text(g, 'BEHBOD BABAI', 200, 58, 34, '#1d1d1f', 700, MONO, 'center');
+    text(g, 'software engineer \u00b7 voice AI', 200, 90, 17, '#555', 400, MONO, 'center');
+    g.fillStyle = '#c9b48a'; g.fillRect(40, 108, 320, 3);
+    let y = 146;
+    for (const [head, lines] of [['EXPERIENCE', 4], ['PROJECTS', 3], ['SKILLS', 2], ['EDUCATION', 2]]) {
+      text(g, head, 40, y, 19, '#2a2a2c', 700, MONO);
+      y += 16;
+      for (let i = 0; i < lines; i++) { g.fillStyle = '#cdc8bc'; g.fillRect(40, y + i * 15, i % 3 === 2 ? 190 : 300, 6); }
+      y += lines * 15 + 30;
+    }
+    text(g, 'coming soon', 200, 522, 16, '#8a8a8a', 400, MONO, 'center');
   });
 
   add('guestbook', 760, 520, g => {

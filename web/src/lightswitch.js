@@ -67,12 +67,15 @@ export function makeLights(scene, world, { sfx = null, skip = [] } = {}) {
   // The amber light shows where the switch is in the dark.
   const group = new THREE.Group();
   group.name = 'light_switch';
-  group.position.copy(b2t(SWITCH.wall, SWITCH.y, SWITCH.z));
-  group.rotation.y = -Math.PI / 2;
+  group.position.copy(b2t(SWITCH.x, SWITCH.y, SWITCH.z));
+  group.rotation.y = Math.PI;
   const plate = makeKit({ ambient: 0.6, sky: 0.25, key: 0.2 });
   plate.box(SWITCH.w, SWITCH.h, 0.008, '#25282e', { at: [0, 0, 0.004] });
   plate.box(SWITCH.w - 0.006, SWITCH.h - 0.006, 0.003, '#2e3239', { at: [0, 0, 0.0095] });
-  for (const y of [0.052, -0.052]) plate.cyl(0.0032, 0.0032, 0.002, '#62666d', { at: [0, y, 0.0115], rot: [Math.PI / 2, 0, 0], seg: 10 });
+  for (const y of [0.052, -0.052]) {
+    plate.cyl(0.0032, 0.0032, 0.002, '#62666d', { at: [0, y, 0.0115], rot: [Math.PI / 2, 0, 0], seg: 10 });
+    plate.box(0.0046, 0.0008, 0.0006, '#2c2f34', { at: [0, y, 0.0126], rot: [0, 0, 0.6] });
+  }
   const rocker = new THREE.Group();
   rocker.position.z = 0.011;
   const rk = makeKit({ ambient: 0.62, sky: 0.3, key: 0.22 });

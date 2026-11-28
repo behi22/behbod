@@ -84,17 +84,19 @@ test('the glass line sits between the window and the balcony floor', () => {
   assert.ok(indoors(win) && indoors(0.5) && !indoors(deck.min[1] + 0.01) && !indoors(17));
 });
 
-test('the switch is on the entry wall by the corner, at switch height, clear of everything else on that wall', () => {
-  const meta = fresh(), wall = meta.colliders.find(c => c.name === 'wall_entry');
-  assert.equal(SWITCH.wall, wall.min[0], 'flat on the partition\'s face toward the door');
-  assert.ok(SWITCH.y - SWITCH.w / 2 > wall.min[1] + 0.2 && SWITCH.y + SWITCH.w / 2 < wall.max[1], 'on the wall, a hand\'s width from the corner');
+test('the switch is beside the front door on its handle side, at switch height, clear of everything else on that wall', () => {
+  const meta = fresh(), wall = meta.colliders.find(c => c.name === 'wall_s'), door = meta.colliders.find(c => c.name === 'front_door');
+  assert.equal(SWITCH.y, wall.max[1], 'flat on the south wall\'s face');
+  // The door hangs on its west edge and its lever is east (blender/zones/entry.py), so the switch is east of the casing.
+  const casing = door.max[0] + 0.07, left = SWITCH.x - SWITCH.w / 2;
+  assert.ok(left > casing + 0.04 && left < casing + 0.15, `${left.toFixed(3)} past a casing ending at ${casing.toFixed(3)}`);
   assert.ok(SWITCH.z >= 1.1 && SWITCH.z <= 1.3);
-  for (const w of meta.walls.filter(w => w.wall === 'entry')) {
-    const gapU = Math.max(w.u[0] - (SWITCH.y + SWITCH.w / 2), (SWITCH.y - SWITCH.w / 2) - w.u[1]), gapZ = Math.max(w.z[0] - (SWITCH.z + SWITCH.h / 2), (SWITCH.z - SWITCH.h / 2) - w.z[1]);
-    assert.ok(gapU > 0.4 || gapZ > 0.4, `${w.name}: ${gapU.toFixed(2)} ${gapZ.toFixed(2)}`);
+  for (const w of meta.walls.filter(w => w.wall === 's')) {
+    const gapU = Math.max(w.u[0] - (SWITCH.x + SWITCH.w / 2), left - w.u[1]), gapZ = Math.max(w.z[0] - (SWITCH.z + SWITCH.h / 2), (SWITCH.z - SWITCH.h / 2) - w.z[1]);
+    assert.ok(gapU > 0.3 || gapZ > 0.3, `${w.name}: ${gapU.toFixed(2)} ${gapZ.toFixed(2)}`);
   }
-  // From where you stand, it is beside you, not hidden behind you: a little to the side of the spot.
-  assert.ok(SPOT.at[1] - SWITCH.y >= 0.25 && SWITCH.wall - SPOT.at[0] > 0.4 && SWITCH.wall - SPOT.at[0] < 0.7);
+  // From where you stand, it is beside you toward the door, not hidden behind you.
+  assert.ok(SPOT.at[0] < SWITCH.x - 0.15 && SPOT.at[1] - SWITCH.y > 0.4 && SPOT.at[1] - SWITCH.y < 0.8);
 });
 
 test('its spot has room to stand, answers only there, and does not show at the front door', () => {

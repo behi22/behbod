@@ -31,7 +31,7 @@ export const PLANTS = [
   { pot: [9.6, 14.45, 0], stand: [8.9, 14.4, 0] },
   { pot: [15.9, 13.7, 0], stand: [15.9, 13.0, 0] },
   { pot: [21.45, 11.45, 0], stand: [20.7, 11.4, 0] },
-  { pot: [4.6, 3.75, 0], stand: [3.9, 3.8, 0] },
+  { pot: [5.05, 4.5, 0], stand: [5.62, 4.5, 0] },
 ];
 export const SCOPE = { stand: [7.5, 15.8, 0], look: [7.5, 16.7, 1.2] };
 // Jessi's rope toy lives by her bed; she howls along from the foot of the piano's dais.

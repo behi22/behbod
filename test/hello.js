@@ -202,7 +202,7 @@ const ones = s => s.room.every(v => v === 1) && s.bulb.every(v => v === 1) && s.
       const s0 = await lightsNow(p);
       check('it starts on, and on is exactly the house as it was: every level 1, every light at world.json\'s power', ones(s0), JSON.stringify(s0));
       const A = await picture(p, ...LOUNGE), balA = await picture(p, ...BALCONY);
-      await standAt(p, L.SPOT.at, -Math.PI / 2);
+      await standAt(p, L.SPOT.at, Math.PI + 0.36);
       const near = await p.evaluate(() => [__loft.near, document.getElementById('prompt').textContent]);
       check('at the switch, E is offered to turn the lights off', near[0] === L.SPOT.id && near[1].endsWith('Turn the lights off'), near.join(' | '));
       await p.screenshot({ path: path.join(OUT, 'switch-on.png') });
@@ -242,7 +242,7 @@ const ones = s => s.room.every(v => v === 1) && s.bulb.every(v => v === 1) && s.
       await p.evaluate(() => __loft.leaveDesk());
       await p.waitForTimeout(1500);
       // From a few steps away, a click on the switch walks over and flips it back.
-      await standAt(p, ENTRY, Math.PI + 0.57);
+      await standAt(p, ENTRY, Math.PI - 0.13);
       await p.waitForTimeout(600);
       const at = await onScreen(p, 'light_switch');
       check('from the entry the switch is on screen', at.z < 1 && at.x > 0 && at.x < 1280 && at.y > 0 && at.y < 800 && at.top === 'CANVAS', JSON.stringify(at));
@@ -292,7 +292,7 @@ const ones = s => s.room.every(v => v === 1) && s.bulb.every(v => v === 1) && s.
     for (const [tag, opts] of [['upright', UPRIGHT], ['sideways', SIDEWAYS]]) {
       if (!want('phoneswitch')) break;
       const { ctx, p, errs } = await open(b, opts, '&time=22:00');
-      await standAt(p, ENTRY, Math.PI + 0.57);
+      await standAt(p, ENTRY, Math.PI - 0.13);
       await p.waitForTimeout(700);
       const at = await onScreen(p, 'light_switch');
       if (at.top === 'CANVAS') await p.touchscreen.tap(at.x, at.y);

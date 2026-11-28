@@ -554,9 +554,10 @@ def lamp(name, power, loc, color, soft=0.15):
     return o
 
 
-def tilt_obj(o, pivot, angle_x, lift=0.0):
-    # Turn a finished piece about a horizontal east-west axis through `pivot` (for screens lying on tilted surfaces).
-    piv, R = P(pivot), Matrix.Rotation(math.radians(angle_x), 3, 'X')
+def tilt_obj(o, pivot, angle_x, lift=0.0, axis='X'):
+    # Turn a finished piece about a horizontal axis through `pivot` (east-west, or north-south with axis='Y'), for
+    # screens lying on tilted surfaces.
+    piv, R = P(pivot), Matrix.Rotation(math.radians(angle_x), 3, axis)
     for v in o.data.vertices:
         v.co = piv + R @ (v.co - piv) + Vector((0, 0, lift))
     return o

@@ -1,12 +1,18 @@
 """The entry hall and the library under the mezzanine: the mat, coat hooks and shoe bench, the holiday corner, the
-departure-board about panel with the neon over it, the resume clipboard, the guestbook, the mailbox and QR code; the
-bookshelf with its secret door, a reading chair, the keeper's corner, and BH-22's dock under the stairs."""
-import math, random
+departure-board about panel with the neon over it, the resume clipboard, the guestbook, the mailbox and the umbrella's
+hook; the bookshelf with its secret door, a reading chair, the keeper's corner, and BH-22's dock under the stairs. The
+finer pieces (the coats, the shoe bench, the holiday desk, the mailbox, the clipboard, the lectern, the succulent, the
+dock) are in entry_props.py."""
+import random
 import bpy
 from mathutils import Vector, Matrix
 from lib.core import (zone, box, cyl, sphere, plane, tube, collider, point, screen, interact, seat, wallspot, char_light,
-                      lamp, potted, tilt_obj, META)
+                      lamp, META)
+from zones import entry_props as props
 from zones.layout import MEZZ_UNDER, SECRET_DOOR, FRONT_DOOR, DOOR_RECESS, DOOR_CASING, ENTRY_WALL_X, PARTITION_X, STAIRS, WALL
+
+
+UMBRELLA_HOOK = (1.72, 1.12)           # on the south wall: x, height (web/src/pure/umbrella.js hangs it there)
 
 
 def front_door(M, fa, fb, top=2.2):
@@ -49,6 +55,7 @@ def front_door(M, fa, fb, top=2.2):
 
 
 def build(M, E, G):
+    props.materials(M)
     with zone('entry', px=2048):
         h = MEZZ_UNDER
         fa, fb = FRONT_DOOR
@@ -58,64 +65,62 @@ def build(M, E, G):
         box('doormat_edge', (1.04, 0.62, 0.012), (dc, 0.42, 0.006), M['black'])
         plane('screen_doormat', 0.96, 0.54, (dc, 0.42, 0.014), M['felt'], '+Z')
         screen('doormat', (dc, 0.42, 0.014), 0.96, 0.54, normal='+Z')
-        # Coat hooks with a jacket and a scarf over a shoe bench, on the south wall west of the door.
+        # Coat hooks over a shoe bench, on the south wall west of the door: his hoodie and a bomber jacket hung by their
+        # neck loops, a scarf on the last hook, and a hook by the door for the umbrella on rainy days.
         box('hook_rail', (1.2, 0.03, 0.08), (0.95, 0.02, 1.75), M['walnut'])
         for i in range(4):
             tube(f'hook{i}', [(0.5 + i * 0.3, 0.04, 1.74), (0.5 + i * 0.3, 0.1, 1.72), (0.5 + i * 0.3, 0.11, 1.78)], 0.008, M['brass'])
-        box('jacket', (0.42, 0.12, 0.7), (0.65, 0.12, 1.36), M['sofa'], bevel=0.05, seg=3)
-        box('scarf_hung', (0.12, 0.06, 0.6), (1.4, 0.1, 1.42), M['white'], bevel=0.02)
-        wallspot('coat_hooks', 's', 0.35, 1.55, 1.0, 1.8)
-        box('shoe_bench', (1.2, 0.36, 0.45), (0.95, 0.2, 0.225), M['oak'], bevel=0.01)
-        for i, x in enumerate((0.6, 0.9, 1.25)):
-            box(f'shoe{i}', (0.12, 0.28, 0.1), (x, 0.2, 0.05), M['white'] if i % 2 else M['black'], bevel=0.04, seg=3)
+        props.hoodie(M, 0.5)
+        props.bomber(M, 1.1)
+        props.scarf(M, 1.4, 1.1 + 0.226)
+        wallspot('coat_hooks', 's', 0.25, 1.55, 0.9, 1.85)
+        props.umbrella_hook(M, *UMBRELLA_HOOK)
+        wallspot('umbrella_hook', 's', UMBRELLA_HOOK[0] - 0.02, UMBRELLA_HOOK[0] + 0.02, UMBRELLA_HOOK[1] - 0.02, UMBRELLA_HOOK[1] + 0.04)
+        props.shoe_bench(M, 0.35, 1.55)
         collider('shoe_bench', (0.35, 0.0, -1), (1.55, 0.38, 0.45))
         seat('shoe_bench', 'Sit on the bench', (0.95, 0.95, 0), (0.95, 0.20, 0.45), 90, 'bench')
-        # The mailbox and the QR code beside the door.
-        box('mailbox', (0.3, 0.12, 0.38), (3.55, 0.07, 1.2), M['black'], bevel=0.01)
-        box('mailbox_slot', (0.22, 0.01, 0.03), (3.55, 0.135, 1.32), M['brass'])
-        wallspot('mailbox', 's', 3.4, 3.7, 1.01, 1.39)
-        point('mailbox', (3.55, 0.14, 1.2))
-        interact('mailbox', 'Leave me a message', (3.55, 0.75, 0), r=0.55)
-        box('qr_frame', (0.26, 0.02, 0.26), (4.25, 0.01, 1.45), M['frame'])
-        plane('screen_qr', 0.22, 0.22, (4.25, 0.022, 1.45), M['white'], '+Y')
-        screen('qr', (4.25, 0.022, 1.45), 0.22, 0.22, normal='+Y')
-        wallspot('qr', 's', 4.12, 4.38, 1.32, 1.58)
-        # The holiday corner on the west wall: a low table whose things change with the README's calendar.
-        box('holiday_table', (0.42, 1.4, 0.7), (0.21, 1.9, 0.35), M['walnut'], bevel=0.01)
+        # The mailbox, centred on the wall between the door's casing and the corner.
+        mx = (fb + DOOR_CASING + ENTRY_WALL_X - 0.075) / 2
+        md = props.wall_mailbox(M, mx, 1.2)
+        box('mailbox_plate', (0.18, 0.003, 0.066), (mx, md + 0.0015, 1.145), M['brass'], bevel=0.001)
+        plane('screen_mailbox', 0.17, 0.056, (mx, md + 0.0034, 1.145), M['paper'], '+Y')
+        screen('mailbox', (mx, md + 0.0034, 1.145), 0.17, 0.056, normal='+Y')
+        collider('mailbox', (mx - 0.158, 0.0, 1.0), (mx + 0.158, md + 0.01, 1.4))
+        wallspot('mailbox', 's', mx - 0.158, mx + 0.158, 1.02, 1.4)
+        point('mailbox', (mx, md + 0.02, 1.2))
+        interact('mailbox', 'Leave me a message', (mx, 0.75, 0), r=0.5)
+        # The holiday corner on the west wall: a console desk whose things change with the README's calendar.
+        top = props.console_desk(M, 1.15, 2.65)
         box('holiday_frame', (0.03, 1.1, 0.7), (0.015, 1.9, 1.45), M['frame'], bevel=0.005)
         plane('screen_holiday', 1.02, 0.62, (0.032, 1.9, 1.45), E['screen'], '+X')
         screen('holiday', (0.032, 1.9, 1.45), 1.02, 0.62, normal='+X')
         wallspot('holiday', 'w', 1.35, 2.45, 1.1, 1.8)
         for i, (dy, m) in enumerate(((-0.45, 'gold'), (-0.15, 'red'), (0.2, 'leaf2'), (0.5, 'tile'))):
-            cyl(f'holiday_thing{i}', 0.05, 0.12, (0.22, 1.9 + dy, 0.76), M[m], seg=16, kind='emit')
-        collider('holiday_table', (0.0, 1.2, -1), (0.42, 2.6, 0.7))
+            cyl(f'holiday_thing{i}', 0.05, 0.12, (0.2, 1.9 + dy, top + 0.06), M[m], seg=16, kind='emit')
+        collider('holiday_table', (0.0, 1.15, -1), (0.4, 2.65, top))
         interact('holiday', 'What day is it?', (1.0, 1.9, 0), r=0.55)
         # The about board on the entry wall, made like a departure board, the resume under it, the neon above.
-        bx = ENTRY_WALL_X - 0.075
-        box('about_case', (0.05, 1.1, 0.66), (bx - 0.025, 1.6, 1.55), M['black'], bevel=0.01)
-        plane('screen_about', 1.02, 0.58, (bx - 0.052, 1.6, 1.55), E['screen'], '-X')
-        screen('about', (bx - 0.052, 1.6, 1.55), 1.02, 0.58)
-        wallspot('about', 'entry', 1.05, 2.15, 1.22, 1.88)
-        interact('about', 'Read about me', (bx - 0.75, 1.6, 0), r=0.6)
-        box('clipboard', (0.015, 0.24, 0.32), (bx - 0.01, 2.6, 1.2), M['oak'], bevel=0.004)
-        plane('screen_resume', 0.2, 0.27, (bx - 0.019, 2.6, 1.19), M['paper'], '-X')
-        screen('resume', (bx - 0.019, 2.6, 1.19), 0.2, 0.27)
-        box('clipboard_clip', (0.02, 0.08, 0.03), (bx - 0.02, 2.6, 1.35), M['steel'])
-        wallspot('resume', 'entry', 2.48, 2.72, 1.04, 1.36)
-        interact('resume', 'Take my resume', (bx - 0.75, 2.6, 0), r=0.45)
-        plane('neon', 1.3, 0.32, (bx - 0.012, 1.6, 2.25), E['warm_soft'], '-X')
-        screen('neon', (bx - 0.012, 1.6, 2.25), 1.3, 0.32)
-        wallspot('neon', 'entry', 0.95, 2.25, 2.09, 2.41)
-        # The guestbook, open on a lectern by the door.
-        gx, gy = 3.3, 2.4
-        cyl('guest_stand', 0.025, 0.95, (gx, gy, 0.475), M['black'])
-        cyl('guest_foot', 0.16, 0.02, (gx, gy, 0.01), M['black'], seg=20)
-        box('guest_desk', (0.42, 0.32, 0.03), (gx, gy, 0.98), M['walnut'], tilt=(math.radians(18), 0, 0))
-        tilt_obj(plane('screen_guestbook', 0.38, 0.26, (gx, gy, 1.0), M['paper'], '+Z'), (gx, gy, 1.0), 18, lift=0.02)
-        screen('guestbook', (gx, gy, 1.02), 0.38, 0.26, normal='+Z')
-        collider('guestbook', (gx - 0.21, gy - 0.18, -1), (gx + 0.21, gy + 0.18, 1.0))
-        interact('guestbook', 'Sign the guestbook', (gx - 0.1, gy + 0.65, 0), r=0.45)
-        potted('entry_plant', (4.6, 3.75, 0), M, r=0.18, h=0.45, mat='pot', leaves=10, size=0.18)
+        # North of the corner by the door, so the mailbox, the board and the resume each have their own room to stand.
+        bx, ay, ry = ENTRY_WALL_X - 0.075, 1.9, 2.95
+        box('about_case', (0.05, 1.1, 0.66), (bx - 0.025, ay, 1.55), M['black'], bevel=0.01)
+        plane('screen_about', 1.02, 0.58, (bx - 0.052, ay, 1.55), E['screen'], '-X')
+        screen('about', (bx - 0.052, ay, 1.55), 1.02, 0.58)
+        wallspot('about', 'entry', ay - 0.55, ay + 0.55, 1.22, 1.88)
+        interact('about', 'Read about me', (bx - 0.75, ay, 0), r=0.55)
+        props.clipboard(M, bx, ry, 1.2)
+        wallspot('resume', 'entry', ry - 0.12, ry + 0.12, 1.035, 1.365)
+        interact('resume', 'Take my resume', (bx - 0.75, ry, 0), r=0.4)
+        plane('neon', 1.3, 0.32, (bx - 0.012, ay, 2.25), E['warm_soft'], '-X')
+        screen('neon', (bx - 0.012, ay, 2.25), 1.3, 0.32)
+        wallspot('neon', 'entry', ay - 0.65, ay + 0.65, 2.09, 2.41)
+        # The guestbook, open on a lectern by the west wall, its page turned to the hall and signed from there.
+        gx, gy = 0.5, 3.5
+        hx_, hy_ = props.lectern(M, gx, gy)
+        collider('guestbook', (gx - hx_, gy - hy_, -1), (gx + hx_, gy + hy_, 1.06))
+        interact('guestbook', 'Sign the guestbook', (gx + 0.65, gy, 0), r=0.45)
+        # The plant stands at the fish tank's east end, clear of the way through to the library.
+        pr, ph = props.succulent(M, 5.05, 4.5)
+        collider('entry_plant', (5.05 - pr, 4.5 - pr, -1), (5.05 + pr, 4.5 + pr, ph))
 
         # The library: the bookshelf along the south wall with its secret door, a reading chair by a lamp.
         sa, sb = SECRET_DOOR
@@ -206,18 +211,16 @@ def build(M, E, G):
         META['penalty'] = {'width': round(GY1 - GY0 - 0.05, 3), 'height': round(GH - 0.025, 3)}
         interact('penalties', 'Take a penalty', (PX - 2.2, 2.25, 0), r=0.6)
 
-        # BH-22's dock under the high end of the stairs (the robot itself is built by the page so it can roam).
-        dx, dy = (STAIRS[0] + STAIRS[1]) / 2, 5.1
-        cyl('bh_dock', 0.32, 0.04, (dx, dy, 0.02), M['black'], seg=32)
-        cyl('bh_dock_ring', 0.3, 0.006, (dx, dy, 0.043), E['rgb_teal'], seg=32, kind='emit')
-        box('bh_dock_post', (0.08, 0.12, 0.5), (0.2, dy, 0.25), M['black'], bevel=0.02)
-        box('bh_dock_led', (0.004, 0.06, 0.2), (0.241, dy, 0.32), E['rgb_teal'], kind='emit')
-        collider('bh_dock_post', (0.16, dy - 0.06, -1), (0.24, dy + 0.06, 0.5))
+        # BH-22's dock under the stairs, set back from the way past the fish tank (the robot itself is built by the page so
+        # it can roam).
+        dx, dy = (STAIRS[0] + STAIRS[1]) / 2, 5.75
+        tx = props.charging_dock(M, E, dx, dy)
+        collider('bh_dock_post', (tx - 0.04, dy - 0.065, -1), (tx + 0.04, dy + 0.065, 0.46))
         point('bh22_dock', (dx, dy, 0.045))
-        interact('bh22', 'Say hi to BH-22', (dx + 1.05, dy, 0), r=0.6)
+        interact('bh22', 'Say hi to BH-22', (dx + 1.0, dy, 0), r=0.5)
         for i, (x, y) in enumerate(((1.4, 1.6), (3.2, 1.6), (2.5, 3.6), (6.5, 1.8), (8.6, 2.6), (10.2, 3.4))):
             cyl(f'downlight{i}', 0.07, 0.02, (x, y, h - 0.01), E['warm_soft'], seg=20, kind='emit')
             lamp(f'L_down{i}', 45, (x, y, h - 0.12), (1.0, 0.8, 0.55), soft=0.1)
         char_light('point', '#ffc890', 2.0, (2.5, 2.0, 2.4), 4.5)
         char_light('point', '#ffc890', 1.6, (8.0, 2.2, 2.4), 4.5)
-        META['looks'] += [[bx - 0.05, 1.6, 1.55], [0.03, 1.9, 1.45], [dx, dy, 0.4], [PX - 0.05, 2.25, 2.0]]
+        META['looks'] += [[bx - 0.05, ay, 1.55], [0.03, 1.9, 1.45], [dx, dy, 0.4], [PX - 0.05, 2.25, 2.0]]
