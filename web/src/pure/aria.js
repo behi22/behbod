@@ -2,8 +2,8 @@
 // along +x, z is up.
 export const NOTE_LINES = ['Aria', 'my voice agent'];
 export const SAYS = [
-  'Aria: "Hi, I\'m Aria, Behbod\'s voice agent. I\'m still waking up. Soon you can talk to me right here."',
-  'Aria: "Still waking up. Come back soon and we can talk."',
+  'Aria: "Hi, I\'m Aria, Behbod\'s voice agent."',
+  'Aria: "Nice to meet you. Make yourself at home."',
 ];
 export const NOTE_SIZE = 0.085;
 // How far in from the monitor's left end the note's middle is: out at the end, clear of the screen and the Pishi cam.
