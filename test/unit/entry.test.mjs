@@ -49,3 +49,8 @@ test('the ways in are open: to the library past the plant, and past the fish tan
   const free = tank.min[0] - Math.max(reach(dx, dy, 1.1), reach(s.at[0], s.at[1], s.r));
   assert.ok(free >= 1.5, `${free.toFixed(2)} m free`);
 });
+
+test('no painted surface promises something to come', () => {
+  const src = readFileSync(new URL('../../web/panels.js', import.meta.url), 'utf8');
+  for (const bad of [/coming soon/i, /server is built/i, /'soon'/i, /not yet/i]) assert.ok(!bad.test(src), String(bad));
+});

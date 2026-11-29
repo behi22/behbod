@@ -12,6 +12,8 @@ from zones import entry_props as props
 from zones.layout import MEZZ_UNDER, SECRET_DOOR, FRONT_DOOR, DOOR_RECESS, DOOR_CASING, ENTRY_WALL_X, PARTITION_X, STAIRS, WALL
 
 
+# The coats, the succulent and the sneakers bake into a small map of their own, so their folds and leaves get the texels.
+SOFT = 'entry_soft'
 UMBRELLA_HOOK = (1.72, 1.12)           # on the south wall: x, height (web/src/pure/umbrella.js hangs it there)
 
 
@@ -56,7 +58,8 @@ def front_door(M, fa, fb, top=2.2):
 
 def build(M, E, G):
     props.materials(M)
-    with zone('entry', px=2048):
+    # Twice the samples, for a clean light on its broad plain surfaces.
+    with zone('entry', px=2048, samples=2):
         h = MEZZ_UNDER
         fa, fb = FRONT_DOOR
         dc = (fa + fb) / 2
@@ -65,18 +68,19 @@ def build(M, E, G):
         box('doormat_edge', (1.04, 0.62, 0.012), (dc, 0.42, 0.006), M['black'])
         plane('screen_doormat', 0.96, 0.54, (dc, 0.42, 0.014), M['felt'], '+Z')
         screen('doormat', (dc, 0.42, 0.014), 0.96, 0.54, normal='+Z')
-        # Coat hooks over a shoe bench, on the south wall west of the door: his hoodie and a bomber jacket hung by their
-        # neck loops, a scarf on the last hook, and a hook by the door for the umbrella on rainy days.
+        # Coat hooks over a shoe bench, on the south wall west of the door: his hoodie hung by its hood, a bomber jacket
+        # by its neck loop, a scarf on the last hook, and a hook by the door for the umbrella on rainy days.
         box('hook_rail', (1.2, 0.03, 0.08), (0.95, 0.02, 1.75), M['walnut'])
         for i in range(4):
             tube(f'hook{i}', [(0.5 + i * 0.3, 0.04, 1.74), (0.5 + i * 0.3, 0.1, 1.72), (0.5 + i * 0.3, 0.11, 1.78)], 0.008, M['brass'])
-        props.hoodie(M, 0.5)
-        props.bomber(M, 1.1)
-        props.scarf(M, 1.4, 1.1 + 0.226)
+        with zone(SOFT, px=1024, samples=2):
+            props.hoodie(M, 0.5)
+            props.bomber(M, 1.1)
+            props.scarf(M, 1.4, 1.1 + 0.226)
         wallspot('coat_hooks', 's', 0.25, 1.55, 0.9, 1.85)
         props.umbrella_hook(M, *UMBRELLA_HOOK)
         wallspot('umbrella_hook', 's', UMBRELLA_HOOK[0] - 0.02, UMBRELLA_HOOK[0] + 0.02, UMBRELLA_HOOK[1] - 0.02, UMBRELLA_HOOK[1] + 0.04)
-        props.shoe_bench(M, 0.35, 1.55)
+        props.shoe_bench(M, 0.35, 1.55, SOFT)
         collider('shoe_bench', (0.35, 0.0, -1), (1.55, 0.38, 0.45))
         seat('shoe_bench', 'Sit on the bench', (0.95, 0.95, 0), (0.95, 0.20, 0.45), 90, 'bench')
         # The mailbox, centred on the wall between the door's casing and the corner.
@@ -119,7 +123,8 @@ def build(M, E, G):
         collider('guestbook', (gx - hx_, gy - hy_, -1), (gx + hx_, gy + hy_, 1.06))
         interact('guestbook', 'Sign the guestbook', (gx + 0.65, gy, 0), r=0.45)
         # The plant stands at the fish tank's east end, clear of the way through to the library.
-        pr, ph = props.succulent(M, 5.05, 4.5)
+        with zone(SOFT, px=1024, samples=2):
+            pr, ph = props.succulent(M, 5.05, 4.5)
         collider('entry_plant', (5.05 - pr, 4.5 - pr, -1), (5.05 + pr, 4.5 + pr, ph))
 
         # The library: the bookshelf along the south wall with its secret door, a reading chair by a lamp.

@@ -25,6 +25,10 @@
    "glb": "zones/entry.glb"
   },
   {
+   "id": "entry_soft",
+   "glb": "zones/entry_soft.glb"
+  },
+  {
    "id": "mezz",
    "glb": "zones/mezz.glb"
   },

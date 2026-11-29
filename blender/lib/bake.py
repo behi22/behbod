@@ -307,8 +307,9 @@ def saved_layout(zid, raw_dir):
 
 
 def full_samples(zid):
-    # A lit zone's map is the light alone, with no surface pattern to hide the grain: twice the samples.
-    return 128 * (2 if GROUPS[zid].get('lit') else 1)
+    # A lit zone's map is the light alone, with no surface pattern to hide the grain: twice the samples. A zone may ask
+    # for more (zone(samples=)).
+    return 128 * (2 if GROUPS[zid].get('lit') else 1) * GROUPS[zid].get('samples', 1)
 
 
 def trial(zid, raw_dir):

@@ -22,11 +22,12 @@ _off = [Vector()]
 
 
 @contextmanager
-def zone(zid, px=2048, lit=False):
+def zone(zid, px=2048, lit=False, samples=1):
     # lit: the bake holds the light alone and is saved beside the model; the surfaces keep their own materials, which
-    # the page lights itself. Such a zone is fetched after the house, not with it.
+    # the page lights itself. Such a zone is fetched after the house, not with it. samples: a multiple of the usual
+    # bake samples, for zones whose broad plain surfaces show the grain.
     if zid not in GROUPS:
-        GROUPS[zid] = {'baked': [], 'emit': [], 'glass': [], 'px': px, 'lit': lit}
+        GROUPS[zid] = {'baked': [], 'emit': [], 'glass': [], 'px': px, 'lit': lit, 'samples': samples}
         META['zones'].append({'id': zid, 'glb': f'zones/{zid}.glb', **({'lit': True, 'light': f'zones/{zid}_light.webp'} if lit else {})})
     prev = _zone[0]
     _zone[0] = zid

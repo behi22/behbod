@@ -79,6 +79,20 @@ const umbrellaBox = p => p.evaluate(async () => {
         const n = g.geometry.attributes.normal;
         return { qr: !!s.getObjectByName('screen_qr'), plate: !!(m && m.material.map), page: n ? [n.getX(0), n.getY(0), n.getZ(0)] : null };
       });
+      // The coats hang over their hooks: from where a visitor stands, a line to each hook's tip meets the coat first.
+      const hidden = await p.evaluate(async () => {
+        const THREE = await import('three'), r = new THREE.Raycaster(), B = (x, y, z) => new THREE.Vector3(x, z, -y), out = [];
+        const solid = [];
+        __loft.scene.traverse(o => { if (o.isMesh && o.visible && /_baked$/.test(o.name)) solid.push(o); });
+        for (const hx of [0.5, 1.1]) for (const [ex, ey, ez] of [[hx, 1.6, 1.6], [Math.max(hx - 0.5, 0.15), 1.4, 1.5], [hx + 0.5, 1.4, 1.7], [hx, 2.2, 1.2]]) {
+          const tip = B(hx, 0.11, 1.785), eye = B(ex, ey, ez);
+          r.set(eye, tip.clone().sub(eye).normalize());
+          r.far = eye.distanceTo(tip) + 0.02;
+          out.push(r.intersectObjects(solid, false)[0]?.object.name || 'nothing');
+        }
+        return out;
+      });
+      check('no hook shows through a coat', hidden.every(n => n === 'entry_soft_baked'), hidden.join(' '));
       check('the GitHub frame is gone', !scene.qr);
       check('the mailbox\'s plate is painted', scene.plate);
       check('the guestbook\'s page faces the hall (east)', scene.page && scene.page[0] > 0.2, JSON.stringify(scene.page));

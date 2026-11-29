@@ -5,7 +5,7 @@ guestbook's lectern with its open book and pen, the succulent in its pot, and BH
 import math
 import bmesh
 from mathutils import Vector
-from lib.core import link, principled, box, cyl, tube, sphere, ring, plane, screen, tilt_obj, P
+from lib.core import zone, link, principled, box, cyl, tube, sphere, ring, plane, screen, tilt_obj, P
 from lib.soft import (smooth as _smooth, catmull as _cr, ramp as _ramp, shell as _shell, slab as _slab, sweep as _sweep,
                       solid as _solid, lathe as _lathe, surface as _surface, quads as _quads)
 
@@ -77,7 +77,7 @@ class Garment:
         f = (0.6 * math.sin(3 * math.pi * X + 0.5 + self.seed + 2.4 * k) + 0.32 * math.sin(5 * math.pi * X + 1.3 - 3.1 * k + self.seed)
              + 0.18 * math.sin(8 * math.pi * X + 2.0 + 5.0 * k) + 0.22 * math.sin(2 * math.pi * X * (1 + 0.6 * k) + 3.1 * self.seed) * math.sin(7 * k + self.seed))
         # Held only at the neck, the chest falls into soft U folds under the collar, rising toward the shoulders.
-        cowl = 0.55 * math.sin(2 * math.pi * (k + 0.09 * X * X) / 0.075) * _ramp(k, 0.04, 0.09) * (1 - _ramp(k, 0.2, 0.3)) * math.cos(X * math.pi / 2)
+        cowl = 0.35 * math.sin(2 * math.pi * (k + 0.09 * X * X) / 0.075) * _ramp(k, 0.04, 0.09) * (1 - _ramp(k, 0.2, 0.3)) * math.cos(X * math.pi / 2)
         return A * (f * (1 - 0.5 * _ramp(0.3 - k, 0, 0.12)) + cowl) * (max(0.0, Y) ** 0.7 + 0.3 * max(0.0, -Y) + 0.25)
 
     def rings(self, count):
@@ -90,7 +90,8 @@ class Garment:
         lo, hi = 0.0, len(self.st) - 1.0
         for _ in range(30):
             mid = (lo + hi) / 2
-            if self.params(mid)[0] > z:
+            q = self.params(mid)
+            if q[0] - q[4] > z:
                 lo = mid
             else:
                 hi = mid
@@ -114,9 +115,10 @@ class Garment:
         grid = [[c + (q - c) * k + Vector((0, 0, -0.025)) for q in neck + neck[:1]] for k in (0.02, 0.5, 0.86)]
         return _slab(name + '_inside', grid, mats[1], 0.002, lambda q: Vector((0, 0, 1)))
 
-    def sleeve(self, name, side, path, radii, mats, cuff=0.055, n=24):
-        # A sleeve hanging in front of the body's side: its spine through `path`, its radius through `radii`; each
-        # ring is pushed forward until it clears the body's front, apart from the top that runs into the shoulder.
+    def sleeve(self, name, side, path, radii, mats, cuff=0.055, n=24, flat=0.4, gap=0.004):
+        # An empty sleeve hanging flat in front of the body's side: its spine through `path`, its half width through
+        # `radii`, `flat` its depth to width; each ring is pushed forward until it clears the body's front by `gap`,
+        # apart from the top, which starts full width inside the shoulder, so the sleeve comes out of it at a seam.
         pts = [_cr(path, (len(path) - 1) * i / 40) for i in range(41)]
         length = sum((Vector(pts[i + 1]) - Vector(pts[i])).length for i in range(40))
         rings, run, cuff_from = [], 0.0, None
@@ -130,7 +132,8 @@ class Garment:
                 cuff_from = i if cuff_from is None else cuff_from
                 r *= 0.84
             elif u > 0.15:
-                r *= 1 + 0.06 * math.sin(9 * u + side) - 0.1 * math.exp(-((u - 0.52) / 0.04) ** 2) + 0.08 * math.exp(-((u - 0.84) / 0.05) ** 2)
+                r *= (1 + 0.05 * math.sin(9 * u + side) - 0.13 * math.exp(-((u - 0.52) / 0.03) ** 2) - 0.08 * math.exp(-((u - 0.68) / 0.025) ** 2)
+                      + 0.045 * math.exp(-((u - 0.85) / 0.04) ** 2))
             a, b = Vector(pts[max(0, i - 1)]), Vector(pts[min(40, i + 1)])
             t = (b - a).normalized()
             xa = Vector((1, 0, 0))
@@ -142,43 +145,93 @@ class Garment:
             twist = 0.25 * side * u
             for k in range(n):
                 th = 2 * math.pi * k / n + twist
-                rr = r * (1 + 0.06 * math.sin(3 * th + 6 * u + side) * (0 if in_cuff else 1) + 0.035 * math.sin(5 * th - 4 * u))
-                ring.append(Vector(p) + xa * math.cos(th) * rr + ya * math.sin(th) * rr * 0.64)
-            if u > 0.12:
+                fold = 0 if in_cuff else 0.07 * math.sin(3 * th + 6 * u + side) + 0.05 * math.sin(2 * th + 9 * u) + 0.03 * math.sin(5 * th - 4 * u)
+                rr = r * (1 + fold)
+                d = rr * flat * (0.7 + 0.3 * _ramp(u, 0.05, 0.4))
+                ring.append(Vector(p) + xa * ((rr - d) * _ss(math.cos(th), 0.15) + d * math.cos(th)) + ya * math.sin(th) * d)
+            if u > 0.05:
                 fronts = [(self.front_y(q.x, q.z), q) for q in ring if q.y < p[1]]
-                need = max([f + 0.004 - q.y for f, q in fronts if f is not None] or [0]) * _ramp(u, 0.12, 0.3)
+                need = max([f + gap - q.y for f, q in fronts if f is not None] or [0]) * _ramp(u, 0.05, 0.42)
                 if need > 0:
                     ring = [q + Vector((0, need, 0)) for q in ring]
+            # The top runs just under the body's front, its inner side deeper, so the sleeve surfaces at a shallow
+            # angle along a seam that runs down from the shoulder, its open top kept 5 mm inside the body.
+            sink = 0.025 * (1 - _ramp(u, 0.1, 0.45))
+            if sink > 0:
+                xs = [side * (q.x - self.hx) for q in ring]
+                xo, xi = max(xs), min(xs)
+                ring = [q - Vector((0, sink * (xo - x) / (xo - xi), 0)) for q, x in zip(ring, xs)]
+            tuck = 1 - _ramp(u, 0.04, 0.12)
+            if tuck > 0:
+                over = max([q.y - f + 0.005 for q in ring for f in [self.front_y(q.x, q.z)] if f is not None] or [0])
+                if over > 0:
+                    ring = [q - Vector((0, over * tuck, 0)) for q in ring]
             rings.append(ring)
         cf = cuff_from if cuff_from is not None else len(rings) - 2
         return _surface(name, rings, mats, lambda i: 1 if i >= cf else 0)
 
 
 def hoodie(M, hx):
-    st = [(1.708, 0.072, 0.046, 0.046, 0.036), (1.664, 0.126, 0.049, 0.045, 0.03), (1.604, 0.184, 0.05, 0.042, 0.017),
-          (1.546, 0.214, 0.05, 0.033, 0.006), (1.43, 0.222, 0.05, 0.022, 0.0), (1.22, 0.224, 0.05, 0.019, 0.0),
-          (1.05, 0.22, 0.049, 0.019, 0.0), (1.036, 0.205, 0.045, 0.02, 0.0), (0.975, 0.203, 0.044, 0.02, 0.0)]
+    # The back of the neck stands in front of the hook's tip, the hood over it; the body leans back toward the wall below.
+    st = [(1.708, 0.072, 0.04, 0.128, 0.036), (1.664, 0.126, 0.043, 0.125, 0.03), (1.604, 0.184, 0.046, 0.112, 0.017),
+          (1.546, 0.214, 0.05, 0.085, 0.006), (1.43, 0.222, 0.05, 0.05, 0.0), (1.22, 0.224, 0.05, 0.025, 0.0),
+          (1.05, 0.22, 0.049, 0.02, 0.0), (1.036, 0.205, 0.045, 0.02, 0.0), (0.975, 0.203, 0.044, 0.02, 0.0)]
     g = Garment(hx, st, 1.042, 0.013, 0.4)
     mats = [M['hoodie'], M['hoodie_rib']]
     g.build('coat_hoodie', mats)
     for side in (-1, 1):
         g.sleeve(f'coat_hoodie_sleeve{side}', side,
-                 [(hx + side * 0.186, 0.074, 1.562), (hx + side * 0.196, 0.076, 1.53), (hx + side * 0.205, 0.09, 1.42), (hx + side * 0.204, 0.1, 1.2), (hx + side * 0.19, 0.1, 0.99)],
-                 [(0.004,), (0.04,), (0.053,), (0.047,), (0.042,)], mats)
-    # The hood, folded down behind the neck: a soft roll round the back and sides, its edge meeting at the front.
-    fy = g.point(0, math.pi / 2, folds=False).y
-    roll = [(hx - 0.044, fy + 0.004, 1.655), (hx - 0.092, fy - 0.024, 1.705), (hx - 0.11, 0.088, 1.766), (hx - 0.064, 0.084, 1.802),
-            (hx + 0.004, 0.083, 1.81), (hx + 0.068, 0.085, 1.8), (hx + 0.112, 0.09, 1.763), (hx + 0.094, fy - 0.022, 1.703), (hx + 0.046, fy + 0.004, 1.653)]
-    spine = [_cr(roll, 8 * i / 56) for i in range(57)]
-    _sweep('coat_hoodie_hood', spine, lambda u: 0.017 + 0.021 * math.sin(math.pi * u) ** 0.4 * (1 + 0.1 * math.sin(11 * u)), M['hoodie'], n=18, flat=0.7)
-    # The drawstrings hang from the hood's edge down the chest, with metal tips.
+                 [(hx + side * 0.13, 0.162, 1.59), (hx + side * 0.165, 0.15, 1.53), (hx + side * 0.198, 0.152, 1.42), (hx + side * 0.198, 0.127, 1.2), (hx + side * 0.19, 0.11, 0.99)],
+                 [(0.032,), (0.042,), (0.05,), (0.046,), (0.04,)], mats, flat=0.36, gap=0.011)
+    # Hung by its hood: the hood rises behind the neckline out of the shoulders, wide at the neck and narrowing up to
+    # where the hook's tip, inside it, lifts it into a soft peak, drag folds running down from there.
+    zc, zh = 1.712, 0.094
+
+    def hood_at(x, y, zn):
+        w = 0.106 - 0.026 * zn
+        yc = 0.123 - 0.012 * zn
+        zz = zc + zh * zn + 0.014 * max(0.0, zn) ** 3 * math.exp(-(x / 0.35) ** 2)
+        xx = x * w
+        dy = y * 0.05
+        if y > 0:
+            ang = math.atan2(x, 1.2 - zn)
+            dy += 0.0035 * math.sin(5 * ang + 0.6) * _ramp(zn, -0.3, 0.3) * y
+        return Vector((hx + xx, yc + dy, zz))
+
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=4, radius=1.0)
+    for v in bm.verts:
+        v.co = hood_at(v.co.x, v.co.y, v.co.z)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    _smooth(link('coat_hoodie_hood', bm, M['hoodie']))
+    # The seam up the middle of the hood, over its peak.
+    seam = []
+    for i in range(25):
+        zn = -0.25 + 1.25 * i / 24
+        q = hood_at(0.0, max(0.0, 1 - zn * zn) ** 0.5, zn)
+        seam.append((q.x, q.y + 0.0006, q.z + (0.0006 if zn > 0.9 else 0)))
+    _sweep('coat_hoodie_hood_seam', seam, lambda u: 0.0022, M['hoodie_rib'], n=8)
+    # The drawstrings hang from the neckline down the chest, taut over the folds' crests, with metal tips.
     for side, drop in ((-1, 0.27), (1, 0.235)):
         x0 = hx + side * 0.04
-        path = []
-        for i in range(13):
-            z = 1.648 - drop * i / 12
-            x = x0 + side * 0.006 * math.sin(i * 0.6)
-            path.append((x, g.front_y(x, z) + 0.0075, z))
+        front = []
+        for i in range(61):
+            z = 1.648 - drop * i / 60
+            x = x0 + side * 0.006 * math.sin(i * 0.12)
+            front.append((x, g.front_y(x, z), z))
+        hull = []
+        for q in front:
+            while len(hull) >= 2 and hull[-1][1] <= hull[-2][1] + (q[1] - hull[-2][1]) * (hull[-1][2] - hull[-2][2]) / (q[2] - hull[-2][2]):
+                hull.pop()
+            hull.append(q)
+        ys = []
+        for x, _, z in front:
+            k = next(j for j in range(1, len(hull)) if hull[j][2] <= z)
+            a, b = hull[k - 1], hull[k]
+            ys.append(a[1] + (b[1] - a[1]) * (z - a[2]) / (b[2] - a[2]))
+        for _ in range(2):
+            ys = [ys[0]] + [(ys[i - 1] + 2 * ys[i] + ys[i + 1]) / 4 for i in range(1, len(ys) - 1)] + [ys[-1]]
+        path = [(x, max(y, f) + 0.009, z) for (x, f, z), y in zip(front, ys)][::2]
         _sweep(f'coat_hoodie_cord{side}', path, lambda u: 0.0034, M['cord'], n=8)
         e = path[-1]
         cyl(f'coat_hoodie_tip{side}', 0.0042, 0.022, (e[0], e[1], e[2] - 0.011), M['zip'], seg=10)
@@ -201,16 +254,16 @@ def hoodie(M, hx):
 
 
 def bomber(M, hx):
-    st = [(1.712, 0.07, 0.047, 0.046, 0.032), (1.668, 0.122, 0.05, 0.045, 0.026), (1.61, 0.172, 0.052, 0.042, 0.013),
-          (1.556, 0.194, 0.053, 0.034, 0.004), (1.44, 0.2, 0.054, 0.023, 0.0), (1.26, 0.202, 0.054, 0.021, 0.0),
-          (1.13, 0.2, 0.053, 0.021, 0.0), (1.118, 0.186, 0.048, 0.022, 0.0), (1.072, 0.184, 0.047, 0.022, 0.0)]
+    st = [(1.712, 0.07, 0.04, 0.131, 0.032), (1.668, 0.122, 0.044, 0.127, 0.026), (1.61, 0.172, 0.048, 0.113, 0.013),
+          (1.556, 0.194, 0.053, 0.088, 0.004), (1.44, 0.2, 0.054, 0.05, 0.0), (1.26, 0.202, 0.054, 0.028, 0.0),
+          (1.13, 0.2, 0.053, 0.022, 0.0), (1.118, 0.186, 0.048, 0.022, 0.0), (1.072, 0.184, 0.047, 0.022, 0.0)]
     g = Garment(hx, st, 1.124, 0.01, 1.7)
     mats = [M['bomber'], M['bomber_rib']]
     g.build('coat_bomber', mats)
     for side in (-1, 1):
         g.sleeve(f'coat_bomber_sleeve{side}', side,
-                 [(hx + side * 0.17, 0.072, 1.572), (hx + side * 0.178, 0.074, 1.54), (hx + side * 0.184, 0.09, 1.43), (hx + side * 0.18, 0.1, 1.25), (hx + side * 0.168, 0.1, 1.075)],
-                 [(0.004,), (0.038,), (0.051,), (0.046,), (0.042,)], mats, cuff=0.05)
+                 [(hx + side * 0.12, 0.174, 1.6), (hx + side * 0.155, 0.162, 1.53), (hx + side * 0.168, 0.15, 1.43), (hx + side * 0.166, 0.128, 1.25), (hx + side * 0.158, 0.108, 1.075)],
+                 [(0.028,), (0.034,), (0.043,), (0.039,), (0.036,)], mats, cuff=0.05, flat=0.44, gap=0.006)
     # The rib collar standing round the neckline, open at the zip.
     neck = [g.point(0, 2 * math.pi * k / g.n, folds=False) for k in range(g.n)]
     c = sum(neck, Vector()) / len(neck)
@@ -218,15 +271,19 @@ def bomber(M, hx):
     for h, grow in ((-0.006, 1.0), (0.018, 1.03), (0.036, 1.06), (0.05, 1.08)):
         rings.append([c + (p - c) * grow + Vector((0, 0, h + 0.002 * math.sin(4 * k * 2 * math.pi / g.n))) for k, p in enumerate(neck)])
     _shell('coat_bomber_collar', rings[::-1], [M['bomber_rib']], 0.005)
+    # The hang loop inside the collar's back, over the hook's tip, hidden behind the collar.
+    tip_y, tip_z = HOOK_TIP
+    _sweep('coat_bomber_loop', [_cr([(hx, 0.124, 1.77), (hx, 0.122, 1.79), (hx, tip_y + 0.002, tip_z + 0.0135), (hx, tip_y - 0.01, tip_z + 0.006), (hx, tip_y - 0.013, tip_z - 0.012)], 4 * i / 20) for i in range(21)],
+           lambda u: 0.0036, M['bomber_rib'], n=8, flat=0.5)
     # The zip from the collar to the hem, its pull hanging near the top.
     z0 = neck[g.n // 4].z - 0.004
     grid = []
-    for i in range(30):
-        z = z0 - (z0 - 1.075) * i / 29
+    for i in range(64):
+        z = z0 - (z0 - 1.075) * i / 63
         row = []
         for k in range(3):
             x = hx + 0.0055 * (k - 1)
-            row.append(Vector((x, g.front_y(x, z) + 0.0028, z)))
+            row.append(Vector((x, g.front_y(x, z) + 0.0034, z)))
         grid.append(row)
     _slab('coat_bomber_zip', grid, M['zip'], 0.003, lambda p: Vector((0, 1, 0)))
     zt = neck[g.n // 4].z - 0.03
@@ -458,7 +515,7 @@ def _ui(pts, u):
     return len(pts) - 1.0
 
 
-def shoe_bench(M, x0, x1, depth=0.38, seat=0.45):
+def shoe_bench(M, x0, x1, soft, depth=0.38, seat=0.45):
     # A slatted oak bench on walnut legs and rails, a slatted shelf below with his sneakers on it.
     cx = (x0 + x1) / 2
     # The back legs stand clear of the skirting board (2 cm deep, 8 cm high).
@@ -477,8 +534,9 @@ def shoe_bench(M, x0, x1, depth=0.38, seat=0.45):
     y2 = (depth - (n2 * 0.05 + (n2 - 1) * 0.012)) / 2
     for i in range(n2):
         box(f'shoebench_low_slat{i}', (x1 - x0 - 0.07, 0.05, 0.018), (cx, y2 + 0.025 + i * 0.062, 0.099), M['oak'], bevel=0.003)
-    for side, sx, yaw in ((-1, cx - 0.17, 0.06), (1, cx - 0.055, -0.04)):
-        _sneaker(f'sneaker{side}', M, sx, depth / 2 + 0.005, 0.108, yaw, side)
+    with zone(soft, px=1024, samples=2):
+        for side, sx, yaw in ((-1, cx - 0.17, 0.06), (1, cx - 0.055, -0.04)):
+            _sneaker(f'sneaker{side}', M, sx, depth / 2 + 0.005, 0.108, yaw, side)
 
 
 def clipboard(M, wx, y, z):
@@ -583,7 +641,7 @@ def succulent(M, x, y):
         s = rnd.uniform(0.009, 0.016)
         sphere(f'entry_succ_pebble{i}', s, (x + r * math.cos(a), y + r * math.sin(a), 0.39 + s * 0.35), M['pebble' if i % 3 else 'pebble_dark'], sub=2,
                scale=(1.3, 1.0, 0.62), rot=(0, 0, a))
-    layers = [(9, 0.2, 12, 0.07, 0.0), (9, 0.172, 26, 0.052, 0.014), (8, 0.14, 41, 0.034, 0.028), (7, 0.105, 57, 0.018, 0.042), (5, 0.066, 72, 0.006, 0.054)]
+    layers = [(9, 0.2, 12, 0.07, 0.0), (9, 0.172, 27, 0.054, 0.02), (8, 0.14, 43, 0.037, 0.038), (7, 0.105, 59, 0.021, 0.054), (5, 0.066, 74, 0.008, 0.068)]
     k = 0
     for li, (n, L, elev, r0, dz) in enumerate(layers):
         for j in range(n):
