@@ -1,6 +1,6 @@
 // Aria's sticky note and what she says until she becomes the real voice agent. Blender axes: the desk chair looks
 // along +x, z is up.
-export const NOTE_LINES = ['Aria', 'my voice agent', 'coming soon'];
+export const NOTE_LINES = ['Aria', 'my voice agent'];
 export const SAYS = [
   'Aria: "Hi, I\'m Aria, Behbod\'s voice agent. I\'m still waking up. Soon you can talk to me right here."',
   'Aria: "Still waking up. Come back soon and we can talk."',

@@ -106,7 +106,6 @@ export function makePanels(store) {
           render();
         });
         return [
-          el('p', { className: 'dim', textContent: 'Saved on this device only, until the shared guestbook is set up.' }),
           name, text, el('div', { className: 'pn-row' }, sign),
           el('ul', { className: 'pn-list' }, ...list.slice().reverse().map(g => el('li', {}, el('b', { textContent: g.name || 'Someone' }), ' ', g.text))),
         ];
@@ -138,7 +137,6 @@ export function makePanels(store) {
         const keep = el('button', { type: 'button', textContent: 'Keep it for later' });
         keep.addEventListener('click', () => { const t = text.value.trim(); if (!t) return; save(KEY, [...kept, { text: t.slice(0, 600), at: Date.now() }]); render(); });
         return [
-          el('p', { className: 'dim', textContent: 'Sending is not switched on yet. Notes you keep here stay on this device and are not sent anywhere.' }),
           text, el('div', { className: 'pn-row' }, keep),
           el('ul', { className: 'pn-list' }, ...kept.slice().reverse().map(m => el('li', { textContent: m.text }))),
         ];

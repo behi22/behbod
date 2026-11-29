@@ -25,8 +25,7 @@ export function makeAria(scene, meta) {
     g.lineWidth = 6; g.lineCap = 'round'; g.lineJoin = 'round';
     g.beginPath(); g.moveTo(76, 124); g.quadraticCurveTo(54, 128, 22, 116); g.moveTo(36, 102); g.lineTo(22, 116); g.lineTo(38, 128); g.stroke();
     g.font = "700 29px system-ui, 'Segoe UI', Arial, sans-serif";
-    g.fillText(NOTE_LINES[1], 128, 172);
-    g.fillText(NOTE_LINES[2], 128, 208);
+    g.fillText(NOTE_LINES[1], 128, 190);
     g.lineWidth = 3; g.beginPath(); g.moveTo(50, 228); g.lineTo(206, 226); g.stroke();
     tex.needsUpdate = true;
   };
