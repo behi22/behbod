@@ -3,6 +3,7 @@ then turn each raw bake into a runtime texture and export one model per zone plu
 import bpy, hashlib, json, math, os, time
 import numpy as np
 from .core import GROUPS, META, SHADE
+from .glbtrim import strip_normals
 
 
 def use_gpu(scn):
@@ -281,8 +282,11 @@ def export(zid, out_dir):
     for o in [g.get('object'), *g['emit'], *g['glass']]:
         if o:
             o.select_set(True)
-    bpy.ops.export_scene.gltf(filepath=os.path.join(out_dir, f'{zid}.glb'), export_format='GLB', use_selection=True,
+    path = os.path.join(out_dir, f'{zid}.glb')
+    bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True,
                               export_draco_mesh_compression_enable=False, export_image_format='WEBP', export_yup=True, export_apply=True)
+    # The page draws the baked mesh with its lightmap alone, so its normals are dead weight.
+    strip_normals(path)
 
 
 def layout_key(zid):

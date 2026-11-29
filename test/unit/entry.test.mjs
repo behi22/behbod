@@ -54,3 +54,21 @@ test('no painted surface promises something to come', () => {
   const src = readFileSync(new URL('../../web/panels.js', import.meta.url), 'utf8');
   for (const bad of [/coming soon/i, /server is built/i, /'soon'/i, /not yet/i]) assert.ok(!bad.test(src), String(bad));
 });
+
+test('the baked models carry no normals, every other piece keeps its own, and each file is whole', () => {
+  const SIZE = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 }, COUNT = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
+  for (const zone of ['entry', 'entry_soft', 'shell', 'lounge']) {
+    const b = readFileSync(new URL(`../../web/assets/zones/${zone}.glb`, import.meta.url));
+    assert.equal(b.readUInt32LE(8), b.length, zone);
+    const jl = b.readUInt32LE(12), j = JSON.parse(b.subarray(20, 20 + jl).toString()), bin = b.readUInt32LE(20 + jl);
+    assert.equal(j.buffers[0].byteLength, bin, zone);
+    for (const v of j.bufferViews) assert.ok((v.byteOffset ?? 0) % 4 === 0 && (v.byteOffset ?? 0) + v.byteLength <= bin, zone);
+    for (const a of j.accessors) {
+      const v = j.bufferViews[a.bufferView], el = SIZE[a.componentType] * COUNT[a.type];
+      assert.ok((a.byteOffset ?? 0) + (a.count - 1) * (v.byteStride ?? el) + el <= v.byteLength, `${zone} accessor`);
+    }
+    const prims = j.meshes.flatMap(m => m.primitives), baked = p => j.materials[p.material].name.endsWith('_baked');
+    assert.ok(prims.some(baked), zone);
+    for (const p of prims) assert.equal('NORMAL' in p.attributes, !baked(p), `${zone} ${j.materials[p.material].name}`);
+  }
+});
