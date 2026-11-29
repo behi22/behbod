@@ -50,9 +50,10 @@ export function lightRole(l) {
   return r > b ? 'lamp' : null;
 }
 
-// The spot sits a little north of the switch so the character does not stand in front of it.
-export const SWITCH = { wall: 4.925, y: 0.32, z: 1.2, w: 0.085, h: 0.13 };
-export const SPOT = { id: 'light_switch', at: [4.42, 0.62, 0], r: 0.45 };
+// Beside the front door on its handle side, on the south wall's face (y 0), turned to face into the hall. The spot is
+// toward the door so the character does not stand in front of it, and clear of the mailbox's.
+export const SWITCH = { x: 3.28, y: 0, z: 1.2, w: 0.085, h: 0.13 };
+export const SPOT = { id: 'light_switch', at: [3.05, 0.62, 0], r: 0.4 };
 export const label = on => (on ? 'Turn the lights off' : 'Turn the lights on');
 export const said = on => (on ? 'Lights on.' : 'Lights off.');
 export function lightsCommand(arg, on) {

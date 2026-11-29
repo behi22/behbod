@@ -22,11 +22,12 @@ _off = [Vector()]
 
 
 @contextmanager
-def zone(zid, px=2048, lit=False):
+def zone(zid, px=2048, lit=False, samples=1):
     # lit: the bake holds the light alone and is saved beside the model; the surfaces keep their own materials, which
-    # the page lights itself. Such a zone is fetched after the house, not with it.
+    # the page lights itself. Such a zone is fetched after the house, not with it. samples: a multiple of the usual
+    # bake samples, for zones whose broad plain surfaces show the grain.
     if zid not in GROUPS:
-        GROUPS[zid] = {'baked': [], 'emit': [], 'glass': [], 'px': px, 'lit': lit}
+        GROUPS[zid] = {'baked': [], 'emit': [], 'glass': [], 'px': px, 'lit': lit, 'samples': samples}
         META['zones'].append({'id': zid, 'glb': f'zones/{zid}.glb', **({'lit': True, 'light': f'zones/{zid}_light.webp'} if lit else {})})
     prev = _zone[0]
     _zone[0] = zid
@@ -554,9 +555,10 @@ def lamp(name, power, loc, color, soft=0.15):
     return o
 
 
-def tilt_obj(o, pivot, angle_x, lift=0.0):
-    # Turn a finished piece about a horizontal east-west axis through `pivot` (for screens lying on tilted surfaces).
-    piv, R = P(pivot), Matrix.Rotation(math.radians(angle_x), 3, 'X')
+def tilt_obj(o, pivot, angle_x, lift=0.0, axis='X'):
+    # Turn a finished piece about a horizontal axis through `pivot` (east-west, or north-south with axis='Y'), for
+    # screens lying on tilted surfaces.
+    piv, R = P(pivot), Matrix.Rotation(math.radians(angle_x), 3, axis)
     for v in o.data.vertices:
         v.co = piv + R @ (v.co - piv) + Vector((0, 0, lift))
     return o

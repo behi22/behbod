@@ -4,6 +4,7 @@ bed, and the X-wing and TIE over the void."""
 import math
 import bpy, bmesh
 from mathutils import Vector, Matrix
+from zones import aquarium
 from lib.core import (zone, box, cyl, sphere, plane, tube, link, collider, floor, point, screen, interact, seat, rug, wallspot,
                       char_light, area, lamp, potted, principled, P, META)
 from zones.layout import PIT, PIT_Z, D, SLIDING_DOOR
@@ -71,8 +72,6 @@ def ship_tie(M, c):
 
 def build(M, E, G):
     M['stone_fire'] = principled('stone_fire', (0.12, 0.12, 0.13), 0.85)
-    M['fish_orange'] = principled('fish_orange', (0.9, 0.35, 0.05), 0.4)
-    M['fish_blue'] = principled('fish_blue', (0.1, 0.4, 0.9), 0.4)
     with zone('lounge', px=2048):
         z = PIT_Z
         px0, py0, px1, py1 = PIT
@@ -179,11 +178,11 @@ def build(M, E, G):
         box('aqua_water', (AX1 - AX0 - 0.06, 0.34, 0.6), ((AX0 + AX1) / 2, AY, 1.18), G['glass'], kind='glass')
         box('aqua_glow', (AX1 - AX0 - 0.1, 0.02, 0.02), ((AX0 + AX1) / 2, AY, 1.47), E['aqua'], kind='emit')
         box('aqua_lid', (AX1 - AX0, 0.38, 0.06), ((AX0 + AX1) / 2, AY, 1.51), M['black'])
-        box('aqua_sand', (AX1 - AX0 - 0.06, 0.32, 0.05), ((AX0 + AX1) / 2, AY, 0.875), M['sand'])
-        for i, (fx, fz, m) in enumerate(((0.3, 1.1, 'fish_orange'), (0.8, 1.25, 'fish_blue'), (1.3, 1.05, 'fish_orange'), (0.6, 1.35, 'fish_orange'), (1.7, 1.3, 'fish_blue'))):
-            sphere(f'fish{i}', 0.04, (AX0 + fx, AY, fz), M[m], sub=1, scale=(1.6, 0.5, 0.8), kind='emit')
-        for i in range(5):
-            tube(f'aqua_weed{i}', [(AX0 + 0.2 + i * 0.4, AY + (i % 2) * 0.05, 0.9), (AX0 + 0.22 + i * 0.4, AY, 1.1), (AX0 + 0.18 + i * 0.4, AY, 1.3)], 0.012, M['leaf2'])
+        # The scape inside (gravel, pebbles, rocks, driftwood, the air stone); the fish, plants and bubbles are the page's.
+        aquarium.scape(M, AX0 + 0.035, AX1 - 0.035, AY - 0.165, AY + 0.165, 0.905)
+        box('aqua_light', (AX1 - AX0 - 0.24, 0.07, 0.014), ((AX0 + AX1) / 2, AY, 1.547), M['metal'], bevel=0.004)
+        for s in (-1, 1):
+            box(f'aqua_light_cap{s}', (0.02, 0.074, 0.018), ((AX0 + AX1) / 2 + s * ((AX1 - AX0 - 0.24) / 2 + 0.008), AY, 1.549), M['black'], bevel=0.004)
         collider('aquarium', (AX0, AY - 0.19, -1), (AX1, AY + 0.19, 1.55))
         lamp('L_aqua', 40, ((AX0 + AX1) / 2, AY, 1.4), (0.3, 0.6, 1.0))
         point('aquarium', ((AX0 + AX1) / 2, AY, 1.2))

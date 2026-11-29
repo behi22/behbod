@@ -3,6 +3,8 @@ import { makeEngine, b2t, TIERS } from './src/engine.js';
 import { makeLoader } from './src/load.js';
 import { makeWorld } from './src/world.js';
 import { makeOutside } from './src/outside.js';
+import { makeUmbrella } from './src/umbrella.js';
+import { makeAquarium } from './src/aquarium.js';
 import { makePhysics } from './src/physics.js';
 import { makeMe, HEAD_NAMES } from './src/me.js';
 import { makeFollowCam } from './src/camera.js';
@@ -357,6 +359,8 @@ things.items.push(...hello.spots);
 const keeper = makeKeeper(scene, meta, { sfx: audio.sfx, toast, store, coarse, walkTo, creatures }); things.items.push(...keeper.spots); window.__keeper = keeper;
 things.items.push(...lights.spots);
 const spots = makeSpots({ scene, meta, panels, desktop: screens.desktop, adopt: o => lights.adopt(o), renderer, coarse }); things.items.push(...spots.items);
+const umbrella = makeUmbrella(scene, { outside, adopt: o => lights.adopt(o) }); window.__umbrella = umbrella;
+const aquarium = makeAquarium(scene); window.__aquarium = aquarium;
 // What the residents need to know about me each frame.
 const cctx = { player: pos, mode: 'walk', facing, stand: null };
 me.root.position.copy(pos);

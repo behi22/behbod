@@ -3,6 +3,7 @@ then turn each raw bake into a runtime texture and export one model per zone plu
 import bpy, hashlib, json, math, os, time
 import numpy as np
 from .core import GROUPS, META, SHADE
+from .glbtrim import strip_normals
 
 
 def use_gpu(scn):
@@ -58,8 +59,10 @@ def world_uv(me, name='UVMap'):
 def join(zid):
     objs = GROUPS[zid]['baked']
     for o in objs:
+        # Cloth and other soft pieces bake with smooth normals, or their folds bake as facets.
+        smooth = bool(o.get('smooth'))
         for f in o.data.polygons:
-            f.use_smooth = False
+            f.use_smooth = smooth
     bpy.ops.object.select_all(action='DESELECT')
     for o in objs:
         o.select_set(True)
@@ -279,8 +282,11 @@ def export(zid, out_dir):
     for o in [g.get('object'), *g['emit'], *g['glass']]:
         if o:
             o.select_set(True)
-    bpy.ops.export_scene.gltf(filepath=os.path.join(out_dir, f'{zid}.glb'), export_format='GLB', use_selection=True,
+    path = os.path.join(out_dir, f'{zid}.glb')
+    bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True,
                               export_draco_mesh_compression_enable=False, export_image_format='WEBP', export_yup=True, export_apply=True)
+    # The page draws the baked mesh with its lightmap alone, so its normals are dead weight.
+    strip_normals(path)
 
 
 def layout_key(zid):
@@ -305,8 +311,9 @@ def saved_layout(zid, raw_dir):
 
 
 def full_samples(zid):
-    # A lit zone's map is the light alone, with no surface pattern to hide the grain: twice the samples.
-    return 128 * (2 if GROUPS[zid].get('lit') else 1)
+    # A lit zone's map is the light alone, with no surface pattern to hide the grain: twice the samples. A zone may ask
+    # for more (zone(samples=)).
+    return 128 * (2 if GROUPS[zid].get('lit') else 1) * GROUPS[zid].get('samples', 1)
 
 
 def trial(zid, raw_dir):

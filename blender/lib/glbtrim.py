@@ -1,0 +1,71 @@
+"""Drops what the page never reads from a zone's model: the normals of its baked mesh, which the page draws with its
+lightmap alone. Rewrites the .glb in place, dropping those accessors and their bytes.
+    python blender/lib/glbtrim.py web/assets/zones/entry.glb [...]"""
+import json, struct, sys
+
+
+def _chunks(b):
+    jl = struct.unpack_from('<I', b, 12)[0]
+    j = json.loads(b[20:20 + jl])
+    bl = struct.unpack_from('<I', b, 20 + jl)[0]
+    return j, b[28 + jl:28 + jl + bl]
+
+
+def strip_normals(path):
+    b = open(path, 'rb').read()
+    j, binc = _chunks(b)
+    mats = j.get('materials', [])
+    dropped = set()
+    for mesh in j['meshes']:
+        for p in mesh['primitives']:
+            name = mats[p['material']]['name'] if 'material' in p else ''
+            if name.startswith('M_') and name.endswith('_baked') and 'NORMAL' in p['attributes']:
+                dropped.add(p['attributes'].pop('NORMAL'))
+    if not dropped:
+        return 0
+    used = set()
+    for mesh in j['meshes']:
+        for p in mesh['primitives']:
+            used |= set(p['attributes'].values()) | ({p['indices']} if 'indices' in p else set())
+    keep = [i for i in range(len(j['accessors'])) if i not in dropped or i in used]
+    amap = {old: new for new, old in enumerate(keep)}
+    j['accessors'] = [j['accessors'][i] for i in keep]
+    for mesh in j['meshes']:
+        for p in mesh['primitives']:
+            p['attributes'] = {k: amap[v] for k, v in p['attributes'].items()}
+            if 'indices' in p:
+                p['indices'] = amap[p['indices']]
+    views = {a['bufferView'] for a in j['accessors'] if 'bufferView' in a} | {im['bufferView'] for im in j.get('images', []) if 'bufferView' in im}
+    vkeep = [i for i in range(len(j['bufferViews'])) if i in views]
+    vmap = {old: new for new, old in enumerate(vkeep)}
+    out = bytearray()
+    new_views = []
+    for i in vkeep:
+        v = dict(j['bufferViews'][i])
+        data = binc[v.get('byteOffset', 0):v.get('byteOffset', 0) + v['byteLength']]
+        while len(out) % 4:
+            out.append(0)
+        v['byteOffset'] = len(out)
+        out += data
+        new_views.append(v)
+    while len(out) % 4:
+        out.append(0)
+    j['bufferViews'] = new_views
+    for a in j['accessors']:
+        if 'bufferView' in a:
+            a['bufferView'] = vmap[a['bufferView']]
+    for im in j.get('images', []):
+        if 'bufferView' in im:
+            im['bufferView'] = vmap[im['bufferView']]
+    j['buffers'][0]['byteLength'] = len(out)
+    js = json.dumps(j, separators=(',', ':')).encode()
+    js += b' ' * (-len(js) % 4)
+    total = 12 + 8 + len(js) + 8 + len(out)
+    blob = struct.pack('<III', 0x46546C67, 2, total) + struct.pack('<II', len(js), 0x4E4F534A) + js + struct.pack('<II', len(out), 0x004E4942) + bytes(out)
+    open(path, 'wb').write(blob)
+    return len(b) - len(blob)
+
+
+if __name__ == '__main__':
+    for f in sys.argv[1:]:
+        print(f, 'smaller by', strip_normals(f), 'bytes')

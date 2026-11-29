@@ -1,5 +1,5 @@
 // The desk and BH-22, in a real Chrome, part by part:
-//   fish     the fish in the tank turn round about themselves and stay in the water (failed before these changes)
+//   fish     the fish in the tank (web/src/aquarium.js) turn round about themselves and stay in the water
 //   moods    BH-22's eyes by mood: hearts, happy arcs, x x
 //   glow     its eyes keep their full glow after a pet (failed before these changes)
 //   deploy   the DEPLOY button on the desk: E, the terminal's lines, one at a time, confetti and a dance
@@ -74,25 +74,24 @@ const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { m
     if (want('fish')) {
       const { ctx, p, errs } = await open(b, DESK);
       const r = await p.evaluate(() => {
-        const L = __loft, fish = [], water = L.scene.getObjectByName('aqua_water');
-        L.scene.traverse(o => { if (/^fish\d$/.test(o.name)) fish.push(o); });
+        const L = __loft, A = __aquarium, water = L.scene.getObjectByName('aqua_water');
         water.geometry.computeBoundingBox();
-        const Box3 = water.geometry.boundingBox.constructor, tank = new Box3().setFromObject(water);
+        const Box3 = water.geometry.boundingBox.constructor, tank = new Box3().setFromObject(water), fish = A.fish.map(f => f.g);
         let out = 0, jump = 0, worst = '', last = null;
         // Two whole swims, frame by frame at 30 a second, the clock moved by hand.
         for (let k = 0; k < 950; k++) {
           const t = 5000 + k / 30;
-          L.world.tick(0, t, false, L.camera.position, L.pos, []);
-          const now = fish.map(f => { f.updateMatrixWorld(true); const b = new Box3().setFromObject(f); return { b, yaw: f.rotation.y }; });
+          A.tick(t);
+          const now = fish.map(f => { f.updateMatrixWorld(true); const b = new Box3().setFromObject(f); return { b, yaw: 2 * Math.atan2(f.quaternion.y, f.quaternion.w) }; });
           now.forEach(({ b }, i) => {
-            if (b.min.x < tank.min.x || b.max.x > tank.max.x || b.min.z < tank.min.z || b.max.z > tank.max.z) { out++; worst ||= `${fish[i].name} at ${t.toFixed(2)}: x ${b.min.x.toFixed(2)} to ${b.max.x.toFixed(2)}, z ${b.min.z.toFixed(2)} to ${b.max.z.toFixed(2)}`; }
-            if (last) jump = Math.max(jump, Math.abs(now[i].yaw - last[i].yaw));
+            if (b.min.x < tank.min.x || b.max.x > tank.max.x || b.min.z < tank.min.z || b.max.z > tank.max.z || b.min.y < tank.min.y || b.max.y > tank.max.y) { out++; worst ||= `fish ${i} at ${t.toFixed(2)}: x ${b.min.x.toFixed(2)} to ${b.max.x.toFixed(2)}, z ${b.min.z.toFixed(2)} to ${b.max.z.toFixed(2)}`; }
+            if (last) { const d = Math.abs(now[i].yaw - last[i].yaw); jump = Math.max(jump, Math.min(d, 2 * Math.PI - d)); }
           });
           last = now;
         }
         return { n: fish.length, out, jump, worst, tank: [tank.min.x, tank.max.x, tank.min.z, tank.max.z].map(v => +v.toFixed(2)) };
       });
-      check('five fish', r.n === 5, String(r.n));
+      check('six fish', r.n === 6, String(r.n));
       check('through two whole swims every fish stays in the water', r.out === 0, `${r.out} frames out; first ${r.worst}; water ${r.tank}`);
       check('and turns round a little at a time, never at a stroke', r.jump < 0.2, `largest turn in a frame ${r.jump.toFixed(3)}`);
       await standAt(p, [3.6, 3.3, 0], 0);

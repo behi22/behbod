@@ -17,7 +17,8 @@ def disc_floors(cx, cy, r, z, bands=14):
 
 
 def build(M, E, G):
-    with zone('shell', px=4096):
+    # Its walls are wide and plain, where bake grain shows most: four times the samples.
+    with zone('shell', px=4096, samples=4):
         x0, y0, x1, y1 = PIT
         # Ground floor around the sunken lounge, as thick slabs whose sides are the lounge's walls.
         for name, (a, b, c, d) in {'n': (0, y1, W, D), 's': (0, 0, W, y0), 'w': (0, y0, x0, y1), 'e': (x1, y0, W, y1)}.items():
