@@ -105,7 +105,8 @@ const CSS = `
 .ab-f { position: relative; width: 17px; height: 25px; text-align: center; font: 700 14px/25px 'JetBrains Mono', monospace; overflow: hidden; background: rgba(7,22,54,.9); color: var(--ink); border: 1px solid var(--rule); }
 .ab-f::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--rule2); }
 .ab-f.turn { animation: ab-turn .22s ease-in-out; }
-@keyframes ab-turn { 50% { transform: rotateX(90deg); } }
+/* A flat squash, not a 3D turn: a 3D-turned element over the live room can make the browser drop the room's picture for a moment. */
+@keyframes ab-turn { 50% { transform: scaleY(.05); } }
 .ab-quote { margin: 0 0 24px; color: var(--soft); }
 .ab-quote::before { content: "> "; color: var(--ink); }
 .ab-quote span { display: inline-block; width: .55em; height: 1.05em; vertical-align: -2px; margin-left: 3px; background: var(--ink); animation: ab-blink 1s steps(1) infinite; }
