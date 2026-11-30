@@ -72,6 +72,7 @@ export function makePanels(store) {
   ];
   return {
     get open() { return !!open; },
+    get variant() { return open?.variant ?? null; },
     close,
     show,
     book() {

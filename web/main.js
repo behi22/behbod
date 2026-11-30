@@ -917,9 +917,9 @@ const qualityNotice = makeQualityNotice({ seen: () => !!store.get('home.qnote'),
 // The automatic quality moves to another level (the judge in the frame loop calls this).
 function autoTierTo(next) { heldTier = null; qualityNotice.stepped(tierName, next); tierName = next; engine.setTier(next); }
 function step() {
-  // While my film plays over the room, the room stops drawing so a weak phone spends itself on the film; the pause
-  // must not count as slow frames, or the automatic quality would step down.
-  if (film.playing) { clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); requestAnimationFrame(step); return; }
+  // Under my story or the about page the room holds still (a weak phone spends itself on what is in front, and nothing
+  // behind blinks mid-read); the pause must not count as slow frames, or the automatic quality would step down.
+  if (film.playing || panels.variant === 'about') { clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); requestAnimationFrame(step); return; }
   const dt = Math.min(clock.getDelta(), 1 / 20), now = performance.now(), t = now / 1000;
   renderer.info.reset();
   const hs = mode === 'walk' ? walk(dt, now) : 0;
