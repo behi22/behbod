@@ -1,3 +1,4 @@
+import { aboutView } from './about.js';
 // A reading panel over the room: the story book, the about board, the 3D printer's screen, and the guestbook and mailbox, which keep
 // what you write on this device only until their server is set up. Everything typed is shown with textContent, never as HTML.
 const CSS = `
@@ -84,12 +85,10 @@ export function makePanels(store) {
         return [el('p', {}, el('b', { textContent: h })), el('p', { textContent: text }), el('p', { className: 'dim', textContent: `Page ${page + 1} of ${STORY.length}` }), el('div', { className: 'pn-row' }, prev, next)];
       });
     },
+    // The about page: its own sheet (src/about.js), its flaps and signature stopped when it closes.
     about() {
-      show('ABOUT', () => [
-        el('p', {}, el('b', { textContent: 'Behbod Babai' })),
-        el('p', { textContent: 'Engineer in Vancouver. I make computers talk back.' }),
-        el('p', {}, 'More of my work is on ', el('a', { href: 'https://github.com/behi22', target: '_blank', rel: 'noopener noreferrer', textContent: 'GitHub' }), '.'),
-      ]);
+      let view = null;
+      show('ABOUT', () => { view?.stop(); view = aboutView({ message: () => this.mailbox() }); return view.nodes; }, 'about', () => view?.stop());
     },
     // The guestbook keeps signatures on this device; the shared one comes with its server.
     guestbook() {

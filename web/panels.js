@@ -1,6 +1,7 @@
 // The loft's other screens and prints, each a canvas: the boards, frames, labels and little displays around the world.
 import { drawGirih, drawPoster, drawProject, vanTime, seeded } from './room2.js';
 import { holidayAt } from './src/pure/calendar.js';
+import { BUILDING } from './src/about.js';
 import { drawSheet } from './src/sheetdraw.js';
 
 const MONO = "'JetBrains Mono', ui-monospace, Consolas, monospace";
@@ -300,15 +301,63 @@ export function makePanels(surface, ctx) {
   });
 
   // The about board, made like an airport departure board.
-  add('about', 1020, 580, g => {
-    g.fillStyle = '#0b0b0b'; g.fillRect(0, 0, 1020, 580);
-    const rows = [['NAME', 'BEHBOD BABAI'], ['BASED', 'VANCOUVER'], ['BUILDS', 'VOICE AI AGENTS'], ['LOVES', 'REAL MADRID'], ['STATUS', 'ON TIME']];
-    text(g, 'ABOUT', 40, 70, 34, '#ffcc33', 700);
-    rows.forEach(([k, v], i) => {
-      text(g, k, 40, 160 + i * 84, 30, '#8a8a8a', 700);
-      for (let j = 0; j < v.length; j++) { g.fillStyle = '#1d1d1d'; g.fillRect(300 + j * 38, 124 + i * 84, 34, 50); text(g, v[j], 317 + j * 38, 162 + i * 84, 34, '#ffcc33', 700, MONO, 'center'); }
+  // The about board: a split-flap departures board. NAME and BASED stay put; BUILDS, LOVES and STATUS take turns flipping
+  // to their next line, one flap after another, and the board is only redrawn while flaps are turning.
+  const BOARD = [['NAME', ['BEHBOD BABAI']], ['BASED', ['VANCOUVER']], ['BUILDS', BUILDING],
+    ['LOVES', ['REAL MADRID', 'FPS GAMES', 'DESIGN', 'MOVIES + TV', 'MUSIC', 'POM JUICE', 'HARDWARE']], ['STATUS', ['ON TIME', 'SHIPPING', 'BUILDING']]];
+  const WIDE = 14, FW = 40, FH = 56, FG = 6, FX = 270, FY = 116, ROW = 86, TURN = 180, STAGGER = 45;
+  const board = BOARD.map(([k, list]) => ({ k, list, at: 0, from: list[0].padEnd(WIDE), to: list[0].padEnd(WIDE), t0: -1e9 }));
+  let nextFlip = Date.now() + 2600, whose = 2, turning = false;
+  // One flap: its two halves, the hinge and pins, and, mid-turn, the leaf folding over the hinge.
+  const flap = (g, x, y, a, b, p) => {
+    const half = (top, ch) => {
+      g.save(); g.beginPath(); g.rect(x, top ? y : y + FH / 2, FW, FH / 2); g.clip();
+      const gr = g.createLinearGradient(0, y, 0, y + FH); gr.addColorStop(0, '#242424'); gr.addColorStop(.5, '#1b1b1b'); gr.addColorStop(.5, '#151515'); gr.addColorStop(1, '#0f0f0f');
+      g.fillStyle = gr; g.beginPath(); g.roundRect(x, y, FW, FH, 4); g.fill();
+      if (ch.trim()) text(g, ch, x + FW / 2, y + FH / 2 + 13, 36, '#ffcc33', 700, MONO, 'center');
+      g.restore();
+    };
+    if (p >= 1) { half(true, b); half(false, b); } else {
+      // Behind, the new top and the old bottom; over them the leaf: the old top folding down to the hinge, then the new
+      // bottom falling into place.
+      half(true, b); half(false, a);
+      const upper = p < 0.5, k = upper ? 1 - p * 2 : (p - 0.5) * 2;
+      g.save(); g.translate(0, y + FH / 2); g.scale(1, Math.max(0.02, k)); g.translate(0, -(y + FH / 2));
+      half(upper, upper ? a : b);
+      g.fillStyle = `rgba(0,0,0,${0.45 * (1 - k)})`; g.fillRect(x, upper ? y : y + FH / 2, FW, FH / 2);
+      g.restore();
+    }
+    g.fillStyle = '#000'; g.fillRect(x, y + FH / 2 - 1, FW, 2);
+    g.fillStyle = '#2c2c2c'; g.fillRect(x, y + FH / 2 + 1, FW, 1);
+    g.fillStyle = '#3a3a3a'; g.fillRect(x - 3, y + FH / 2 - 3, 3, 6); g.fillRect(x + FW, y + FH / 2 - 3, 3, 6);
+  };
+  const drawBoard = (g, now) => {
+    const bg = g.createLinearGradient(0, 0, 0, 580); bg.addColorStop(0, '#141414'); bg.addColorStop(1, '#070707');
+    g.fillStyle = bg; g.fillRect(0, 0, 1020, 580);
+    g.strokeStyle = '#2b2b2b'; g.lineWidth = 10; g.strokeRect(5, 5, 1010, 570);
+    text(g, 'ABOUT', 40, 74, 34, '#ffcc33', 700);
+    text(g, 'VANCOUVER, BC', 980, 72, 18, '#6d6d6d', 700, MONO, 'right');
+    turning = false;
+    board.forEach((r, i) => {
+      const y = FY + i * ROW;
+      g.fillStyle = '#1d1d1d'; g.fillRect(40, y - 14, 940, 1);
+      text(g, r.k, 40, y + FH / 2 + 10, 26, '#8a8a8a', 700);
+      for (let j = 0; j < WIDE; j++) {
+        const a = r.from[j], b = r.to[j], p = a === b ? 1 : Math.min(1, Math.max(0, (now - r.t0 - j * STAGGER) / TURN));
+        if (p < 1) turning = true;
+        flap(g, FX + j * (FW + FG), y, a, b, p);
+      }
     });
-  });
+  };
+  add('about', 1020, 580, g => drawBoard(g, Date.now()));
+  live.push({ every: 0, last: 0, f(now) {
+    if (now >= nextFlip) {
+      const r = board[whose];
+      r.from = r.to; r.at = (r.at + 1) % r.list.length; r.to = r.list[r.at].padEnd(WIDE); r.t0 = now;
+      whose = whose === 4 ? 2 : whose + 1; nextFlip = now + 2600; turning = true;
+    }
+    if (turning) draws.about(now);
+  } });
 
   add('resume', 400, 540, g => {
     g.fillStyle = '#f2efe6'; g.fillRect(0, 0, 400, 540);
