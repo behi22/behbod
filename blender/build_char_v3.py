@@ -1,6 +1,7 @@
 import bpy, bmesh, sys, math, random
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 import numpy as np
 import os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace(os.sep, '/')
@@ -635,9 +636,19 @@ hood_up = build_hood_up()
 TV_HOOD = (HC + Vector((0, 0.005, 0.04)), (0.258, 0.268, 0.272))
 hood_up_tv = build_hood_up('V3_hood_up_tv', *TV_HOOD)
 
-# Hood down, his Room Lab pick: the hood hangs down the back with its tip pointing down (wide across the shoulder blades,
-# narrowing to the point, fuller down the middle), a seam down its centre, and its edge sewn into the neckline,
-# crossing over at the front in a small V.
+back_y = max((hood_o.matrix_world @ v.co).y for v in hood_o.data.vertices)
+# The backpack's body (size, centre, rounding), here so the hood down can be shaped to stay clear of it.
+BAG = ((0.32, 0.13, 0.42), Vector((0, back_y + 0.07, neck_z - 0.3)), 0.05)
+
+
+def bag_gap(p):
+    (sx, sy, sz), c, r = BAG
+    q = Vector((abs(p.x - c.x) - (sx / 2 - r), abs(p.y - c.y) - (sy / 2 - r), abs(p.z - c.z) - (sz / 2 - r)))
+    return Vector((max(q.x, 0), max(q.y, 0), max(q.z, 0))).length + min(max(q.x, q.y, q.z), 0) - r
+
+
+# Hood down, his Room Lab pick, made fuller: a rounded pouch on the upper back under the rolled edge of its opening, a
+# seam down its middle, and its lower edge sewn into the neckline, crossing over at the front in a small V.
 def tube_mesh(b, pts, r, seg=8, mi=0):
     rings = []
     for i, p in enumerate(pts):
@@ -656,63 +667,300 @@ def tube_mesh(b, pts, r, seg=8, mi=0):
             b.faces.new(q).material_index = mi
 
 
-def build_hood_down():
+def ease01(x):
+    x = max(0.0, min(1.0, x))
+    return x * x * (3 - 2 * x)
+
+
+def hermite(xs, ys, x, flat0=False):
+    k = next((i for i in range(len(xs) - 2) if x <= xs[i + 1]), len(xs) - 2)
+    h = xs[k + 1] - xs[k]
+    t = max(0.0, min(1.0, (x - xs[k]) / h))
+
+    def m(i):
+        if i == 0:
+            return 0.0 if flat0 else (ys[1] - ys[0]) / (xs[1] - xs[0])
+        if i == len(xs) - 1:
+            return (ys[i] - ys[i - 1]) / (xs[i] - xs[i - 1])
+        return (ys[i + 1] - ys[i - 1]) / (xs[i + 1] - xs[i - 1])
+    return ((2 * t ** 3 - 3 * t ** 2 + 1) * ys[k] + (t ** 3 - 2 * t ** 2 + t) * h * m(k)
+            + (-2 * t ** 3 + 3 * t ** 2) * ys[k + 1] + (t ** 3 - t ** 2) * h * m(k + 1))
+
+
+def hood_outline(tree, th):
+    # The hoodie's outline at azimuth th round the neck (0 straight back) as (out, up), collar top down, with run length.
+    s, c = math.sin(th), math.cos(th)
+    o = Vector((0, NECK_Y, neck_z - 0.065))
+    pts = []
+    for k in range(161):
+        ph = math.radians(82 - 167 * k / 160)
+        d = Vector((s * math.cos(ph), c * math.cos(ph), math.sin(ph)))
+        hit = tree.ray_cast(o + d * 0.7, -d, 0.7)
+        if hit[0] is not None:
+            pts.append(Vector((hit[0].x * s + (hit[0].y - NECK_Y) * c, hit[0].z)))
+    for _ in range(8):
+        pts = [pts[0]] + [(a + 2 * b + e) / 4 for a, b, e in zip(pts, pts[1:], pts[2:])] + [pts[-1]]
+    L = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        L.append(L[-1] + (b - a).length)
+    return pts, L
+
+
+def hull_from(pts, L, a, b):
+    # The outer hull of that stretch, so the pouch bridges the dip under the collar instead of following it.
+    seg = [on_outline(pts, L, a)[0]] + [p for p, l in zip(pts, L) if a < l < b] + [on_outline(pts, L, b)[0]]
+    hull = []
+    for p in seg:
+        while len(hull) > 1 and (hull[-1] - hull[-2]).cross(p - hull[-1]) > 0:
+            hull.pop()
+        hull.append(p)
+    H = [0.0]
+    for p, q in zip(hull, hull[1:]):
+        H.append(H[-1] + (q - p).length)
+    n = max(8, int(H[-1] / 0.002) + 1)
+    out = [on_outline(hull, H, H[-1] * k / (n - 1))[0] for k in range(n)]
+    for _ in range(6):
+        out = [out[0]] + [(p + 2 * q + r) / 4 for p, q, r in zip(out, out[1:], out[2:])] + [out[-1]]
+    H = [0.0]
+    for p, q in zip(out, out[1:]):
+        H.append(H[-1] + (q - p).length)
+    return out, H
+
+
+def on_outline(pts, L, x):
+    k = next((i for i in range(1, len(L)) if L[i] >= x), len(L) - 1)
+    p = pts[k - 1].lerp(pts[k], max(0.0, min(1.0, (x - L[k - 1]) / max(1e-9, L[k] - L[k - 1]))))
+    d = (pts[min(len(pts) - 1, k + 2)] - pts[max(0, k - 3)]).normalized()
+    return p, Vector((-d.y, d.x))
+
+
+# Per azimuth (degrees off straight back): reach down the hoodie, rolled edge radius, standoff at the HOOD_SK steps.
+# Low on the back it lies flat, so it clears a backpack's top.
+HOOD_KEYS = [
+    (0, 0.150, 0.0085, (0.072, 0.084, 0.086, 0.078, 0.056, 0.024, 0.008, 0.005, 0.0045)),
+    (30, 0.115, 0.0085, (0.068, 0.079, 0.080, 0.075, 0.064, 0.044, 0.020, 0.006, 0.0045)),
+    (50, 0.085, 0.008, (0.058, 0.066, 0.066, 0.060, 0.050, 0.036, 0.020, 0.008, 0.0045)),
+    (70, 0.048, 0.0075, (0.040, 0.045, 0.045, 0.041, 0.035, 0.027, 0.017, 0.008, 0.0045)),
+    (90, 0.036, 0.007, (0.024, 0.027, 0.027, 0.025, 0.021, 0.016, 0.011, 0.006, 0.0045)),
+    (95, 0.035, 0.0062, (0.020, 0.023, 0.023, 0.021, 0.018, 0.014, 0.010, 0.006, 0.0045)),
+    (104, 0.024, 0.0038, (0.010, 0.011, 0.011, 0.010, 0.009, 0.008, 0.006, 0.0045, 0.004)),
+    (112, 0.008, 0.0008, (0.0026,) * 9),
+]
+HOOD_SK = (0, 0.06, 0.13, 0.2, 0.27, 0.36, 0.5, 0.75, 1.0)
+HOOD_NT, HOOD_NC, HOOD_NS, HOOD_NL, HOOD_END = 81, 11, 30, 3, 112
+HOOD_GAP, HOOD_BAG_GAP = 0.0025, 0.009
+
+
+def gathers(deg, s):
+    # Folds gathering in over each shoulder below the rolled edge, which stays smooth, and two creases down the back.
+    a = abs(deg)
+    w = math.sin(math.pi * (a - 58) / 40) if 58 < a < 98 else 0.0
+    fold = 0.2 * w * math.sin(math.radians(a - 58) * 2 * math.pi / math.radians(16) + (0.0 if deg > 0 else 1.3)) * math.sin(math.pi * min(1.0, s / 0.5)) * (1 - s) ** 0.5
+    crease = -0.07 * math.exp(-((a - 24) / 6) ** 2) * math.sin(math.pi * min(1.0, s / 0.6))
+    return 1 + fold + crease
+
+
+def hood_base(tree, deg):
+    # One slice: footing on the hoodie, normals and standoffs, the rolled edge placed at its height round the neck.
+    xs = [k[0] for k in HOOD_KEYS]
+    length, rho = (hermite(xs, [k[i] for k in HOOD_KEYS], abs(deg), True) for i in (1, 2))
+    fk = [hermite(xs, [k[3][j] for k in HOOD_KEYS], abs(deg), True) for j in range(9)]
+    pts, L = hood_outline(tree, math.radians(deg))
+    f0 = fk[0] * gathers(deg, 0)
+    top = neck_z - 0.0045 + 0.0215 * ease01((abs(deg) - 45) / 40) - 0.014 * ease01((abs(deg) - 92) / 20)
+    lo, hi = 0.015, 0.14
+    for _ in range(24):
+        mid = (lo + hi) / 2
+        q, n = on_outline(*hull_from(pts, L, mid, mid + length), 0.0)
+        lo, hi = (mid, hi) if q.y + n.y * f0 > top else (lo, mid)
+    hp, hl = hull_from(pts, L, lo, lo + length)
+    th = math.radians(deg)
+    q, _ = on_outline(pts, L, 0.012)
+    collar = Vector((math.sin(th) * q.x, NECK_Y + math.cos(th) * q.x, q.y))
+    base, norm, fs = [], [], []
+    for j in range(HOOD_NS):
+        s = j / (HOOD_NS - 1)
+        q, n = on_outline(hp, hl, hl[-1] * s)
+        base.append(Vector((math.sin(th) * q.x, NECK_Y + math.cos(th) * q.x, q.y)))
+        norm.append(Vector((math.sin(th) * n.x, math.cos(th) * n.x, n.y)))
+        fs.append(hermite(HOOD_SK, fk, s) * gathers(deg, s))
+    return base, norm, fs, rho, collar
+
+
+def texel(o):
+    # The garment's texture scale (UV units per metre), so the hood's knit matches the hoodie's.
+    me, a2, a3 = o.data, 0.0, 0.0
+    uv = me.uv_layers.active.data
+    for p in me.polygons:
+        ids = list(p.loop_indices)
+        for t in range(1, len(ids) - 1):
+            w = [me.vertices[me.loops[i].vertex_index].co for i in (ids[0], ids[t], ids[t + 1])]
+            u = [uv[i].uv for i in (ids[0], ids[t], ids[t + 1])]
+            a3 += (w[1] - w[0]).cross(w[2] - w[0]).length / 2
+            a2 += abs((u[1] - u[0]).cross(u[2] - u[0])) / 2
+    return math.sqrt(a2 / a3)
+
+
+HOOD_PARTS, HOOD_COLLAR = {}, {}
+
+
+def hood_weights(o, garment):
+    # The collar's weights at the rolled edge so it moves with the neck as the head tips back, rigid with the upper back
+    # across the pouch as the backpack is, and the hoodie's own over the shoulders, at the point and at the front tuck.
+    n_shell, n_seam, _ = HOOD_PARTS[o.name]
+    npt = HOOD_NC - 1 + HOOD_NS + HOOD_NL
+    names = {g.index: g.name for g in o.vertex_groups}
+    raw = [{names[x.group]: x.weight for x in v.groups if x.weight > 1e-4} for v in o.data.vertices]
+    gn = {g.index: g.name for g in garment.vertex_groups}
+    gt = BVHTree.FromPolygons([garment.matrix_world @ v.co for v in garment.data.vertices], [tuple(p.vertices) for p in garment.data.polygons])
+
+    def at(p):
+        poly = garment.data.polygons[gt.find_nearest(p)[2]]
+        w = {}
+        for vi in poly.vertices:
+            for x in garment.data.vertices[vi].groups:
+                w[gn[x.group]] = w.get(gn[x.group], 0.0) + x.weight / len(poly.vertices)
+        return w
+
+    def moved(w, into, frm):
+        w = dict(w)
+        w[into] = w.get(into, 0.0) + sum(w.pop(n, 0.0) for n in frm)
+        return w
+
+    def mix(a, b, t):
+        return {n: a.get(n, 0.0) * (1 - t) + b.get(n, 0.0) * t for n in set(a) | set(b)}
+    collars = [at(p) for p in HOOD_COLLAR[o.name]]
+    for _ in range(6):
+        collars = [collars[0]] + [mix(mix(a, c, 0.5), b, 0.5) for a, b, c in zip(collars, collars[1:], collars[2:])] + [collars[-1]]
+    out, pin = [], []
+    for i in range(HOOD_NT):
+        a = abs(-HOOD_END + 2 * HOOD_END * i / (HOOD_NT - 1))
+        front, side = ease01((a - 92) / 20), ease01((a - 55) / 30)
+        for j in range(npt):
+            s = max(0.0, (j - HOOD_NC + 1) / (HOOD_NS - 1))
+            pin.append(max(front, ease01((s - 0.7) / 0.25)))
+            back = moved(raw[i * npt + j], 'spine_03', ('neck_01', 'Head', 'spine_02', 'spine_01', 'pelvis'))
+            w = mix(mix(back, raw[i * npt + j], max(side, ease01((s - 0.55) / 0.4))), collars[i], 0.75 * (1 - ease01(s / (0.4 + 0.35 * side))))
+            out.append(mix(w, raw[i * npt + j], front))
+    kd = KDTree(n_shell)
+    for vi in range(n_shell):
+        kd.insert(o.data.vertices[vi].co, vi)
+    kd.balance()
+    near = [kd.find(o.data.vertices[vi].co)[1] for vi in range(n_shell, n_seam)]
+    out += [out[k] for k in near]
+    pin += [pin[k] for k in near]
+
+    def write(ws):
+        for vi, w in enumerate(ws):
+            tot = sum(w.values())
+            for n in [names[x.group] for x in o.data.vertices[vi].groups]:
+                if n not in w:
+                    o.vertex_groups[n].remove([vi])
+            for n, x in w.items():
+                if n not in o.vertex_groups:
+                    o.vertex_groups.new(name=n)
+                o.vertex_groups[n].add([vi], x / tot, 'REPLACE')
+    write(out)
+    # Eased so steps in the hoodie's weights pull no crease, then pinned back where it lands and on the neckline edge.
+    smooth_weights(o, 8)
+    names = {g.index: g.name for g in o.vertex_groups}
+    eased = [{names[x.group]: x.weight for x in v.groups if x.weight > 1e-4} for v in o.data.vertices[:n_seam]]
+    write([mix(e, w, t) for e, w, t in zip(eased, out, pin)] + raw[n_seam:])
+
+
+def build_hood_down(name, tree, garment):
     # The seam and the neckline are placed from the bones, in the room's axes; the hoodie's surface is in the body's.
     assert all(abs(mw[i][j] - (1 if i == j else 0)) < 1e-6 for i in range(4) for j in range(4)), f'body transform {mw}'
-    z_top, z_tip, W0, NU, NT = COLLAR_TOP - 0.006, neck_z - 0.25, 0.122, 15, 16
-    # Back-surface points, shot from behind onto the hoodie, then lifted for the fabric's fullness.
+    slices = [hood_base(tree, -HOOD_END + 2 * HOOD_END * i / (HOOD_NT - 1)) for i in range(HOOD_NT)]
+    # Eased across slices before the cloth is laid off it, so the folds stay crisp.
+    B, N = [sl[0] for sl in slices], [sl[1] for sl in slices]
+    for _ in range(3):
+        B = [B[0]] + [[(a + 2 * b + c) / 4 for a, b, c in zip(*t)] for t in zip(B, B[1:], B[2:])] + [B[-1]]
+        N = [N[0]] + [[((a + 2 * b + c) / 4).normalized() for a, b, c in zip(*t)] for t in zip(N, N[1:], N[2:])] + [N[-1]]
     rows = []
-    for j in range(NT + 1):
-        t = j / NT
-        w = W0 * max(0.0, 1 - t ** 2.1) ** 0.75
-        z = z_top + (z_tip - z_top) * t
-        row = []
-        for i in range(NU):
-            u = -1 + 2 * i / (NU - 1)
-            hit = HOOD_TREE.ray_cast(Vector((u * w, 1.0, z)), Vector((0, -1, 0)), 3.0)
-            if hit[0] is None:
-                row.append(None)
-                continue
-            lift = 0.006 + 0.024 * (1 - u * u) * math.sin(math.pi * min(1.0, t * 1.15)) ** 0.6
-            row.append(hit[0] + hit[1] * lift)
-        rows.append(row)
+    for base, norm, (_, _, fs, rho, _) in zip(B, N, slices):
+        shell = [bb + nn * f for bb, nn, f in zip(base, norm, fs)]
+        # Near where it lands, laid off the hoodie itself rather than its hull, so it rests on it.
+        for j, (p, f) in enumerate(zip(shell, fs)):
+            w = ease01((j / (HOOD_NS - 1) - 0.55) / 0.3)
+            if w:
+                hit = tree.find_nearest(p)
+                p[:] = p.lerp(hit[0] + hit[1] * f, w)
+        tau = (shell[1] - shell[0]).normalized()
+        nu = -(norm[0] - tau * norm[0].dot(tau)).normalized()
+        k0 = shell[0] + nu * rho
+        end = math.radians(285)
+        curl = [k0 - nu * rho * math.cos(al) - tau * rho * math.sin(al) for al in (end * (HOOD_NC - 1 - k) / (HOOD_NC - 1) for k in range(HOOD_NC - 1))]
+        # A small lip where it lands, so the pouch's outline and point show on the back.
+        te = (shell[-1] - shell[-2]).normalized()
+        ne = (norm[-1] - te * norm[-1].dot(te)).normalized()
+        lip = [shell[-1] + te * 0.0011 * math.sin(al) - ne * 0.0011 * (1 - math.cos(al)) for al in (math.radians(d) for d in (70, 130, 175))]
+        rows.append(curl + shell + lip)
+    # Nowhere closer to the hoodie than a thin gap, and clear of the backpack if one is worn.
+    clamped = 0
+    for row in rows:
+        for p in row:
+            for _ in range(3):
+                hit = tree.find_nearest(p)
+                gap = (p - hit[0]).dot(hit[1])
+                if gap < HOOD_GAP:
+                    p += hit[1] * (HOOD_GAP - gap)
+            if bag_gap(p) < HOOD_BAG_GAP:
+                clamped += 1
+                for _ in range(8):
+                    g = bag_gap(p)
+                    if g >= HOOD_BAG_GAP:
+                        break
+                    grad = Vector([bag_gap(p + e * 1e-4) - bag_gap(p - e * 1e-4) for e in (Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1)))])
+                    p += grad.normalized() * (HOOD_BAG_GAP - g) * 1.02
+            hit = tree.find_nearest(p)
+            assert (p - hit[0]).dot(hit[1]) > HOOD_GAP * 0.8 and bag_gap(p) > HOOD_BAG_GAP * 0.95, f'{name}: no room between the hoodie and the backpack at {p}'
     b = bmesh.new()
-    V = [[b.verts.new(p) if p is not None else None for p in row] for row in rows]
-    for j in range(NT):
-        for i in range(NU - 1):
-            q = (V[j][i], V[j][i + 1], V[j + 1][i + 1], V[j + 1][i])
-            if all(q):
-                b.faces.new(q)
-    bmesh.ops.remove_doubles(b, verts=b.verts[:], dist=0.0005)
+    V = [[b.verts.new(p) for p in row] for row in rows]
+    uv = b.loops.layers.uv.new('UVMap')
+    k = texel(garment)
+    U = [[0.0] * len(rows[0]) for _ in rows]
+    W = [[0.0] * len(rows[0]) for _ in rows]
+    for i in range(len(rows)):
+        for j in range(len(rows[0])):
+            U[i][j] = U[i - 1][j] + (rows[i][j] - rows[i - 1][j]).length if i else 0.0
+            W[i][j] = W[i][j - 1] + (rows[i][j] - rows[i][j - 1]).length if j else 0.0
+    for i in range(len(rows) - 1):
+        for j in range(len(rows[0]) - 1):
+            f = b.faces.new((V[i][j], V[i + 1][j], V[i + 1][j + 1], V[i][j + 1]))
+            for lp, (ii, jj) in zip(f.loops, ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))):
+                lp[uv].uv = (U[ii][jj] * k, W[ii][jj] * k)
     b.normal_update()
-    bmesh.ops.reverse_faces(b, faces=[f for f in b.faces if f.normal.y < 0])
-    o = bpy.data.objects.new('V3_hood_down', bpy.data.meshes.new('V3_hood_down'))
+    mid = V[HOOD_NT // 2][HOOD_NC + HOOD_NS // 3]
+    if mid.normal.y < 0:
+        bmesh.ops.reverse_faces(b, faces=b.faces[:])
+        b.normal_update()
+    n_shell = len(b.verts)
+    # The seam down the middle.
+    col = V[HOOD_NT // 2][7:HOOD_NC + int(HOOD_NS * 0.8)]
+    tube_mesh(b, [v.co + v.normal * 0.0012 for v in col], 0.0016, 6, mi=1)
+    n_seam = len(b.verts)
+    o = bpy.data.objects.new(name, bpy.data.meshes.new(name))
     SC.objects.link(o)
     o.matrix_world = mw
-    finish(o, b, 0.009, 1)
+    b.to_mesh(o.data)
+    b.free()
     o.data.materials.append(M_HOODIE)
     o.data.materials.append(M_RIB)
-    # The drape's subdivision and thickness are applied before the seams join it, so the thin seam tubes keep their size.
-    bpy.ops.object.select_all(action='DESELECT')
-    o.select_set(True)
-    bpy.context.view_layer.objects.active = o
-    for mod in list(o.modifiers):
-        bpy.ops.object.modifier_apply(modifier=mod.name)
-    # The seam down the middle and the edge sewn into the neckline.
+    for p in o.data.polygons:
+        p.use_smooth = True
+    print(name, 'cloth points', n_shell, 'held off the backpack', clamped)
+    # The edge sewn into the neckline, back round to a V at the front, each point laid onto the fabric from outside.
     s = bmesh.new()
-    seam = [p for p in (row[NU // 2] for row in rows) if p is not None]
-    tube_mesh(s, [p + Vector((0, 0.004, 0)) for p in seam], 0.0028, 6, mi=1)
-    # Each side's edge runs from the back round to a V at the front, laid onto the hoodie: a ray from outside finds the
-    # fabric at that height and the tube sits on it, so the seam hugs the neckline instead of floating round it.
     rx, ry, zc, TR = rx0 + 0.012, 0.082, COLLAR_TOP - 0.008, 0.0085
     for side in (-1, 1):
         pts = []
-        for k in range(25):
-            a = math.pi / 2 + side * math.pi * k / 24 * 1.07
+        for kk in range(25):
+            a = math.pi / 2 + side * math.pi * kk / 24 * 1.07
             dip = 0.03 * max(0.0, -math.sin(a)) ** 6
             z = zc - dip + TILT * (math.sin(a) * ry)
             d = Vector((math.cos(a), math.sin(a), 0))
-            hit = HOOD_TREE.ray_cast(Vector((0, NECK_Y, z)) + d * 0.5, -d, 0.6)
+            hit = tree.ray_cast(Vector((0, NECK_Y, z)) + d * 0.5, -d, 0.6)
             pts.append(hit[0] + hit[1].normalized() * TR * 0.7 if hit[0] is not None else Vector((d.x * rx, NECK_Y + d.y * ry, z)))
         tube_mesh(s, pts, TR, 10, mi=0)
     me = bpy.data.meshes.new('hood_seam')
@@ -729,10 +977,13 @@ def build_hood_down():
         x.select_set(True)
     bpy.context.view_layer.objects.active = o
     bpy.ops.object.join()
+    HOOD_PARTS[name] = (n_shell, n_seam, len(o.data.vertices))
+    HOOD_COLLAR[name] = [sl[4] for sl in slices]
     return o
 
 
-hood_dn = build_hood_down()
+hood_dn = build_hood_down('V3_hood_down', HOOD_TREE, hood_o)
+hood_dn_relaxed = build_hood_down('V3_hood_down_relaxed', HOODIE_VARIANTS[1]['tree'], HOODIE_VARIANTS[1]['o'])
 
 # ---------- relaxed cargo pants from simple shapes: a hip block inside the hoodie and straight, slightly tapered legs ----------
 # The trouser hem ends just above the sneaker's collar, with the sock between them. It must not come down over the
@@ -1145,7 +1396,7 @@ def smooth_weights(o, iters=25):
             g.add([int(vi)], float(col[vi]), 'REPLACE')
 
 
-for o in (hood_o, hood_dn, pants):
+for o in (hood_o, pants):
     rig_to(o, full)
     smooth_weights(o)
 
@@ -1171,6 +1422,9 @@ def hang_from_hips(o, z_top, span, most=1.0):
 hang_from_hips(hood_o, waist_z + 0.02, 0.12, 0.6)
 smooth_weights(hood_o, 6)
 rig_to(pocket, hood_o)
+# The hood down moves with the hoodie it lies on.
+rig_to(hood_dn, hood_o)
+hood_weights(hood_dn, hood_o)
 for o in cargo_parts:
     rig_to(o, pants)
 for V in HOODIE_VARIANTS:
@@ -1179,6 +1433,8 @@ for V in HOODIE_VARIANTS:
     hang_from_hips(V['o'], waist_z + 0.02, 0.12, 0.6)
     smooth_weights(V['o'], 6)
     rig_to(V['pocket'], V['o'])
+rig_to(hood_dn_relaxed, HOODIE_VARIANTS[1]['o'])
+hood_weights(hood_dn_relaxed, HOODIE_VARIANTS[1]['o'])
 for po, _, parts_ in PANTS_VARIANTS:
     rig_to(po, full)
     smooth_weights(po)
@@ -1658,11 +1914,10 @@ def build_beads(b):
 
 
 beads = piece('V3_acc_bracelets', build_beads, [M_BEAD, M_BEAD2], bone='hand_r')
-back_y = max((hood_o.matrix_world @ v.co).y for v in hood_o.data.vertices)
 
 
 def build_bag(b):
-    rbox(b, (0.32, 0.13, 0.42), (0, back_y + 0.07, neck_z - 0.3), 0.05)
+    rbox(b, *BAG)
     rbox(b, (0.24, 0.05, 0.16), (0, back_y + 0.15, neck_z - 0.4), 0.025)
 
 
@@ -1834,6 +2089,115 @@ for key, (total, most, where) in sorted(GAPS.items()):
 print('joints: no gaps' if not GAPS else f'joints: GAPS at {len(GAPS)}: {sorted(GAPS)}')
 assert not GAPS, f'the body shows through at a joint: {sorted(GAPS)}'
 
+
+# ---------- the hood down clear of everything round it ----------
+# In every move and sitting pose, head turned as the page turns it, the pouch keeps clear of every head, the headphones
+# and the backpack and stays off its hoodie; the build stops if not. Turned while crouched, jumping or rolling (the clips
+# already tip the big heads into the collar there) and the neckline edge on the collar are printed, not held.
+HOOD_NEAR = {'tv': ['V3_head_tv', 'V3_head_tv_neck'], 'visor': ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face', 'V3_socket'],
+             'emoji': ['V3_head_emoji', 'V3_socket'], 'mosaic': ['V3_head_toy', 'V3_socket'], 'hood': ['V3_head_void_full'],
+             'headphones': ['V3_acc_headphones'], 'backpack': ['V3_acc_backpack']}
+HOOD_ON = {'V3_hood_down': ['V3_hoodie', 'V3_hoodie_short'], 'V3_hood_down_relaxed': ['V3_hoodie_relaxed']}
+# As the page turns it while walking about: 0.75 either way, up 0.245 and down 0.28 (up is negative about x here).
+LOOK_TURNS = [(0.75, 0), (-0.75, 0), (0, -0.245), (0, 0.28), (0.6, -0.245), (-0.6, -0.245), (0.6, 0.28), (-0.6, 0.28)]
+LOOK_CLIPS = ('Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Crouch_Idle_Loop', 'Crouch_Fwd_Loop', 'Jump_Start', 'Jump_Land', 'Roll')
+TIPPED = ('Crouch_Idle_Loop', 'Crouch_Fwd_Loop', 'Jump_Start', 'Jump_Loop', 'Jump_Land', 'Roll')
+HEAD_SIZE = 0.9
+
+
+def world_bvh(o, dg, lo=0, hi=None):
+    ev = o.evaluated_get(dg)
+    me = ev.to_mesh()
+    vs = [o.matrix_world @ v.co for v in me.vertices]
+    hi = len(vs) if hi is None else hi
+    ps = [tuple(p.vertices) for p in me.polygons if lo <= p.vertices[0] < hi]
+    ev.to_mesh_clear()
+    return BVHTree.FromPolygons(vs, ps), vs[lo:hi]
+
+
+def nearest(a, b, reach=0.03):
+    # How close two surfaces come: 0 if any of their triangles cross, else each one's points against the other.
+    (ta, va), (tb, vb) = a, b
+    if ta.overlap(tb):
+        return 0.0
+    d = reach
+    for t, vs in ((tb, va), (ta, vb)):
+        for p in vs:
+            h = t.find_nearest(p, d)
+            if h[0] is not None:
+                d = min(d, h[3])
+    return d
+
+
+def hood_poses():
+    pb = arm.pose.bones['Head']
+    inv = arm.matrix_world.inverted().to_3x3()
+    for tr in [t for t in arm.animation_data.nla_tracks if t.strips]:
+        act = tr.strips[0].action
+        arm.animation_data.action = act
+        if act.slots:
+            arm.animation_data.action_slot = act.slots[0]
+        f0, f1 = act.frame_range
+        at = range(int(f0), int(f1) + 1) if tr.name == 'SitPoses' else [int(round(f0 + (f1 - f0) * k / 7)) for k in range(8)]
+        for frame in at:
+            turns = [(0, 0)] + (LOOK_TURNS if tr.name in LOOK_CLIPS and frame in at[::2] else [])
+            for yaw, pitch in turns:
+                bpy.context.scene.frame_set(frame)
+                if yaw or pitch:
+                    # The page's look round: a turn in the room's axes on top of the animated head.
+                    R = Matrix.Rotation(yaw, 4, (inv @ Vector((0, 0, 1))).normalized()) @ Matrix.Rotation(pitch, 4, (inv @ Vector((1, 0, 0))).normalized())
+                    M = pb.matrix.copy()
+                    pb.matrix = Matrix.Translation(M.translation) @ R @ Matrix.Translation(-M.translation) @ M
+                pb.scale = (HEAD_SIZE,) * 3
+                bpy.context.view_layer.update()
+                yield f'{tr.name} {frame}' + (f' look {yaw} {pitch}' if yaw or pitch else ''), bool(yaw or pitch) and tr.name in TIPPED
+
+
+saved = {b.name: (b.location.copy(), b.rotation_quaternion.copy(), b.rotation_euler.copy(), b.scale.copy()) for b in arm.pose.bones}
+saved_frame = bpy.context.scene.frame_current
+rest_len = {}
+arm.data.pose_position = 'REST'
+dg = bpy.context.evaluated_depsgraph_get()
+for hn, (n_shell, _, _) in HOOD_PARTS.items():
+    vs = world_bvh(bpy.data.objects[hn], dg)[1]
+    rest_len[hn] = [(a, b, (vs[a] - vs[b]).length) for a, b in (e.vertices[:] for e in bpy.data.objects[hn].data.edges) if max(a, b) < n_shell and (vs[a] - vs[b]).length > 0.004]
+arm.data.pose_position = 'POSE'
+closest_at, stretch, n_poses = {}, {}, 0
+near_names = sorted({n for v in HOOD_NEAR.values() for n in v} | {n for v in HOOD_ON.values() for n in v})
+for label, tipped in hood_poses():
+    n_poses += 1
+    dg = bpy.context.evaluated_depsgraph_get()
+    trees = {n: world_bvh(bpy.data.objects[n], dg) for n in near_names}
+    for hn, (n_shell, n_seam, _) in HOOD_PARTS.items():
+        cloth = world_bvh(bpy.data.objects[hn], dg, 0, n_seam)
+        edge = world_bvh(bpy.data.objects[hn], dg, n_seam)
+        found = {f'{hn} on {g}': nearest(cloth, trees[g]) for g in HOOD_ON[hn]}
+        for key, names in HOOD_NEAR.items():
+            found[f'{hn} vs {key}'] = min(nearest(cloth, trees[n]) for n in names)
+            if key != 'backpack':
+                found[f'{hn} edge vs {key}'] = min(nearest(edge, trees[n]) for n in names)
+        for key, d in found.items():
+            key += ' (head turned, crouched, jumping or rolling)' if tipped and ' on ' not in key else ''
+            if key not in closest_at or d < closest_at[key][0]:
+                closest_at[key] = (d, label)
+        vs = cloth[1]
+        ratios = [(vs[a] - vs[b]).length / l0 for a, b, l0 in rest_len[hn]]
+        for key, v in ((hn + ' stretches', max(ratios) - 1), (hn + ' bunches', 1 - min(ratios))):
+            if v > stretch.get(key, (0, ''))[0]:
+                stretch[key] = (v, label)
+for b in arm.pose.bones:
+    b.location, b.rotation_quaternion, b.rotation_euler, b.scale = saved[b.name]
+arm.animation_data.action = None
+bpy.context.scene.frame_set(saved_frame)
+print('hood down, closest in', n_poses, 'poses:')
+for key, (d, label) in sorted(closest_at.items()):
+    print(f'  {key}: {d * 1000:.1f} mm ({label})')
+for key, (w, label) in sorted(stretch.items()):
+    print(f'  {key} at most {w * 100:.0f}% ({label})')
+bad = sorted(k for k, (d, _) in closest_at.items() if ' edge ' not in k and '(head turned' not in k and d < (0.001 if ' on ' in k else 0.002))
+assert not bad, f'the hood down touches something: {bad}'
+assert all(w < 0.9 for k, (w, _) in stretch.items() if k.endswith('stretches')), f'the hood down stretches too far: {stretch}'
+
 for m in bpy.data.materials:
     for n in list(m.node_tree.nodes if m.node_tree else []):
         if n.type == 'TEX_IMAGE' and (not n.image or len(n.image.pixels) == 0):
@@ -1921,7 +2285,7 @@ elif PREVIEW:
                'visor': ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face', 'V3_hood_down', 'V3_socket'],
                'emoji': ['V3_head_emoji', 'V3_hood_down', 'V3_socket'], 'toy': ['V3_head_toy', 'V3_hood_down', 'V3_socket'], 'mosaic': ['V3_head_toy', 'V3_hood_up', 'V3_socket']}
     swap = {n for v in HEADSET.values() for n in v} | {o.name for o in bpy.data.objects if o.name.startswith('V3_acc_')}
-    VARIANTS = [o for o in bpy.data.objects if o.name.endswith(('_short', '_relaxed', '_tapered'))]
+    VARIANTS = [o for o in bpy.data.objects if o.name.endswith(('_short', '_relaxed', '_tapered')) and not o.name.startswith('V3_hood_')]
     for o in VARIANTS:
         o.hide_render = True
     tr = arm.animation_data.nla_tracks['Idle_Loop']
