@@ -169,6 +169,103 @@ async function desktop(b) {
   });
   check('the TV head\'s case never comes through its hood, however the head turns', tvHood.worst < 0.002, `${tvHood.poses} poses, deepest ${(tvHood.worst * 1000).toFixed(1)} mm${tvHood.worst >= 0.002 ? ' (' + tvHood.at + ')' : ''}`);
 
+  // With the hood down it is the one made for the hoodie worn: the relaxed fit has its own, sitting on its slimmer back.
+  const fitRows = [];
+  let fitOk = true;
+  for (const fit of ['boxy', 'short', 'relaxed']) {
+    await p.evaluate(f => __loft.me.setLook({ head: 'visor', hood: false, fit: { hoodie: f } }), fit);
+    await p.waitForTimeout(80);
+    const [boxyHood, relaxedHood] = await drawn(p, ['V3_hood_down', 'V3_hood_down_relaxed']);
+    if (boxyHood !== (fit !== 'relaxed') || relaxedHood !== (fit === 'relaxed')) fitOk = false;
+    fitRows.push(`${fit}:${boxyHood ? 'boxy' : ''}${relaxedHood ? 'relaxed' : ''}`);
+  }
+  check('the hood down is the one made for the hoodie worn', fitOk, fitRows.join(' '));
+
+  // No head comes through the hood down, standing, walking or running with the head turned, and crouched with it
+  // straight. Crouched and turned, the clips already tip the big heads into the collar: printed, not held.
+  const hoodDown = await p.evaluate(async () => {
+    const THREE = await import('three');
+    const me = __loft.me, head = me.bones.Head, up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), ray = new THREE.Raycaster();
+    const meshes = name => { const out = []; __loft.scene.getObjectByName(name).traverse(o => { if (o.isSkinnedMesh) out.push(o); }); return out; };
+    const saved = new Map();
+    me.root.traverse(o => { if (o.isBone) saved.set(o, [o.position.clone(), o.quaternion.clone(), o.scale.clone()]); });
+    const res = { held: { worst: 0, at: '', poses: 0 }, crouchTurned: { worst: 0, at: '', poses: 0 }, edgeTris: [] };
+    const LOOKS = [[0, 0], [0.75, 0], [-0.75, 0], [0, 0.245], [0, -0.28], [0.6, 0.245], [-0.6, 0.245], [0.6, -0.28], [-0.6, -0.28]];
+    // The pouch's triangles only (the largest connected piece): the neckline edge, two tubes sewn round the collar, is
+    // measured in the build, which knows it sits on the collar.
+    const pouches = new Map();
+    const pouchOf = m => {
+      if (!pouches.has(m)) {
+        const P = m.geometry.attributes.position, I = m.geometry.index.array, root = [], at = new Map();
+        const find = a => { while (root[a] !== a) a = root[a] = root[root[a]]; return a; };
+        for (let k = 0; k < P.count; k++) {
+          const key = [P.getX(k), P.getY(k), P.getZ(k)].map(c => Math.round(c * 1e5)).join();
+          root[k] = at.has(key) ? at.get(key) : k;
+          if (!at.has(key)) at.set(key, k);
+        }
+        for (let t = 0; t < I.length; t += 3) { const a = find(I[t]); root[find(I[t + 1])] = a; root[find(I[t + 2])] = a; }
+        const size = new Map();
+        for (let t = 0; t < I.length; t += 3) size.set(find(I[t]), (size.get(find(I[t])) || 0) + 1);
+        const big = [...size].sort((x, y) => y[1] - x[1])[0][0], keep = [];
+        for (let t = 0; t < I.length; t += 3) if (find(I[t]) === big) keep.push(I[t], I[t + 1], I[t + 2]);
+        pouches.set(m, keep);
+        res.edgeTris.push((I.length - keep.length) / 3);
+      }
+      return pouches.get(m);
+    };
+    for (const fit of ['relaxed', 'boxy']) for (const name of ['tv', 'visor', 'emoji', 'mosaic', 'hood']) {
+      me.setLook({ head: name, hood: false, fit: { hoodie: fit } });
+      const hood = meshes(fit === 'relaxed' ? 'V3_hood_down_relaxed' : 'V3_hood_down')[0];
+      pouchOf(hood);
+      const heads = (name === 'hood' ? ['V3_head_void_full'] : { tv: ['V3_head_tv'], visor: ['V3_head_helmet', 'V3_head_visor'], emoji: ['V3_head_emoji'], mosaic: ['V3_head_toy'] }[name]).flatMap(meshes);
+      for (const [speed, steps, low] of [[0, 1], [1.9, 9], [5.6, 7], [0, 6, true], [1.2, 5, true]]) for (let k = 0; k < steps; k++) {
+        // Settled into this gait first, so a pose is never left over from the last one.
+        if (!k) for (let w = 0; w < 6; w++) me.animate(0.3, speed, !!low);
+        me.animate(k ? 0.07 : 0, speed, !!low);
+        const base = head.quaternion.clone();
+        for (const [yaw, pitch] of LOOKS) {
+          const into = low && (yaw || pitch) ? res.crouchTurned : res.held;
+          head.quaternion.copy(base);
+          me.root.updateMatrixWorld(true);
+          const facing = me.root.rotation.y, right = new THREE.Vector3(Math.cos(facing), 0, -Math.sin(facing));
+          const qp = head.parent.getWorldQuaternion(new THREE.Quaternion()), qw = head.getWorldQuaternion(new THREE.Quaternion());
+          const look = new THREE.Quaternion().setFromAxisAngle(up, yaw).multiply(new THREE.Quaternion().setFromAxisAngle(right, -pitch));
+          head.quaternion.copy(qp.invert().multiply(look.multiply(qw)));
+          me.root.updateMatrixWorld(true);
+          // The hood as it is skinned now, as a plain surface to cast rays at.
+          const P = hood.geometry.attributes.position, pts = new Float32Array(P.count * 3);
+          for (let i = 0; i < P.count; i++) { hood.getVertexPosition(i, v).applyMatrix4(hood.matrixWorld); pts.set([v.x, v.y, v.z], i * 3); }
+          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pts, 3)); g.setIndex(pouchOf(hood));
+          const H = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+          const centre = me.headNow();
+          g.computeBoundingBox();
+          const near = g.boundingBox.clone().expandByScalar(0.01);
+          for (const part of heads) {
+            const Q = part.geometry.attributes.position;
+            for (let i = 0; i < Q.count; i++) {
+              part.getVertexPosition(i, v).applyMatrix4(part.matrixWorld);
+              if (!near.containsPoint(v)) continue;
+              const d = v.clone().sub(centre), L = d.length();
+              ray.set(centre, d.normalize());
+              ray.far = L;
+              const hits = ray.intersectObject(H);
+              // A point of the head past the hood's cloth, seen from the head's middle, has come through it.
+              if (hits.length && L - hits[0].distance > into.worst) { into.worst = L - hits[0].distance; into.at = `${name}, ${fit} fit, ${speed} m/s${low ? ' crouched' : ''}, look ${yaw} ${pitch}`; }
+            }
+          }
+          g.dispose(); into.poses++;
+        }
+        head.quaternion.copy(base);
+      }
+    }
+    me.animate(1, 0, false);
+    for (const [o, [p, q, s]] of saved) { o.position.copy(p); o.quaternion.copy(q); o.scale.copy(s); }
+    me.setLook({ head: 'tv', hood: true, fit: { hoodie: 'relaxed' } });
+    return res;
+  });
+  check('no head comes through the hood down, however the head turns (crouched: head straight)', hoodDown.held.worst < 0.0005 && hoodDown.edgeTris.every(n => n === 1000), `${hoodDown.held.poses} poses, neckline edge ${hoodDown.edgeTris.join('/')} triangles left out, deepest ${(hoodDown.held.worst * 1000).toFixed(1)} mm${hoodDown.held.worst >= 0.0005 ? ' (' + hoodDown.held.at + ')' : ''}`);
+  console.log(`(crouched with the head turned, ${hoodDown.crouchTurned.poses} poses: deepest ${(hoodDown.crouchTurned.worst * 1000).toFixed(1)} mm${hoodDown.crouchTurned.worst ? ', ' + hoodDown.crouchTurned.at : ''}; the animation tips the big heads back into the collar there too)`);
+
   // The model's own shapes, measured in the page.
   const shape = await p.evaluate(async () => {
     const THREE = await import('three');
