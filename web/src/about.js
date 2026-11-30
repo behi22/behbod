@@ -39,7 +39,7 @@ const sh = (i, t) => `<div class="ab-sh"><i>0${i}</i><h3>${t}</h3></div>`;
 const HTML = {
   rail: `<div class="ab-me"><b>Behbod Babai</b><span>Vancouver, BC</span></div>
 <nav class="ab-nav">${SECTIONS.map(([id, t], i) => `<a href="#${id}" data-to="${id}"${i ? '' : ' class="on"'}><i>0${i + 1}</i>${t}</a>`).join('')}</nav>
-<div class="ab-foot"><a href="${LINKS.linkedin}" ${out} aria-label="LinkedIn"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M4.98 3.5A2.5 2.5 0 1 1 5 8.5a2.5 2.5 0 0 1-.02-5zM3 9h4v12H3zM10 9h3.8v1.7h.05c.53-1 1.83-2.05 3.77-2.05 4.03 0 4.78 2.65 4.78 6.1V21h-4v-5.5c0-1.3-.02-3-1.83-3-1.83 0-2.11 1.43-2.11 2.9V21h-4z"/></svg></a><a href="${LINKS.github}" ${out} aria-label="GitHub"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2z"/></svg></a><button type="button" data-msg aria-label="Leave me a message">${mail}</button></div>`,
+<div class="ab-foot"><a href="${LINKS.linkedin}" ${out} aria-label="LinkedIn"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M4.98 3.5A2.5 2.5 0 1 1 5 8.5a2.5 2.5 0 0 1-.02-5zM3 9h4v12H3zM10 9h3.8v1.7h.05c.53-1 1.83-2.05 3.77-2.05 4.03 0 4.78 2.65 4.78 6.1V21h-4v-5.5c0-1.3-.02-3-1.83-3-1.83 0-2.11 1.43-2.11 2.9V21h-4z"/></svg></a><a href="${LINKS.github}" ${out} aria-label="GitHub"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2z"/></svg></a><a data-mail aria-label="Email me">${mail}</a></div>`,
   read: `<section id="ab-hi" class="ab-hero">${sh(1, 'Hello World')}
 <h1>Behbod <em>Babai</em></h1>
 <p class="ab-role">Full-stack engineer. I can build anything end to end, from the first pixel to the servers behind it.</p>
@@ -51,7 +51,7 @@ const HTML = {
 <p>Front end and design are where I have the most fun. I designed this whole house and every feature in it, and the trailer that opens it came straight out of my imagination.</p></div></section>
 <section id="ab-build">${sh(2, 'What I build')}<div class="ab-caps">${CAPS.map(([t, d, ic, wide]) => `<div class="ab-cap${wide ? ' wide' : ''}"><div class="ic">${icon(ic)}</div><div><b>${t}</b><span>${d}</span></div></div>`).join('')}</div></section>
 <section id="ab-proj">${sh(3, 'Projects')}${PROJECTS.map(([t, d, live, code], i) => `<div class="ab-p"><span class="n">0${i + 1}</span><div><b>${t}</b><small>${d}</small></div><div class="links"><a href="${live}" ${out}>Live ↗</a><a href="${code}" ${out}>Code ↗</a></div></div>`).join('')}</section>
-<section id="ab-exp">${sh(4, 'Experience')}<div class="ab-eras">${ERAS.map(([y, to, roles], i) => `<div class="ab-era"><div class="yr"><b${i ? '' : ' class="solid"'}>${y}</b><small>${to}</small></div><div class="roles">${roles.map(([t, w, when, k]) => `<div class="ab-r${k ? ' ' + k : ''}"><b>${t}</b><small>${w}</small><span class="tag">${when}</span></div>`).join('')}</div></div>`).join('')}</div></section>
+<section id="ab-exp">${sh(4, 'Experience')}<div class="ab-eras">${ERAS.map(([y, to, roles], i) => `<div class="ab-era"><div class="yr"><b${i ? '' : ' class="solid"'}>${y}</b><small>${to}</small></div><div class="roles">${roles.map(([t, w, when, k]) => `<div class="ab-r${k ? ' ' + k : ''}"><b>${t}</b><small>${w}</small><span class="ab-when">${when}</span></div>`).join('')}</div></div>`).join('')}</div></section>
 <section id="ab-tools">${sh(5, 'Toolbox')}${TOOLS.map(([k, v]) => `<div class="ab-tg"><span>${k}</span><div class="chips">${v.split(v.includes('|') ? '|' : ' ').map(x => `<i>${x}</i>`).join('')}</div></div>`).join('')}</section>
 <section id="ab-off" class="ab-off">${sh(6, 'Off the clock')}
 <p>In my spare time I'm still building, software and hardware both. I'm a real sucker for hardware: building computers and robots, and assembling PC cases.</p>
@@ -62,7 +62,9 @@ const HTML = {
 };
 
 const CSS = `
-.pn-about { background: rgba(5,7,11,.62); backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px); }
+.pn-about, .pn-about * { box-sizing: border-box; }
+/* No blur behind it: blurring the live room under the page every frame made the house stutter. */
+.pn-about { background: rgba(5,7,11,.74); }
 .pn-about .pn-box { --deep: #071636; --ink: #f2f7ff; --soft: #c3d8f5; --faint: #9bb8e0; --rule: rgba(181,207,242,.22); --rule2: rgba(181,207,242,.4);
   position: relative; width: min(1080px, 100%); height: min(740px, calc(100dvh - 32px)); max-height: none; padding: 0; overflow: hidden; display: grid; grid-template-columns: 250px minmax(0, 1fr);
   border: 0; border-radius: 6px; color: var(--ink); font: 400 14px/1.7 'JetBrains Mono', ui-monospace, Consolas, monospace; box-shadow: 0 40px 90px rgba(0,0,0,.6);
@@ -140,8 +142,8 @@ const CSS = `
 .ab-r.now::before { background: var(--ink); box-shadow: 0 0 0 4px rgba(242,247,255,.12); }
 .ab-r.study::before { border-style: dashed; }
 .ab-r b { font-size: 14px; } .ab-r small { grid-column: 1; font-size: 12.5px; color: var(--soft); }
-.ab-r .tag { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 11px; font-weight: 700; letter-spacing: .06em; border: 1px solid var(--rule2); padding: 3px 9px; white-space: nowrap; }
-.ab-r.now .tag { background: var(--ink); color: var(--deep); border-color: var(--ink); }
+.ab-r .ab-when { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 11px; font-weight: 700; letter-spacing: .06em; border: 1px solid var(--rule2); padding: 3px 9px; white-space: nowrap; }
+.ab-r.now .ab-when { background: var(--ink); color: var(--deep); border-color: var(--ink); }
 .ab-tg { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 14px; align-items: baseline; padding: 9px 0; }
 .ab-tg + .ab-tg { border-top: 1px dashed var(--rule); }
 .ab-tg > span { font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--soft); }
@@ -176,7 +178,7 @@ const CSS = `
   .ab-caps { grid-template-columns: minmax(0, 1fr); } .ab-cap.wide { grid-column: auto; }
   .ab-p { grid-template-columns: 26px minmax(0, 1fr); } .ab-p .links { grid-column: 2; }
   .ab-era { grid-template-columns: minmax(0, 1fr); gap: 10px; } .ab-era .yr b { font-size: 36px; }
-  .ab-r { grid-template-columns: minmax(0, 1fr); } .ab-r .tag { grid-column: 1; grid-row: auto; justify-self: start; margin-top: 6px; }
+  .ab-r { grid-template-columns: minmax(0, 1fr); } .ab-r .ab-when { grid-column: 1; grid-row: auto; justify-self: start; margin-top: 6px; }
   .ab-tg { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .ab-tb { grid-template-columns: minmax(0, 1fr); } .ab-tb .who { border-right: 0; border-bottom: 1px solid var(--rule2); }
   .ab-f { width: 14px; height: 22px; font-size: 12px; line-height: 22px; }
@@ -191,6 +193,8 @@ export function aboutView({ message }) {
   rail.className = 'ab-rail'; read.className = 'ab-read';
   rail.innerHTML = HTML.rail; read.innerHTML = HTML.read;
   for (const b of [...rail.querySelectorAll('[data-msg]'), ...read.querySelectorAll('[data-msg]')]) b.addEventListener('click', message);
+  // My email, put together here rather than written whole in the page, so address scrapers have less to find.
+  rail.querySelector('[data-mail]').href = 'mailto:' + ['behibabai', 'gmail.com'].join('@');
   // The flaps turn one letter at a time to the next thing I build.
   const cells = [...read.querySelectorAll('.ab-f')], timers = [];
   let word = 0;

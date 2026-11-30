@@ -307,7 +307,7 @@ export function makePanels(surface, ctx) {
     ['LOVES', ['REAL MADRID', 'FPS GAMES', 'DESIGN', 'MOVIES + TV', 'MUSIC', 'POM JUICE', 'HARDWARE']], ['STATUS', ['ON TIME', 'SHIPPING', 'BUILDING']]];
   const WIDE = 14, FW = 40, FH = 56, FG = 6, FX = 270, FY = 116, ROW = 86, TURN = 180, STAGGER = 45;
   const board = BOARD.map(([k, list]) => ({ k, list, at: 0, from: list[0].padEnd(WIDE), to: list[0].padEnd(WIDE), t0: -1e9 }));
-  let nextFlip = Date.now() + 2600, whose = 2, turning = false;
+  let nextFlip = Date.now() + 2600, whose = 2, turning = false, drawn = 0;
   // One flap: its two halves, the hinge and pins, and, mid-turn, the leaf folding over the hinge.
   const flap = (g, x, y, a, b, p) => {
     const half = (top, ch) => {
@@ -351,12 +351,14 @@ export function makePanels(surface, ctx) {
   };
   add('about', 1020, 580, g => drawBoard(g, Date.now()));
   live.push({ every: 0, last: 0, f(now) {
+    if (now >= nextFlip && !ctx.awake('about')) nextFlip = now + 2600;
     if (now >= nextFlip) {
       const r = board[whose];
       r.from = r.to; r.at = (r.at + 1) % r.list.length; r.to = r.list[r.at].padEnd(WIDE); r.t0 = now;
       whose = whose === 4 ? 2 : whose + 1; nextFlip = now + 2600; turning = true;
     }
-    if (turning) draws.about(now);
+    // About 25 pictures a second while flaps turn, the last one when they have all landed.
+    if (turning && now - drawn >= 40) { drawn = now; draws.about(now); }
   } });
 
   add('resume', 400, 540, g => {

@@ -95,7 +95,7 @@ const videos = () => (media.videos || []).filter(v => /^[A-Za-z0-9_-]{11}$/.test
 // The house's zones come first; a lit zone (the range) is fetched once the house is up.
 const [zoneGltfs, meGltf] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb, z.id))), load.glb('assets/behbod_v3.glb', 'me')]);
 
-const screens = makeCanvases(meta, { videos });
+const screens = makeCanvases(meta, { videos, awake: key => awakeFor(key) });
 const col = makeCollision(meta);
 const phys = await makePhysics(col);
 const physName = phys ? phys.name : 'boxes';
@@ -341,6 +341,9 @@ addEventListener('loft:cmd', e => {
 
 // ---------- state ----------
 const pos = b2t(...meta.points.spawn);
+// The about board's flaps turn only while I am near enough to see them, so its redraws cost nothing elsewhere.
+const aboutAt = (() => { const a = meta.interact.find(t => t.id === 'about'); return a ? b2t(...a.at) : null; })();
+function awakeFor(key) { return key === 'about' && !!aboutAt && pos.distanceTo(aboutAt) < 8; }
 const vel = new THREE.Vector3();
 const physAt = pos.clone(), lastSafe = pos.clone();
 const deskUse = b2t(...meta.points.desk_use), chair = b2t(...meta.points.chair);
