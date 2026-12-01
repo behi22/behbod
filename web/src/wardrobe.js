@@ -1,4 +1,4 @@
-import { HEADS, HEAD_NAMES, FITS, ACCESSORIES, PALETTE, OUTFITS, hoodUp } from './pure/look.js';
+import { HEADS, HEAD_NAMES, ACCESSORIES, PALETTE, OUTFITS, hoodUp } from './pure/look.js';
 
 const CSS = `
 .wd { position: fixed; right: calc(16px + env(safe-area-inset-right, 0px)); top: calc(64px + env(safe-area-inset-top, 0px)); width: min(360px, calc(100vw - 32px)); max-height: calc(100dvh - 96px); overflow: auto;
@@ -15,7 +15,7 @@ const CSS = `
 .wd .note { color: #8a93a6; margin: 6px 0 0; }
 `;
 
-// The wardrobe panel: heads, the hood, fits, colours, accessories and the looks you earn. Changes apply as you click.
+// The wardrobe panel: heads, the hood, colours, accessories and the looks you earn. Changes apply as you click.
 export function makeWardrobe(me, { unlocked, onClose }) {
   if (!document.getElementById('wd-css')) { const st = document.createElement('style'); st.id = 'wd-css'; st.textContent = CSS; document.head.append(st); }
   let el = null;
@@ -54,8 +54,6 @@ export function makeWardrobe(me, { unlocked, onClose }) {
     el.append(h2,
       ...section('Head', HEADS.filter(h => h !== 'mosaic' || me.mosaicUnlocked).map(h => btn(HEAD_NAMES[h], look.head === h, () => me.setLook({ head: h, hood: null })))),
       ...section('Hood', [btn('Up', hoodUp(look), () => me.setLook({ hood: true })), btn('Down', !hoodUp(look), () => me.setLook({ hood: false }))], 'G flips it any time.'),
-      ...section('Hoodie fit', Object.keys(FITS.hoodie).map(f => btn(f, look.fit.hoodie === f, () => me.setLook({ fit: { hoodie: f } })))),
-      ...section('Cargos', Object.keys(FITS.pants).map(f => btn(f, look.fit.pants === f, () => me.setLook({ fit: { pants: f } })))),
       ...section('Hoodie colour', swatches('hoodie')),
       ...section('Cargo colour', swatches('pants')),
       ...section('Shoe colour', swatches('shoes')),

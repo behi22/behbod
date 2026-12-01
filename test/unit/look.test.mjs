@@ -2,16 +2,25 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sanitizeLook, hoodUp, wornColours, DEFAULT_LOOK } from '../../web/src/pure/look.js';
 
-test('nothing saved gives his picked defaults: relaxed hoodie, tapered cargos, navy, black and white', () => {
+test('nothing saved gives his picked defaults: navy, black and white', () => {
   assert.deepEqual(sanitizeLook(null), DEFAULT_LOOK);
   assert.deepEqual(sanitizeLook('junk'), DEFAULT_LOOK);
+});
+
+test('one fit only, the boxy hoodie and straight cargos: a fit saved before is dropped', () => {
+  assert.equal('fit' in DEFAULT_LOOK, false);
+  assert.equal('fit' in sanitizeLook({ fit: { hoodie: 'relaxed', pants: 'tapered' } }), false);
+});
+
+test('the toy head is called Mosaic in the wardrobe', async () => {
+  const { HEAD_NAMES } = await import('../../web/src/pure/look.js');
+  assert.equal(HEAD_NAMES.mosaic, 'Mosaic');
 });
 
 test('a saved look keeps what is valid and drops the rest', () => {
   const look = sanitizeLook({ head: 'tv', hood: true, fit: { hoodie: 'short', pants: 'nope' }, acc: ['watch', 'watch', 'cape'], colours: { hoodie: '#ABCDEF', pants: 'red', shoes: '#123' }, extra: 1 });
   assert.equal(look.head, 'tv');
   assert.equal(look.hood, true);
-  assert.deepEqual(look.fit, { hoodie: 'short', pants: 'tapered' });
   assert.deepEqual(look.acc, ['watch']);
   assert.deepEqual(look.colours, { hoodie: '#abcdef', pants: '#141518', shoes: '#eceae4' });
   assert.equal('extra' in look, false);

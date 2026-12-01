@@ -169,17 +169,13 @@ async function desktop(b) {
   });
   check('the TV head\'s case never comes through its hood, however the head turns', tvHood.worst < 0.002, `${tvHood.poses} poses, deepest ${(tvHood.worst * 1000).toFixed(1)} mm${tvHood.worst >= 0.002 ? ' (' + tvHood.at + ')' : ''}`);
 
-  // With the hood down it is the one made for the hoodie worn: the relaxed fit has its own, sitting on its slimmer back.
-  const fitRows = [];
-  let fitOk = true;
-  for (const fit of ['boxy', 'short', 'relaxed']) {
-    await p.evaluate(f => __loft.me.setLook({ head: 'visor', hood: false, fit: { hoodie: f } }), fit);
-    await p.waitForTimeout(80);
-    const [boxyHood, relaxedHood] = await drawn(p, ['V3_hood_down', 'V3_hood_down_relaxed']);
-    if (boxyHood !== (fit !== 'relaxed') || relaxedHood !== (fit === 'relaxed')) fitOk = false;
-    fitRows.push(`${fit}:${boxyHood ? 'boxy' : ''}${relaxedHood ? 'relaxed' : ''}`);
-  }
-  check('the hood down is the one made for the hoodie worn', fitOk, fitRows.join(' '));
+  // One fit only since 2026-12-01 (his pick): the boxy hoodie and straight cargos, the other fits' meshes let go.
+  await p.evaluate(() => __loft.me.setLook({ head: 'visor', hood: false }));
+  await p.waitForTimeout(80);
+  const [boxyHood] = await drawn(p, ['V3_hood_down']);
+  const gone = await p.evaluate(() => ['V3_hoodie_relaxed', 'V3_hoodie_short', 'V3_hood_down_relaxed', 'V3_pocket_relaxed', 'V3_pocket_short', 'V3_pants_tapered', 'V3_cargo_l_tapered', 'V3_cargo_r_tapered', 'V3_flap_l_tapered', 'V3_flap_r_tapered'].filter(n => __loft.scene.getObjectByName(n)));
+  const worn = await drawn(p, ['V3_hoodie', 'V3_pocket', 'V3_pants', 'V3_cargo_l', 'V3_cargo_r']);
+  check('one fit: the boxy hoodie, its hood down and the straight cargos are worn, the other fits are gone', boxyHood && worn.every(Boolean) && !gone.length, gone.length ? 'still there: ' + gone.join(' ') : worn.join(' '));
 
   // No head comes through the hood down, standing, walking or running with the head turned, and crouched with it
   // straight. Crouched and turned, the clips already tip the big heads into the collar: printed, not held.
@@ -213,9 +209,10 @@ async function desktop(b) {
       }
       return pouches.get(m);
     };
-    for (const fit of ['relaxed', 'boxy']) for (const name of ['tv', 'visor', 'emoji', 'mosaic', 'hood']) {
-      me.setLook({ head: name, hood: false, fit: { hoodie: fit } });
-      const hood = meshes(fit === 'relaxed' ? 'V3_hood_down_relaxed' : 'V3_hood_down')[0];
+    const fit = 'boxy';
+    for (const name of ['tv', 'visor', 'emoji', 'mosaic', 'hood']) {
+      me.setLook({ head: name, hood: false });
+      const hood = meshes('V3_hood_down')[0];
       pouchOf(hood);
       const heads = (name === 'hood' ? ['V3_head_void_full'] : { tv: ['V3_head_tv'], visor: ['V3_head_helmet', 'V3_head_visor'], emoji: ['V3_head_emoji'], mosaic: ['V3_head_toy'] }[name]).flatMap(meshes);
       for (const [speed, steps, low] of [[0, 1], [1.9, 9], [5.6, 7], [0, 6, true], [1.2, 5, true]]) for (let k = 0; k < steps; k++) {
@@ -260,7 +257,7 @@ async function desktop(b) {
     }
     me.animate(1, 0, false);
     for (const [o, [p, q, s]] of saved) { o.position.copy(p); o.quaternion.copy(q); o.scale.copy(s); }
-    me.setLook({ head: 'tv', hood: true, fit: { hoodie: 'relaxed' } });
+    me.setLook({ head: 'tv', hood: true });
     return res;
   });
   check('no head comes through the hood down, however the head turns (crouched: head straight)', hoodDown.held.worst < 0.0005 && hoodDown.edgeTris.every(n => n === 1000), `${hoodDown.held.poses} poses, neckline edge ${hoodDown.edgeTris.join('/')} triangles left out, deepest ${(hoodDown.held.worst * 1000).toFixed(1)} mm${hoodDown.held.worst >= 0.0005 ? ' (' + hoodDown.held.at + ')' : ''}`);
@@ -284,16 +281,16 @@ async function desktop(b) {
   check('the toy head\'s curls reach almost to the ears (over 75% of its width, above the eyes)', shape.hairWide / shape.eggWide > 0.75, `${(100 * shape.hairWide / shape.eggWide).toFixed(0)}%`);
   check('the beard is lighter than the hair, and the toy head has a face', shape.beard !== null && shape.beard > 2 * shape.hairLum && shape.face, `beard ${shape.beard?.toFixed(3)} hair ${shape.hairLum.toFixed(3)}`);
 
-  // The cargo pockets sit low on the thigh, towards the knee, in both fits, while standing.
-  for (const fit of ['tapered', 'straight']) {
-    await p.evaluate(f => __loft.me.setLook({ head: 'hood', hood: null, fit: { pants: f } }), fit);
+  // The cargo pockets sit low on the thigh, towards the knee, while standing.
+  for (const fit of ['straight']) {
+    await p.evaluate(() => __loft.me.setLook({ head: 'hood', hood: null }));
     await p.waitForTimeout(150);
     const k = await p.evaluate(async sfx => {
       const THREE = await import('three');
       const L = __loft.me, at = n => L.bones[n].getWorldPosition(new THREE.Vector3()).y;
       const o = __loft.scene.getObjectByName('V3_cargo_l' + sfx), bx = new THREE.Box3().setFromObject(o, true);
       return ((bx.min.y + bx.max.y) / 2 - at('calf_l')) / (at('thigh_l') - at('calf_l'));
-    }, fit === 'tapered' ? '_tapered' : '');
+    }, '');
     check(`${fit} cargos: the pocket's middle is in the lower part of the thigh, towards the knee`, k > 0.1 && k < 0.4, `${(100 * k).toFixed(0)}% of the way from knee to hip`);
   }
 

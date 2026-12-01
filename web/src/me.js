@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { LOCO, CROUCH, STRIDE, blendWeights, strideRate } from './pure/blend.js';
-import { HEADS as ORDER, HEAD_NAMES as NAMES, FITS, sanitizeLook, hoodUp, wornColours } from './pure/look.js';
+import { HEADS as ORDER, HEAD_NAMES as NAMES, sanitizeLook, hoodUp, wornColours } from './pure/look.js';
 import { veilRadius, mirrorImage } from './pure/veil.js';
 import { livePicture } from './canvastex.js';
 
@@ -65,6 +65,11 @@ export function makeMe(scene, gltf, opts) {
     if (o.isBone) bones[o.name] = o;
     if (o.name) (parts[o.name] ||= []).push(o);
   });
+  // Only the boxy hoodie and straight cargos are worn (his pick, 2026-12-01); the other fits still in the file are let go.
+  for (const n of Object.keys(parts)) if (/_(short|relaxed|tapered)$/.test(n)) {
+    for (const o of parts[n]) { o.removeFromParent(); o.traverse(c => c.geometry?.dispose()); }
+    delete parts[n];
+  }
   scene.add(root);
 
   root.scale.setScalar(HEIGHT);
@@ -83,13 +88,11 @@ export function makeMe(scene, gltf, opts) {
     const up = hoodUp(look), tv = look.head === 'tv';
     // The TV has its own roomier hood, and folds its antennas away under it.
     show(tv ? 'V3_hood_up_tv' : 'V3_hood_up', up);
-    show(look.fit.hoodie === 'relaxed' ? 'V3_hood_down_relaxed' : 'V3_hood_down', !up);
+    show('V3_hood_down', !up);
     if (tv) show('V3_head_tv_antennas', !up);
     // The hood head with its hood down is a whole black head with the glowing eyes, not just the face inside the hood.
     if (look.head === 'hood') { show('V3_head_void', up); show('V3_head_void_full', !up); }
     show('V3_socket', !(look.head === 'hood' && !up) && !tv);
-    for (const [k, sfx] of Object.entries(FITS.hoodie)) { show('V3_hoodie' + sfx, look.fit.hoodie === k); show('V3_pocket' + sfx, look.fit.hoodie === k); }
-    for (const [k, sfx] of Object.entries(FITS.pants)) for (const n of ['V3_pants', 'V3_cargo_l', 'V3_cargo_r', 'V3_flap_l', 'V3_flap_r']) show(n + sfx, look.fit.pants === k);
     for (const a of look.acc) show('V3_acc_' + a, true);
     const c = wornColours(look);
     tint(['M_Hoodie'], c.hoodie); tint(['M_Hoodie_Rib'], c.rib, 0.9); tint(['M_Pants'], c.pants); tint(['M_Pants_Pocket'], c.pants, 0.85); tint(['M_Shoe'], c.shoes);
@@ -99,7 +102,7 @@ export function makeMe(scene, gltf, opts) {
     opts.onLook?.(look);
   }
   function setLook(patch) {
-    look = sanitizeLook({ ...look, ...patch, fit: { ...look.fit, ...patch.fit }, colours: { ...look.colours, ...patch.colours } }, { unlocked: unlocked(), mosaic: mosaicUnlocked });
+    look = sanitizeLook({ ...look, ...patch, colours: { ...look.colours, ...patch.colours } }, { unlocked: unlocked(), mosaic: mosaicUnlocked });
     dress();
   }
   function nextHead() {
