@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { b2t } from './engine.js';
-import { knightMaterials, buildHilt, buildBlade, bladeGlowMaterial, HILT } from './knight.js';
+import { knightMaterials, buildHilt, buildBlade, bladeGlowMaterial, HILT, PLINTH, CASE, LID } from './knight.js';
+import { hatchWay, wayTime, wayAt } from './pure/hatch.js';
 import { BLADE, guard, bladeEnds, meets, hum, newTraining, stepTraining, blocked, stung, returned, rest, levelOf } from './pure/saber.js';
 export { makeKnight, readyKnight } from './knight.js';
 
@@ -62,7 +63,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
   const station = eyeAt.clone().addScaledVector(ahead, AHEAD).add(new THREE.Vector3(0, -0.08, 0));
   const facing = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(eyeAt, station, UP));
   const cx = (c.min[0] + c.max[0]) / 2, cy = (c.min[1] + c.max[1]) / 2, home = b2t(cx + 0.21, cy - 0.2, 1.0 + 0.046);
-  const above = home.clone().add(new THREE.Vector3(0, 0.75, 0));
+  const box = { centre: [cx, 0, -cy], half: [CASE[0] / 2, CASE[2] / 2], top: PLINTH + 0.01 + CASE[1], lift: LID, clear: 0.08 };
 
   const env = knight.env, M = knightMaterials(env);
   const hand = { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(camera.fov, camera.aspect, 0.01, 10) };
@@ -272,12 +273,13 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
 
   function stepDrone(dt, t) {
     if (flight) {
-      flight.t = Math.min(1, flight.t + dt / flight.time);
-      const k = smooth(flight.t), [p0, p1, p2] = flight.path;
-      dronePos.set(0, 0, 0).addScaledVector(p0, (1 - k) * (1 - k)).addScaledVector(p1, 2 * k * (1 - k)).addScaledVector(p2, k * k);
-      const g = flight.grow ? smooth(Math.min(1, flight.t * 2)) : smooth(Math.max(0, flight.t * 2 - 1));
+      flight.t = Math.min(flight.time, flight.t + dt);
+      const w = wayAt(flight.legs, flight.t);
+      dronePos.fromArray(w.p);
+      // It changes size only in the open room, so it passes the gap under the lid at its own size.
+      const g = w.leg < flight.free ? 0 : w.leg > flight.free ? 1 : w.k;
       drone.group.scale.setScalar(flight.s0 + ((flight.grow ? AWAY : 1) - flight.s0) * g);
-      if (flight.t >= 1) { const done = flight.done; flight = null; done?.(); }
+      if (flight.t >= flight.time) { const done = flight.done; flight = null; done?.(); }
     } else if (active) {
       // Kept narrow enough to stay on a phone's screen.
       if ((wanderT -= dt) <= 0) {
@@ -288,7 +290,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
       dronePos.lerp(droneGoal, Math.min(1, dt * 1.6));
     }
     droneWob.multiplyScalar(Math.max(0, 1 - dt * 3));
-    const hover = active || flight ? Math.sin(t * 2.3) * 0.012 : 0;
+    const hover = active || flight ? Math.sin(t * 2.3) * 0.012 * Math.min(1, (dronePos.y - home.y) / 0.05) : 0;
     drone.group.position.copy(dronePos).add(tmp.set(0, hover, 0));
     if (active || flight) {
       drone.group.lookAt(camera.position);
@@ -299,7 +301,11 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
     const k = 1 + 2.2 * tellK + 3 * flash;
     drone.lens.color.setRGB(1.2 * k, 0.55 * k, 0.1 * k);
   }
-  function flyTo(path, time, grow, done) { flight = { path, time, t: 0, grow, done, s0: drone.group.scale.x }; }
+  // Out of the case and back in only through the gap the raised lid opens (pure/hatch.js).
+  function flyTo(to, grow, done) {
+    const legs = hatchWay(box, dronePos.toArray(), to.toArray());
+    flight = { legs, time: wayTime(legs), free: legs.findIndex(l => l.free), t: 0, grow, done, s0: drone.group.scale.x };
+  }
 
   function stepBlade(dt) {
     const k = dt > 0 ? dt : 0;
@@ -365,7 +371,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
       knight.setOut(true);
       for (const b of bolts) { b.live = false; b.g.visible = false; }
       showHud(); listen(true);
-      flyTo([dronePos.clone(), above, station], 1.5, true);
+      flyTo(station, true);
       wanderT = 1.5; trailAt.length = 0; hold = false;
       return true;
     },
@@ -377,7 +383,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
       audio?.hum(0);
       for (const e of [hud, bar, pop, sting]) e?.remove();
       hud = bar = pop = sting = lightBtn = null;
-      flyTo([dronePos.clone(), above, home], 1.6, false, () => { if (!active) { knight.setOut(false); dronePos.copy(home); drone.group.position.copy(home); drone.group.lookAt(tmp.copy(home).add(new THREE.Vector3(1, 0, 0.6))); } });
+      flyTo(home, false, () => { if (!active) { knight.setOut(false); dronePos.copy(home); drone.group.position.copy(home); drone.group.lookAt(tmp.copy(home).add(new THREE.Vector3(1, 0, 0.6))); } });
       onExit?.();
     },
     key(e, down) {

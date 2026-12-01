@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { b2t } from './engine.js';
 
-const S = 0.27, PLINTH = 1.0, BASE_H = 0.022, CASE = [0.66, 0.7, 0.66], LID = 0.2;
+const S = 0.27, BASE_H = 0.022;
+export const PLINTH = 1.0, CASE = [0.66, 0.7, 0.66], LID = 0.2;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const V2 = (x, y) => new THREE.Vector2(x, y);
 
