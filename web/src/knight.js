@@ -108,11 +108,12 @@ export function buildHilt(M, seg = 28) {
   return add;
 }
 
-export function bladeGlowMaterial() {
+// `fade`: the glow grows in over that length from the emitter's mouth (y 0), so none of it lies on the hilt.
+export function bladeGlowMaterial(fade = 0) {
   return new THREE.ShaderMaterial({
-    uniforms: { color: { value: new THREE.Color(1.0, 0.09, 0.05) }, k: { value: 1 } },
-    vertexShader: 'varying vec3 vN, vV; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: 'uniform vec3 color; uniform float k; varying vec3 vN, vV; void main() { float f = abs(dot(normalize(vN), normalize(vV))); gl_FragColor = vec4(color * pow(f, 2.4) * 1.6 * k, 1.0); }',
+    uniforms: { color: { value: new THREE.Color(1.0, 0.09, 0.05) }, k: { value: 1 }, fade: { value: fade } },
+    vertexShader: 'varying vec3 vN, vV; varying float vY; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vY = position.y; gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'uniform vec3 color; uniform float k, fade; varying vec3 vN, vV; varying float vY; void main() { float f = abs(dot(normalize(vN), normalize(vV))); float s = fade > 0.0 ? smoothstep(0.0, fade, vY) : 1.0; gl_FragColor = vec4(color * pow(f, 2.4) * 1.6 * k * s, 1.0); }',
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   });
 }

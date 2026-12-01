@@ -23,6 +23,27 @@ async function open(b, opts) {
   return { p, errs };
 }
 const toStand = p => p.evaluate(v => { __loft.pos.set(v.x, v.y + 0.05, v.z); }, b2t(...(require('../web/assets/world.json').interact.find(i => i.id === 'vader').at)));
+// How much redder than the rest of its colour the picture is just beside the emitter's mouth (the blade's way
+// from __saber.blade, taken while lit, projected to the screen), read back from a screenshot.
+async function besideEmitter(p, way) {
+  const png = await p.screenshot();
+  return p.evaluate(async ([src, way]) => {
+    const c = __loft.camera, ty = Math.tan(c.fov * Math.PI / 360), tx = ty * c.aspect;
+    const pr = v => [(v[0] / (-v[2] * tx) + 1) / 2 * innerWidth, (1 - v[1] / (-v[2] * ty)) / 2 * innerHeight];
+    const { a, dir } = way, n = Math.hypot(dir[0], dir[1]), perp = [dir[1] / n, -dir[0] / n], spots = [];
+    for (const s of [-0.004, 0.006, 0.016, 0.026]) for (const k of [-1, 1]) spots.push(pr([a[0] - dir[0] * s + perp[0] * k * 0.034, a[1] - dir[1] * s + perp[1] * k * 0.034, a[2] - dir[2] * s]));
+    const im = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = src; });
+    const cv = document.createElement('canvas'); cv.width = im.width; cv.height = im.height;
+    const g = cv.getContext('2d'), k = im.width / innerWidth;
+    g.drawImage(im, 0, 0);
+    let red = 0, n2 = 0;
+    for (const [x, y] of spots) {
+      const d = g.getImageData(Math.round(x * k) - 3, Math.round(y * k) - 3, 6, 6).data;
+      for (let i = 0; i < d.length; i += 4) { red += d[i] - (d[i + 1] + d[i + 2]) / 2; n2++; }
+    }
+    return red / n2;
+  }, [`data:image/png;base64,${png.toString('base64')}`, way]);
+}
 
 (async () => {
   const b = await launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
@@ -84,6 +105,19 @@ const toStand = p => p.evaluate(v => { __loft.pos.set(v.x, v.y + 0.05, v.z); }, 
     await p.waitForTimeout(400);
     const lit = await p.evaluate(() => ({ lit: __saber.lit, k: __saber.blade.k, button: document.querySelector('.sb-bar button')?.textContent, humming: __loft.audio.saber.humming.join() }));
     check('Space lights it and it hums in the hand', lit.lit && lit.k > 0.99 && lit.button === 'Switch off' && lit.humming === 'hand', JSON.stringify(lit));
+
+    // The blade starts at the emitter's mouth: no red glow lies around the emitter once lit.
+    await p.evaluate(() => { __saber.hold(true); __saber.point(0.25, -0.15); });
+    await p.waitForTimeout(500);
+    const way = await p.evaluate(() => { const { a, b } = __saber.blade, d = b.map((v, i) => v - a[i]), n = Math.hypot(...d); return { a, dir: d.map(v => v / n) }; });
+    const redLit = await besideEmitter(p, way);
+    await p.keyboard.press('Space');
+    await p.waitForTimeout(600);
+    const redOff = await besideEmitter(p, way);
+    await p.keyboard.press('Space');
+    await p.waitForTimeout(400);
+    await p.evaluate(() => __saber.hold(false));
+    check('lit, the emitter carries no red glow around it', redLit - redOff < 10, `red beside the emitter ${redOff.toFixed(1)} unlit, ${redLit.toFixed(1)} lit`);
 
     const a0 = await p.evaluate(() => __saber.blade.b);
     await p.mouse.move(200, 600);

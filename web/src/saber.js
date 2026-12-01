@@ -75,7 +75,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
   const saber = new THREE.Group(), hilt = new THREE.Group();
   buildHilt(M).build(hilt, M);
   hilt.position.y = -HILT;
-  const glowMat = bladeGlowMaterial(), blade = buildBlade(BLADE, 0.0115, M, glowMat);
+  const glowMat = bladeGlowMaterial(0.04), blade = buildBlade(BLADE, 0.0115, M, glowMat);
   blade.scale.y = 0.001; blade.visible = false;
   saber.add(hilt, blade);
   hand.scene.add(saber);
