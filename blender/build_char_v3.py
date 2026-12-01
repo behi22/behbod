@@ -1605,31 +1605,35 @@ for p in tv.data.polygons:
 TV_BOTTOM = HC.z + 0.03 - 0.135
 
 
-# The TV sits straight on the neck with no ring (his ask); the neck bends with the head so no gap opens as it turns.
-def build_tv_neck(b):
-    n0, n1, N, R = neck_z - 0.075, TV_BOTTOM + 0.015, 32, 12
-    rings = []
-    for k in range(R + 1):
-        z = n0 + (n1 - n0) * k / R
-        r = 0.05 + (0.046 - 0.05) * k / R
-        rings.append([b.verts.new((math.cos(2 * math.pi * j / N) * r, neck_c.y + 0.004 + math.sin(2 * math.pi * j / N) * r, z)) for j in range(N)])
-    for a, c in zip(rings, rings[1:]):
-        for j in range(N):
-            b.faces.new((a[j], a[(j + 1) % N], c[(j + 1) % N], c[j]))
-    for ring, z, flip in ((rings[0], n0, True), (rings[-1], n1, False)):
-        m = b.verts.new((0, neck_c.y + 0.004, z))
-        for j in range(N):
-            b.faces.new((ring[(j + 1) % N], ring[j], m) if flip else (ring[j], ring[(j + 1) % N], m))
-    b.normal_update()
+# A head that sits straight on the neck with no ring (his ask): the neck runs from inside the hoodie up into the head and
+# bends with it, so no gap opens as it turns.
+def neck_piece(name, top):
+    def build(b):
+        n0, n1, N, R = neck_z - 0.075, top, 32, 12
+        rings = []
+        for k in range(R + 1):
+            z = n0 + (n1 - n0) * k / R
+            r = 0.05 + (0.046 - 0.05) * k / R
+            rings.append([b.verts.new((math.cos(2 * math.pi * j / N) * r, neck_c.y + 0.004 + math.sin(2 * math.pi * j / N) * r, z)) for j in range(N)])
+        for a, c in zip(rings, rings[1:]):
+            for j in range(N):
+                b.faces.new((a[j], a[(j + 1) % N], c[(j + 1) % N], c[j]))
+        for ring, z, flip in ((rings[0], n0, True), (rings[-1], n1, False)):
+            m = b.verts.new((0, neck_c.y + 0.004, z))
+            for j in range(N):
+                b.faces.new((ring[(j + 1) % N], ring[j], m) if flip else (ring[j], ring[(j + 1) % N], m))
+        b.normal_update()
+    o = piece(name, build, M_TOY, bone='neck_01')
+    o.vertex_groups.new(name='Head')
+    for v in o.data.vertices:
+        k = max(0.0, min(1.0, (v.co.z - (head_pivot.z - 0.01)) / 0.045))
+        k = k * k * (3 - 2 * k)
+        o.vertex_groups['Head'].add([v.index], k, 'REPLACE')
+        o.vertex_groups['neck_01'].add([v.index], 1 - k, 'REPLACE')
+    return o
 
 
-tv_neck = piece('V3_head_tv_neck', build_tv_neck, M_TOY, bone='neck_01')
-tv_neck.vertex_groups.new(name='Head')
-for v in tv_neck.data.vertices:
-    k = max(0.0, min(1.0, (v.co.z - (head_pivot.z - 0.01)) / 0.045))
-    k = k * k * (3 - 2 * k)
-    tv_neck.vertex_groups['Head'].add([v.index], k, 'REPLACE')
-    tv_neck.vertex_groups['neck_01'].add([v.index], 1 - k, 'REPLACE')
+tv_neck = neck_piece('V3_head_tv_neck', TV_BOTTOM + 0.015)
 
 
 def build_tv_antennas(b):
@@ -1804,6 +1808,12 @@ def build_toyhead(b):
 
 
 toyhead = piece('V3_head_toy', build_toyhead, [M_TOY, M_CURL, M_BEARD, M_FACE])
+# Its own clean neck like the TV's, up into the egg well clear of its underside, so no ring shows with the hood down.
+toy_neck = neck_piece('V3_head_toy_neck', TOY_C.z - TOY_E.z + 0.05)
+top = max(v.co.z for v in toy_neck.data.vertices)
+reach = max(sum(((v.co - TOY_C)[i] / TOY_E[i]) ** 2 for i in range(3)) for v in toy_neck.data.vertices if v.co.z > top - 1e-4)
+print(f'toy neck top inside the egg: reach {reach:.2f} (under 1 is inside)')
+assert reach < 0.8, 'the toy neck ends outside the head'
 HOOD_CHECK = {'hood': (['V3_head_void'], HOOD_C, HOOD_R), 'tv': (['V3_head_tv'], *TV_HOOD),
               'visor': (['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], HOOD_C, HOOD_R),
               'emoji': (['V3_head_emoji'], HOOD_C, HOOD_R), 'mosaic': (['V3_head_toy'], HOOD_C, HOOD_R)}
@@ -2034,10 +2044,10 @@ LOOKS = {
     'tv, hood down': (WORN + HOODIE('') + ['V3_head_tv_neck', 'V3_hood_down', 'V3_head_tv', 'V3_head_tv_antennas'], ['neck']),
     'visor, hood down': (WORN + HOODIE('') + ['V3_socket', 'V3_hood_down', 'V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], ['neck']),
     'emoji, hood down': (WORN + HOODIE('') + ['V3_socket', 'V3_hood_down', 'V3_head_emoji'], ['neck']),
-    'toy head, hood down': (WORN + HOODIE('') + ['V3_socket', 'V3_hood_down', 'V3_head_toy'], ['neck']),
+    'toy head, hood down': (WORN + HOODIE('') + ['V3_head_toy_neck', 'V3_hood_down', 'V3_head_toy'], ['neck']),
     'visor, hood up': (WORN + HOODIE('') + ['V3_socket', 'V3_hood_up', 'V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], ['neck']),
     'emoji, hood up': (WORN + HOODIE('') + ['V3_socket', 'V3_hood_up', 'V3_head_emoji'], ['neck']),
-    'toy head, hood up': (WORN + HOODIE('') + ['V3_socket', 'V3_hood_up', 'V3_head_toy'], ['neck']),
+    'toy head, hood up': (WORN + HOODIE('') + ['V3_head_toy_neck', 'V3_hood_up', 'V3_head_toy'], ['neck']),
 }
 
 
@@ -2095,7 +2105,7 @@ assert not GAPS, f'the body shows through at a joint: {sorted(GAPS)}'
 # and the backpack and stays off its hoodie; the build stops if not. Turned while crouched, jumping or rolling (the clips
 # already tip the big heads into the collar there) and the neckline edge on the collar are printed, not held.
 HOOD_NEAR = {'tv': ['V3_head_tv', 'V3_head_tv_neck'], 'visor': ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face', 'V3_socket'],
-             'emoji': ['V3_head_emoji', 'V3_socket'], 'mosaic': ['V3_head_toy', 'V3_socket'], 'hood': ['V3_head_void_full'],
+             'emoji': ['V3_head_emoji', 'V3_socket'], 'mosaic': ['V3_head_toy', 'V3_head_toy_neck'], 'hood': ['V3_head_void_full'],
              'headphones': ['V3_acc_headphones'], 'backpack': ['V3_acc_backpack']}
 HOOD_ON = {'V3_hood_down': ['V3_hoodie', 'V3_hoodie_short'], 'V3_hood_down_relaxed': ['V3_hoodie_relaxed']}
 # As the page turns it while walking about: 0.75 either way, up 0.245 and down 0.28 (up is negative about x here).
@@ -2238,7 +2248,7 @@ if 'DEBUG' in PREVIEW:
 if PREVIEW and 'HEADS' in PREVIEW:
     from preview_lib import render_views
     SETS = {'hood': (['V3_head_void', 'V3_socket'], ['V3_head_void_full']), 'tv': (['V3_head_tv', 'V3_head_tv_neck'], ['V3_head_tv', 'V3_head_tv_neck', 'V3_head_tv_antennas']),
-            'visor': (['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face', 'V3_socket'],) * 2, 'emoji': (['V3_head_emoji', 'V3_socket'],) * 2, 'mosaic': (['V3_head_toy', 'V3_socket'],) * 2}
+            'visor': (['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face', 'V3_socket'],) * 2, 'emoji': (['V3_head_emoji', 'V3_socket'],) * 2, 'mosaic': (['V3_head_toy', 'V3_head_toy_neck'],) * 2}
     every = {n for up, down in SETS.values() for n in up + down} | {'V3_hood_up', 'V3_hood_up_tv', 'V3_hood_down'} | {o.name for o in bpy.data.objects if o.name.startswith('V3_acc_')}
     for o in bpy.data.objects:
         if o.name.endswith(('_short', '_relaxed', '_tapered')):
@@ -2283,7 +2293,7 @@ elif PREVIEW:
     from preview_lib import render_views
     HEADSET = {'hood': ['V3_hood_up', 'V3_head_void', 'V3_socket'], 'tv': ['V3_head_tv', 'V3_head_tv_neck', 'V3_hood_down'],
                'visor': ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face', 'V3_hood_down', 'V3_socket'],
-               'emoji': ['V3_head_emoji', 'V3_hood_down', 'V3_socket'], 'toy': ['V3_head_toy', 'V3_hood_down', 'V3_socket'], 'mosaic': ['V3_head_toy', 'V3_hood_up', 'V3_socket']}
+               'emoji': ['V3_head_emoji', 'V3_hood_down', 'V3_socket'], 'toy': ['V3_head_toy', 'V3_hood_down', 'V3_head_toy_neck'], 'mosaic': ['V3_head_toy', 'V3_hood_up', 'V3_head_toy_neck']}
     swap = {n for v in HEADSET.values() for n in v} | {o.name for o in bpy.data.objects if o.name.startswith('V3_acc_')}
     VARIANTS = [o for o in bpy.data.objects if o.name.endswith(('_short', '_relaxed', '_tapered')) and not o.name.startswith('V3_hood_')]
     for o in VARIANTS:

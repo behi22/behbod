@@ -99,23 +99,139 @@ async function detailAt(p, a, b, pts) {
   }, [`data:image/png;base64,${a.toString('base64')}`, `data:image/png;base64,${b.toString('base64')}`, pts]);
 }
 const drawn = (p, names) => p.evaluate(ns => ns.map(n => { const o = __loft.scene.getObjectByName(n); if (!o) return null; let v = false; o.traverse(c => { if (!c.isMesh) return; let ok = true; for (let x = c; x; x = x.parent) ok = ok && x.visible; v = v || ok; }); return v; }), names);
+// In the page for the clearance checks: the poses they sweep, the meshes as they are skinned now, and how close two sets
+// of meshes come.
+const helpers = p => p.evaluate(async () => {
+  const THREE = await import('three');
+  const me = __loft.me, head = me.bones.Head, up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3();
+  // Standing, walking, running, crouched and crouched walking, each settled into first; at every step the head turned as
+  // the page turns it while walking about. `each(label, tipped)`: tipped is crouched with the head turned.
+  const GAITS = [[0, 1], [1.9, 9], [5.6, 7], [0, 6, true], [1.2, 5, true]];
+  const LOOKS = [[0, 0], [0.75, 0], [-0.75, 0], [0, 0.245], [0, -0.28], [0.6, 0.245], [-0.6, 0.245], [0.6, -0.28], [-0.6, -0.28]];
+  window.__sweep = (each, looks = LOOKS) => {
+    const saved = new Map();
+    me.root.traverse(o => { if (o.isBone) saved.set(o, [o.position.clone(), o.quaternion.clone(), o.scale.clone()]); });
+    for (const [speed, steps, low] of GAITS) for (let k = 0; k < steps; k++) {
+      if (!k) for (let w = 0; w < 6; w++) me.animate(0.3, speed, !!low);
+      me.animate(k ? 0.07 : 0, speed, !!low);
+      const base = head.quaternion.clone();
+      for (const [yaw, pitch] of looks) {
+        head.quaternion.copy(base);
+        me.root.updateMatrixWorld(true);
+        const facing = me.root.rotation.y, right = new THREE.Vector3(Math.cos(facing), 0, -Math.sin(facing));
+        const qp = head.parent.getWorldQuaternion(new THREE.Quaternion()), qw = head.getWorldQuaternion(new THREE.Quaternion());
+        const look = new THREE.Quaternion().setFromAxisAngle(up, yaw).multiply(new THREE.Quaternion().setFromAxisAngle(right, -pitch));
+        head.quaternion.copy(qp.invert().multiply(look.multiply(qw)));
+        me.root.updateMatrixWorld(true);
+        each(`${speed} m/s${low ? ' crouched' : ''}, look ${yaw} ${pitch}`, !!low && !!(yaw || pitch));
+      }
+      // Each look is laid on the animated pose afresh, never on the last look.
+      head.quaternion.copy(base);
+    }
+    me.animate(1, 0, false);
+    for (const [o, [q, r, s]] of saved) { o.position.copy(q); o.quaternion.copy(r); o.scale.copy(s); }
+    me.root.updateMatrixWorld(true);
+  };
+  // The named meshes' triangles where they are now, skinned, in the room's axes (`keep` picks a group's parts).
+  window.__now = (names, keep = () => true) => {
+    const out = [];
+    for (const n of names) __loft.scene.getObjectByName(n)?.traverse(o => { if (o.isMesh && keep(o)) out.push(o); });
+    return out.map(o => {
+      const P = o.geometry.attributes.position, pos = new Float32Array(P.count * 3);
+      for (let i = 0; i < P.count; i++) { o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld); pos.set([v.x, v.y, v.z], i * 3); }
+      return { pos, index: o.geometry.index ? o.geometry.index.array : Uint32Array.from({ length: P.count }, (_, i) => i) };
+    });
+  };
+  // How close two sets of meshes come: the least distance from a point of one to a triangle of the other, both ways, up
+  // to `reach` (surfaces that cross come out near 0). Triangles are filed in cells of the reach's size.
+  const tri = new THREE.Triangle(), q = new THREE.Vector3();
+  window.__gap = (A, B, reach = 0.006) => {
+    let best = reach;
+    const cellOf = x => Math.floor(x / reach), key = (i, j, k) => (i * 73856093) ^ (j * 19349663) ^ (k * 83492791);
+    for (const [P, Q] of [[A, B], [B, A]]) {
+      const grid = new Map(), box = new THREE.Box3();
+      for (const m of Q) {
+        for (let t = 0; t < m.index.length; t += 3) {
+          const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+          for (let c = 0; c < 3; c++) for (let a = 0; a < 3; a++) { const x = m.pos[m.index[t + c] * 3 + a]; lo[a] = Math.min(lo[a], x); hi[a] = Math.max(hi[a], x); }
+          box.expandByPoint(v.fromArray(lo)); box.expandByPoint(v.fromArray(hi));
+          for (let i = cellOf(lo[0]); i <= cellOf(hi[0]); i++) for (let j = cellOf(lo[1]); j <= cellOf(hi[1]); j++) for (let k = cellOf(lo[2]); k <= cellOf(hi[2]); k++) {
+            const kk = key(i, j, k);
+            if (!grid.has(kk)) grid.set(kk, []);
+            grid.get(kk).push(m, t);
+          }
+        }
+      }
+      box.expandByScalar(reach);
+      for (const m of P) for (let i = 0; i < m.pos.length; i += 3) {
+        v.fromArray(m.pos, i);
+        if (!box.containsPoint(v)) continue;
+        const ci = cellOf(v.x), cj = cellOf(v.y), ck = cellOf(v.z);
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
+          const list = grid.get(key(ci + a, cj + b, ck + c));
+          if (!list) continue;
+          for (let n = 0; n < list.length; n += 2) {
+            const o = list[n], t = list[n + 1];
+            tri.a.fromArray(o.pos, o.index[t] * 3); tri.b.fromArray(o.pos, o.index[t + 1] * 3); tri.c.fromArray(o.pos, o.index[t + 2] * 3);
+            best = Math.min(best, tri.closestPointToPoint(v, q).distanceTo(v));
+          }
+        }
+      }
+    }
+    return best;
+  };
+});
 
 async function desktop(b) {
   const { ctx, p, errs } = await open(b, { viewport: { width: 1280, height: 720 } }, 'medium');
 
-  // Every head, hood up and down: the ringed socket shows under every head but the TV (its own neck) and the bare hood head.
+  await helpers(p);
+  // Every head, hood up and down: the ringed socket shows under the visor, the emoji and the hood head with its hood up;
+  // the TV and the Mosaic sit on necks of their own with no ring.
   const rows = [];
   let necksOk = true;
   for (const head of ['hood', 'tv', 'visor', 'emoji', 'mosaic']) for (const hood of [true, false]) {
     await p.evaluate(([h, u]) => __loft.me.setLook({ head: h, hood: u }), [head, hood]);
     await p.waitForTimeout(80);
-    const [socket, tvNeck] = await drawn(p, ['V3_socket', 'V3_head_tv_neck']);
+    const [socket, tvNeck, toyNeck] = await drawn(p, ['V3_socket', 'V3_head_tv_neck', 'V3_head_toy_neck']);
     const meshes = await p.evaluate(() => __loft.me.headMeshesShown);
-    const want = [head !== 'tv' && !(head === 'hood' && !hood), head === 'tv'];
-    if (socket !== want[0] || tvNeck !== want[1] || !(meshes > 0)) necksOk = false;
-    rows.push(`${head}/${hood ? 'up' : 'down'}:${socket ? 'ring' : '-'}${tvNeck ? '+tvneck' : ''}:${meshes}`);
+    const want = [!['tv', 'mosaic'].includes(head) && !(head === 'hood' && !hood), head === 'tv', head === 'mosaic'];
+    if (socket !== want[0] || tvNeck !== want[1] || toyNeck !== want[2] || !(meshes > 0)) necksOk = false;
+    rows.push(`${head}/${hood ? 'up' : 'down'}:${socket ? 'ring' : '-'}${tvNeck ? '+tvneck' : ''}${toyNeck ? '+toyneck' : ''}:${meshes}`);
   }
-  check('every head draws, and the TV sits on its own neck with no ring', necksOk, rows.join(' '));
+  check('every head draws; the TV and the Mosaic sit on their own necks with no ring', necksOk, rows.join(' '));
+
+  // The Mosaic's neck goes well up inside the head in every pose, however the head turns, so no gap opens under it.
+  await p.evaluate(() => __loft.me.setLook({ head: 'mosaic', hood: false }));
+  const toyNeck = await p.evaluate(async () => {
+    const THREE = await import('three');
+    const neck = __loft.scene.getObjectByName('V3_head_toy_neck');
+    if (!neck?.isMesh) return null;
+    const P = neck.geometry.attributes.position, v = new THREE.Vector3(), ray = new THREE.Raycaster(), top = [];
+    let ymax = -Infinity;
+    for (let i = 0; i < P.count; i++) ymax = Math.max(ymax, P.getY(i));
+    for (let i = 0; i < P.count; i++) if (P.getY(i) > ymax - 1e-4) top.push(i);
+    const res = { least: Infinity, out: 0, poses: 0, at: '' };
+    __sweep(label => {
+      const [egg] = __now(['V3_head_toy'], o => o.material.name === 'M_Toy');
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(egg.pos, 3)); g.setIndex(new THREE.BufferAttribute(egg.index, 1));
+      g.computeBoundingBox();
+      const c = g.boundingBox.getCenter(new THREE.Vector3()), M = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+      for (const i of top) {
+        neck.getVertexPosition(i, v).applyMatrix4(neck.matrixWorld);
+        const d = v.clone().sub(c), L = d.length();
+        ray.set(c, d.normalize());
+        const hit = ray.intersectObject(M)[0];
+        // How far inside the egg's shell the neck's top is, seen from the egg's middle (a hit nearer than it: outside).
+        const inside = hit ? hit.distance - L : -1;
+        if (inside < 0) res.out++;
+        if (inside < res.least) { res.least = inside; res.at = label; }
+      }
+      g.dispose(); res.poses++;
+    });
+    return res;
+  });
+  check('the Mosaic\'s neck stays well up inside its head in every pose, however the head turns', !!toyNeck && toyNeck.out === 0 && toyNeck.least > 0.01, toyNeck ? `${toyNeck.poses} poses, at least ${(toyNeck.least * 1000).toFixed(1)} mm inside (${toyNeck.at})` : 'no toy neck');
 
   // The TV head under its hood: no corner of the case comes through the hood, standing, walking, running or crouched,
   // with the head turned and nodded as far as it looks round (seen as a light patch at the hood's lower edge from low

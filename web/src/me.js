@@ -4,7 +4,7 @@ import { HEADS as ORDER, HEAD_NAMES as NAMES, sanitizeLook, hoodUp, wornColours 
 import { veilRadius, mirrorImage } from './pure/veil.js';
 import { livePicture } from './canvastex.js';
 
-const HEADS = { hood: ['V3_head_void'], tv: ['V3_head_tv', 'V3_head_tv_neck'], visor: ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], emoji: ['V3_head_emoji'], mosaic: ['V3_head_toy'] };
+const HEADS = { hood: ['V3_head_void'], tv: ['V3_head_tv', 'V3_head_tv_neck'], visor: ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], emoji: ['V3_head_emoji'], mosaic: ['V3_head_toy', 'V3_head_toy_neck'] };
 export const HEAD_NAMES = Object.fromEntries(Object.entries(NAMES).map(([k, v]) => [k, 'Head: ' + v]));
 // His picked proportions: 90% height overall and the head at 90%.
 const HEIGHT = 0.9, HEAD_SIZE = 0.9;
@@ -92,7 +92,8 @@ export function makeMe(scene, gltf, opts) {
     if (tv) show('V3_head_tv_antennas', !up);
     // The hood head with its hood down is a whole black head with the glowing eyes, not just the face inside the hood.
     if (look.head === 'hood') { show('V3_head_void', up); show('V3_head_void_full', !up); }
-    show('V3_socket', !(look.head === 'hood' && !up) && !tv);
+    // The TV and the Mosaic sit on necks of their own, with no ring.
+    show('V3_socket', !(look.head === 'hood' && !up) && !tv && look.head !== 'mosaic');
     for (const a of look.acc) show('V3_acc_' + a, true);
     const c = wornColours(look);
     tint(['M_Hoodie'], c.hoodie); tint(['M_Hoodie_Rib'], c.rib, 0.9); tint(['M_Pants'], c.pants); tint(['M_Pants_Pocket'], c.pants, 0.85); tint(['M_Shoe'], c.shoes);
