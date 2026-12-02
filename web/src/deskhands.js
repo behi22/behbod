@@ -80,7 +80,7 @@ export function makeDeskHands({ scene, world, me, renderer, camera, playing = ()
 
   async function build() {
     await whenIdle();
-    const [{ loadHand, makeRealHand, makeSleeve, handMaterial }, { DESK_POSES, KEYS: TABLE }] = await Promise.all([import('./realhand.js'), import('./pure/realposes.js')]);
+    const [{ loadHand, makeRealHand, makeSleeve, makeWatch, handMaterial }, { DESK_POSES, KEYS: TABLE }] = await Promise.all([import('./realhand.js'), import('./pure/realposes.js')]);
     await whenIdle();
     const geo = await loadHand();
     await whenIdle();
@@ -95,6 +95,7 @@ export function makeDeskHands({ scene, world, me, renderer, camera, playing = ()
       const h = makeRealHand(side, geo, toy);
       await whenIdle();
       h.root.getObjectByName(`${side}_arm`).add(makeSleeve({ cloth: mats.M_Hoodie, rib: mats.M_Hoodie_Rib || mats.M_Hoodie }));
+      if (side === 'right') h.root.getObjectByName('right_arm').add(makeWatch(me.watchKit()));
       group.add(h.root);
       hands[side] = h;
     }

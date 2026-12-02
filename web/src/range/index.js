@@ -32,7 +32,7 @@ import { B } from './decor.js';
 const EYE = 1.56, DUCK = 0.52, YAW_MAX = 1.2, PITCH_MAX = 0.62, LOOK = 0.0021, TOUCH_LOOK = 0.0052, STEP = 2.6, COUNT = 0.62;
 const rad = THREE.MathUtils.degToRad;
 
-export function makeRange({ engine, camera, meta, canvas, coarse, visible, sfx, music, progress, look, player, onReady, onExit, onResult }) {
+export function makeRange({ engine, camera, meta, canvas, coarse, visible, sfx, music, progress, look, watch, player, onReady, onExit, onResult }) {
   // A world file from before these rooms were built has none of this: the house opens as ever and the range is not offered.
   const built = !!(meta.range?.stand && meta.range.line && meta.range.strafe && meta.zones.some(z => z.id === 'range' && z.light));
   const R = built ? meta.range : { stand: [0, 0, 0], line: [0, 0], strafe: [0, 0], bench: 1 }, stand = b2t(...R.stand);
@@ -63,7 +63,7 @@ export function makeRange({ engine, camera, meta, canvas, coarse, visible, sfx, 
     loading ||= busy((async () => {
       const r = await loadRangeRoom(meta, engine.renderer, { small: coarse });
       await breathe();
-      const g = await makeGun({ env: r.env, onCue: cue, rest: breathe });
+      const g = await makeGun({ env: r.env, onCue: cue, rest: breathe, watch });
       await breathe();
       // The bench's top and the floor are what a spent case lands on.
       const b0 = b2t(R.strafe[0] - 1, R.line[1] - 0.3, 0), b1 = b2t(R.strafe[1] + 1, R.line[1] + 0.3, 0);
@@ -118,7 +118,7 @@ export function makeRange({ engine, camera, meta, canvas, coarse, visible, sfx, 
   const layer = g => engine.addLayer({ scene: g.scene, camera: g.camera, clearDepth: true, on: () => active && gun === g && !bench?.open });
   function loadGun(id) {
     fetching[id] ||= busy((async () => {
-      const g = await makeGun({ env: room.env, id, onCue: cue });
+      const g = await makeGun({ env: room.env, id, onCue: cue, watch });
       await breath();
       await prepare(engine.renderer, g.scene, g.camera);
       layer(guns[id] = g);

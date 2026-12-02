@@ -41,7 +41,7 @@ function flashTexture() {
   return t;
 }
 
-export async function makeGun({ env, id = 'pistol', file, onCue, rest = breath }) {
+export async function makeGun({ env, id = 'pistol', file, onCue, rest = breath, watch = null }) {
   const spec = RIGS[id];
   if (!spec) throw new Error('no such gun: ' + id);
   // The hip in the eye's space (x right, y up, -z ahead), the way the magazine comes out, the grip's middle a clip turns about.
@@ -126,6 +126,8 @@ export async function makeGun({ env, id = 'pistol', file, onCue, rest = breath }
   const makeHand = side => {
     const h = real.makeRealHand(side, real.geometry, skin);
     h.root.getObjectByName(`${side}_arm`).add(real.makeSleeve(hm));
+    // My watch on the right wrist, in its own copy of the materials lit the range's way.
+    if (side === 'right' && watch) h.root.getObjectByName('right_arm').add(real.makeWatch(watch(), m => lit(m.clone())));
     turn.add(h.root);
     return h;
   };

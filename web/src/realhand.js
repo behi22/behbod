@@ -122,6 +122,26 @@ export function makeSleeve(mats) {
   return g;
 }
 
+// My watch over this sleeve's cuff, for the right arm: the body's own watch (me.js watchKit), on the forearm's line with
+// its face on the back of the wrist. This cuff is 0.63 the body's across, so the watch is too, its middle the body's
+// 4 cm (scaled) up from the cuff's end. `prepare` gives a piece a material of its own (the range's light).
+const WATCH_SIZE = 0.63, WATCH_AT = new THREE.Vector3(0.019 + 0.04 * WATCH_SIZE, -0.005, 0);
+const WATCH_TURN = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1)));
+export function makeWatch(kit, prepare = m => m) {
+  const g = new THREE.Group();
+  for (const { geometry, material } of kit.parts) {
+    const m = new THREE.Mesh(geometry, prepare(material));
+    m.userData.wears = material;
+    g.add(m);
+  }
+  g.name = 'watch';
+  g.position.copy(WATCH_AT);
+  g.quaternion.copy(WATCH_TURN);
+  g.scale.setScalar(WATCH_SIZE);
+  kit.wear(g);
+  return g;
+}
+
 // One hand: its group, its bones in BONES' order, and pose(p, elbow) with both in the group's parent space.
 export function makeRealHand(side, g, material) {
   const root = new THREE.Group();

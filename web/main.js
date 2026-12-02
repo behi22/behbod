@@ -192,6 +192,8 @@ const range = makeRange({
   engine, camera, meta, canvas, coarse, sfx: audio.sfx, music: audio.runMusic, progress, player: () => pos,
   // The sleeves in the hand are the hoodie I am wearing.
   look: () => { const c = wornColours(me.look); return { M_Hoodie: hexOf(c.hoodie), M_Hoodie_Rib: hexOf(c.rib) }; },
+  // My watch on the right wrist in the hand, as on my body.
+  watch: () => me.watchKit(),
   // A star earns the achievement; what a run unlocks shows up on the unlock stands and in the wardrobe at once.
   onResult: (res, got) => {
     if (res.stars > 0) earn('range');

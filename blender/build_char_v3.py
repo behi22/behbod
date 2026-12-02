@@ -2046,14 +2046,18 @@ def wrist_room(at, X, Y, Z, w):
 W_W, W_T, W_BACK, W_ROOM = 0.019, 0.0034, 0.04, 0.003
 
 
-def build_watch(b):
+def watch_axes():
+    # The middle of the strap on the forearm's line, x towards the hand, z out of the face, y across the arm.
     c, ax, r = CUFF['r']
-    at = c - ax * W_BACK
     X, Z = ax, frame(ax, Vector((-0.6, 0, 1)))[2]
-    Y = Z.cross(X)
+    return c - ax * W_BACK, X, Z.cross(X), Z
+
+
+def build_watch(b):
+    at, X, Y, Z = watch_axes()
     rs = wrist_room(at, X, Y, Z, W_W + 0.004) + W_ROOM + W_T / 2
     top = rs + W_T / 2
-    print('watch strap', round(rs, 4), 'from the forearm line (cuff', round(r, 4), ')')
+    print('watch strap', round(rs, 4), 'from the forearm line (cuff', round(CUFF['r'][2], 4), ')')
     band_arc(b, at, X, Y, Z, rs, W_W, W_T, segs=64, mi=1)
     R = lambda a: Z * math.cos(a) + Y * math.sin(a)
     T = lambda a: Y * math.cos(a) - Z * math.sin(a)
@@ -2095,6 +2099,12 @@ def build_watch(b):
 
 
 watch = piece('V3_acc_watch', build_watch, [M_WATCH, M_STRAP, M_WMETAL, M_WFACE, M_WMARK], bone='lowerarm_r')
+# The watch's own frame, carried by the forearm, so the first-person sleeves can wear the same watch (me.js watchKit).
+watch_frame = bpy.data.objects.new('V3_acc_watch_frame', None)
+SC.objects.link(watch_frame)
+at_, X_, Y_, Z_ = watch_axes()
+watch_frame.parent, watch_frame.parent_type, watch_frame.parent_bone = arm, 'BONE', 'lowerarm_r'
+watch_frame.matrix_world = Matrix.Translation(at_) @ Matrix((X_, Y_, Z_)).transposed().to_4x4()
 
 
 # Headphones, one pair fitted to whatever sits under them: each hood up (the TV's is roomier) and each head with the hood

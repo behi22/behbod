@@ -134,7 +134,37 @@ export function makeMe(scene, gltf, opts) {
     for (const m of mats.M_Visor || []) {
       if (look.visor === 'red') { m.color.set('#ff2a20'); m.emissive?.set('#ff2a20'); } else { if (visorBase) m.color.copy(visorBase); if (visorGlow) m.emissive?.copy(visorGlow); }
     }
+    dressElsewhere();
     opts.onLook?.(look);
+  }
+  // My watch as the first-person hands wear it (realhand.js makeWatch): its pieces in its own frame (x towards the hand,
+  // y out of its face) with my materials, made once when first asked for; each copy worn is shown while I wear the watch
+  // and, where it has materials of its own (the range's light), takes my watch's colours.
+  let kit = null;
+  const worn = new Set();
+  function dressElsewhere() {
+    const on = look.acc.includes('watch');
+    for (const g of worn) {
+      g.visible = on;
+      g.traverse(o => {
+        const m = o.material, s = o.userData.wears;
+        if (s && m !== s) { m.color.copy(s.color); Object.assign(m, { metalness: s.metalness, roughness: s.roughness, envMap: s.envMap, envMapIntensity: s.envMapIntensity }); }
+      });
+    }
+  }
+  function watchKit() {
+    if (kit) return kit;
+    const frame = parts.V3_acc_watch_frame[0], toFrame = new THREE.Matrix4(), pieces = [];
+    frame.updateMatrix();
+    for (const g of parts.V3_acc_watch) g.traverse(o => {
+      if (!o.isSkinnedMesh) return;
+      const geometry = o.geometry.clone();
+      geometry.deleteAttribute('skinIndex'); geometry.deleteAttribute('skinWeight');
+      geometry.applyMatrix4(toFrame.copy(frame.matrix).invert().multiply(o.skeleton.boneInverses[o.skeleton.bones.indexOf(bones.lowerarm_r)]).multiply(o.bindMatrix));
+      pieces.push({ geometry, material: o.material });
+    });
+    kit = { parts: pieces, wear(g) { worn.add(g); dressElsewhere(); } };
+    return kit;
   }
   function setLook(patch) {
     look = sanitizeLook({ ...look, ...patch, colours: { ...look.colours, ...patch.colours } }, { unlocked: unlocked(), mosaic: mosaicUnlocked });
@@ -329,6 +359,7 @@ export function makeMe(scene, gltf, opts) {
     get hoodUp() { return hoodUp(look); },
     setLook, toggleHood() { setLook({ hood: !hoodUp(look) }); },
     get mosaicUnlocked() { return mosaicUnlocked; },
+    watchKit,
     unlockMosaic() { mosaicUnlocked = true; },
     get weights() { return Object.fromEntries([...weight].filter(([, w]) => w > 0.01).map(([a, w]) => [a.getClip().name, +w.toFixed(2)])); },
     // Meshes of the current head that would actually draw (every ancestor visible).
