@@ -131,6 +131,22 @@ def fabric(name, color, rough, img, scale, sheen=0.15, strength=0.22):
     return m
 
 
+def ripstop_normal(name, cells=8, px=512, amp=5):
+    # Nylon ripstop: a fine plain weave crossed by a thicker thread every so often, both ways.
+    y, x = np.mgrid[0:px, 0:px] / px
+    weave = 0.12 * np.sin(2 * np.pi * x * 96) * np.sin(2 * np.pi * y * 96)
+    rib = lambda u: np.exp(-(((u * cells) % 1.0 - 0.5) / 0.06) ** 2)
+    h = 0.5 + weave + 0.35 * np.maximum(rib(x), rib(y)) + 0.03 * np.random.RandomState(5).rand(px, px)
+    gy, gx = np.gradient(h)
+    n = np.dstack([-gx * amp, -gy * amp, np.ones_like(h)])
+    n /= np.linalg.norm(n, axis=2, keepdims=True)
+    img = bpy.data.images.new(name, px, px)
+    img.pixels = np.dstack([(n + 1) / 2, np.ones((px, px))]).astype(np.float32).ravel()
+    img.pack()
+    img.colorspace_settings.name = 'Non-Color'
+    return img
+
+
 KNIT = knit_normal('T_Knit')
 RIB = knit_normal('T_Rib', 60, 2)
 TWILL = knit_normal('T_Twill', 40, 40, amp=4)
@@ -480,9 +496,9 @@ def oval(verts, z0, rx, ry, r0x, r0y):
         v.co = Vector((math.cos(a) * rx, y, z0 + TILT * (y - NECK_Y)))
 
 
-def build_hoodie(name, tw, td, hem_bottom, sr=(0.066, 0.058, 0.05), suffix=''):
-    # One hoodie: the body box with its dome, the sleeves, a ribbed collar, cuffs and hem, and the kangaroo pocket.
-    rib_top = hem_bottom + 0.055
+def build_hoodie(name, tw, td, hem_bottom):
+    # The hoodie: the body box with its dome, the sleeves, a ribbed collar, cuffs and hem, and the kangaroo pocket.
+    rib_top, sr = hem_bottom + 0.055, (0.066, 0.058, 0.05)
 
     def shape(b):
         rings = []
@@ -552,16 +568,13 @@ def build_hoodie(name, tw, td, hem_bottom, sr=(0.066, 0.058, 0.05), suffix=''):
         z = pz0 + (pz1 - pz0) * j / 8
         half = min(0.145, tw * 0.62) - 0.05 * j / 8
         grid.append([Vector((-half + 2 * half * i / 14, -1.0, z)) for i in range(15)])
-    pk = patch('V3_pocket' + suffix, tree, grid, Vector((0, 1, 0)), 0.006, M_HOODIE)
+    pk = patch('V3_pocket', tree, grid, Vector((0, 1, 0)), 0.006, M_HOODIE)
     return {'o': o, 'pocket': pk, 'tree': tree, 'cuff': cuff, 'r0x': r0x}
 
 
 H = build_hoodie('V3_hoodie', TW, TD, HEM_BOTTOM)
 hood_o, pocket, HOOD_TREE, CUFF, rx0 = H['o'], H['pocket'], H['tree'], H['cuff'], H['r0x']
 COLLAR_TOP = neck_z + 0.052
-# Variations to try on: hip length, and a less boxy fit with slimmer sleeves.
-HOODIE_VARIANTS = [build_hoodie('V3_hoodie_short', TW, TD, zb('thigh_l') + 0.015, suffix='_short'),
-                   build_hoodie('V3_hoodie_relaxed', max(chest_w, hip_w) + 0.04, (by - fy) / 2 + 0.035, HEM_BOTTOM, (0.06, 0.053, 0.046), '_relaxed')]
 
 
 def ellipsoid(name, center, size, material, cuts=(), u=32, v=18):
@@ -665,6 +678,24 @@ def tube_mesh(b, pts, r, seg=8, mi=0):
         for k in range(seg):
             q = (ring[(k + 1) % seg], ring[k], cap) if flip else (ring[k], ring[(k + 1) % seg], cap)
             b.faces.new(q).material_index = mi
+
+
+def sweep_strip(b, pts, outs, ys, w, t, mi=0, caps=True):
+    # A flat strip with rounded edges along pts: w across along ys (one direction, or one per point), t thick along
+    # each point's outward direction.
+    n = 12
+    sg = lambda x: math.copysign(abs(x) ** (1 / 3), x)
+    ys = ys if isinstance(ys, list) else [ys] * len(pts)
+    prof = [(w / 2 * sg(math.cos(2 * math.pi * k / n)), t / 2 * sg(math.sin(2 * math.pi * k / n))) for k in range(n)]
+    rows = [[b.verts.new(p + y * u + o * v) for u, v in prof] for p, o, y in zip(pts, outs, ys)]
+    flip = (pts[1] - pts[0]).dot(outs[0].cross(ys[0])) < 0
+    for p0, p1 in zip(rows, rows[1:]):
+        for k in range(n):
+            q = (p0[k], p1[k], p1[(k + 1) % n], p0[(k + 1) % n])
+            b.faces.new(q[::-1] if flip else q).material_index = mi
+    if caps:
+        b.faces.new(rows[0][::-1] if flip else rows[0]).material_index = mi
+        b.faces.new(rows[-1] if flip else rows[-1][::-1]).material_index = mi
 
 
 def ease01(x):
@@ -983,7 +1014,94 @@ def build_hood_down(name, tree, garment):
 
 
 hood_dn = build_hood_down('V3_hood_down', HOOD_TREE, hood_o)
-hood_dn_relaxed = build_hood_down('V3_hood_down_relaxed', HOODIE_VARIANTS[1]['tree'], HOODIE_VARIANTS[1]['o'])
+
+# ---------- the keeper kit's 22 on the hoodie's back ----------
+# Block numerals with rounded outer corners and a slight forward lean, a thin edge round each, laid on the back's fabric
+# (like the chain on the front) under where the hood rests, so they move with the hoodie. One material for the numbers
+# and one for the edge, so their colours can be picked.
+M_KIT_NUM = mat('M_Kit_Number', (0.9, 0.9, 0.88), 0.42, sheen=0.3)
+M_KIT_EDGE = mat('M_Kit_Edge', (0.198, 0.028, 0.93), 0.45, sheen=0.3)
+KIT_H, KIT_GAP, KIT_EDGE = 0.15, 0.035, 0.0045
+
+
+def two_outline(k=10):
+    # A block 2, 6 wide and 10 tall with strokes 1.7 thick, walked anticlockwise; outer corners rounded, inner ones sharp.
+    st = 1.7
+    corners = [((0, 0), 0.5), ((6, 0), 0.3), ((6, st), 0.3), ((st, st), 0), ((st, 5 - st / 2), 0), ((6, 5 - st / 2), 1.0), ((6, 10), 1.8),
+               ((0, 10), 0.6), ((0, 10 - st), 0.3), ((6 - st, 10 - st), 0), ((6 - st, 5 + st / 2), 0), ((0, 5 + st / 2), 0.4)]
+    out = []
+    for i, ((x, y), r) in enumerate(corners):
+        p, a, c = Vector((x, y)), Vector(corners[i - 1][0]), Vector(corners[(i + 1) % len(corners)][0])
+        if not r:
+            out.append(p)
+            continue
+        d0, d1 = (a - p).normalized(), (c - p).normalized()
+        q0, q1 = p + d0 * r, p + d1 * r
+        mid = p + (d0 + d1).normalized() * r * math.sqrt(2)
+        for j in range(k + 1):
+            t = j / k
+            ang0, ang1 = math.atan2(*(q0 - mid)[::-1]), math.atan2(*(q1 - mid)[::-1])
+            da = (ang1 - ang0 + math.pi) % (2 * math.pi) - math.pi
+            out.append(mid + Vector((math.cos(ang0 + da * t), math.sin(ang0 + da * t))) * r)
+    return out
+
+
+def grown(poly, e):
+    # The outline pushed out by e (corners mitred, as the inner corners are sharp).
+    out = []
+    n = len(poly)
+    for i in range(n):
+        a, p, c = poly[i - 1], poly[i], poly[(i + 1) % n]
+        n0, n1 = (p - a).normalized(), (c - p).normalized()
+        m0, m1 = Vector((n0.y, -n0.x)), Vector((n1.y, -n1.x))
+        m = (m0 + m1).normalized()
+        out.append(p + m * (e / max(0.35, m.dot(m0))))
+    return out
+
+
+def decal(b, polys, lift, mi):
+    # Each outline filled, cut fine enough to follow the back, every point laid onto the hoodie from behind; drawn
+    # mirrored so it reads the right way round from behind, facing out of the back.
+    for poly in polys:
+        t = bmesh.new()
+        t.faces.new([t.verts.new((-p.x, 1.0, p.y)) for p in poly])
+        t.normal_update()
+        bmesh.ops.triangulate(t, faces=t.faces[:], quad_method='BEAUTY', ngon_method='EAR_CLIP')
+        for _ in range(2):
+            bmesh.ops.subdivide_edges(t, edges=t.edges[:], cuts=1, use_grid_fill=True)
+        t.normal_update()
+        bmesh.ops.reverse_faces(t, faces=[f for f in t.faces if f.normal.y < 0])
+        for v in t.verts:
+            hit = HOOD_TREE.ray_cast(Vector((v.co.x, back_y + 0.5, v.co.z)), Vector((0, -1, 0)), 1.0)
+            assert hit[0] is not None, 'a point of the 22 missed the hoodie'
+            v.co = hit[0] + hit[1].normalized() * lift
+        vm = {v: b.verts.new(v.co) for v in t.verts}
+        for f in t.faces:
+            b.faces.new([vm[v] for v in f.verts]).material_index = mi
+        t.free()
+
+
+hood_low = min((hood_dn.matrix_world @ v.co).z for v in hood_dn.data.vertices[:HOOD_PARTS['V3_hood_down'][0]] if abs(v.co.x) < 0.16 and v.co.y > NECK_Y + 0.04)
+KIT_TOP = hood_low - KIT_GAP
+
+
+def build_22(b):
+    u = KIT_H / 10
+    shape, gap = [Vector((p.x + 0.1 * p.y, p.y)) for p in two_outline()], 1.2
+    digits = [[Vector(((p.x + dx) * u, KIT_TOP - KIT_H + p.y * u)) for p in shape] for dx in (-7 - gap / 2, gap / 2)]
+    decal(b, digits, 0.0028, 0)
+    decal(b, [grown(d, KIT_EDGE) for d in digits], 0.0021, 1)
+
+
+kit22 = bpy.data.objects.new('V3_kit_22', bpy.data.meshes.new('V3_kit_22'))
+SC.objects.link(kit22)
+kit22.matrix_world = mw
+bm22 = bmesh.new()
+build_22(bm22)
+finish(kit22, bm22, 0.0006, 0)
+kit22.data.materials.append(M_KIT_NUM)
+kit22.data.materials.append(M_KIT_EDGE)
+print('kit 22 from', round(KIT_TOP - KIT_H, 3), 'to', round(KIT_TOP, 3), '; the hood down reaches down to', round(hood_low, 3))
 
 # ---------- relaxed cargo pants from simple shapes: a hip block inside the hoodie and straight, slightly tapered legs ----------
 # The trouser hem ends just above the sneaker's collar, with the sock between them. It must not come down over the
@@ -995,7 +1113,9 @@ LEG = {s: (bone_seg('thigh_' + s)[0], bone_seg('calf_' + s)[0], bone_seg('calf_'
 PW, PD = TW * 0.86, TD * 0.84
 
 
-def build_pants(name, radii=(0.092, 0.082, 0.074), end=PANT_END, squeeze=0.88, suffix=''):
+def build_pants(name):
+    radii, end, squeeze = (0.092, 0.082, 0.074), PANT_END, 0.88
+
     def shape(b):
         z_top, z_crotch = waist_z + 0.03, zb('thigh_l') - 0.07
         rings = [superellipse_ring(b, z_top - (z_top - z_crotch) * i / 8, PW * (1 - 0.1 * i / 8), PD, TCY, 2.6) for i in range(9)]
@@ -1046,14 +1166,12 @@ def build_pants(name, radii=(0.092, 0.082, 0.074), end=PANT_END, squeeze=0.88, s
         body_pts = [[Vector((s * 1.0, ty - 0.05 + 0.1 * i / 10, pz - 0.075 + 0.11 * j / 8)) for i in range(11)] for j in range(9)]
         flap_pts = [[Vector((s * 1.0, ty - 0.056 + 0.112 * i / 10, pz + 0.03 + 0.032 * j / 3)) for i in range(11)] for j in range(4)]
         sd = 'l' if s > 0 else 'r'
-        parts.append(patch(f'V3_cargo_{sd}{suffix}', tree, body_pts, Vector((-s, 0, 0)), 0.007, M_POCKET))
-        parts.append(patch(f'V3_flap_{sd}{suffix}', tree, flap_pts, Vector((-s, 0, 0)), 0.014, M_POCKET))
+        parts.append(patch(f'V3_cargo_{sd}', tree, body_pts, Vector((-s, 0, 0)), 0.007, M_POCKET))
+        parts.append(patch(f'V3_flap_{sd}', tree, flap_pts, Vector((-s, 0, 0)), 0.014, M_POCKET))
     return o, tree, parts
 
 
 pants, PANTS_TREE, cargo_parts = build_pants('V3_pants')
-# A variation to try on: tapered cargos with a gathered cuff that shows the whole high-top.
-PANTS_VARIANTS = [build_pants('V3_pants_tapered', (0.088, 0.072, 0.056), PANT_END, 0.82, '_tapered')]
 
 
 # ---------- high-top sneakers, lofted from rounded cross-sections: round toe box, padded collar, a parody swoosh ----------
@@ -1427,19 +1545,7 @@ rig_to(hood_dn, hood_o)
 hood_weights(hood_dn, hood_o)
 for o in cargo_parts:
     rig_to(o, pants)
-for V in HOODIE_VARIANTS:
-    rig_to(V['o'], full)
-    smooth_weights(V['o'])
-    hang_from_hips(V['o'], waist_z + 0.02, 0.12, 0.6)
-    smooth_weights(V['o'], 6)
-    rig_to(V['pocket'], V['o'])
-rig_to(hood_dn_relaxed, HOODIE_VARIANTS[1]['o'])
-hood_weights(hood_dn_relaxed, HOODIE_VARIANTS[1]['o'])
-for po, _, parts_ in PANTS_VARIANTS:
-    rig_to(po, full)
-    smooth_weights(po)
-    for o in parts_:
-        rig_to(o, po)
+rig_to(kit22, hood_o)
 for o in shoe_parts:
     rig_to(o, None)
 # The hood follows the head above the collar. The TV case is a rigid box on the head, so its hood is all the head's from
@@ -1455,7 +1561,7 @@ for hu, lo, hi in ((hood_up, COLLAR_TOP + 0.01, COLLAR_TOP + 0.11), (hood_up_tv,
         hu.vertex_groups['neck_01'].add([v.index], 1 - wh, 'REPLACE')
 
 
-for o in [hood_o, pants] + [V['o'] for V in HOODIE_VARIANTS] + [po for po, _, _ in PANTS_VARIANTS]:
+for o in (hood_o, pants):
     settle_linings(o)
 
 
@@ -1605,31 +1711,35 @@ for p in tv.data.polygons:
 TV_BOTTOM = HC.z + 0.03 - 0.135
 
 
-# The TV sits straight on the neck with no ring (his ask); the neck bends with the head so no gap opens as it turns.
-def build_tv_neck(b):
-    n0, n1, N, R = neck_z - 0.075, TV_BOTTOM + 0.015, 32, 12
-    rings = []
-    for k in range(R + 1):
-        z = n0 + (n1 - n0) * k / R
-        r = 0.05 + (0.046 - 0.05) * k / R
-        rings.append([b.verts.new((math.cos(2 * math.pi * j / N) * r, neck_c.y + 0.004 + math.sin(2 * math.pi * j / N) * r, z)) for j in range(N)])
-    for a, c in zip(rings, rings[1:]):
-        for j in range(N):
-            b.faces.new((a[j], a[(j + 1) % N], c[(j + 1) % N], c[j]))
-    for ring, z, flip in ((rings[0], n0, True), (rings[-1], n1, False)):
-        m = b.verts.new((0, neck_c.y + 0.004, z))
-        for j in range(N):
-            b.faces.new((ring[(j + 1) % N], ring[j], m) if flip else (ring[j], ring[(j + 1) % N], m))
-    b.normal_update()
+# A head that sits straight on the neck with no ring (his ask): the neck runs from inside the hoodie up into the head and
+# bends with it, so no gap opens as it turns.
+def neck_piece(name, top):
+    def build(b):
+        n0, n1, N, R = neck_z - 0.075, top, 32, 12
+        rings = []
+        for k in range(R + 1):
+            z = n0 + (n1 - n0) * k / R
+            r = 0.05 + (0.046 - 0.05) * k / R
+            rings.append([b.verts.new((math.cos(2 * math.pi * j / N) * r, neck_c.y + 0.004 + math.sin(2 * math.pi * j / N) * r, z)) for j in range(N)])
+        for a, c in zip(rings, rings[1:]):
+            for j in range(N):
+                b.faces.new((a[j], a[(j + 1) % N], c[(j + 1) % N], c[j]))
+        for ring, z, flip in ((rings[0], n0, True), (rings[-1], n1, False)):
+            m = b.verts.new((0, neck_c.y + 0.004, z))
+            for j in range(N):
+                b.faces.new((ring[(j + 1) % N], ring[j], m) if flip else (ring[j], ring[(j + 1) % N], m))
+        b.normal_update()
+    o = piece(name, build, M_TOY, bone='neck_01')
+    o.vertex_groups.new(name='Head')
+    for v in o.data.vertices:
+        k = max(0.0, min(1.0, (v.co.z - (head_pivot.z - 0.01)) / 0.045))
+        k = k * k * (3 - 2 * k)
+        o.vertex_groups['Head'].add([v.index], k, 'REPLACE')
+        o.vertex_groups['neck_01'].add([v.index], 1 - k, 'REPLACE')
+    return o
 
 
-tv_neck = piece('V3_head_tv_neck', build_tv_neck, M_TOY, bone='neck_01')
-tv_neck.vertex_groups.new(name='Head')
-for v in tv_neck.data.vertices:
-    k = max(0.0, min(1.0, (v.co.z - (head_pivot.z - 0.01)) / 0.045))
-    k = k * k * (3 - 2 * k)
-    tv_neck.vertex_groups['Head'].add([v.index], k, 'REPLACE')
-    tv_neck.vertex_groups['neck_01'].add([v.index], 1 - k, 'REPLACE')
+tv_neck = neck_piece('V3_head_tv_neck', TV_BOTTOM + 0.015)
 
 
 def build_tv_antennas(b):
@@ -1804,6 +1914,12 @@ def build_toyhead(b):
 
 
 toyhead = piece('V3_head_toy', build_toyhead, [M_TOY, M_CURL, M_BEARD, M_FACE])
+# Its own clean neck like the TV's, up into the egg well clear of its underside, so no ring shows with the hood down.
+toy_neck = neck_piece('V3_head_toy_neck', TOY_C.z - TOY_E.z + 0.05)
+top = max(v.co.z for v in toy_neck.data.vertices)
+reach = max(sum(((v.co - TOY_C)[i] / TOY_E[i]) ** 2 for i in range(3)) for v in toy_neck.data.vertices if v.co.z > top - 1e-4)
+print(f'toy neck top inside the egg: reach {reach:.2f} (under 1 is inside)')
+assert reach < 0.8, 'the toy neck ends outside the head'
 HOOD_CHECK = {'hood': (['V3_head_void'], HOOD_C, HOOD_R), 'tv': (['V3_head_tv'], *TV_HOOD),
               'visor': (['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], HOOD_C, HOOD_R),
               'emoji': (['V3_head_emoji'], HOOD_C, HOOD_R), 'mosaic': (['V3_head_toy'], HOOD_C, HOOD_R)}
@@ -1811,40 +1927,36 @@ bad = {k: through(*v) for k, v in HOOD_CHECK.items()}
 print('points through the hood, per head:', bad)
 assert not any(bad.values()), f'a head pokes through its hood: {bad}'
 
-# ---------- accessories, fitted to the default hood-up head ----------
+def world_bvh(o, dg, lo=0, hi=None):
+    ev = o.evaluated_get(dg)
+    me = ev.to_mesh()
+    vs = [o.matrix_world @ v.co for v in me.vertices]
+    hi = len(vs) if hi is None else hi
+    ps = [tuple(p.vertices) for p in me.polygons if lo <= p.vertices[0] < hi]
+    ev.to_mesh_clear()
+    return BVHTree.FromPolygons(vs, ps), vs[lo:hi]
+
+
+# ---------- accessories ----------
 M_PHONES = mat('M_Headphones', (0.07, 0.075, 0.09), 0.4)
+M_PAD = fabric('M_Headphones_Pad', (0.018, 0.018, 0.02), 0.62, TWILL, 14, 0.25, 0.15)
+M_PMETAL = mat('M_Headphones_Metal', (0.6, 0.61, 0.64), 0.3, metal=1.0)
 M_GOLD = mat('M_Gold', (0.85, 0.65, 0.3), 0.25, metal=1.0)
 M_WATCH = mat('M_Watch', (0.06, 0.06, 0.07), 0.3)
+M_STRAP = mat('M_Watch_Strap', (0.06, 0.06, 0.07), 0.55)
+M_WMETAL = mat('M_Watch_Metal', (0.62, 0.63, 0.66), 0.28, metal=1.0)
 M_WFACE = mat('M_Watch_Face', (0, 0, 0), 0.3, emit=(0.15, 0.9, 0.78), strength=2)
+M_WMARK = mat('M_Watch_Mark', (0.01, 0.012, 0.014), 0.4)
 M_BEAD = mat('M_Bead', (0.06, 0.04, 0.03), 0.35)
 M_BEAD2 = mat('M_Bead2', (0.3, 0.17, 0.09), 0.4)
-M_BAG = fabric('M_Backpack', (0.16, 0.17, 0.2), 0.85, KNIT, 5)
+M_BAG = fabric('M_Backpack', (0.16, 0.17, 0.2), 0.8, ripstop_normal('T_Ripstop'), 22, 0.12, 0.35)
+M_BAG_TRIM = mat('M_Backpack_Trim', (0.025, 0.026, 0.03), 0.6)
+M_BAG_METAL = mat('M_Backpack_Metal', (0.55, 0.56, 0.6), 0.32, metal=1.0)
 M_SCARF = mat('M_Scarf', (0.95, 0.95, 0.93), 0.85)
 M_SCARF2 = mat('M_Scarf_Stripe', (0.33, 0.15, 0.5), 0.8)
 M_GLASS = mat('M_Estekan', (0.85, 0.6, 0.35), 0.1)
 M_CAP = mat('M_Cap', (0.08, 0.085, 0.1), 0.75)
 M_BEANIE = fabric('M_Beanie', (0.55, 0.14, 0.09), 0.9, RIB, 5)
-
-
-def build_phones(b):
-    R = 0.215
-    for s in (-1, 1):
-        cyl(b, 0.058, 0.052, 0.042, HOOD_C + Vector((s * (R + 0.01), 0, -0.02)), axis='X', mi=0)
-        cyl(b, 0.042, 0.042, 0.005, HOOD_C + Vector((s * (R + 0.033), 0, -0.02)), axis='X', cap=False, mi=1)
-    top = HOOD_C.z + 0.235
-    for i in range(24):
-        a0, a1 = math.pi * i / 24, math.pi * (i + 1) / 24
-        p0 = Vector((math.cos(a0) * (R + 0.012), HOOD_C.y, HOOD_C.z - 0.02 + math.sin(a0) * (top - HOOD_C.z + 0.02)))
-        p1 = Vector((math.cos(a1) * (R + 0.012), HOOD_C.y, HOOD_C.z - 0.02 + math.sin(a1) * (top - HOOD_C.z + 0.02)))
-        d = p1 - p0
-        before = set(b.faces)
-        g = bmesh.ops.create_cube(b, size=1.0)
-        bmesh.ops.scale(b, vec=Vector((d.length + 0.005, 0.04, 0.016)), verts=g['verts'])
-        bmesh.ops.rotate(b, cent=Vector(), matrix=Matrix.Rotation(-math.atan2(d.z, d.x), 3, 'Y'), verts=g['verts'])
-        bmesh.ops.translate(b, vec=(p0 + p1) / 2, verts=g['verts'])
-
-
-phones = piece('V3_acc_headphones', build_phones, [M_PHONES, M_RING])
 
 
 def build_chain(b):
@@ -1877,26 +1989,285 @@ def obox(b, size, center, X, Y, Z, mi=0):
         f.material_index = mi
 
 
-def ring(b, center, ax, side, r, width, thick, segs=24, mi=0):
-    X, Y, Z = frame(ax, Vector((0, 0, 1)))
-    for i in range(segs):
-        a = 2 * math.pi * i / segs
-        rad = Y * math.cos(a) + Z * math.sin(a)
-        tan = ax.cross(rad)
-        obox(b, (width, 2 * math.pi * r / segs * 1.12, thick), center + rad * r, ax, tan, rad, mi)
+def band_arc(b, c, X, Y, Z, r, w, t, a0=0.0, a1=2 * math.pi, segs=48, mi=0):
+    # A strap-like band round the axis X (X, Y, Z right-handed) at radius r through its middle, w wide along X and t thick
+    # with rounded edges, from angle a0 up to a1 (0 is along Z, turning towards Y); a whole turn closes on itself.
+    n = 16
+    sg = lambda x, e: math.copysign(abs(x) ** e, x)
+    prof = [(w / 2 * sg(math.cos(2 * math.pi * k / n), 1 / 3), t / 2 * sg(math.sin(2 * math.pi * k / n), 1 / 3)) for k in range(n)]
+    whole = abs(a1 - a0 - 2 * math.pi) < 1e-6
+    rows = []
+    for i in range(segs if whole else segs + 1):
+        a = a0 + (a1 - a0) * i / segs
+        R = Z * math.cos(a) + Y * math.sin(a)
+        rows.append([b.verts.new(c + X * u + R * (r + v)) for u, v in prof])
+    for p0, p1 in zip(rows, rows[1:] + ([rows[0]] if whole else [])):
+        for k in range(n):
+            b.faces.new((p0[k], p1[k], p1[(k + 1) % n], p0[(k + 1) % n])).material_index = mi
+    if not whole:
+        b.faces.new(rows[0]).material_index = mi
+        b.faces.new(rows[-1][::-1]).material_index = mi
+
+
+def lathe(b, c, ax, X, prof, segs=48, mi=0, wobble=None):
+    # A surface turned round the axis ax through c from (radius, height) points, walked with the solid on the left so
+    # it faces out; a point on the axis closes it there. `wobble(j, radius)` scales a point's radius (notches, knurls).
+    Y = ax.cross(X)
+    rows = []
+    for rad, h in prof:
+        if rad < 1e-9:
+            rows.append([b.verts.new(c + ax * h)])
+            continue
+        rows.append([b.verts.new(c + ax * h + (X * math.cos(2 * math.pi * j / segs) + Y * math.sin(2 * math.pi * j / segs)) * rad * (wobble(j, rad) if wobble else 1.0)) for j in range(segs)])
+    for p0, p1 in zip(rows, rows[1:]):
+        for j in range(segs):
+            jj = (j + 1) % segs
+            q = (p0[0], p1[jj], p1[j]) if len(p0) == 1 else (p0[j], p0[jj], p1[0]) if len(p1) == 1 else (p0[j], p0[jj], p1[jj], p1[j])
+            b.faces.new(q).material_index = mi
+
+
+def wrist_room(at, X, Y, Z, w):
+    # How far the sleeve's surface reaches from the forearm's middle line across a band w wide at `at`.
+    most = 0.0
+    for k in range(5):
+        o = at + X * (w * (k / 4 - 0.5))
+        for j in range(48):
+            d = Z * math.cos(2 * math.pi * j / 48) + Y * math.sin(2 * math.pi * j / 48)
+            hit = HOOD_TREE.ray_cast(o, d, 0.2)
+            if hit[0] is not None:
+                most = max(most, (hit[0] - o).length)
+    return most
+
+
+# The watch on the right wrist (his ask), worn over the sleeve's cuff: a round case with lugs, a notched bezel and the
+# crown towards the elbow, a lit face with its hour marks and hands, and a strap with a buckle, a keeper and holes, its
+# tail laid over the strap underneath. It sits 4 cm up from the cuff's end, where a bending wrist never brings the hand
+# or the bracelets' spot onto it.
+W_W, W_T, W_BACK, W_ROOM = 0.019, 0.0034, 0.04, 0.003
+
+
+def watch_axes():
+    # The middle of the strap on the forearm's line, x towards the hand, z out of the face, y across the arm.
+    c, ax, r = CUFF['r']
+    X, Z = ax, frame(ax, Vector((-0.6, 0, 1)))[2]
+    return c - ax * W_BACK, X, Z.cross(X), Z
 
 
 def build_watch(b):
-    # A chunky watch worn over the left cuff, face up and out.
-    c, ax, r = CUFF['l']
-    at = c - ax * 0.022
-    ring(b, at, ax, 1, r + 0.006, 0.02, 0.006)
-    X, Y, Z = frame(ax, Vector((0.6, 0, 1)))
-    obox(b, (0.034, 0.034, 0.012), at + Z * (r + 0.012), X, Y, Z, 0)
-    obox(b, (0.026, 0.026, 0.003), at + Z * (r + 0.018), X, Y, Z, 1)
+    at, X, Y, Z = watch_axes()
+    rs = wrist_room(at, X, Y, Z, W_W + 0.004) + W_ROOM + W_T / 2
+    top = rs + W_T / 2
+    print('watch strap', round(rs, 4), 'from the forearm line (cuff', round(CUFF['r'][2], 4), ')')
+    band_arc(b, at, X, Y, Z, rs, W_W, W_T, segs=64, mi=1)
+    R = lambda a: Z * math.cos(a) + Y * math.sin(a)
+    T = lambda a: Y * math.cos(a) - Z * math.sin(a)
+    # The case on the strap: a drum with a rounded foot, the face sunk in it under a notched bezel; 12 is across the arm
+    # and 3 towards the elbow, so it reads from the wearer's side.
+    z0, CR, CH = top - 0.0005, 0.0165, 0.0075
+    lathe(b, at + Z * z0, Z, X, [(0, 0), (CR - 0.002, 0), (CR - 0.0003, 0.0012), (CR, 0.0028), (CR, CH - 0.0012), (CR - 0.0006, CH), (0.0128, CH), (0.0128, CH - 0.0004), (0, CH - 0.0004)], mi=0)
+    lathe(b, at + Z * (z0 + CH), Z, X, [(0.0169, -0.0002), (0.0169, 0.0012), (0.0158, 0.0022), (0.0136, 0.0024), (0.0128, 0.0018), (0.0128, -0.0002)], segs=60, mi=0,
+          wobble=lambda j, rad: 0.965 if j % 2 and rad > 0.0165 else 1.0)
+    lathe(b, at + Z * (z0 + CH - 0.0004), Z, X, [(0.0128, 0.0), (0.0128, 0.0003), (0, 0.0003)], mi=3)
+    face = at + Z * (z0 + CH - 0.0001)
+    dial = lambda a: -(Y * math.cos(a) + X * math.sin(a))
+    for k in range(12):
+        d, big = dial(2 * math.pi * k / 12), k % 3 == 0
+        obox(b, (0.0012 if big else 0.0007, 0.0032 if big else 0.0022, 0.0006), face + d * (0.0104 if big else 0.0108), d.cross(Z), d, Z, 4)
+    for ang, length, wid in ((-math.radians(55), 0.0062, 0.0013), (math.radians(48), 0.0094, 0.0009)):
+        d = dial(ang)
+        obox(b, (wid, length, 0.0005), face + Z * 0.0004 + d * (length / 2 - 0.0012), d.cross(Z), d, Z, 4)
+    lathe(b, face + Z * 0.0006, Z, X, [(0.0012, 0.0), (0.0012, 0.0005), (0, 0.0005)], segs=16, mi=2)
+    # Four lugs lying along the strap from under the case, and the knurled crown towards the elbow.
+    for sy in (-1, 1):
+        a = sy * math.atan2(0.0178, rs)
+        for sx in (-1, 1):
+            obox(b, (0.0032, 0.0095, 0.0042), at + R(a) * (top + 0.0016) + X * (sx * 0.0072), X, T(a), R(a), 0)
+    lathe(b, at + Z * (z0 + CH * 0.55) - X * (CR - 0.0004), -X, Y, [(0, 0), (0.0016, 0), (0.0016, 0.0012), (0.0029, 0.0014), (0.0029, 0.0042), (0.0024, 0.0047), (0, 0.0047)], segs=20, mi=2,
+          wobble=lambda j, rad: 0.92 if j % 2 and rad > 0.0025 else 1.0)
+    # Underneath: the buckle's frame and prong, the tail laid over the strap through a keeper, the holes along the tail.
+    bot = math.pi
+    for u in (-1, 1):
+        obox(b, (0.0016, 0.009, 0.0016), at + R(bot) * (top + 0.0007) + X * (u * (W_W / 2 + 0.0012)), X, T(bot), R(bot), 2)
+    for v in (-1, 1):
+        obox(b, (W_W + 0.004, 0.0016, 0.0016), at + R(bot + v * 0.09) * (top + 0.0007), X, T(bot + v * 0.09), R(bot + v * 0.09), 2)
+    obox(b, (0.0012, 0.0085, 0.0012), at + R(bot) * (top + 0.0016), X, T(bot), R(bot), 2)
+    band_arc(b, at, X, Y, Z, rs + W_T * 0.95, W_W * 0.94, W_T * 0.8, bot - 1.25, bot - 0.08, segs=20, mi=1)
+    band_arc(b, at, X, Y, Z, rs + W_T * 0.5, W_W + 0.0034, W_T * 2.9, bot - 0.53, bot - 0.42, segs=4, mi=1)
+    for k in range(5):
+        a = bot - 0.72 - 0.11 * k
+        lathe(b, at + R(a) * (rs + W_T * 1.35 + 0.00005), R(a), X, [(0.00105, -0.0003), (0.00105, 0.0001), (0, 0.0001)], segs=12, mi=4)
 
 
-watch = piece('V3_acc_watch', build_watch, [M_WATCH, M_WFACE], bone='lowerarm_l', smooth=False)
+watch = piece('V3_acc_watch', build_watch, [M_WATCH, M_STRAP, M_WMETAL, M_WFACE, M_WMARK], bone='lowerarm_r')
+# The watch's own frame, carried by the forearm, so the first-person sleeves can wear the same watch (me.js watchKit).
+watch_frame = bpy.data.objects.new('V3_acc_watch_frame', None)
+SC.objects.link(watch_frame)
+at_, X_, Y_, Z_ = watch_axes()
+watch_frame.parent, watch_frame.parent_type, watch_frame.parent_bone = arm, 'BONE', 'lowerarm_r'
+watch_frame.matrix_world = Matrix.Translation(at_) @ Matrix((X_, Y_, Z_)).transposed().to_4x4()
+
+
+# Headphones, one pair fitted to whatever sits under them: each hood up (the TV's is roomier) and each head with the hood
+# down. Cushioned pads shaped to rest on the surface under them, cups with a metal rim and the teal ring, yokes on
+# pivots, notched sliders and a padded band that keeps a hair's gap over the head or hood all the way across.
+PH_R, PH_IN, PH_PAD, PH_MAX, PH_GAP = 0.054, 0.032, 0.008, 0.02, 0.0015
+BAND_W, BAND_T, CUSH_W, CUSH_T = 0.032, 0.007, 0.024, 0.008
+
+
+def headphones(name, under, cy, cz, gap=PH_GAP):
+    dg = bpy.context.evaluated_depsgraph_get()
+    built = [world_bvh(o, dg) for o in under]
+    trees, points = [t for t, _ in built], [p for _, vs in built for p in vs]
+
+    def reach_x(sx, y, z):
+        # How far out the surface comes along sx * x at (y, z), seen from well outside.
+        best = None
+        for t in trees:
+            hit = t.ray_cast(Vector((sx * 0.6, y, z)), Vector((-sx, 0, 0)), 1.2)
+            if hit[0] is not None and (best is None or sx * hit[0].x > best):
+                best = sx * hit[0].x
+        return best
+
+    def seen(o, d, half):
+        # Where the surface seen from o along d is, across a strip `half` either side of the plane y = o.y: (x, z) from o.
+        out = []
+        for dy in (-half, -half * 2 / 3, -half / 3, 0, half / 3, half * 2 / 3, half):
+            src = o + Vector((0, dy, 0))
+            for t in trees:
+                hit = t.ray_cast(src + d * 0.6, -d, 0.6)
+                if hit[0] is not None:
+                    out.append((hit[0].x - o.x, hit[0].z - o.z))
+        return out
+
+    NJ, RADII = 48, (0.0, 0.25, 0.5, 0.75, 1.0)
+    at = lambda j, rr: (cy + math.cos(2 * math.pi * j / NJ) * rr, cz + math.sin(2 * math.pi * j / NJ) * rr)
+    surf, inner = {}, 0.0
+    for sx in (-1, 1):
+        # Each pad point takes the highest of the surface round it, found by rays four times as close together both ways.
+        fine = {(j, k): reach_x(sx, *at(j / 4, PH_IN + (PH_R - PH_IN) * k / 16)) for j in range(4 * NJ) for k in range(-1, 18)}
+        surf[sx] = [[max([x for dj in range(-3, 4) for dk in range(-3, 4) if (x := fine.get(((4 * j + dj) % (4 * NJ), 4 * k + dk))) is not None], default=None)
+                     for k in range(len(RADII))] for j in range(NJ)]
+        inner = max([inner] + [x for j in range(NJ) for rr in (0.0, PH_IN * 0.5, PH_IN * 0.85) if (x := reach_x(sx, *at(j, rr))) is not None])
+        # Thin or small things the rays slip past (a ring's edge, a vent, a curl) lift the pad round them too.
+        for p in points:
+            rr, x = math.hypot(p.y - cy, p.z - cz), sx * p.x
+            if x <= 0 or rr > PH_R + 0.004:
+                continue
+            if rr < PH_IN - 0.001:
+                inner = max(inner, x)
+            if rr < PH_IN - 0.004:
+                continue
+            j0, k0 = round(math.atan2(p.z - cz, p.y - cy) / (2 * math.pi / NJ)), (rr - PH_IN) / (PH_R - PH_IN) * (len(RADII) - 1)
+            for j in (j0 - 1, j0, j0 + 1):
+                for k in range(max(0, math.floor(k0) - 1), min(len(RADII) - 1, math.ceil(k0) + 1) + 1):
+                    row = surf[sx][j % NJ]
+                    row[k] = x if row[k] is None else max(row[k], x)
+    mount = max(x for sx in surf for row in surf[sx] for x in row if x is not None) + gap + PH_PAD
+    # Each pad face point rests a hair off the surface under it, the pad at most PH_MAX deep; what sits inside the pad's
+    # hole (an ear) goes into the cup's hollow, its cloth grille set back past it.
+    face = {sx: [[max(x + gap, mount - PH_MAX) if x is not None else mount - PH_MAX for x in row] for row in surf[sx]] for sx in surf}
+    grille = max(-0.003, inner + gap + 0.002 - mount)
+    touch = max(min(f - x for f, x in zip(face[sx][j], surf[sx][j]) if x is not None) for sx in surf for j in range(NJ))
+    xm, cup_d = mount + 0.014, 0.033
+    assert grille < cup_d - 0.01, f'{name}: no room in the cup for what is under it'
+    yoke_r, z_e = PH_R + 0.0075, cz + PH_R + 0.0075 + 0.026
+    # The band's line over the top, pulled taut like the real thing from one slider's end to the other over the points a
+    # hair's gap plus its cushion and half its own thickness off the surface: it rests on the head or hood and bridges
+    # any dips (between curls, say).
+    O, NB = Vector((0, cy, z_e)), 120
+    rays = [Vector((math.cos(math.pi * i / NB), 0, math.sin(math.pi * i / NB))) for i in range(1, NB)]
+    lift = gap + CUSH_T + BAND_T / 2
+    # The surface under the band's whole width (seen by rays, and every point of it, so nothing the rays slip past is
+    # missed), each point grown by the band's clearance all round in its own plane.
+    under_band = [q for d in rays for q in seen(O, d, BAND_W / 2)]
+    under_band += [(p.x - O.x, p.z - O.z) for p in points if abs(p.y - cy) <= BAND_W / 2 + 0.002 and p.z > z_e - lift]
+    need = [(x + lift * math.cos(a), z + lift * math.sin(a)) for x, z in under_band for a in (math.pi * (i - 1) / 10 for i in range(13))]
+    hull = []
+    for q in sorted([(-xm, 0.0), (xm, 0.0)] + need):
+        while len(hull) > 1 and (hull[-1][0] - hull[-2][0]) * (q[1] - hull[-2][1]) - (hull[-1][1] - hull[-2][1]) * (q[0] - hull[-2][0]) >= 0:
+            hull.pop()
+        hull.append(q)
+    assert hull[0] == (-xm, 0.0) and hull[-1] == (xm, 0.0), f'{name}: the head is wider than the band where it leaves the sliders'
+    resting = len(hull) - 2
+    hull = [Vector((x, cy, z_e + z)) for x, z in reversed(hull)]
+    run = [0.0]
+    for a_, b_ in zip(hull, hull[1:]):
+        run.append(run[-1] + (b_ - a_).length)
+    band = []
+    for i in range(NB + 1):
+        t = run[-1] * i / NB
+        k = next(k for k in range(1, len(run)) if run[k] >= t - 1e-12)
+        band.append(hull[k - 1].lerp(hull[k], (t - run[k - 1]) / max(1e-12, run[k] - run[k - 1])))
+    outs = []
+    for i in range(NB + 1):
+        tg = (band[min(i + 1, NB)] - band[max(i - 1, 0)]).normalized()
+        o = Vector((tg.z, 0, -tg.x))
+        outs.append(o if o.dot(band[i] - O) > 0 else -o)
+    print(name, 'cups at', round(mount, 4), 'grille', round(grille, 4), 'pad touches all round within', round(touch * 1000, 1), 'mm; band top',
+          round(max(p.z for p in band) - cz, 4), 'over the cups, resting on', resting, 'points')
+    assert touch < 0.003, f'{name}: a pad floats off what is under it'
+    assert resting, f'{name}: the band floats over what is under it'
+
+    def build(b):
+        Yv = Vector((0, 1, 0))
+        for sx in (-1, 1):
+            ax = Vector((sx, 0, 0))
+            c = Vector((sx * mount, cy, cz))
+            # The pad: a soft ring whose face follows the surface it rests on, round a recessed cloth grille.
+            rows = []
+            for j in range(NJ):
+                a = 2 * math.pi * j / NJ
+                d = Vector((0, math.cos(a), math.sin(a)))
+                fx = face[sx][j]
+                mid = [(mount + f) / 2 for f in fx]
+                # The rounded edges sit off the higher of the two face points beside them.
+                f0, f1 = max(fx[0], fx[1]), max(fx[-1], fx[-2])
+                ring = [(PH_IN + 0.002, mount), (PH_IN, mount - 0.003), (PH_IN - 0.0015, mid[0]), (PH_IN + 0.0008, f0 + 0.003), (PH_IN + 0.004, f0 + 0.0006)]
+                ring += [(PH_IN + (PH_R - PH_IN) * k, fx[i]) for i, k in enumerate(RADII) if 0 < i < len(RADII) - 1]
+                ring += [(PH_R - 0.004, f1 + 0.0006), (PH_R - 0.0008, f1 + 0.003), (PH_R + 0.0015, mid[-1]), (PH_R, mount - 0.003), (PH_R - 0.002, mount)]
+                rows.append([b.verts.new(Vector((sx * x, cy, cz)) + d * rr) for rr, x in ring])
+            nr = len(rows[0])
+            for j in range(NJ):
+                p0, p1 = rows[j], rows[(j + 1) % NJ]
+                for k in range(nr - 1):
+                    q = (p0[k], p0[k + 1], p1[k + 1], p1[k])
+                    b.faces.new(q[::-1] if sx > 0 else q).material_index = 1
+            lathe(b, c, ax, Yv, [(0, grille), (PH_IN - 0.0005, grille), (PH_IN - 0.0005, grille + 0.0006)], segs=NJ, mi=1)
+            # The cup: a shell from the pad out to a gently domed face with the teal ring, a metal rim at the pad, and a
+            # hollow behind the grille when an ear needs the room.
+            hollow = [(PH_IN - 0.0005, grille), (PH_IN - 0.0005, -0.001)] if grille > -0.001 else [(PH_IN - 0.0005, -0.001)]
+            lathe(b, c, ax, Yv, hollow + [(PH_R - 0.003, -0.001), (PH_R + 0.0008, 0.003), (PH_R + 0.0012, 0.016), (PH_R - 0.001, 0.025), (PH_R - 0.008, cup_d - 0.001), (0.03, cup_d), (0, cup_d + 0.0006)], segs=NJ, mi=0)
+            lathe(b, c, ax, Yv, [(PH_R + 0.0002, -0.0012), (PH_R + 0.0022, -0.0005), (PH_R + 0.0022, 0.0028), (PH_R + 0.0004, 0.0036)], segs=NJ, mi=2)
+            lathe(b, c, ax, Yv, [(0.0405, cup_d - 0.0022), (0.0405, cup_d - 0.0002), (0.039, cup_d + 0.0004), (0.0352, cup_d + 0.0006), (0.034, cup_d - 0.0002), (0.034, cup_d - 0.0022)], segs=NJ, mi=3)
+            # The yoke round the cup's upper half, on a pivot either side, and the notched slider up into the band.
+            yx = sx * (mount + 0.014)
+            arc = [Vector((yx, cy - math.cos(math.pi * i / 24) * yoke_r, cz + math.sin(math.pi * i / 24) * yoke_r)) for i in range(25)]
+            tube_mesh(b, arc, 0.0042, 10, mi=0)
+            for sy in (-1, 1):
+                lathe(b, Vector((yx, cy + sy * (PH_R + 0.0012), cz)), Vector((0, sy, 0)), Vector((1, 0, 0)), [(0, 0), (0.0062, 0), (0.0062, 0.0042), (0.0052, 0.0056), (0, 0.0056)], segs=20, mi=2)
+            top = cz + yoke_r
+            obox(b, (0.003, 0.012, z_e - top + 0.012), Vector((yx, cy, (top + z_e) / 2 + 0.003)), Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1)), 2)
+            for k in range(5):
+                obox(b, (0.0034, 0.009, 0.0007), Vector((yx, cy, top + 0.004 + k * 0.0042)), Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1)), 1)
+            obox(b, (0.011, BAND_W + 0.003, 0.02), Vector((yx, cy, z_e + 0.004)), Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1)), 0)
+        # The band and the cushion under it.
+        sweep_strip(b, band, outs, Yv, BAND_W, BAND_T, mi=0)
+        k0, k1 = int(NB * 0.14), int(NB * 0.86) + 1
+        sweep_strip(b, [p - o * (BAND_T / 2 + CUSH_T / 2 - 0.0005) for p, o in zip(band[k0:k1], outs[k0:k1])], outs[k0:k1], Yv, CUSH_W, CUSH_T, mi=1)
+    return piece(name, build, [M_PHONES, M_PAD, M_PMETAL, M_RING])
+
+
+PHONES_ON = {
+    'up': ([hood_up], HOOD_C.y, HOOD_C.z - 0.02),
+    'up_tv': ([hood_up_tv], TV_HOOD[0].y, TV_HOOD[0].z - 0.02),
+    'down_hood': ([void_full], HC.y + 0.005, HC.z - 0.01),
+    'down_visor': ([helmet, visor, leds], HC.y + 0.012, HC.z - 0.005),
+    'down_emoji': ([emoji], EMOJI_C.y, EMOJI_C.z),
+    'down_mosaic': ([toyhead], HC.y + 0.01, HC.z - 0.01),
+    # In front of the antennas, so the band passes clear of them.
+    'down_tv': ([tv, tv_antennas], HC.y - 0.035, HC.z + 0.025),
+}
+PHONES = {k: headphones('V3_acc_headphones_' + k, *v) for k, v in PHONES_ON.items()}
 
 
 def build_beads(b):
@@ -1916,12 +2287,88 @@ def build_beads(b):
 beads = piece('V3_acc_bracelets', build_beads, [M_BEAD, M_BEAD2], bone='hand_r')
 
 
+def outline(hx, hz, ns=10, nc=8):
+    # Round a rounded box's outline in x and z (inner half sizes hx, hz), from the bottom of its right side up and
+    # round: each point on the inner box's edge with the outward direction there.
+    out = []
+    for (x0, z0), (x1, z1), a0 in (((hx, -hz), (hx, hz), 0), ((hx, hz), (-hx, hz), 90), ((-hx, hz), (-hx, -hz), 180), ((-hx, -hz), (hx, -hz), 270)):
+        n = Vector((math.cos(math.radians(a0)), 0, math.sin(math.radians(a0))))
+        out += [(Vector((x0 + (x1 - x0) * i / ns, 0, z0 + (z1 - z0) * i / ns)), n) for i in range(ns)]
+        out += [(Vector((x1, 0, z1)), Vector((math.cos(math.radians(a0 + 90 * k / nc)), 0, math.sin(math.radians(a0 + 90 * k / nc))))) for k in range(nc)]
+    return out
+
+
+def on_edge(c, hy, r, phi, track, side=1):
+    # Points on a rounded box's edge band, phi off its sides towards its outer (side 1) or back (side -1) face, with
+    # the outward direction there.
+    Y = Vector((0, side, 0))
+    pts = [c + Vector((q.x, side * (hy + r * math.sin(phi)), q.z)) + n * (r * math.cos(phi)) for q, n in track]
+    outs = [(n * math.cos(phi) + Y * math.sin(phi)).normalized() for _, n in track]
+    return pts, outs
+
+
+def box_uv(b, k=1.0):
+    # Cloth UVs in metres, each face projected along its main axis, so the weave keeps one size all over.
+    uv = b.loops.layers.uv.verify()
+    for f in b.faces:
+        ax = max(range(3), key=lambda i: abs(f.normal[i]))
+        u, v = [(1, 2), (0, 2), (0, 1)][ax]
+        for lp in f.loops:
+            lp[uv].uv = (lp.vert.co[u] * k, lp.vert.co[v] * k)
+
+
+def zip_pull(b, at, out, along, mi_tab, mi_metal):
+    # A slider on the zip (along it) and its rubber pull hanging from a small ring, lying down the surface.
+    across = out.cross(along).normalized()
+    obox(b, (0.0085, 0.0045, 0.013), at + out * 0.0028, across, out, along, mi_metal)
+    down = Vector((0, 0, -1))
+    down = (down - out * down.dot(out)).normalized()
+    ring_at = at + out * 0.0046 + down * 0.0072
+    lathe(b, ring_at, out.cross(down).normalized(), out, [(0.0019, -0.0006), (0.0026, -0.0006), (0.0026, 0.0006), (0.0019, 0.0006)], segs=12, mi=mi_metal)
+    side = out.cross(down).normalized()
+    obox(b, (0.0068, 0.0024, 0.02), ring_at + down * 0.0125 - out * 0.0016, side, out, down, mi_tab)
+    lathe(b, ring_at + down * 0.0225 - out * 0.0016, out, side, [(0.0034, -0.0012), (0.0034, 0.0012), (0, 0.0012)], segs=16, mi=mi_tab)
+
+
+# The backpack, same shape and place, no straps (his call): the ripstop body with piping round its panels, the main
+# zip on the outer edge over the top with two pulls, the front pocket with its own piping, zip and pull, and a small
+# rubber patch.
 def build_bag(b):
-    rbox(b, *BAG)
-    rbox(b, (0.24, 0.05, 0.16), (0, back_y + 0.15, neck_z - 0.4), 0.025)
+    (sx_, sy_, sz_), c, r = BAG
+    rbox(b, (sx_, sy_, sz_), c, r, seg=6)
+    pc, (px_, py_, pz_), pr = Vector((0, back_y + 0.15, neck_z - 0.4)), (0.24, 0.05, 0.16), 0.025
+    rbox(b, (px_, py_, pz_), pc, pr, seg=5)
+    b.normal_update()
+    box_uv(b)
+    hx, hy, hz = sx_ / 2 - r, sy_ / 2 - r, sz_ / 2 - r
+    for side in (1, -1):
+        pts, outs = on_edge(c, hy, r, math.radians(52), outline(hx, hz), side)
+        tube_mesh(b, [p + o * 0.0012 for p, o in zip(pts, outs)] + [pts[0] + outs[0] * 0.0012], 0.0026, 8, mi=1)
+    # The main zip: tape and teeth from low on one side over the top to the other, its two sliders parked high on the
+    # right side.
+    pts, outs = on_edge(c, hy, r, math.radians(16), [q for q in outline(hx, hz, 14, 10) if q[0].z >= -hz + 0.06])
+    pts = [p + o * 0.0006 for p, o in zip(pts, outs)]
+    alongs = [(q - p).normalized() for p, q in zip(pts, pts[1:])] + [(pts[-1] - pts[-2]).normalized()]
+    sweep_strip(b, pts, outs, [o.cross(a).normalized() for o, a in zip(outs, alongs)], 0.011, 0.0016, mi=1)
+    tube_mesh(b, [p + o * 0.0011 for p, o in zip(pts, outs)], 0.0013, 6, mi=1)
+    for k in (8, 10):
+        zip_pull(b, pts[k], outs[k], alongs[k], 1, 2)
+    # The front pocket: piping round its face and a zip across its top with a pull.
+    phx, phy, phz = px_ / 2 - pr, py_ / 2 - pr, pz_ / 2 - pr
+    pts, outs = on_edge(pc, phy, pr, math.radians(50), outline(phx, phz, 8, 6))
+    tube_mesh(b, [p + o * 0.001 for p, o in zip(pts, outs)] + [pts[0] + outs[0] * 0.001], 0.0022, 8, mi=1)
+    Y, face_y = Vector((0, 1, 0)), pc.y + py_ / 2 + 0.0006
+    zz = [Vector((-0.085 + 0.17 * i / 30, face_y, pc.z + 0.045)) for i in range(31)]
+    sweep_strip(b, zz, [Y] * len(zz), Vector((0, 0, 1)), 0.01, 0.0016, mi=1)
+    tube_mesh(b, [p + Y * 0.0011 for p in zz], 0.0012, 6, mi=1)
+    zip_pull(b, zz[25], Y, Vector((1, 0, 0)), 1, 2)
+    # A small rubber patch high on the outer panel, off to one side, with a raised metal plate in it.
+    patch_c = Vector((-0.07, c.y + sy_ / 2 + 0.0009, c.z + hz - 0.02))
+    rbox(b, (0.044, 0.0024, 0.026), patch_c, 0.0011, seg=2, mi=1)
+    rbox(b, (0.032, 0.0016, 0.014), patch_c + Y * 0.0012, 0.0007, seg=2, mi=2)
 
 
-bag = piece('V3_acc_backpack', build_bag, M_BAG, bone='spine_03')
+bag = piece('V3_acc_backpack', build_bag, [M_BAG, M_BAG_TRIM, M_BAG_METAL], bone='spine_03')
 front_y = min((hood_o.matrix_world @ v.co).y for v in hood_o.data.vertices if (hood_o.matrix_world @ v.co).z > neck_z - 0.12)
 
 
@@ -2001,7 +2448,7 @@ sitposes.add_sitting(arm, ROOT + '/web/assets/sitposes.json')
 
 # ---------- no gaps at the joints ----------
 # Through the middle of every joint (ankles, wrists, hips, neck), from all round and from below as well as above, a ray
-# must meet a surface: in every move, every sitting pose, every fit of hoodie and trousers and under every head. One
+# must meet a surface: in every move, every sitting pose and under every head. One
 # that gets clean through is a place where you would see the room through the body, like the space there used to be
 # between each trouser hem and its shoe. Any face stops a ray, as the page draws both sides of the character's cloth.
 def along(bone, t0, t1, n):
@@ -2020,24 +2467,22 @@ JOINTS = {
 GAP_DIRS = [Vector((math.cos(e) * math.sin(a), -math.cos(e) * math.cos(a), -math.sin(e)))
             for e in (math.radians(v) for v in (-30, -15, 0, 20, 45, 70)) for a in (2 * math.pi * k / 12 for k in range(12))]
 WORN = ['V3_body'] + [o.name for o in shoe_parts]
-HOODIE = lambda sfx: ['V3_hoodie' + sfx, 'V3_pocket' + sfx]
-PANTS = lambda sfx: [n + sfx for n in ('V3_pants', 'V3_cargo_l', 'V3_cargo_r', 'V3_flap_l', 'V3_flap_r')]
+HOODIE = ['V3_hoodie', 'V3_pocket']
+PANTS = ['V3_pants', 'V3_cargo_l', 'V3_cargo_r', 'V3_flap_l', 'V3_flap_r']
 HOOD_HEAD = ['V3_socket', 'V3_hood_up', 'V3_head_void']
 # What is worn together, and which joints that look is checked at (the page hides the neck socket under the hood
 # head with its hood down, and gives the TV its own neck and hood).
 LOOKS = {
-    'boxy hoodie, straight trousers': (WORN + HOODIE('') + PANTS('') + HOOD_HEAD, list(JOINTS)),
-    'short hoodie, tapered trousers': (WORN + HOODIE('_short') + PANTS('_tapered') + HOOD_HEAD, list(JOINTS)),
-    'relaxed hoodie, tapered trousers': (WORN + HOODIE('_relaxed') + PANTS('_tapered') + HOOD_HEAD, list(JOINTS)),
-    'hood head, hood down': (WORN + HOODIE('') + ['V3_hood_down', 'V3_head_void_full'], ['neck']),
-    'tv, hood up': (WORN + HOODIE('') + ['V3_head_tv_neck', 'V3_hood_up_tv', 'V3_head_tv'], ['neck']),
-    'tv, hood down': (WORN + HOODIE('') + ['V3_head_tv_neck', 'V3_hood_down', 'V3_head_tv', 'V3_head_tv_antennas'], ['neck']),
-    'visor, hood down': (WORN + HOODIE('') + ['V3_socket', 'V3_hood_down', 'V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], ['neck']),
-    'emoji, hood down': (WORN + HOODIE('') + ['V3_socket', 'V3_hood_down', 'V3_head_emoji'], ['neck']),
-    'toy head, hood down': (WORN + HOODIE('') + ['V3_socket', 'V3_hood_down', 'V3_head_toy'], ['neck']),
-    'visor, hood up': (WORN + HOODIE('') + ['V3_socket', 'V3_hood_up', 'V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], ['neck']),
-    'emoji, hood up': (WORN + HOODIE('') + ['V3_socket', 'V3_hood_up', 'V3_head_emoji'], ['neck']),
-    'toy head, hood up': (WORN + HOODIE('') + ['V3_socket', 'V3_hood_up', 'V3_head_toy'], ['neck']),
+    'boxy hoodie, straight trousers': (WORN + HOODIE + PANTS + HOOD_HEAD, list(JOINTS)),
+    'hood head, hood down': (WORN + HOODIE + ['V3_hood_down', 'V3_head_void_full'], ['neck']),
+    'tv, hood up': (WORN + HOODIE + ['V3_head_tv_neck', 'V3_hood_up_tv', 'V3_head_tv'], ['neck']),
+    'tv, hood down': (WORN + HOODIE + ['V3_head_tv_neck', 'V3_hood_down', 'V3_head_tv', 'V3_head_tv_antennas'], ['neck']),
+    'visor, hood down': (WORN + HOODIE + ['V3_socket', 'V3_hood_down', 'V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], ['neck']),
+    'emoji, hood down': (WORN + HOODIE + ['V3_socket', 'V3_hood_down', 'V3_head_emoji'], ['neck']),
+    'toy head, hood down': (WORN + HOODIE + ['V3_head_toy_neck', 'V3_hood_down', 'V3_head_toy'], ['neck']),
+    'visor, hood up': (WORN + HOODIE + ['V3_socket', 'V3_hood_up', 'V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], ['neck']),
+    'emoji, hood up': (WORN + HOODIE + ['V3_socket', 'V3_hood_up', 'V3_head_emoji'], ['neck']),
+    'toy head, hood up': (WORN + HOODIE + ['V3_head_toy_neck', 'V3_hood_up', 'V3_head_toy'], ['neck']),
 }
 
 
@@ -2095,24 +2540,44 @@ assert not GAPS, f'the body shows through at a joint: {sorted(GAPS)}'
 # and the backpack and stays off its hoodie; the build stops if not. Turned while crouched, jumping or rolling (the clips
 # already tip the big heads into the collar there) and the neckline edge on the collar are printed, not held.
 HOOD_NEAR = {'tv': ['V3_head_tv', 'V3_head_tv_neck'], 'visor': ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face', 'V3_socket'],
-             'emoji': ['V3_head_emoji', 'V3_socket'], 'mosaic': ['V3_head_toy', 'V3_socket'], 'hood': ['V3_head_void_full'],
-             'headphones': ['V3_acc_headphones'], 'backpack': ['V3_acc_backpack']}
-HOOD_ON = {'V3_hood_down': ['V3_hoodie', 'V3_hoodie_short'], 'V3_hood_down_relaxed': ['V3_hoodie_relaxed']}
+             'emoji': ['V3_head_emoji', 'V3_socket'], 'mosaic': ['V3_head_toy', 'V3_head_toy_neck'], 'hood': ['V3_head_void_full'],
+             'headphones': [f'V3_acc_headphones_down_{h}' for h in ('hood', 'tv', 'visor', 'emoji', 'mosaic')], 'backpack': ['V3_acc_backpack']}
+HOOD_ON = {'V3_hood_down': ['V3_hoodie']}
+# Each accessory keeps clear of what is round it in the same poses, by at least this much (metres), held in:
+#   'all'    every move and sitting pose (for pieces that turn with the head, crouched, jumping or rolling with it turned
+#            is printed, as for the hood);
+#   'moves'  standing, walking, running, crouched, jumping and rolling; sitting, dancing, talking and reaching printed;
+#   'shown'  nowhere, printed only: the arms themselves sink into the hoodie's sides and lap in some clips.
+MOVES = ('Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Crouch_Idle_Loop', 'Crouch_Fwd_Loop', 'Jump_Start', 'Jump_Loop', 'Jump_Land', 'Roll')
+ACC_CLEAR = {('V3_acc_watch', 'V3_hoodie/forearm_r'): (0.001, 'all'), ('V3_acc_watch', 'V3_body'): (0.002, 'all'),
+             ('V3_acc_watch', 'V3_acc_bracelets'): (0.001, 'moves'), ('V3_acc_watch', 'V3_hoodie/body'): (0.0, 'shown'),
+             ('V3_acc_backpack', 'V3_hoodie'): (0.002, 'moves'),
+             ('V3_acc_headphones_up', 'V3_hood_up'): (0.0005, 'all'), ('V3_acc_headphones_up_tv', 'V3_hood_up_tv'): (0.0005, 'all'),
+             ('V3_kit_22', 'V3_hood_down'): (0.01, 'all'), ('V3_kit_22', 'V3_hoodie'): (0.0001, 'all'), ('V3_acc_backpack', 'V3_kit_22'): (0.001, 'moves')}
+for h, under in PHONES_ON.items():
+    if h.startswith('down_'):
+        for o in under[0]:
+            ACC_CLEAR[('V3_acc_headphones_' + h, o.name)] = (0.0005, 'all')
+        ACC_CLEAR[('V3_acc_headphones_' + h, 'V3_hoodie')] = (0.002, 'all')
+# Parts of one mesh, by the bones that carry most of each point: the right forearm's sleeve and the rest of the hoodie.
+hood_groups = {g.index: g.name for g in hood_o.vertex_groups}
+FOREARM_R = {v.index for v in hood_o.data.vertices if sum(g.weight for g in v.groups if hood_groups[g.group] in ('lowerarm_r', 'hand_r')) > 0.5}
+PARTS = {'V3_hoodie/forearm_r': ('V3_hoodie', FOREARM_R, True), 'V3_hoodie/body': ('V3_hoodie', FOREARM_R, False)}
+
+
+def part_bvh(o, dg, keep, inside):
+    ev = o.evaluated_get(dg)
+    me = ev.to_mesh()
+    vs = [o.matrix_world @ v.co for v in me.vertices]
+    nv = len(o.data.vertices)
+    ps = [tuple(p.vertices) for p in me.polygons if all(i < nv and (i in keep) == inside for i in p.vertices)]
+    ev.to_mesh_clear()
+    return BVHTree.FromPolygons(vs, ps), [vs[i] for i in sorted({i for q in ps for i in q})]
 # As the page turns it while walking about: 0.75 either way, up 0.245 and down 0.28 (up is negative about x here).
 LOOK_TURNS = [(0.75, 0), (-0.75, 0), (0, -0.245), (0, 0.28), (0.6, -0.245), (-0.6, -0.245), (0.6, 0.28), (-0.6, 0.28)]
 LOOK_CLIPS = ('Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Crouch_Idle_Loop', 'Crouch_Fwd_Loop', 'Jump_Start', 'Jump_Land', 'Roll')
 TIPPED = ('Crouch_Idle_Loop', 'Crouch_Fwd_Loop', 'Jump_Start', 'Jump_Loop', 'Jump_Land', 'Roll')
 HEAD_SIZE = 0.9
-
-
-def world_bvh(o, dg, lo=0, hi=None):
-    ev = o.evaluated_get(dg)
-    me = ev.to_mesh()
-    vs = [o.matrix_world @ v.co for v in me.vertices]
-    hi = len(vs) if hi is None else hi
-    ps = [tuple(p.vertices) for p in me.polygons if lo <= p.vertices[0] < hi]
-    ev.to_mesh_clear()
-    return BVHTree.FromPolygons(vs, ps), vs[lo:hi]
 
 
 def nearest(a, b, reach=0.03):
@@ -2162,12 +2627,13 @@ for hn, (n_shell, _, _) in HOOD_PARTS.items():
     vs = world_bvh(bpy.data.objects[hn], dg)[1]
     rest_len[hn] = [(a, b, (vs[a] - vs[b]).length) for a, b in (e.vertices[:] for e in bpy.data.objects[hn].data.edges) if max(a, b) < n_shell and (vs[a] - vs[b]).length > 0.004]
 arm.data.pose_position = 'POSE'
-closest_at, stretch, n_poses = {}, {}, 0
-near_names = sorted({n for v in HOOD_NEAR.values() for n in v} | {n for v in HOOD_ON.values() for n in v})
+closest_at, stretch, acc_at, n_poses = {}, {}, {}, 0
+near_names = sorted({n for v in HOOD_NEAR.values() for n in v} | {n for v in HOOD_ON.values() for n in v} | {n for pair in ACC_CLEAR for n in pair if n not in PARTS})
 for label, tipped in hood_poses():
     n_poses += 1
     dg = bpy.context.evaluated_depsgraph_get()
     trees = {n: world_bvh(bpy.data.objects[n], dg) for n in near_names}
+    trees.update({k: part_bvh(bpy.data.objects[n], dg, keep, inside) for k, (n, keep, inside) in PARTS.items()})
     for hn, (n_shell, n_seam, _) in HOOD_PARTS.items():
         cloth = world_bvh(bpy.data.objects[hn], dg, 0, n_seam)
         edge = world_bvh(bpy.data.objects[hn], dg, n_seam)
@@ -2185,6 +2651,15 @@ for label, tipped in hood_poses():
         for key, v in ((hn + ' stretches', max(ratios) - 1), (hn + ' bunches', 1 - min(ratios))):
             if v > stretch.get(key, (0, ''))[0]:
                 stretch[key] = (v, label)
+    for (a, g), (least, held) in ACC_CLEAR.items():
+        key = f'{a} vs {g}'
+        if held == 'shown' or (held == 'moves' and label.split()[0] not in MOVES):
+            key += ' (printed)'
+        elif held == 'all' and tipped and a.startswith('V3_acc_headphones'):
+            key += ' (head turned, crouched, jumping or rolling)'
+        d = nearest(trees[a], trees[g])
+        if key not in acc_at or d < acc_at[key][0]:
+            acc_at[key] = (d, label, least)
 for b in arm.pose.bones:
     b.location, b.rotation_quaternion, b.rotation_euler, b.scale = saved[b.name]
 arm.animation_data.action = None
@@ -2197,6 +2672,11 @@ for key, (w, label) in sorted(stretch.items()):
 bad = sorted(k for k, (d, _) in closest_at.items() if ' edge ' not in k and '(head turned' not in k and d < (0.001 if ' on ' in k else 0.002))
 assert not bad, f'the hood down touches something: {bad}'
 assert all(w < 0.9 for k, (w, _) in stretch.items() if k.endswith('stretches')), f'the hood down stretches too far: {stretch}'
+print('accessories, closest in', n_poses, 'poses:')
+for key, (d, label, least) in sorted(acc_at.items()):
+    print(f'  {key}: {d * 1000:.1f} mm, at least {least * 1000:.1f} ({label})')
+bad = sorted(k for k, (d, _, least) in acc_at.items() if not k.endswith(')') and d < least)
+assert not bad, f'an accessory touches something: {bad}'
 
 for m in bpy.data.materials:
     for n in list(m.node_tree.nodes if m.node_tree else []):
@@ -2238,11 +2718,8 @@ if 'DEBUG' in PREVIEW:
 if PREVIEW and 'HEADS' in PREVIEW:
     from preview_lib import render_views
     SETS = {'hood': (['V3_head_void', 'V3_socket'], ['V3_head_void_full']), 'tv': (['V3_head_tv', 'V3_head_tv_neck'], ['V3_head_tv', 'V3_head_tv_neck', 'V3_head_tv_antennas']),
-            'visor': (['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face', 'V3_socket'],) * 2, 'emoji': (['V3_head_emoji', 'V3_socket'],) * 2, 'mosaic': (['V3_head_toy', 'V3_socket'],) * 2}
+            'visor': (['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face', 'V3_socket'],) * 2, 'emoji': (['V3_head_emoji', 'V3_socket'],) * 2, 'mosaic': (['V3_head_toy', 'V3_head_toy_neck'],) * 2}
     every = {n for up, down in SETS.values() for n in up + down} | {'V3_hood_up', 'V3_hood_up_tv', 'V3_hood_down'} | {o.name for o in bpy.data.objects if o.name.startswith('V3_acc_')}
-    for o in bpy.data.objects:
-        if o.name.endswith(('_short', '_relaxed', '_tapered')):
-            o.hide_render = True
     tr = arm.animation_data.nla_tracks['Idle_Loop']
     arm.animation_data.action = tr.strips[0].action
     if tr.strips[0].action.slots:
@@ -2283,11 +2760,8 @@ elif PREVIEW:
     from preview_lib import render_views
     HEADSET = {'hood': ['V3_hood_up', 'V3_head_void', 'V3_socket'], 'tv': ['V3_head_tv', 'V3_head_tv_neck', 'V3_hood_down'],
                'visor': ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face', 'V3_hood_down', 'V3_socket'],
-               'emoji': ['V3_head_emoji', 'V3_hood_down', 'V3_socket'], 'toy': ['V3_head_toy', 'V3_hood_down', 'V3_socket'], 'mosaic': ['V3_head_toy', 'V3_hood_up', 'V3_socket']}
+               'emoji': ['V3_head_emoji', 'V3_hood_down', 'V3_socket'], 'toy': ['V3_head_toy', 'V3_hood_down', 'V3_head_toy_neck'], 'mosaic': ['V3_head_toy', 'V3_hood_up', 'V3_head_toy_neck']}
     swap = {n for v in HEADSET.values() for n in v} | {o.name for o in bpy.data.objects if o.name.startswith('V3_acc_')}
-    VARIANTS = [o for o in bpy.data.objects if o.name.endswith(('_short', '_relaxed', '_tapered')) and not o.name.startswith('V3_hood_')]
-    for o in VARIANTS:
-        o.hide_render = True
     tr = arm.animation_data.nla_tracks['Idle_Loop']
     arm.animation_data.action = tr.strips[0].action
     if tr.strips[0].action.slots:
@@ -2314,21 +2788,8 @@ elif PREVIEW:
         render_views(PREVIEW + '-' + key, target=(0, 0, 1.65), dist=1.2, views=(('3q', 30),), res=(480, 520), height=1.72)
     for o in bpy.data.objects:
         if o.name in swap:
-            o.hide_render = o.name not in HEADSET['hood'] + ['V3_acc_headphones', 'V3_acc_chain', 'V3_acc_watch', 'V3_acc_bracelets', 'V3_acc_tea']
+            o.hide_render = o.name not in HEADSET['hood'] + ['V3_acc_headphones_up', 'V3_acc_chain', 'V3_acc_watch', 'V3_acc_bracelets', 'V3_acc_tea']
     render_views(PREVIEW + '-acc', target=(0, 0, 1.25), dist=2.1, views=(('3q', 25),), res=(560, 680), height=1.5)
-    # One render per variation: the default with that piece swapped in.
-    for o in bpy.data.objects:
-        if o.name in swap:
-            o.hide_render = o.name not in HEADSET['hood']
-    base = {'short': ['V3_hoodie', 'V3_pocket'], 'relaxed': ['V3_hoodie', 'V3_pocket'], 'tapered': ['V3_pants', 'V3_cargo_l', 'V3_cargo_r', 'V3_flap_l', 'V3_flap_r']}
-    for key, hide in base.items():
-        for o in VARIANTS:
-            o.hide_render = not o.name.endswith('_' + key)
-        for n in hide:
-            bpy.data.objects[n].hide_render = True
-        render_views(PREVIEW + '-var-' + key, target=(0, 0, 1.0), dist=3.3, views=(('3q', 35), ('back', 180)))
-        for n in hide:
-            bpy.data.objects[n].hide_render = False
     for o in bpy.data.objects:
         o.hide_render = False
     arm.animation_data.action = None

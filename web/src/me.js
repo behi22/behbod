@@ -1,14 +1,38 @@
 import * as THREE from 'three';
 import { LOCO, CROUCH, STRIDE, blendWeights, strideRate } from './pure/blend.js';
-import { HEADS as ORDER, HEAD_NAMES as NAMES, sanitizeLook, hoodUp, wornColours } from './pure/look.js';
+import { HEADS as ORDER, HEAD_NAMES as NAMES, GOLD, sanitizeLook, hoodUp, wornColours, accessoryPart } from './pure/look.js';
 import { veilRadius, mirrorImage } from './pure/veil.js';
 import { livePicture } from './canvastex.js';
 
-const HEADS = { hood: ['V3_head_void'], tv: ['V3_head_tv', 'V3_head_tv_neck'], visor: ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], emoji: ['V3_head_emoji'], mosaic: ['V3_head_toy'] };
+const HEADS = { hood: ['V3_head_void'], tv: ['V3_head_tv', 'V3_head_tv_neck'], visor: ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], emoji: ['V3_head_emoji'], mosaic: ['V3_head_toy', 'V3_head_toy_neck'] };
 export const HEAD_NAMES = Object.fromEntries(Object.entries(NAMES).map(([k, v]) => [k, 'Head: ' + v]));
 // His picked proportions: 90% height overall and the head at 90%.
 const HEIGHT = 0.9, HEAD_SIZE = 0.9;
 const ONCE = ['Jump_Start', 'Jump_Land', 'Sitting_Enter', 'Sitting_Exit', 'Interact', 'Roll'];
+// Gold: a polished gold finish (his pick) on any part that wears it, suited to what it is: cloth keeps its weave under
+// a sheen, leather and the shoes shine more, the watch case and the headphones are metal. [metalness, roughness].
+const GOLD_FINISH = { cloth: [0.85, 0.28], leather: [1, 0.16], metal: [1, 0.1] };
+const KIND = { M_Hoodie: 'cloth', M_Hoodie_Rib: 'cloth', M_Pants: 'cloth', M_Pants_Pocket: 'cloth', M_Backpack: 'cloth', M_Shoe: 'leather', M_Watch_Strap: 'leather', M_Headphones: 'metal', M_Watch: 'metal' };
+let goldStudio = null;
+// The house has no reflections of its own to light a metal, so gold reflects a small warm studio, made the first time
+// gold is worn.
+function studio() {
+  if (goldStudio) return goldStudio;
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 128;
+  const g = c.getContext('2d'), sky = g.createLinearGradient(0, 0, 0, 128);
+  sky.addColorStop(0, '#fff4e0'); sky.addColorStop(0.42, '#9a8a74'); sky.addColorStop(0.55, '#4c4238'); sky.addColorStop(1, '#16130f');
+  g.fillStyle = sky; g.fillRect(0, 0, 256, 128);
+  for (const [x, y, r, a] of [[52, 22, 46, 0.95], [182, 34, 34, 0.7], [118, 92, 60, 0.25]]) {
+    const glow = g.createRadialGradient(x, y, 2, x, y, r);
+    glow.addColorStop(0, `rgba(255,248,232,${a})`); glow.addColorStop(1, 'rgba(255,248,232,0)');
+    g.fillStyle = glow; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+  }
+  goldStudio = new THREE.CanvasTexture(c);
+  goldStudio.mapping = THREE.EquirectangularReflectionMapping;
+  goldStudio.colorSpace = THREE.SRGBColorSpace;
+  return goldStudio;
+}
 
 function radialShadow() {
   const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -65,11 +89,6 @@ export function makeMe(scene, gltf, opts) {
     if (o.isBone) bones[o.name] = o;
     if (o.name) (parts[o.name] ||= []).push(o);
   });
-  // Only the boxy hoodie and straight cargos are worn (his pick, 2026-12-01); the other fits still in the file are let go.
-  for (const n of Object.keys(parts)) if (/_(short|relaxed|tapered)$/.test(n)) {
-    for (const o of parts[n]) { o.removeFromParent(); o.traverse(c => c.geometry?.dispose()); }
-    delete parts[n];
-  }
   scene.add(root);
 
   root.scale.setScalar(HEIGHT);
@@ -78,7 +97,20 @@ export function makeMe(scene, gltf, opts) {
   let look = sanitizeLook(opts.saved, { unlocked: unlocked(), mosaic: mosaicUnlocked });
   // A head with several materials loads as a group whose parts carry their own names, so switch the whole subtree.
   const show = (n, on) => (parts[n] || []).forEach(o => o.traverse(c => { c.visible = on; }));
-  const tint = (names, hex, k = 1) => names.forEach(n => (mats[n] || []).forEach(m => { m.color.set(hex).multiplyScalar(k); if (m.sheen > 0) { m.sheen = 0.25; m.sheenRoughness = 0.85; m.sheenColor.copy(m.color); } }));
+  // Each material as it came, to go back to from gold.
+  const made = new Map(Object.values(mats).flat().map(m => [m, { metalness: m.metalness, roughness: m.roughness, envMap: m.envMap, envMapIntensity: m.envMapIntensity }]));
+  const tint = (names, colour, k = 1) => names.forEach(n => (mats[n] || []).forEach(m => {
+    const gold = colour === GOLD;
+    if (gold) {
+      const [metalness, roughness] = GOLD_FINISH[KIND[n]];
+      Object.assign(m, { metalness, roughness, envMap: studio(), envMapIntensity: 1.4 });
+      m.color.setRGB(1, 0.7, 0.26).multiplyScalar(k);
+    } else {
+      Object.assign(m, made.get(m));
+      m.color.set(colour).multiplyScalar(k);
+    }
+    if (m.sheen > 0) { m.sheen = gold ? 0.5 : 0.25; m.sheenRoughness = gold ? 0.45 : 0.85; m.sheenColor.copy(m.color); }
+  }));
   // The socks keep their own colour but take the same soft sheen as the cloth that is tinted (the file's is full white).
   for (const m of mats.M_Sock || []) if (m.sheen > 0) { m.sheen = 0.25; m.sheenRoughness = 0.85; m.sheenColor.copy(m.color); }
   const visorBase = (mats.M_Visor || [])[0]?.color.clone(), visorGlow = (mats.M_Visor || [])[0]?.emissive?.clone();
@@ -89,17 +121,50 @@ export function makeMe(scene, gltf, opts) {
     // The TV has its own roomier hood, and folds its antennas away under it.
     show(tv ? 'V3_hood_up_tv' : 'V3_hood_up', up);
     show('V3_hood_down', !up);
+    show('V3_kit_22', look.outfit === 'kit');
     if (tv) show('V3_head_tv_antennas', !up);
     // The hood head with its hood down is a whole black head with the glowing eyes, not just the face inside the hood.
     if (look.head === 'hood') { show('V3_head_void', up); show('V3_head_void_full', !up); }
-    show('V3_socket', !(look.head === 'hood' && !up) && !tv);
-    for (const a of look.acc) show('V3_acc_' + a, true);
+    // The TV and the Mosaic sit on necks of their own, with no ring.
+    show('V3_socket', !(look.head === 'hood' && !up) && !tv && look.head !== 'mosaic');
+    for (const a of look.acc) show(accessoryPart(a, look), true);
     const c = wornColours(look);
     tint(['M_Hoodie'], c.hoodie); tint(['M_Hoodie_Rib'], c.rib, 0.9); tint(['M_Pants'], c.pants); tint(['M_Pants_Pocket'], c.pants, 0.85); tint(['M_Shoe'], c.shoes);
+    tint(['M_Headphones'], c.headphones); tint(['M_Watch', 'M_Watch_Strap'], c.watch); tint(['M_Backpack'], c.backpack);
     for (const m of mats.M_Visor || []) {
       if (look.visor === 'red') { m.color.set('#ff2a20'); m.emissive?.set('#ff2a20'); } else { if (visorBase) m.color.copy(visorBase); if (visorGlow) m.emissive?.copy(visorGlow); }
     }
+    dressElsewhere();
     opts.onLook?.(look);
+  }
+  // My watch as the first-person hands wear it (realhand.js makeWatch): its pieces in its own frame (x towards the hand,
+  // y out of its face) with my materials, made once when first asked for; each copy worn is shown while I wear the watch
+  // and, where it has materials of its own (the range's light), takes my watch's colours.
+  let kit = null;
+  const worn = new Set();
+  function dressElsewhere() {
+    const on = look.acc.includes('watch');
+    for (const g of worn) {
+      g.visible = on;
+      g.traverse(o => {
+        const m = o.material, s = o.userData.wears;
+        if (s && m !== s) { m.color.copy(s.color); Object.assign(m, { metalness: s.metalness, roughness: s.roughness, envMap: s.envMap, envMapIntensity: s.envMapIntensity }); }
+      });
+    }
+  }
+  function watchKit() {
+    if (kit) return kit;
+    const frame = parts.V3_acc_watch_frame[0], toFrame = new THREE.Matrix4(), pieces = [];
+    frame.updateMatrix();
+    for (const g of parts.V3_acc_watch) g.traverse(o => {
+      if (!o.isSkinnedMesh) return;
+      const geometry = o.geometry.clone();
+      geometry.deleteAttribute('skinIndex'); geometry.deleteAttribute('skinWeight');
+      geometry.applyMatrix4(toFrame.copy(frame.matrix).invert().multiply(o.skeleton.boneInverses[o.skeleton.bones.indexOf(bones.lowerarm_r)]).multiply(o.bindMatrix));
+      pieces.push({ geometry, material: o.material });
+    });
+    kit = { parts: pieces, wear(g) { worn.add(g); dressElsewhere(); } };
+    return kit;
   }
   function setLook(patch) {
     look = sanitizeLook({ ...look, ...patch, colours: { ...look.colours, ...patch.colours } }, { unlocked: unlocked(), mosaic: mosaicUnlocked });
@@ -294,6 +359,7 @@ export function makeMe(scene, gltf, opts) {
     get hoodUp() { return hoodUp(look); },
     setLook, toggleHood() { setLook({ hood: !hoodUp(look) }); },
     get mosaicUnlocked() { return mosaicUnlocked; },
+    watchKit,
     unlockMosaic() { mosaicUnlocked = true; },
     get weights() { return Object.fromEntries([...weight].filter(([, w]) => w > 0.01).map(([a, w]) => [a.getClip().name, +w.toFixed(2)])); },
     // Meshes of the current head that would actually draw (every ancestor visible).

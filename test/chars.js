@@ -99,23 +99,212 @@ async function detailAt(p, a, b, pts) {
   }, [`data:image/png;base64,${a.toString('base64')}`, `data:image/png;base64,${b.toString('base64')}`, pts]);
 }
 const drawn = (p, names) => p.evaluate(ns => ns.map(n => { const o = __loft.scene.getObjectByName(n); if (!o) return null; let v = false; o.traverse(c => { if (!c.isMesh) return; let ok = true; for (let x = c; x; x = x.parent) ok = ok && x.visible; v = v || ok; }); return v; }), names);
+// In the page for the clearance checks: the poses they sweep, and (test/pagegap.js) the meshes as they are skinned now
+// and how close two sets of meshes come.
+const helpers = async p => { await p.evaluate(require('./pagegap')); await helpersHere(p); };
+const helpersHere = p => p.evaluate(async () => {
+  const THREE = await import('three');
+  const me = __loft.me, head = me.bones.Head, up = new THREE.Vector3(0, 1, 0);
+  // Standing, walking, running, crouched and crouched walking, each settled into first; at every step the head turned as
+  // the page turns it while walking about. `each(label, tipped)`: tipped is crouched with the head turned.
+  const GAITS = [[0, 1], [1.9, 9], [5.6, 7], [0, 6, true], [1.2, 5, true]];
+  const LOOKS = [[0, 0], [0.75, 0], [-0.75, 0], [0, 0.245], [0, -0.28], [0.6, 0.245], [-0.6, 0.245], [0.6, -0.28], [-0.6, -0.28]];
+  window.__sweep = (each, looks = LOOKS) => {
+    const saved = new Map();
+    me.root.traverse(o => { if (o.isBone) saved.set(o, [o.position.clone(), o.quaternion.clone(), o.scale.clone()]); });
+    for (const [speed, steps, low] of GAITS) for (let k = 0; k < steps; k++) {
+      if (!k) for (let w = 0; w < 6; w++) me.animate(0.3, speed, !!low);
+      me.animate(k ? 0.07 : 0, speed, !!low);
+      const base = head.quaternion.clone();
+      for (const [yaw, pitch] of looks) {
+        head.quaternion.copy(base);
+        me.root.updateMatrixWorld(true);
+        const facing = me.root.rotation.y, right = new THREE.Vector3(Math.cos(facing), 0, -Math.sin(facing));
+        const qp = head.parent.getWorldQuaternion(new THREE.Quaternion()), qw = head.getWorldQuaternion(new THREE.Quaternion());
+        const look = new THREE.Quaternion().setFromAxisAngle(up, yaw).multiply(new THREE.Quaternion().setFromAxisAngle(right, -pitch));
+        head.quaternion.copy(qp.invert().multiply(look.multiply(qw)));
+        me.root.updateMatrixWorld(true);
+        each(`${speed} m/s${low ? ' crouched' : ''}, look ${yaw} ${pitch}`, !!low && !!(yaw || pitch));
+      }
+      // Each look is laid on the animated pose afresh, never on the last look.
+      head.quaternion.copy(base);
+    }
+    me.animate(1, 0, false);
+    for (const [o, [q, r, s]] of saved) { o.position.copy(q); o.quaternion.copy(r); o.scale.copy(s); }
+    me.root.updateMatrixWorld(true);
+  };
+});
 
 async function desktop(b) {
   const { ctx, p, errs } = await open(b, { viewport: { width: 1280, height: 720 } }, 'medium');
 
-  // Every head, hood up and down: the ringed socket shows under every head but the TV (its own neck) and the bare hood head.
+  await helpers(p);
+  // Every head, hood up and down: the ringed socket shows under the visor, the emoji and the hood head with its hood up;
+  // the TV and the Mosaic sit on necks of their own with no ring.
   const rows = [];
   let necksOk = true;
   for (const head of ['hood', 'tv', 'visor', 'emoji', 'mosaic']) for (const hood of [true, false]) {
     await p.evaluate(([h, u]) => __loft.me.setLook({ head: h, hood: u }), [head, hood]);
     await p.waitForTimeout(80);
-    const [socket, tvNeck] = await drawn(p, ['V3_socket', 'V3_head_tv_neck']);
+    const [socket, tvNeck, toyNeck] = await drawn(p, ['V3_socket', 'V3_head_tv_neck', 'V3_head_toy_neck']);
     const meshes = await p.evaluate(() => __loft.me.headMeshesShown);
-    const want = [head !== 'tv' && !(head === 'hood' && !hood), head === 'tv'];
-    if (socket !== want[0] || tvNeck !== want[1] || !(meshes > 0)) necksOk = false;
-    rows.push(`${head}/${hood ? 'up' : 'down'}:${socket ? 'ring' : '-'}${tvNeck ? '+tvneck' : ''}:${meshes}`);
+    const want = [!['tv', 'mosaic'].includes(head) && !(head === 'hood' && !hood), head === 'tv', head === 'mosaic'];
+    if (socket !== want[0] || tvNeck !== want[1] || toyNeck !== want[2] || !(meshes > 0)) necksOk = false;
+    rows.push(`${head}/${hood ? 'up' : 'down'}:${socket ? 'ring' : '-'}${tvNeck ? '+tvneck' : ''}${toyNeck ? '+toyneck' : ''}:${meshes}`);
   }
-  check('every head draws, and the TV sits on its own neck with no ring', necksOk, rows.join(' '));
+  check('every head draws; the TV and the Mosaic sit on their own necks with no ring', necksOk, rows.join(' '));
+
+  // The Mosaic's neck goes well up inside the head in every pose, however the head turns, so no gap opens under it.
+  await p.evaluate(() => __loft.me.setLook({ head: 'mosaic', hood: false }));
+  const toyNeck = await p.evaluate(async () => {
+    const THREE = await import('three');
+    const neck = __loft.scene.getObjectByName('V3_head_toy_neck');
+    if (!neck?.isMesh) return null;
+    const P = neck.geometry.attributes.position, v = new THREE.Vector3(), ray = new THREE.Raycaster(), top = [];
+    let ymax = -Infinity;
+    for (let i = 0; i < P.count; i++) ymax = Math.max(ymax, P.getY(i));
+    for (let i = 0; i < P.count; i++) if (P.getY(i) > ymax - 1e-4) top.push(i);
+    const res = { least: Infinity, out: 0, poses: 0, at: '' };
+    __sweep(label => {
+      const [egg] = __now(['V3_head_toy'], o => o.material.name === 'M_Toy');
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(egg.pos, 3)); g.setIndex(new THREE.BufferAttribute(egg.index, 1));
+      g.computeBoundingBox();
+      const c = g.boundingBox.getCenter(new THREE.Vector3()), M = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+      for (const i of top) {
+        neck.getVertexPosition(i, v).applyMatrix4(neck.matrixWorld);
+        const d = v.clone().sub(c), L = d.length();
+        ray.set(c, d.normalize());
+        const hit = ray.intersectObject(M)[0];
+        // How far inside the egg's shell the neck's top is, seen from the egg's middle (a hit nearer than it: outside).
+        const inside = hit ? hit.distance - L : -1;
+        if (inside < 0) res.out++;
+        if (inside < res.least) { res.least = inside; res.at = label; }
+      }
+      g.dispose(); res.poses++;
+    });
+    return res;
+  });
+  check('the Mosaic\'s neck stays well up inside its head in every pose, however the head turns', !!toyNeck && toyNeck.out === 0 && toyNeck.least > 0.01, toyNeck ? `${toyNeck.poses} poses, at least ${(toyNeck.least * 1000).toFixed(1)} mm inside (${toyNeck.at})` : 'no toy neck');
+
+  // The watch is on the right wrist (his ask) and keeps clear of its sleeve, the hand and the bracelets' spot standing,
+  // walking, running and crouched. The hoodie's body is printed: the arm itself brushes its side in the walk.
+  await p.evaluate(() => __loft.me.setLook({ head: 'hood', hood: null, acc: ['watch'] }));
+  const watch = await p.evaluate(async () => {
+    const THREE = await import('three');
+    const me = __loft.me, at = n => me.bones[n].getWorldPosition(new THREE.Vector3());
+    const c = new THREE.Box3().setFromObject(__loft.scene.getObjectByName('V3_acc_watch'), true).getCenter(new THREE.Vector3());
+    const res = { right: c.distanceTo(at('hand_r')) < c.distanceTo(at('hand_l')), sleeve: 1, hand: 1, beads: 1, body: 1, poses: 0 };
+    __sweep(() => {
+      const w = __now(['V3_acc_watch']);
+      res.sleeve = Math.min(res.sleeve, __gap(w, __now(['V3_hoodie/lowerarm_r+hand_r'])));
+      res.body = Math.min(res.body, __gap(w, __now(['V3_hoodie/!lowerarm_r+hand_r'])));
+      res.hand = Math.min(res.hand, __gap(w, __now(['V3_body'])));
+      res.beads = Math.min(res.beads, __gap(w, __now(['V3_acc_bracelets'])));
+      res.poses++;
+    }, [[0, 0]]);
+    return res;
+  });
+  const mm = x => (x * 1000).toFixed(1);
+  check('the watch is on the right wrist, clear of its sleeve, the hand and the bracelets in every pose', watch.right && watch.sleeve >= 0.001 && watch.hand >= 0.002 && watch.beads >= 0.001,
+    `${watch.right ? 'right' : 'LEFT'} wrist, ${watch.poses} poses, closest: sleeve ${mm(watch.sleeve)} mm, hand ${mm(watch.hand)} mm, bracelets ${mm(watch.beads)} mm`);
+  console.log(`(the watch and the hoodie's body, the arm brushing its side: closest ${mm(watch.body)} mm)`);
+
+  // The backpack, no straps (his call), keeps clear of the hoodie and of the hood lying behind the neck in every pose.
+  await p.evaluate(() => __loft.me.setLook({ head: 'hood', hood: false, acc: ['backpack'] }));
+  const bag = await p.evaluate(() => {
+    const res = { hoodie: 1, hood: 1, poses: 0 };
+    __sweep(() => {
+      const b = __now(['V3_acc_backpack']);
+      res.hoodie = Math.min(res.hoodie, __gap(b, __now(['V3_hoodie'])));
+      res.hood = Math.min(res.hood, __gap(b, __now(['V3_hood_down'])));
+      res.poses++;
+    }, [[0, 0]]);
+    return res;
+  });
+  check('the backpack keeps clear of the hoodie and the hood down in every pose', bag.hoodie >= 0.002 && bag.hood >= 0.002, `${bag.poses} poses, closest: hoodie ${mm(bag.hoodie)} mm, hood down ${mm(bag.hood)} mm`);
+
+  // The headphones: a pair fitted to each hood up (the TV's is roomier) and to each head with the hood down, the right
+  // one shown for what is worn, resting on it with no gap and never going into it; with the hood down they keep clear of
+  // the hood and the collar however the head turns (crouched with it turned printed, as for the hood).
+  const PHONE_UNDER = { hood: ['V3_head_void_full'], tv: ['V3_head_tv', 'V3_head_tv_antennas'], visor: ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], emoji: ['V3_head_emoji'], mosaic: ['V3_head_toy'] };
+  const PHONE_NAMES = ['up', 'up_tv', 'down_hood', 'down_tv', 'down_visor', 'down_emoji', 'down_mosaic'].map(k => 'V3_acc_headphones_' + k);
+  const phoneRows = [];
+  const swept = new Set();
+  let phonesOk = true;
+  for (const head of ['hood', 'tv', 'visor', 'emoji', 'mosaic']) for (const hood of [true, false]) {
+    await p.evaluate(([h, u]) => __loft.me.setLook({ head: h, hood: u, acc: ['headphones'] }), [head, hood]);
+    await p.waitForTimeout(60);
+    const want = 'V3_acc_headphones_' + (hood ? (head === 'tv' ? 'up_tv' : 'up') : 'down_' + head);
+    const shown = (await drawn(p, PHONE_NAMES)).map((d, i) => d && PHONE_NAMES[i]).filter(Boolean);
+    const under = hood ? [head === 'tv' ? 'V3_hood_up_tv' : 'V3_hood_up'] : PHONE_UNDER[head];
+    const r = await p.evaluate(([want, under, hood, sweep]) => {
+      const res = { rest: __gap(__now([want]), __now(under), 0.01), held: 1, tipped: 1, poses: 0 };
+      // The pair and what it sits on both move with the head; the hood up's lower edge and the hood down move with the
+      // neck and the back, so those are swept.
+      if (sweep) __sweep((label, tipped) => {
+        const d = __gap(__now([want]), __now(hood ? under : ['V3_hood_down', 'V3_hoodie']));
+        if (tipped) res.tipped = Math.min(res.tipped, d); else res.held = Math.min(res.held, d);
+        res.poses++;
+      });
+      return res;
+    }, [want, under, hood, !swept.has(want)]);
+    swept.add(want);
+    const ok = shown.length === 1 && shown[0] === want && r.rest >= 0.0005 && r.rest <= 0.003 && r.held >= (hood ? 0.0005 : 0.002);
+    if (!ok) phonesOk = false;
+    phoneRows.push(`${head}/${hood ? 'up' : 'down'}: ${shown.join('+').replace(/V3_acc_headphones_/g, '') || 'none'}, rests ${mm(r.rest)} mm${r.poses ? `, ${r.poses} poses, ${hood ? 'hood' : 'hood down and collar'} ${mm(r.held)} mm (crouched and turned ${mm(r.tipped)})` : ''}`);
+  }
+  check('the headphones: the pair for each head and hood, resting on it with no gap, never into it or the hood', phonesOk, phoneRows.join(' | '));
+
+  // The keeper kit's 22 on the hoodie's back: shown with the kit only, lying on the fabric as it moves and never sinking
+  // into it, clear of the hood lying above it (a gap of over a centimetre) and of the backpack, which covers it.
+  const kit = await p.evaluate(() => {
+    const drawnNow = () => { let v = false; __loft.scene.getObjectByName('V3_kit_22')?.traverse(o => { if (!o.isMesh) return; let ok = true; for (let x = o; x; x = x.parent) ok = ok && x.visible; v = v || ok; }); return v; };
+    const had = __loft.progress.unlocked;
+    __loft.progress.unlocked = () => ['kit'];
+    __loft.me.setLook({ head: 'hood', hood: false, acc: ['backpack'], outfit: null });
+    const res = { plain: drawnNow(), worn: false, hoodie: 1, hood: 1, bag: 1, poses: 0 };
+    __loft.me.setLook({ outfit: 'kit' });
+    res.worn = drawnNow();
+    __sweep(() => {
+      const n = __now(['V3_kit_22']);
+      res.hoodie = Math.min(res.hoodie, __gap(n, __now(['V3_hoodie'])));
+      res.hood = Math.min(res.hood, __gap(n, __now(['V3_hood_down']), 0.03));
+      res.bag = Math.min(res.bag, __gap(n, __now(['V3_acc_backpack'])));
+      res.poses++;
+    });
+    __loft.me.setLook({ outfit: null, acc: [] });
+    __loft.progress.unlocked = had;
+    return res;
+  });
+  check('the keeper kit\'s 22: only with the kit, on the hoodie\'s back, clear of the hood above it and of the backpack', !kit.plain && kit.worn && kit.hoodie > 0.0001 && kit.hood >= 0.01 && kit.bag >= 0.001,
+    `${kit.plain ? 'SHOWN WITHOUT THE KIT, ' : ''}${kit.worn ? '' : 'NOT SHOWN WITH IT, '}${kit.poses} poses, closest: hoodie ${mm(kit.hoodie)} mm, hood down ${mm(kit.hood)} mm, backpack ${mm(kit.bag)} mm`);
+
+  // Gold, once earned at the range, on any one part: a polished metal finish with reflections on that part's materials
+  // only; another colour puts the part back as it was. Before it is earned, gold is not taken.
+  const gold = await p.evaluate(() => {
+    const PARTS = { hoodie: ['M_Hoodie', 'M_Hoodie_Rib'], pants: ['M_Pants', 'M_Pants_Pocket'], shoes: ['M_Shoe'], headphones: ['M_Headphones'], watch: ['M_Watch', 'M_Watch_Strap'], backpack: ['M_Backpack'] };
+    const mats = {};
+    __loft.scene.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) (mats[m.name] ||= new Set()).add(m); });
+    const all = Object.values(PARTS).flat(), state = () => Object.fromEntries(all.map(n => [n, [...mats[n]].map(m => [m.metalness, m.roughness, !!m.envMap].join())]));
+    const me = __loft.me, had = __loft.progress.unlocked, res = { locked: null, rows: [], ok: true };
+    __loft.progress.unlocked = () => [];
+    me.setLook({ colours: { hoodie: 'gold' }, outfit: null });
+    res.locked = me.look.colours.hoodie;
+    __loft.progress.unlocked = () => ['gold'];
+    const plain = me.look.colours, before = state();
+    for (const [part, names] of Object.entries(PARTS)) {
+      me.setLook({ colours: { [part]: 'gold' } });
+      const golden = all.filter(n => [...mats[n]].every(m => m.envMap && m.metalness >= 0.85 && m.roughness <= 0.28));
+      const same = golden.length === names.length && names.every(n => golden.includes(n));
+      res.rows.push(`${part}: ${golden.join('+')} ${names.map(n => [...mats[n]][0].metalness.toFixed(2) + '/' + [...mats[n]][0].roughness.toFixed(2)).join(' ')}`);
+      if (!same) res.ok = false;
+      me.setLook({ colours: { [part]: plain[part] } });
+      if (JSON.stringify(state()) !== JSON.stringify(before)) { res.ok = false; res.rows.push(`${part}: NOT PUT BACK`); }
+    }
+    __loft.progress.unlocked = had;
+    return res;
+  });
+  check('gold, once earned, gives a part a polished gold finish on its own materials, and goes back cleanly', gold.locked !== 'gold' && gold.ok, `${gold.locked === 'gold' ? 'TAKEN BEFORE EARNED; ' : ''}${gold.rows.join(' | ')}`);
 
   // The TV head under its hood: no corner of the case comes through the hood, standing, walking, running or crouched,
   // with the head turned and nodded as far as it looks round (seen as a light patch at the hood's lower edge from low
