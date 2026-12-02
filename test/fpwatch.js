@@ -242,10 +242,22 @@ async function desk(pages) {
   for (const ch of 'hello') await Promise.all(pages.map(({ p: q }) => q.keyboard.press('Key' + ch.toUpperCase())));
   await Promise.all(pages.map(({ p: q }) => q.waitForTimeout(150)));
   await snap(pages, 'desk-typing');
-  // And in gold, once earned, on the watch-on page.
+  // And in gold, once earned, on the watch-on page. The desk's watch wears its own copies of my materials, in my colours
+  // and gold, whose lamp highlight is held to a glint.
+  const deskDress = () => p.evaluate(names => {
+    const pairs = [];
+    __deskHands.group.traverse(o => { if (o.isMesh && o.userData.wears) pairs.push([o.material, o.userData.wears]); });
+    const same = pairs.length > 0 && pairs.every(([m, s]) => m !== s && m.color.equals(s.color) && m.metalness === s.metalness && m.roughness === s.roughness && m.envMap === s.envMap);
+    const golden = pairs.filter(([m]) => m.envMap && m.metalness >= 0.85 && m.roughness <= 0.28).map(([m]) => m.name).sort().join('+');
+    return { same, glint: pairs.every(([m]) => m.customProgramCacheKey() === 'desk-glint'), gold: golden === [...names].sort().join('+'), golden };
+  }, WATCH_MATS);
+  const plainDesk = await deskDress();
   await p.evaluate(() => { window.__had = { unlocked: __loft.progress.unlocked, colour: __loft.me.look.colours.watch }; __loft.progress.unlocked = () => ['gold']; __loft.me.setLook({ colours: { watch: 'gold' } }); });
   await p.waitForTimeout(400);
   await p.screenshot({ path: `${OUT}/desk-typing-gold.png` });
+  const goldDesk = await deskDress();
+  check("desk: the watch wears my colours and gold in its own materials, the lamps' highlight held to a glint", plainDesk.same && plainDesk.glint && !plainDesk.golden && goldDesk.same && goldDesk.glint && goldDesk.gold,
+    `plain: ${plainDesk.same ? 'as mine' : 'NOT AS MINE'}, ${plainDesk.glint ? 'glint' : 'NO GLINT'}; gold: ${goldDesk.same ? 'as mine' : 'NOT AS MINE'}, gold on ${goldDesk.golden || 'nothing'}`);
   await p.evaluate(() => { __loft.progress.unlocked = __had.unlocked; __loft.me.setLook({ colours: { watch: __had.colour } }); delete window.__had; });
   await both(pages, () => __loft.leaveDesk());
   await Promise.all(pages.map(({ p: q }) => q.waitForTimeout(1500)));
