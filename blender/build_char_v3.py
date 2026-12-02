@@ -131,6 +131,22 @@ def fabric(name, color, rough, img, scale, sheen=0.15, strength=0.22):
     return m
 
 
+def ripstop_normal(name, cells=8, px=512, amp=5):
+    # Nylon ripstop: a fine plain weave crossed by a thicker thread every so often, both ways.
+    y, x = np.mgrid[0:px, 0:px] / px
+    weave = 0.12 * np.sin(2 * np.pi * x * 96) * np.sin(2 * np.pi * y * 96)
+    rib = lambda u: np.exp(-(((u * cells) % 1.0 - 0.5) / 0.06) ** 2)
+    h = 0.5 + weave + 0.35 * np.maximum(rib(x), rib(y)) + 0.03 * np.random.RandomState(5).rand(px, px)
+    gy, gx = np.gradient(h)
+    n = np.dstack([-gx * amp, -gy * amp, np.ones_like(h)])
+    n /= np.linalg.norm(n, axis=2, keepdims=True)
+    img = bpy.data.images.new(name, px, px)
+    img.pixels = np.dstack([(n + 1) / 2, np.ones((px, px))]).astype(np.float32).ravel()
+    img.pack()
+    img.colorspace_settings.name = 'Non-Color'
+    return img
+
+
 KNIT = knit_normal('T_Knit')
 RIB = knit_normal('T_Rib', 60, 2)
 TWILL = knit_normal('T_Twill', 40, 40, amp=4)
@@ -665,6 +681,24 @@ def tube_mesh(b, pts, r, seg=8, mi=0):
         for k in range(seg):
             q = (ring[(k + 1) % seg], ring[k], cap) if flip else (ring[k], ring[(k + 1) % seg], cap)
             b.faces.new(q).material_index = mi
+
+
+def sweep_strip(b, pts, outs, ys, w, t, mi=0, caps=True):
+    # A flat strip with rounded edges along pts: w across along ys (one direction, or one per point), t thick along
+    # each point's outward direction.
+    n = 12
+    sg = lambda x: math.copysign(abs(x) ** (1 / 3), x)
+    ys = ys if isinstance(ys, list) else [ys] * len(pts)
+    prof = [(w / 2 * sg(math.cos(2 * math.pi * k / n)), t / 2 * sg(math.sin(2 * math.pi * k / n))) for k in range(n)]
+    rows = [[b.verts.new(p + y * u + o * v) for u, v in prof] for p, o, y in zip(pts, outs, ys)]
+    flip = (pts[1] - pts[0]).dot(outs[0].cross(ys[0])) < 0
+    for p0, p1 in zip(rows, rows[1:]):
+        for k in range(n):
+            q = (p0[k], p1[k], p1[(k + 1) % n], p0[(k + 1) % n])
+            b.faces.new(q[::-1] if flip else q).material_index = mi
+    if caps:
+        b.faces.new(rows[0][::-1] if flip else rows[0]).material_index = mi
+        b.faces.new(rows[-1] if flip else rows[-1][::-1]).material_index = mi
 
 
 def ease01(x):
@@ -1831,7 +1865,9 @@ M_WFACE = mat('M_Watch_Face', (0, 0, 0), 0.3, emit=(0.15, 0.9, 0.78), strength=2
 M_WMARK = mat('M_Watch_Mark', (0.01, 0.012, 0.014), 0.4)
 M_BEAD = mat('M_Bead', (0.06, 0.04, 0.03), 0.35)
 M_BEAD2 = mat('M_Bead2', (0.3, 0.17, 0.09), 0.4)
-M_BAG = fabric('M_Backpack', (0.16, 0.17, 0.2), 0.85, KNIT, 5)
+M_BAG = fabric('M_Backpack', (0.16, 0.17, 0.2), 0.8, ripstop_normal('T_Ripstop'), 22, 0.12, 0.35)
+M_BAG_TRIM = mat('M_Backpack_Trim', (0.025, 0.026, 0.03), 0.6)
+M_BAG_METAL = mat('M_Backpack_Metal', (0.55, 0.56, 0.6), 0.32, metal=1.0)
 M_SCARF = mat('M_Scarf', (0.95, 0.95, 0.93), 0.85)
 M_SCARF2 = mat('M_Scarf_Stripe', (0.33, 0.15, 0.5), 0.8)
 M_GLASS = mat('M_Estekan', (0.85, 0.6, 0.35), 0.1)
@@ -2015,12 +2051,88 @@ def build_beads(b):
 beads = piece('V3_acc_bracelets', build_beads, [M_BEAD, M_BEAD2], bone='hand_r')
 
 
+def outline(hx, hz, ns=10, nc=8):
+    # Round a rounded box's outline in x and z (inner half sizes hx, hz), from the bottom of its right side up and
+    # round: each point on the inner box's edge with the outward direction there.
+    out = []
+    for (x0, z0), (x1, z1), a0 in (((hx, -hz), (hx, hz), 0), ((hx, hz), (-hx, hz), 90), ((-hx, hz), (-hx, -hz), 180), ((-hx, -hz), (hx, -hz), 270)):
+        n = Vector((math.cos(math.radians(a0)), 0, math.sin(math.radians(a0))))
+        out += [(Vector((x0 + (x1 - x0) * i / ns, 0, z0 + (z1 - z0) * i / ns)), n) for i in range(ns)]
+        out += [(Vector((x1, 0, z1)), Vector((math.cos(math.radians(a0 + 90 * k / nc)), 0, math.sin(math.radians(a0 + 90 * k / nc))))) for k in range(nc)]
+    return out
+
+
+def on_edge(c, hy, r, phi, track, side=1):
+    # Points on a rounded box's edge band, phi off its sides towards its outer (side 1) or back (side -1) face, with
+    # the outward direction there.
+    Y = Vector((0, side, 0))
+    pts = [c + Vector((q.x, side * (hy + r * math.sin(phi)), q.z)) + n * (r * math.cos(phi)) for q, n in track]
+    outs = [(n * math.cos(phi) + Y * math.sin(phi)).normalized() for _, n in track]
+    return pts, outs
+
+
+def box_uv(b, k=1.0):
+    # Cloth UVs in metres, each face projected along its main axis, so the weave keeps one size all over.
+    uv = b.loops.layers.uv.verify()
+    for f in b.faces:
+        ax = max(range(3), key=lambda i: abs(f.normal[i]))
+        u, v = [(1, 2), (0, 2), (0, 1)][ax]
+        for lp in f.loops:
+            lp[uv].uv = (lp.vert.co[u] * k, lp.vert.co[v] * k)
+
+
+def zip_pull(b, at, out, along, mi_tab, mi_metal):
+    # A slider on the zip (along it) and its rubber pull hanging from a small ring, lying down the surface.
+    across = out.cross(along).normalized()
+    obox(b, (0.0085, 0.0045, 0.013), at + out * 0.0028, across, out, along, mi_metal)
+    down = Vector((0, 0, -1))
+    down = (down - out * down.dot(out)).normalized()
+    ring_at = at + out * 0.0046 + down * 0.0072
+    lathe(b, ring_at, out.cross(down).normalized(), out, [(0.0019, -0.0006), (0.0026, -0.0006), (0.0026, 0.0006), (0.0019, 0.0006)], segs=12, mi=mi_metal)
+    side = out.cross(down).normalized()
+    obox(b, (0.0068, 0.0024, 0.02), ring_at + down * 0.0125 - out * 0.0016, side, out, down, mi_tab)
+    lathe(b, ring_at + down * 0.0225 - out * 0.0016, out, side, [(0.0034, -0.0012), (0.0034, 0.0012), (0, 0.0012)], segs=16, mi=mi_tab)
+
+
+# The backpack, same shape and place, no straps (his call): the ripstop body with piping round its panels, the main
+# zip on the outer edge over the top with two pulls, the front pocket with its own piping, zip and pull, and a small
+# rubber patch.
 def build_bag(b):
-    rbox(b, *BAG)
-    rbox(b, (0.24, 0.05, 0.16), (0, back_y + 0.15, neck_z - 0.4), 0.025)
+    (sx_, sy_, sz_), c, r = BAG
+    rbox(b, (sx_, sy_, sz_), c, r, seg=6)
+    pc, (px_, py_, pz_), pr = Vector((0, back_y + 0.15, neck_z - 0.4)), (0.24, 0.05, 0.16), 0.025
+    rbox(b, (px_, py_, pz_), pc, pr, seg=5)
+    b.normal_update()
+    box_uv(b)
+    hx, hy, hz = sx_ / 2 - r, sy_ / 2 - r, sz_ / 2 - r
+    for side in (1, -1):
+        pts, outs = on_edge(c, hy, r, math.radians(52), outline(hx, hz), side)
+        tube_mesh(b, [p + o * 0.0012 for p, o in zip(pts, outs)] + [pts[0] + outs[0] * 0.0012], 0.0026, 8, mi=1)
+    # The main zip: tape and teeth from low on one side over the top to the other, its two sliders parked high on the
+    # right side.
+    pts, outs = on_edge(c, hy, r, math.radians(16), [q for q in outline(hx, hz, 14, 10) if q[0].z >= -hz + 0.06])
+    pts = [p + o * 0.0006 for p, o in zip(pts, outs)]
+    alongs = [(q - p).normalized() for p, q in zip(pts, pts[1:])] + [(pts[-1] - pts[-2]).normalized()]
+    sweep_strip(b, pts, outs, [o.cross(a).normalized() for o, a in zip(outs, alongs)], 0.011, 0.0016, mi=1)
+    tube_mesh(b, [p + o * 0.0011 for p, o in zip(pts, outs)], 0.0013, 6, mi=1)
+    for k in (8, 10):
+        zip_pull(b, pts[k], outs[k], alongs[k], 1, 2)
+    # The front pocket: piping round its face and a zip across its top with a pull.
+    phx, phy, phz = px_ / 2 - pr, py_ / 2 - pr, pz_ / 2 - pr
+    pts, outs = on_edge(pc, phy, pr, math.radians(50), outline(phx, phz, 8, 6))
+    tube_mesh(b, [p + o * 0.001 for p, o in zip(pts, outs)] + [pts[0] + outs[0] * 0.001], 0.0022, 8, mi=1)
+    Y, face_y = Vector((0, 1, 0)), pc.y + py_ / 2 + 0.0006
+    zz = [Vector((-0.085 + 0.17 * i / 30, face_y, pc.z + 0.045)) for i in range(31)]
+    sweep_strip(b, zz, [Y] * len(zz), Vector((0, 0, 1)), 0.01, 0.0016, mi=1)
+    tube_mesh(b, [p + Y * 0.0011 for p in zz], 0.0012, 6, mi=1)
+    zip_pull(b, zz[25], Y, Vector((1, 0, 0)), 1, 2)
+    # A small rubber patch high on the outer panel, off to one side, with a raised metal plate in it.
+    patch_c = Vector((-0.07, c.y + sy_ / 2 + 0.0009, c.z + hz - 0.02))
+    rbox(b, (0.044, 0.0024, 0.026), patch_c, 0.0011, seg=2, mi=1)
+    rbox(b, (0.032, 0.0016, 0.014), patch_c + Y * 0.0012, 0.0007, seg=2, mi=2)
 
 
-bag = piece('V3_acc_backpack', build_bag, M_BAG, bone='spine_03')
+bag = piece('V3_acc_backpack', build_bag, [M_BAG, M_BAG_TRIM, M_BAG_METAL], bone='spine_03')
 front_y = min((hood_o.matrix_world @ v.co).y for v in hood_o.data.vertices if (hood_o.matrix_world @ v.co).z > neck_z - 0.12)
 
 
@@ -2204,7 +2316,8 @@ HOOD_ON = {'V3_hood_down': ['V3_hoodie', 'V3_hoodie_short'], 'V3_hood_down_relax
 #   'shown'  nowhere, printed only: the arms themselves sink into the hoodie's sides and lap in some clips.
 MOVES = ('Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Crouch_Idle_Loop', 'Crouch_Fwd_Loop', 'Jump_Start', 'Jump_Loop', 'Jump_Land', 'Roll')
 ACC_CLEAR = {('V3_acc_watch', 'V3_hoodie/forearm_r'): (0.001, 'all'), ('V3_acc_watch', 'V3_body'): (0.002, 'all'),
-             ('V3_acc_watch', 'V3_acc_bracelets'): (0.001, 'moves'), ('V3_acc_watch', 'V3_hoodie/body'): (0.0, 'shown')}
+             ('V3_acc_watch', 'V3_acc_bracelets'): (0.001, 'moves'), ('V3_acc_watch', 'V3_hoodie/body'): (0.0, 'shown'),
+             ('V3_acc_backpack', 'V3_hoodie'): (0.002, 'moves')}
 # Parts of one mesh, by the bones that carry most of each point: the right forearm's sleeve and the rest of the hoodie.
 hood_groups = {g.index: g.name for g in hood_o.vertex_groups}
 FOREARM_R = {v.index for v in hood_o.data.vertices if sum(g.weight for g in v.groups if hood_groups[g.group] in ('lowerarm_r', 'hand_r')) > 0.5}

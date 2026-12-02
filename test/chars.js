@@ -267,6 +267,20 @@ async function desktop(b) {
     `${watch.right ? 'right' : 'LEFT'} wrist, ${watch.poses} poses, closest: sleeve ${mm(watch.sleeve)} mm, hand ${mm(watch.hand)} mm, bracelets ${mm(watch.beads)} mm`);
   console.log(`(the watch and the hoodie's body, the arm brushing its side: closest ${mm(watch.body)} mm)`);
 
+  // The backpack, no straps (his call), keeps clear of the hoodie and of the hood lying behind the neck in every pose.
+  await p.evaluate(() => __loft.me.setLook({ head: 'hood', hood: false, acc: ['backpack'] }));
+  const bag = await p.evaluate(() => {
+    const res = { hoodie: 1, hood: 1, poses: 0 };
+    __sweep(() => {
+      const b = __now(['V3_acc_backpack']);
+      res.hoodie = Math.min(res.hoodie, __gap(b, __now(['V3_hoodie'])));
+      res.hood = Math.min(res.hood, __gap(b, __now(['V3_hood_down'])));
+      res.poses++;
+    }, [[0, 0]]);
+    return res;
+  });
+  check('the backpack keeps clear of the hoodie and the hood down in every pose', bag.hoodie >= 0.002 && bag.hood >= 0.002, `${bag.poses} poses, closest: hoodie ${mm(bag.hoodie)} mm, hood down ${mm(bag.hood)} mm`);
+
   // The TV head under its hood: no corner of the case comes through the hood, standing, walking, running or crouched,
   // with the head turned and nodded as far as it looks round (seen as a light patch at the hood's lower edge from low
   // angles).
