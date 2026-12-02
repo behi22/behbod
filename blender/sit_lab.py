@@ -48,8 +48,7 @@ if ARGS and ARGS[0] == 'render':
     # One look only: the hood up, base fits, no accessories.
     for o in bpy.data.objects:
         n = o.name
-        if (n.startswith('V3_head_') and n != 'V3_head_void') or (n.startswith('V3_hood_') and n != 'V3_hood_up') or n.startswith('V3_acc_') \
-                or n.endswith(('_short', '_relaxed', '_tapered')):
+        if (n.startswith('V3_head_') and n != 'V3_head_void') or (n.startswith('V3_hood_') and n != 'V3_hood_up') or n.startswith('V3_acc_'):
             o.hide_render = True
     bpy.ops.mesh.primitive_plane_add(size=8, location=(0, 0, 0))
     chair = S.pose_from_action(arm, 'Sitting_Idle_Loop')

@@ -65,11 +65,6 @@ export function makeMe(scene, gltf, opts) {
     if (o.isBone) bones[o.name] = o;
     if (o.name) (parts[o.name] ||= []).push(o);
   });
-  // Only the boxy hoodie and straight cargos are worn (his pick, 2026-12-01); the other fits still in the file are let go.
-  for (const n of Object.keys(parts)) if (/_(short|relaxed|tapered)$/.test(n)) {
-    for (const o of parts[n]) { o.removeFromParent(); o.traverse(c => c.geometry?.dispose()); }
-    delete parts[n];
-  }
   scene.add(root);
 
   root.scale.setScalar(HEIGHT);

@@ -496,9 +496,9 @@ def oval(verts, z0, rx, ry, r0x, r0y):
         v.co = Vector((math.cos(a) * rx, y, z0 + TILT * (y - NECK_Y)))
 
 
-def build_hoodie(name, tw, td, hem_bottom, sr=(0.066, 0.058, 0.05), suffix=''):
-    # One hoodie: the body box with its dome, the sleeves, a ribbed collar, cuffs and hem, and the kangaroo pocket.
-    rib_top = hem_bottom + 0.055
+def build_hoodie(name, tw, td, hem_bottom):
+    # The hoodie: the body box with its dome, the sleeves, a ribbed collar, cuffs and hem, and the kangaroo pocket.
+    rib_top, sr = hem_bottom + 0.055, (0.066, 0.058, 0.05)
 
     def shape(b):
         rings = []
@@ -568,16 +568,13 @@ def build_hoodie(name, tw, td, hem_bottom, sr=(0.066, 0.058, 0.05), suffix=''):
         z = pz0 + (pz1 - pz0) * j / 8
         half = min(0.145, tw * 0.62) - 0.05 * j / 8
         grid.append([Vector((-half + 2 * half * i / 14, -1.0, z)) for i in range(15)])
-    pk = patch('V3_pocket' + suffix, tree, grid, Vector((0, 1, 0)), 0.006, M_HOODIE)
+    pk = patch('V3_pocket', tree, grid, Vector((0, 1, 0)), 0.006, M_HOODIE)
     return {'o': o, 'pocket': pk, 'tree': tree, 'cuff': cuff, 'r0x': r0x}
 
 
 H = build_hoodie('V3_hoodie', TW, TD, HEM_BOTTOM)
 hood_o, pocket, HOOD_TREE, CUFF, rx0 = H['o'], H['pocket'], H['tree'], H['cuff'], H['r0x']
 COLLAR_TOP = neck_z + 0.052
-# Variations to try on: hip length, and a less boxy fit with slimmer sleeves.
-HOODIE_VARIANTS = [build_hoodie('V3_hoodie_short', TW, TD, zb('thigh_l') + 0.015, suffix='_short'),
-                   build_hoodie('V3_hoodie_relaxed', max(chest_w, hip_w) + 0.04, (by - fy) / 2 + 0.035, HEM_BOTTOM, (0.06, 0.053, 0.046), '_relaxed')]
 
 
 def ellipsoid(name, center, size, material, cuts=(), u=32, v=18):
@@ -1017,7 +1014,6 @@ def build_hood_down(name, tree, garment):
 
 
 hood_dn = build_hood_down('V3_hood_down', HOOD_TREE, hood_o)
-hood_dn_relaxed = build_hood_down('V3_hood_down_relaxed', HOODIE_VARIANTS[1]['tree'], HOODIE_VARIANTS[1]['o'])
 
 # ---------- relaxed cargo pants from simple shapes: a hip block inside the hoodie and straight, slightly tapered legs ----------
 # The trouser hem ends just above the sneaker's collar, with the sock between them. It must not come down over the
@@ -1029,7 +1025,9 @@ LEG = {s: (bone_seg('thigh_' + s)[0], bone_seg('calf_' + s)[0], bone_seg('calf_'
 PW, PD = TW * 0.86, TD * 0.84
 
 
-def build_pants(name, radii=(0.092, 0.082, 0.074), end=PANT_END, squeeze=0.88, suffix=''):
+def build_pants(name):
+    radii, end, squeeze = (0.092, 0.082, 0.074), PANT_END, 0.88
+
     def shape(b):
         z_top, z_crotch = waist_z + 0.03, zb('thigh_l') - 0.07
         rings = [superellipse_ring(b, z_top - (z_top - z_crotch) * i / 8, PW * (1 - 0.1 * i / 8), PD, TCY, 2.6) for i in range(9)]
@@ -1080,14 +1078,12 @@ def build_pants(name, radii=(0.092, 0.082, 0.074), end=PANT_END, squeeze=0.88, s
         body_pts = [[Vector((s * 1.0, ty - 0.05 + 0.1 * i / 10, pz - 0.075 + 0.11 * j / 8)) for i in range(11)] for j in range(9)]
         flap_pts = [[Vector((s * 1.0, ty - 0.056 + 0.112 * i / 10, pz + 0.03 + 0.032 * j / 3)) for i in range(11)] for j in range(4)]
         sd = 'l' if s > 0 else 'r'
-        parts.append(patch(f'V3_cargo_{sd}{suffix}', tree, body_pts, Vector((-s, 0, 0)), 0.007, M_POCKET))
-        parts.append(patch(f'V3_flap_{sd}{suffix}', tree, flap_pts, Vector((-s, 0, 0)), 0.014, M_POCKET))
+        parts.append(patch(f'V3_cargo_{sd}', tree, body_pts, Vector((-s, 0, 0)), 0.007, M_POCKET))
+        parts.append(patch(f'V3_flap_{sd}', tree, flap_pts, Vector((-s, 0, 0)), 0.014, M_POCKET))
     return o, tree, parts
 
 
 pants, PANTS_TREE, cargo_parts = build_pants('V3_pants')
-# A variation to try on: tapered cargos with a gathered cuff that shows the whole high-top.
-PANTS_VARIANTS = [build_pants('V3_pants_tapered', (0.088, 0.072, 0.056), PANT_END, 0.82, '_tapered')]
 
 
 # ---------- high-top sneakers, lofted from rounded cross-sections: round toe box, padded collar, a parody swoosh ----------
@@ -1461,19 +1457,6 @@ rig_to(hood_dn, hood_o)
 hood_weights(hood_dn, hood_o)
 for o in cargo_parts:
     rig_to(o, pants)
-for V in HOODIE_VARIANTS:
-    rig_to(V['o'], full)
-    smooth_weights(V['o'])
-    hang_from_hips(V['o'], waist_z + 0.02, 0.12, 0.6)
-    smooth_weights(V['o'], 6)
-    rig_to(V['pocket'], V['o'])
-rig_to(hood_dn_relaxed, HOODIE_VARIANTS[1]['o'])
-hood_weights(hood_dn_relaxed, HOODIE_VARIANTS[1]['o'])
-for po, _, parts_ in PANTS_VARIANTS:
-    rig_to(po, full)
-    smooth_weights(po)
-    for o in parts_:
-        rig_to(o, po)
 for o in shoe_parts:
     rig_to(o, None)
 # The hood follows the head above the collar. The TV case is a rigid box on the head, so its hood is all the head's from
@@ -1489,7 +1472,7 @@ for hu, lo, hi in ((hood_up, COLLAR_TOP + 0.01, COLLAR_TOP + 0.11), (hood_up_tv,
         hu.vertex_groups['neck_01'].add([v.index], 1 - wh, 'REPLACE')
 
 
-for o in [hood_o, pants] + [V['o'] for V in HOODIE_VARIANTS] + [po for po, _, _ in PANTS_VARIANTS]:
+for o in (hood_o, pants):
     settle_linings(o)
 
 
@@ -2366,7 +2349,7 @@ sitposes.add_sitting(arm, ROOT + '/web/assets/sitposes.json')
 
 # ---------- no gaps at the joints ----------
 # Through the middle of every joint (ankles, wrists, hips, neck), from all round and from below as well as above, a ray
-# must meet a surface: in every move, every sitting pose, every fit of hoodie and trousers and under every head. One
+# must meet a surface: in every move, every sitting pose and under every head. One
 # that gets clean through is a place where you would see the room through the body, like the space there used to be
 # between each trouser hem and its shoe. Any face stops a ray, as the page draws both sides of the character's cloth.
 def along(bone, t0, t1, n):
@@ -2385,24 +2368,22 @@ JOINTS = {
 GAP_DIRS = [Vector((math.cos(e) * math.sin(a), -math.cos(e) * math.cos(a), -math.sin(e)))
             for e in (math.radians(v) for v in (-30, -15, 0, 20, 45, 70)) for a in (2 * math.pi * k / 12 for k in range(12))]
 WORN = ['V3_body'] + [o.name for o in shoe_parts]
-HOODIE = lambda sfx: ['V3_hoodie' + sfx, 'V3_pocket' + sfx]
-PANTS = lambda sfx: [n + sfx for n in ('V3_pants', 'V3_cargo_l', 'V3_cargo_r', 'V3_flap_l', 'V3_flap_r')]
+HOODIE = ['V3_hoodie', 'V3_pocket']
+PANTS = ['V3_pants', 'V3_cargo_l', 'V3_cargo_r', 'V3_flap_l', 'V3_flap_r']
 HOOD_HEAD = ['V3_socket', 'V3_hood_up', 'V3_head_void']
 # What is worn together, and which joints that look is checked at (the page hides the neck socket under the hood
 # head with its hood down, and gives the TV its own neck and hood).
 LOOKS = {
-    'boxy hoodie, straight trousers': (WORN + HOODIE('') + PANTS('') + HOOD_HEAD, list(JOINTS)),
-    'short hoodie, tapered trousers': (WORN + HOODIE('_short') + PANTS('_tapered') + HOOD_HEAD, list(JOINTS)),
-    'relaxed hoodie, tapered trousers': (WORN + HOODIE('_relaxed') + PANTS('_tapered') + HOOD_HEAD, list(JOINTS)),
-    'hood head, hood down': (WORN + HOODIE('') + ['V3_hood_down', 'V3_head_void_full'], ['neck']),
-    'tv, hood up': (WORN + HOODIE('') + ['V3_head_tv_neck', 'V3_hood_up_tv', 'V3_head_tv'], ['neck']),
-    'tv, hood down': (WORN + HOODIE('') + ['V3_head_tv_neck', 'V3_hood_down', 'V3_head_tv', 'V3_head_tv_antennas'], ['neck']),
-    'visor, hood down': (WORN + HOODIE('') + ['V3_socket', 'V3_hood_down', 'V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], ['neck']),
-    'emoji, hood down': (WORN + HOODIE('') + ['V3_socket', 'V3_hood_down', 'V3_head_emoji'], ['neck']),
-    'toy head, hood down': (WORN + HOODIE('') + ['V3_head_toy_neck', 'V3_hood_down', 'V3_head_toy'], ['neck']),
-    'visor, hood up': (WORN + HOODIE('') + ['V3_socket', 'V3_hood_up', 'V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], ['neck']),
-    'emoji, hood up': (WORN + HOODIE('') + ['V3_socket', 'V3_hood_up', 'V3_head_emoji'], ['neck']),
-    'toy head, hood up': (WORN + HOODIE('') + ['V3_head_toy_neck', 'V3_hood_up', 'V3_head_toy'], ['neck']),
+    'boxy hoodie, straight trousers': (WORN + HOODIE + PANTS + HOOD_HEAD, list(JOINTS)),
+    'hood head, hood down': (WORN + HOODIE + ['V3_hood_down', 'V3_head_void_full'], ['neck']),
+    'tv, hood up': (WORN + HOODIE + ['V3_head_tv_neck', 'V3_hood_up_tv', 'V3_head_tv'], ['neck']),
+    'tv, hood down': (WORN + HOODIE + ['V3_head_tv_neck', 'V3_hood_down', 'V3_head_tv', 'V3_head_tv_antennas'], ['neck']),
+    'visor, hood down': (WORN + HOODIE + ['V3_socket', 'V3_hood_down', 'V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], ['neck']),
+    'emoji, hood down': (WORN + HOODIE + ['V3_socket', 'V3_hood_down', 'V3_head_emoji'], ['neck']),
+    'toy head, hood down': (WORN + HOODIE + ['V3_head_toy_neck', 'V3_hood_down', 'V3_head_toy'], ['neck']),
+    'visor, hood up': (WORN + HOODIE + ['V3_socket', 'V3_hood_up', 'V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], ['neck']),
+    'emoji, hood up': (WORN + HOODIE + ['V3_socket', 'V3_hood_up', 'V3_head_emoji'], ['neck']),
+    'toy head, hood up': (WORN + HOODIE + ['V3_head_toy_neck', 'V3_hood_up', 'V3_head_toy'], ['neck']),
 }
 
 
@@ -2462,7 +2443,7 @@ assert not GAPS, f'the body shows through at a joint: {sorted(GAPS)}'
 HOOD_NEAR = {'tv': ['V3_head_tv', 'V3_head_tv_neck'], 'visor': ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face', 'V3_socket'],
              'emoji': ['V3_head_emoji', 'V3_socket'], 'mosaic': ['V3_head_toy', 'V3_head_toy_neck'], 'hood': ['V3_head_void_full'],
              'headphones': [f'V3_acc_headphones_down_{h}' for h in ('hood', 'tv', 'visor', 'emoji', 'mosaic')], 'backpack': ['V3_acc_backpack']}
-HOOD_ON = {'V3_hood_down': ['V3_hoodie', 'V3_hoodie_short'], 'V3_hood_down_relaxed': ['V3_hoodie_relaxed']}
+HOOD_ON = {'V3_hood_down': ['V3_hoodie']}
 # Each accessory keeps clear of what is round it in the same poses, by at least this much (metres), held in:
 #   'all'    every move and sitting pose (for pieces that turn with the head, crouched, jumping or rolling with it turned
 #            is printed, as for the hood);
@@ -2639,9 +2620,6 @@ if PREVIEW and 'HEADS' in PREVIEW:
     SETS = {'hood': (['V3_head_void', 'V3_socket'], ['V3_head_void_full']), 'tv': (['V3_head_tv', 'V3_head_tv_neck'], ['V3_head_tv', 'V3_head_tv_neck', 'V3_head_tv_antennas']),
             'visor': (['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face', 'V3_socket'],) * 2, 'emoji': (['V3_head_emoji', 'V3_socket'],) * 2, 'mosaic': (['V3_head_toy', 'V3_head_toy_neck'],) * 2}
     every = {n for up, down in SETS.values() for n in up + down} | {'V3_hood_up', 'V3_hood_up_tv', 'V3_hood_down'} | {o.name for o in bpy.data.objects if o.name.startswith('V3_acc_')}
-    for o in bpy.data.objects:
-        if o.name.endswith(('_short', '_relaxed', '_tapered')):
-            o.hide_render = True
     tr = arm.animation_data.nla_tracks['Idle_Loop']
     arm.animation_data.action = tr.strips[0].action
     if tr.strips[0].action.slots:
@@ -2684,9 +2662,6 @@ elif PREVIEW:
                'visor': ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face', 'V3_hood_down', 'V3_socket'],
                'emoji': ['V3_head_emoji', 'V3_hood_down', 'V3_socket'], 'toy': ['V3_head_toy', 'V3_hood_down', 'V3_head_toy_neck'], 'mosaic': ['V3_head_toy', 'V3_hood_up', 'V3_head_toy_neck']}
     swap = {n for v in HEADSET.values() for n in v} | {o.name for o in bpy.data.objects if o.name.startswith('V3_acc_')}
-    VARIANTS = [o for o in bpy.data.objects if o.name.endswith(('_short', '_relaxed', '_tapered')) and not o.name.startswith('V3_hood_')]
-    for o in VARIANTS:
-        o.hide_render = True
     tr = arm.animation_data.nla_tracks['Idle_Loop']
     arm.animation_data.action = tr.strips[0].action
     if tr.strips[0].action.slots:
@@ -2715,19 +2690,6 @@ elif PREVIEW:
         if o.name in swap:
             o.hide_render = o.name not in HEADSET['hood'] + ['V3_acc_headphones_up', 'V3_acc_chain', 'V3_acc_watch', 'V3_acc_bracelets', 'V3_acc_tea']
     render_views(PREVIEW + '-acc', target=(0, 0, 1.25), dist=2.1, views=(('3q', 25),), res=(560, 680), height=1.5)
-    # One render per variation: the default with that piece swapped in.
-    for o in bpy.data.objects:
-        if o.name in swap:
-            o.hide_render = o.name not in HEADSET['hood']
-    base = {'short': ['V3_hoodie', 'V3_pocket'], 'relaxed': ['V3_hoodie', 'V3_pocket'], 'tapered': ['V3_pants', 'V3_cargo_l', 'V3_cargo_r', 'V3_flap_l', 'V3_flap_r']}
-    for key, hide in base.items():
-        for o in VARIANTS:
-            o.hide_render = not o.name.endswith('_' + key)
-        for n in hide:
-            bpy.data.objects[n].hide_render = True
-        render_views(PREVIEW + '-var-' + key, target=(0, 0, 1.0), dist=3.3, views=(('3q', 35), ('back', 180)))
-        for n in hide:
-            bpy.data.objects[n].hide_render = False
     for o in bpy.data.objects:
         o.hide_render = False
     arm.animation_data.action = None
