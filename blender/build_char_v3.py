@@ -1825,7 +1825,10 @@ assert not any(bad.values()), f'a head pokes through its hood: {bad}'
 M_PHONES = mat('M_Headphones', (0.07, 0.075, 0.09), 0.4)
 M_GOLD = mat('M_Gold', (0.85, 0.65, 0.3), 0.25, metal=1.0)
 M_WATCH = mat('M_Watch', (0.06, 0.06, 0.07), 0.3)
+M_STRAP = mat('M_Watch_Strap', (0.06, 0.06, 0.07), 0.55)
+M_WMETAL = mat('M_Watch_Metal', (0.62, 0.63, 0.66), 0.28, metal=1.0)
 M_WFACE = mat('M_Watch_Face', (0, 0, 0), 0.3, emit=(0.15, 0.9, 0.78), strength=2)
+M_WMARK = mat('M_Watch_Mark', (0.01, 0.012, 0.014), 0.4)
 M_BEAD = mat('M_Bead', (0.06, 0.04, 0.03), 0.35)
 M_BEAD2 = mat('M_Bead2', (0.3, 0.17, 0.09), 0.4)
 M_BAG = fabric('M_Backpack', (0.16, 0.17, 0.2), 0.85, KNIT, 5)
@@ -1887,26 +1890,112 @@ def obox(b, size, center, X, Y, Z, mi=0):
         f.material_index = mi
 
 
-def ring(b, center, ax, side, r, width, thick, segs=24, mi=0):
-    X, Y, Z = frame(ax, Vector((0, 0, 1)))
-    for i in range(segs):
-        a = 2 * math.pi * i / segs
-        rad = Y * math.cos(a) + Z * math.sin(a)
-        tan = ax.cross(rad)
-        obox(b, (width, 2 * math.pi * r / segs * 1.12, thick), center + rad * r, ax, tan, rad, mi)
+def band_arc(b, c, X, Y, Z, r, w, t, a0=0.0, a1=2 * math.pi, segs=48, mi=0):
+    # A strap-like band round the axis X (X, Y, Z right-handed) at radius r through its middle, w wide along X and t thick
+    # with rounded edges, from angle a0 up to a1 (0 is along Z, turning towards Y); a whole turn closes on itself.
+    n = 16
+    sg = lambda x, e: math.copysign(abs(x) ** e, x)
+    prof = [(w / 2 * sg(math.cos(2 * math.pi * k / n), 1 / 3), t / 2 * sg(math.sin(2 * math.pi * k / n), 1 / 3)) for k in range(n)]
+    whole = abs(a1 - a0 - 2 * math.pi) < 1e-6
+    rows = []
+    for i in range(segs if whole else segs + 1):
+        a = a0 + (a1 - a0) * i / segs
+        R = Z * math.cos(a) + Y * math.sin(a)
+        rows.append([b.verts.new(c + X * u + R * (r + v)) for u, v in prof])
+    for p0, p1 in zip(rows, rows[1:] + ([rows[0]] if whole else [])):
+        for k in range(n):
+            b.faces.new((p0[k], p1[k], p1[(k + 1) % n], p0[(k + 1) % n])).material_index = mi
+    if not whole:
+        b.faces.new(rows[0]).material_index = mi
+        b.faces.new(rows[-1][::-1]).material_index = mi
+
+
+def lathe(b, c, ax, X, prof, segs=48, mi=0, wobble=None):
+    # A surface turned round the axis ax through c from (radius, height) points, walked with the solid on the left so
+    # it faces out; a point on the axis closes it there. `wobble(j, radius)` scales a point's radius (notches, knurls).
+    Y = ax.cross(X)
+    rows = []
+    for rad, h in prof:
+        if rad < 1e-9:
+            rows.append([b.verts.new(c + ax * h)])
+            continue
+        rows.append([b.verts.new(c + ax * h + (X * math.cos(2 * math.pi * j / segs) + Y * math.sin(2 * math.pi * j / segs)) * rad * (wobble(j, rad) if wobble else 1.0)) for j in range(segs)])
+    for p0, p1 in zip(rows, rows[1:]):
+        for j in range(segs):
+            jj = (j + 1) % segs
+            q = (p0[0], p1[jj], p1[j]) if len(p0) == 1 else (p0[j], p0[jj], p1[0]) if len(p1) == 1 else (p0[j], p0[jj], p1[jj], p1[j])
+            b.faces.new(q).material_index = mi
+
+
+def wrist_room(at, X, Y, Z, w):
+    # How far the sleeve's surface reaches from the forearm's middle line across a band w wide at `at`.
+    most = 0.0
+    for k in range(5):
+        o = at + X * (w * (k / 4 - 0.5))
+        for j in range(48):
+            d = Z * math.cos(2 * math.pi * j / 48) + Y * math.sin(2 * math.pi * j / 48)
+            hit = HOOD_TREE.ray_cast(o, d, 0.2)
+            if hit[0] is not None:
+                most = max(most, (hit[0] - o).length)
+    return most
+
+
+# The watch on the right wrist (his ask), worn over the sleeve's cuff: a round case with lugs, a notched bezel and the
+# crown towards the elbow, a lit face with its hour marks and hands, and a strap with a buckle, a keeper and holes, its
+# tail laid over the strap underneath. It sits 4 cm up from the cuff's end, where a bending wrist never brings the hand
+# or the bracelets' spot onto it.
+W_W, W_T, W_BACK, W_ROOM = 0.019, 0.0034, 0.04, 0.003
 
 
 def build_watch(b):
-    # A chunky watch worn over the left cuff, face up and out.
-    c, ax, r = CUFF['l']
-    at = c - ax * 0.022
-    ring(b, at, ax, 1, r + 0.006, 0.02, 0.006)
-    X, Y, Z = frame(ax, Vector((0.6, 0, 1)))
-    obox(b, (0.034, 0.034, 0.012), at + Z * (r + 0.012), X, Y, Z, 0)
-    obox(b, (0.026, 0.026, 0.003), at + Z * (r + 0.018), X, Y, Z, 1)
+    c, ax, r = CUFF['r']
+    at = c - ax * W_BACK
+    X, Z = ax, frame(ax, Vector((-0.6, 0, 1)))[2]
+    Y = Z.cross(X)
+    rs = wrist_room(at, X, Y, Z, W_W + 0.004) + W_ROOM + W_T / 2
+    top = rs + W_T / 2
+    print('watch strap', round(rs, 4), 'from the forearm line (cuff', round(r, 4), ')')
+    band_arc(b, at, X, Y, Z, rs, W_W, W_T, segs=64, mi=1)
+    R = lambda a: Z * math.cos(a) + Y * math.sin(a)
+    T = lambda a: Y * math.cos(a) - Z * math.sin(a)
+    # The case on the strap: a drum with a rounded foot, the face sunk in it under a notched bezel; 12 is across the arm
+    # and 3 towards the elbow, so it reads from the wearer's side.
+    z0, CR, CH = top - 0.0005, 0.0165, 0.0075
+    lathe(b, at + Z * z0, Z, X, [(0, 0), (CR - 0.002, 0), (CR - 0.0003, 0.0012), (CR, 0.0028), (CR, CH - 0.0012), (CR - 0.0006, CH), (0.0128, CH), (0.0128, CH - 0.0004), (0, CH - 0.0004)], mi=0)
+    lathe(b, at + Z * (z0 + CH), Z, X, [(0.0169, -0.0002), (0.0169, 0.0012), (0.0158, 0.0022), (0.0136, 0.0024), (0.0128, 0.0018), (0.0128, -0.0002)], segs=60, mi=0,
+          wobble=lambda j, rad: 0.965 if j % 2 and rad > 0.0165 else 1.0)
+    lathe(b, at + Z * (z0 + CH - 0.0004), Z, X, [(0.0128, 0.0), (0.0128, 0.0003), (0, 0.0003)], mi=3)
+    face = at + Z * (z0 + CH - 0.0001)
+    dial = lambda a: -(Y * math.cos(a) + X * math.sin(a))
+    for k in range(12):
+        d, big = dial(2 * math.pi * k / 12), k % 3 == 0
+        obox(b, (0.0012 if big else 0.0007, 0.0032 if big else 0.0022, 0.0006), face + d * (0.0104 if big else 0.0108), d.cross(Z), d, Z, 4)
+    for ang, length, wid in ((-math.radians(55), 0.0062, 0.0013), (math.radians(48), 0.0094, 0.0009)):
+        d = dial(ang)
+        obox(b, (wid, length, 0.0005), face + Z * 0.0004 + d * (length / 2 - 0.0012), d.cross(Z), d, Z, 4)
+    lathe(b, face + Z * 0.0006, Z, X, [(0.0012, 0.0), (0.0012, 0.0005), (0, 0.0005)], segs=16, mi=2)
+    # Four lugs lying along the strap from under the case, and the knurled crown towards the elbow.
+    for sy in (-1, 1):
+        a = sy * math.atan2(0.0178, rs)
+        for sx in (-1, 1):
+            obox(b, (0.0032, 0.0095, 0.0042), at + R(a) * (top + 0.0016) + X * (sx * 0.0072), X, T(a), R(a), 0)
+    lathe(b, at + Z * (z0 + CH * 0.55) - X * (CR - 0.0004), -X, Y, [(0, 0), (0.0016, 0), (0.0016, 0.0012), (0.0029, 0.0014), (0.0029, 0.0042), (0.0024, 0.0047), (0, 0.0047)], segs=20, mi=2,
+          wobble=lambda j, rad: 0.92 if j % 2 and rad > 0.0025 else 1.0)
+    # Underneath: the buckle's frame and prong, the tail laid over the strap through a keeper, the holes along the tail.
+    bot = math.pi
+    for u in (-1, 1):
+        obox(b, (0.0016, 0.009, 0.0016), at + R(bot) * (top + 0.0007) + X * (u * (W_W / 2 + 0.0012)), X, T(bot), R(bot), 2)
+    for v in (-1, 1):
+        obox(b, (W_W + 0.004, 0.0016, 0.0016), at + R(bot + v * 0.09) * (top + 0.0007), X, T(bot + v * 0.09), R(bot + v * 0.09), 2)
+    obox(b, (0.0012, 0.0085, 0.0012), at + R(bot) * (top + 0.0016), X, T(bot), R(bot), 2)
+    band_arc(b, at, X, Y, Z, rs + W_T * 0.95, W_W * 0.94, W_T * 0.8, bot - 1.25, bot - 0.08, segs=20, mi=1)
+    band_arc(b, at, X, Y, Z, rs + W_T * 0.5, W_W + 0.0034, W_T * 2.9, bot - 0.53, bot - 0.42, segs=4, mi=1)
+    for k in range(5):
+        a = bot - 0.72 - 0.11 * k
+        lathe(b, at + R(a) * (rs + W_T * 1.35 + 0.00005), R(a), X, [(0.00105, -0.0003), (0.00105, 0.0001), (0, 0.0001)], segs=12, mi=4)
 
 
-watch = piece('V3_acc_watch', build_watch, [M_WATCH, M_WFACE], bone='lowerarm_l', smooth=False)
+watch = piece('V3_acc_watch', build_watch, [M_WATCH, M_STRAP, M_WMETAL, M_WFACE, M_WMARK], bone='lowerarm_r')
 
 
 def build_beads(b):
@@ -2108,6 +2197,28 @@ HOOD_NEAR = {'tv': ['V3_head_tv', 'V3_head_tv_neck'], 'visor': ['V3_head_helmet'
              'emoji': ['V3_head_emoji', 'V3_socket'], 'mosaic': ['V3_head_toy', 'V3_head_toy_neck'], 'hood': ['V3_head_void_full'],
              'headphones': ['V3_acc_headphones'], 'backpack': ['V3_acc_backpack']}
 HOOD_ON = {'V3_hood_down': ['V3_hoodie', 'V3_hoodie_short'], 'V3_hood_down_relaxed': ['V3_hoodie_relaxed']}
+# Each accessory keeps clear of what is round it in the same poses, by at least this much (metres), held in:
+#   'all'    every move and sitting pose (for pieces that turn with the head, crouched, jumping or rolling with it turned
+#            is printed, as for the hood);
+#   'moves'  standing, walking, running, crouched, jumping and rolling; sitting, dancing, talking and reaching printed;
+#   'shown'  nowhere, printed only: the arms themselves sink into the hoodie's sides and lap in some clips.
+MOVES = ('Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Crouch_Idle_Loop', 'Crouch_Fwd_Loop', 'Jump_Start', 'Jump_Loop', 'Jump_Land', 'Roll')
+ACC_CLEAR = {('V3_acc_watch', 'V3_hoodie/forearm_r'): (0.001, 'all'), ('V3_acc_watch', 'V3_body'): (0.002, 'all'),
+             ('V3_acc_watch', 'V3_acc_bracelets'): (0.001, 'moves'), ('V3_acc_watch', 'V3_hoodie/body'): (0.0, 'shown')}
+# Parts of one mesh, by the bones that carry most of each point: the right forearm's sleeve and the rest of the hoodie.
+hood_groups = {g.index: g.name for g in hood_o.vertex_groups}
+FOREARM_R = {v.index for v in hood_o.data.vertices if sum(g.weight for g in v.groups if hood_groups[g.group] in ('lowerarm_r', 'hand_r')) > 0.5}
+PARTS = {'V3_hoodie/forearm_r': ('V3_hoodie', FOREARM_R, True), 'V3_hoodie/body': ('V3_hoodie', FOREARM_R, False)}
+
+
+def part_bvh(o, dg, keep, inside):
+    ev = o.evaluated_get(dg)
+    me = ev.to_mesh()
+    vs = [o.matrix_world @ v.co for v in me.vertices]
+    nv = len(o.data.vertices)
+    ps = [tuple(p.vertices) for p in me.polygons if all(i < nv and (i in keep) == inside for i in p.vertices)]
+    ev.to_mesh_clear()
+    return BVHTree.FromPolygons(vs, ps), [vs[i] for i in sorted({i for q in ps for i in q})]
 # As the page turns it while walking about: 0.75 either way, up 0.245 and down 0.28 (up is negative about x here).
 LOOK_TURNS = [(0.75, 0), (-0.75, 0), (0, -0.245), (0, 0.28), (0.6, -0.245), (-0.6, -0.245), (0.6, 0.28), (-0.6, 0.28)]
 LOOK_CLIPS = ('Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Crouch_Idle_Loop', 'Crouch_Fwd_Loop', 'Jump_Start', 'Jump_Land', 'Roll')
@@ -2172,12 +2283,13 @@ for hn, (n_shell, _, _) in HOOD_PARTS.items():
     vs = world_bvh(bpy.data.objects[hn], dg)[1]
     rest_len[hn] = [(a, b, (vs[a] - vs[b]).length) for a, b in (e.vertices[:] for e in bpy.data.objects[hn].data.edges) if max(a, b) < n_shell and (vs[a] - vs[b]).length > 0.004]
 arm.data.pose_position = 'POSE'
-closest_at, stretch, n_poses = {}, {}, 0
-near_names = sorted({n for v in HOOD_NEAR.values() for n in v} | {n for v in HOOD_ON.values() for n in v})
+closest_at, stretch, acc_at, n_poses = {}, {}, {}, 0
+near_names = sorted({n for v in HOOD_NEAR.values() for n in v} | {n for v in HOOD_ON.values() for n in v} | {n for pair in ACC_CLEAR for n in pair if n not in PARTS})
 for label, tipped in hood_poses():
     n_poses += 1
     dg = bpy.context.evaluated_depsgraph_get()
     trees = {n: world_bvh(bpy.data.objects[n], dg) for n in near_names}
+    trees.update({k: part_bvh(bpy.data.objects[n], dg, keep, inside) for k, (n, keep, inside) in PARTS.items()})
     for hn, (n_shell, n_seam, _) in HOOD_PARTS.items():
         cloth = world_bvh(bpy.data.objects[hn], dg, 0, n_seam)
         edge = world_bvh(bpy.data.objects[hn], dg, n_seam)
@@ -2195,6 +2307,15 @@ for label, tipped in hood_poses():
         for key, v in ((hn + ' stretches', max(ratios) - 1), (hn + ' bunches', 1 - min(ratios))):
             if v > stretch.get(key, (0, ''))[0]:
                 stretch[key] = (v, label)
+    for (a, g), (least, held) in ACC_CLEAR.items():
+        key = f'{a} vs {g}'
+        if held == 'shown' or (held == 'moves' and label.split()[0] not in MOVES):
+            key += ' (printed)'
+        elif held == 'all' and tipped and a.startswith('V3_acc_headphones'):
+            key += ' (head turned, crouched, jumping or rolling)'
+        d = nearest(trees[a], trees[g])
+        if key not in acc_at or d < acc_at[key][0]:
+            acc_at[key] = (d, label, least)
 for b in arm.pose.bones:
     b.location, b.rotation_quaternion, b.rotation_euler, b.scale = saved[b.name]
 arm.animation_data.action = None
@@ -2207,6 +2328,11 @@ for key, (w, label) in sorted(stretch.items()):
 bad = sorted(k for k, (d, _) in closest_at.items() if ' edge ' not in k and '(head turned' not in k and d < (0.001 if ' on ' in k else 0.002))
 assert not bad, f'the hood down touches something: {bad}'
 assert all(w < 0.9 for k, (w, _) in stretch.items() if k.endswith('stretches')), f'the hood down stretches too far: {stretch}'
+print('accessories, closest in', n_poses, 'poses:')
+for key, (d, label, least) in sorted(acc_at.items()):
+    print(f'  {key}: {d * 1000:.1f} mm, at least {least * 1000:.1f} ({label})')
+bad = sorted(k for k, (d, _, least) in acc_at.items() if not k.endswith(')') and d < least)
+assert not bad, f'an accessory touches something: {bad}'
 
 for m in bpy.data.materials:
     for n in list(m.node_tree.nodes if m.node_tree else []):

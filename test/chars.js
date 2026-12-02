@@ -132,40 +132,51 @@ const helpers = p => p.evaluate(async () => {
     for (const [o, [q, r, s]] of saved) { o.position.copy(q); o.quaternion.copy(r); o.scale.copy(s); }
     me.root.updateMatrixWorld(true);
   };
-  // The named meshes' triangles where they are now, skinned, in the room's axes (`keep` picks a group's parts).
+  // The named meshes' triangles where they are now, skinned, in the room's axes (`keep` picks a group's parts). A name
+  // like 'V3_hoodie/lowerarm_r+hand_r' keeps the triangles carried mostly by those bones, '!' before them the rest.
   window.__now = (names, keep = () => true) => {
     const out = [];
-    for (const n of names) __loft.scene.getObjectByName(n)?.traverse(o => { if (o.isMesh && keep(o)) out.push(o); });
-    return out.map(o => {
+    for (const full of names) {
+      const [n, by] = full.split('/'), not = by?.startsWith('!'), bones = by?.replace('!', '').split('+');
+      __loft.scene.getObjectByName(n)?.traverse(o => { if (o.isMesh && keep(o)) out.push([o, bones, not]); });
+    }
+    return out.map(([o, bones, not]) => {
       const P = o.geometry.attributes.position, pos = new Float32Array(P.count * 3);
       for (let i = 0; i < P.count; i++) { o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld); pos.set([v.x, v.y, v.z], i * 3); }
-      return { pos, index: o.geometry.index ? o.geometry.index.array : Uint32Array.from({ length: P.count }, (_, i) => i) };
+      let index = o.geometry.index ? o.geometry.index.array : Uint32Array.from({ length: P.count }, (_, i) => i);
+      if (bones) {
+        const SI = o.geometry.attributes.skinIndex, SW = o.geometry.attributes.skinWeight, ids = new Set(bones.map(b => o.skeleton.bones.findIndex(x => x.name === b)));
+        const mine = i => { let w = 0; for (let c = 0; c < 4; c++) if (ids.has(SI.getComponent(i, c))) w += SW.getComponent(i, c); return (w > 0.5) !== not; };
+        const kept = [];
+        for (let t = 0; t < index.length; t += 3) if (mine(index[t]) && mine(index[t + 1]) && mine(index[t + 2])) kept.push(index[t], index[t + 1], index[t + 2]);
+        index = kept;
+      }
+      return { pos, index };
     });
   };
   // How close two sets of meshes come: the least distance from a point of one to a triangle of the other, both ways, up
-  // to `reach` (surfaces that cross come out near 0). Triangles are filed in cells of the reach's size.
+  // to `reach` (surfaces that cross come out near 0). Only triangles near the other set are filed, in cells of the reach.
   const tri = new THREE.Triangle(), q = new THREE.Vector3();
+  const boxOf = (M, r) => { const bx = new THREE.Box3(); for (const m of M) for (let i = 0; i < m.pos.length; i += 3) bx.expandByPoint(v.fromArray(m.pos, i)); return bx.expandByScalar(r); };
   window.__gap = (A, B, reach = 0.006) => {
     let best = reach;
     const cellOf = x => Math.floor(x / reach), key = (i, j, k) => (i * 73856093) ^ (j * 19349663) ^ (k * 83492791);
     for (const [P, Q] of [[A, B], [B, A]]) {
-      const grid = new Map(), box = new THREE.Box3();
+      const grid = new Map(), near = boxOf(P, reach), lo = new THREE.Vector3(), hi = new THREE.Vector3(), tb = new THREE.Box3();
       for (const m of Q) {
         for (let t = 0; t < m.index.length; t += 3) {
-          const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-          for (let c = 0; c < 3; c++) for (let a = 0; a < 3; a++) { const x = m.pos[m.index[t + c] * 3 + a]; lo[a] = Math.min(lo[a], x); hi[a] = Math.max(hi[a], x); }
-          box.expandByPoint(v.fromArray(lo)); box.expandByPoint(v.fromArray(hi));
-          for (let i = cellOf(lo[0]); i <= cellOf(hi[0]); i++) for (let j = cellOf(lo[1]); j <= cellOf(hi[1]); j++) for (let k = cellOf(lo[2]); k <= cellOf(hi[2]); k++) {
+          lo.set(Infinity, Infinity, Infinity); hi.set(-Infinity, -Infinity, -Infinity);
+          for (let c = 0; c < 3; c++) { v.fromArray(m.pos, m.index[t + c] * 3); lo.min(v); hi.max(v); }
+          if (!near.intersectsBox(tb.set(lo, hi))) continue;
+          for (let i = cellOf(lo.x); i <= cellOf(hi.x); i++) for (let j = cellOf(lo.y); j <= cellOf(hi.y); j++) for (let k = cellOf(lo.z); k <= cellOf(hi.z); k++) {
             const kk = key(i, j, k);
             if (!grid.has(kk)) grid.set(kk, []);
             grid.get(kk).push(m, t);
           }
         }
       }
-      box.expandByScalar(reach);
       for (const m of P) for (let i = 0; i < m.pos.length; i += 3) {
         v.fromArray(m.pos, i);
-        if (!box.containsPoint(v)) continue;
         const ci = cellOf(v.x), cj = cellOf(v.y), ck = cellOf(v.z);
         for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
           const list = grid.get(key(ci + a, cj + b, ck + c));
@@ -232,6 +243,29 @@ async function desktop(b) {
     return res;
   });
   check('the Mosaic\'s neck stays well up inside its head in every pose, however the head turns', !!toyNeck && toyNeck.out === 0 && toyNeck.least > 0.01, toyNeck ? `${toyNeck.poses} poses, at least ${(toyNeck.least * 1000).toFixed(1)} mm inside (${toyNeck.at})` : 'no toy neck');
+
+  // The watch is on the right wrist (his ask) and keeps clear of its sleeve, the hand and the bracelets' spot standing,
+  // walking, running and crouched. The hoodie's body is printed: the arm itself brushes its side in the walk.
+  await p.evaluate(() => __loft.me.setLook({ head: 'hood', hood: null, acc: ['watch'] }));
+  const watch = await p.evaluate(async () => {
+    const THREE = await import('three');
+    const me = __loft.me, at = n => me.bones[n].getWorldPosition(new THREE.Vector3());
+    const c = new THREE.Box3().setFromObject(__loft.scene.getObjectByName('V3_acc_watch'), true).getCenter(new THREE.Vector3());
+    const res = { right: c.distanceTo(at('hand_r')) < c.distanceTo(at('hand_l')), sleeve: 1, hand: 1, beads: 1, body: 1, poses: 0 };
+    __sweep(() => {
+      const w = __now(['V3_acc_watch']);
+      res.sleeve = Math.min(res.sleeve, __gap(w, __now(['V3_hoodie/lowerarm_r+hand_r'])));
+      res.body = Math.min(res.body, __gap(w, __now(['V3_hoodie/!lowerarm_r+hand_r'])));
+      res.hand = Math.min(res.hand, __gap(w, __now(['V3_body'])));
+      res.beads = Math.min(res.beads, __gap(w, __now(['V3_acc_bracelets'])));
+      res.poses++;
+    }, [[0, 0]]);
+    return res;
+  });
+  const mm = x => (x * 1000).toFixed(1);
+  check('the watch is on the right wrist, clear of its sleeve, the hand and the bracelets in every pose', watch.right && watch.sleeve >= 0.001 && watch.hand >= 0.002 && watch.beads >= 0.001,
+    `${watch.right ? 'right' : 'LEFT'} wrist, ${watch.poses} poses, closest: sleeve ${mm(watch.sleeve)} mm, hand ${mm(watch.hand)} mm, bracelets ${mm(watch.beads)} mm`);
+  console.log(`(the watch and the hoodie's body, the arm brushing its side: closest ${mm(watch.body)} mm)`);
 
   // The TV head under its hood: no corner of the case comes through the hood, standing, walking, running or crouched,
   // with the head turned and nodded as far as it looks round (seen as a light patch at the hood's lower edge from low
