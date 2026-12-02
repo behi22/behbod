@@ -9,13 +9,9 @@ export const HEAD_NAMES = Object.fromEntries(Object.entries(NAMES).map(([k, v]) 
 // His picked proportions: 90% height overall and the head at 90%.
 const HEIGHT = 0.9, HEAD_SIZE = 0.9;
 const ONCE = ['Jump_Start', 'Jump_Land', 'Sitting_Enter', 'Sitting_Exit', 'Interact', 'Roll'];
-// Gold: a real gold finish on any part that wears it, suited to what it is: cloth keeps its weave under a soft sheen,
-// leather and the shoes shine more, the watch case and the headphones are metal. Two strengths for him to pick from,
-// [metalness, roughness] for each kind.
-const GOLD_FINISH = {
-  satin: { cloth: [0.65, 0.42], leather: [0.8, 0.3], metal: [1, 0.26] },
-  polished: { cloth: [0.85, 0.28], leather: [1, 0.16], metal: [1, 0.1] },
-};
+// Gold: a polished gold finish (his pick) on any part that wears it, suited to what it is: cloth keeps its weave under
+// a sheen, leather and the shoes shine more, the watch case and the headphones are metal. [metalness, roughness].
+const GOLD_FINISH = { cloth: [0.85, 0.28], leather: [1, 0.16], metal: [1, 0.1] };
 const KIND = { M_Hoodie: 'cloth', M_Hoodie_Rib: 'cloth', M_Pants: 'cloth', M_Pants_Pocket: 'cloth', M_Backpack: 'cloth', M_Shoe: 'leather', M_Watch_Strap: 'leather', M_Headphones: 'metal', M_Watch: 'metal' };
 let goldStudio = null;
 // The house has no reflections of its own to light a metal, so gold reflects a small warm studio, made the first time
@@ -103,11 +99,10 @@ export function makeMe(scene, gltf, opts) {
   const show = (n, on) => (parts[n] || []).forEach(o => o.traverse(c => { c.visible = on; }));
   // Each material as it came, to go back to from gold.
   const made = new Map(Object.values(mats).flat().map(m => [m, { metalness: m.metalness, roughness: m.roughness, envMap: m.envMap, envMapIntensity: m.envMapIntensity }]));
-  let goldFinish = 'satin';
   const tint = (names, colour, k = 1) => names.forEach(n => (mats[n] || []).forEach(m => {
     const gold = colour === GOLD;
     if (gold) {
-      const [metalness, roughness] = GOLD_FINISH[goldFinish][KIND[n]];
+      const [metalness, roughness] = GOLD_FINISH[KIND[n]];
       Object.assign(m, { metalness, roughness, envMap: studio(), envMapIntensity: 1.4 });
       m.color.setRGB(1, 0.7, 0.26).multiplyScalar(k);
     } else {
@@ -334,9 +329,6 @@ export function makeMe(scene, gltf, opts) {
     get hoodUp() { return hoodUp(look); },
     setLook, toggleHood() { setLook({ hood: !hoodUp(look) }); },
     get mosaicUnlocked() { return mosaicUnlocked; },
-    // Gold's finish, satin or polished, until he picks one.
-    get goldFinish() { return goldFinish; },
-    setGoldFinish(name) { if (Object.hasOwn(GOLD_FINISH, name)) { goldFinish = name; dress(); } },
     unlockMosaic() { mosaicUnlocked = true; },
     get weights() { return Object.fromEntries([...weight].filter(([, w]) => w > 0.01).map(([a, w]) => [a.getClip().name, +w.toFixed(2)])); },
     // Meshes of the current head that would actually draw (every ancestor visible).
