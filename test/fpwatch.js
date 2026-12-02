@@ -242,10 +242,22 @@ async function desk(pages) {
   for (const ch of 'hello') await Promise.all(pages.map(({ p: q }) => q.keyboard.press('Key' + ch.toUpperCase())));
   await Promise.all(pages.map(({ p: q }) => q.waitForTimeout(150)));
   await snap(pages, 'desk-typing');
-  // And in gold, once earned, on the watch-on page.
+  // And in gold, once earned, on the watch-on page. The desk's watch wears its own copies of my materials, in my colours
+  // and gold, whose lamp highlight is held to a glint.
+  const deskDress = () => p.evaluate(names => {
+    const pairs = [];
+    __deskHands.group.traverse(o => { if (o.isMesh && o.userData.wears) pairs.push([o.material, o.userData.wears]); });
+    const same = pairs.length > 0 && pairs.every(([m, s]) => m !== s && m.color.equals(s.color) && m.metalness === s.metalness && m.roughness === s.roughness && m.envMap === s.envMap);
+    const golden = pairs.filter(([m]) => m.envMap && m.metalness >= 0.85 && m.roughness <= 0.28).map(([m]) => m.name).sort().join('+');
+    return { same, glint: pairs.every(([m]) => m.customProgramCacheKey() === 'desk-glint'), gold: golden === [...names].sort().join('+'), golden };
+  }, WATCH_MATS);
+  const plainDesk = await deskDress();
   await p.evaluate(() => { window.__had = { unlocked: __loft.progress.unlocked, colour: __loft.me.look.colours.watch }; __loft.progress.unlocked = () => ['gold']; __loft.me.setLook({ colours: { watch: 'gold' } }); });
   await p.waitForTimeout(400);
   await p.screenshot({ path: `${OUT}/desk-typing-gold.png` });
+  const goldDesk = await deskDress();
+  check("desk: the watch wears my colours and gold in its own materials, the lamps' highlight held to a glint", plainDesk.same && plainDesk.glint && !plainDesk.golden && goldDesk.same && goldDesk.glint && goldDesk.gold,
+    `plain: ${plainDesk.same ? 'as mine' : 'NOT AS MINE'}, ${plainDesk.glint ? 'glint' : 'NO GLINT'}; gold: ${goldDesk.same ? 'as mine' : 'NOT AS MINE'}, gold on ${goldDesk.golden || 'nothing'}`);
   await p.evaluate(() => { __loft.progress.unlocked = __had.unlocked; __loft.me.setLook({ colours: { watch: __had.colour } }); delete window.__had; });
   await both(pages, () => __loft.leaveDesk());
   await Promise.all(pages.map(({ p: q }) => q.waitForTimeout(1500)));
@@ -299,6 +311,38 @@ async function gunRun(script) {
   Math.random = rnd;
   return { id: g.id, hashes: res.hashes, worn: res.worn, near: res.near, where: res.where, shared: res.shared, hidden: res.hidden, sight: res.sight, inView: res.inView, frames: res.hashes.length, aim: res.aim, phases: res.phases };
 }
+// The sniper's whole look over, on both pages: every frame the stock stays clear of the right hand, the bare sleeve and
+// the watch, and the hands sit the same with the watch on or off.
+async function lookOverRun() {
+  const R = __loft.range, g = R.gun, roots = [g.hands.right.root, g.hands.left.root], right = __fp.parts([g.hands.right.root]);
+  const stock = [];
+  g.model.traverse(o => { if (o.isMesh && /^LNG_(stock|butt|cheek)/.test(o.name)) stock.push(o); });
+  const step = async () => { R.advance(1 / 60); await new Promise(r => requestAnimationFrame(() => r())); g.scene.updateMatrixWorld(true); };
+  for (let i = 0; i < 90; i++) await step();
+  const out = { hashes: [], rows: [], worn: !!right.watch[0]?.visible, began: false }, rnd = Math.random;
+  Math.random = () => 0.5;
+  dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })); dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyF' }));
+  for (let i = 0; i < 210; i++) {
+    await step();
+    out.began ||= g.inspecting;
+    out.hashes.push(__fp.hash(roots, g.camera));
+    const S = __now(stock), gap = set => +(__gap(S, __now(set), 0.03) * 1000).toFixed(1);
+    out.rows.push([gap(right.hands), gap(right.sleeves), out.worn ? gap(right.watch) : null]);
+  }
+  Math.random = rnd;
+  return out;
+}
+async function lookOver(pages) {
+  const [a, c] = await both(pages, lookOverRun);
+  sameBones('range, sniper, the whole look over', a, c);
+  const least = (r, k) => Math.min(...r.rows.map(x => x[k]));
+  console.log("(range, sniper, look over: the stock's closest to the right hand, the bare sleeve and the watch, mm, frame by frame)");
+  for (let i = 0; i < a.rows.length; i += 6) console.log('  ' + a.rows.slice(i, i + 6).map((x, j) => `${String(i + j).padStart(3)}: ${x.join('/')}`).join('   '));
+  const ok = a.began && [0, 1, 2].every(k => least(a, k) >= 2) && [0, 1].every(k => least(c, k) >= 2);
+  check('range, sniper: through the whole look over the stock stays 2 mm or more from the hand, the bare sleeve and the watch, watch on and off', ok,
+    `closest: hand ${least(a, 0)} mm, sleeve ${least(a, 1)} mm, watch ${least(a, 2)} mm (watch off: hand ${least(c, 0)}, sleeve ${least(c, 1)})${a.began ? '' : ', THE LOOK OVER NEVER STARTED'}`);
+}
+
 // The watch in the hand takes my watch's colours, a plain one and gold once earned, in the range's own copy of its
 // materials; a picture of it in gold, looked over (on the watch-on page only, after the two pages are compared).
 const WATCH_MATS = ['M_Watch', 'M_Watch_Strap'];
@@ -375,6 +419,7 @@ async function range(pages) {
       `in view in ${a.inView} of ${Math.floor(a.frames / 2)} frames looked at${a.inView ? '; closest: ' + nearest(a) : ''}${shared(a)}`);
     console.log(`(range, ${id}, out of the picture: ${nearest(a.hidden)}${shared(a.hidden)})`);
     check(`range, ${id}: while aiming the watch stays well off the sight and the cross in the middle`, a.sight > 0.35, a.sight < 9 ? `closest ${a.sight.toFixed(2)} of the picture's height from its middle` : 'not aimed');
+    if (id === 'sniper') await lookOver(pages);
     if (id === ids.at(-1)) await dressed(pages[0].p, id);
     await both(pages, () => { __loft.range.film(false); __loft.range.escape(); });
     await Promise.all(pages.map(({ p }) => p.waitForTimeout(300)));

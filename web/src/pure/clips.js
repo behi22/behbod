@@ -31,6 +31,8 @@ export function sample(clip, t) {
     // A feed cover, 0 shut to 1 open; whether the belt shows (null: as the ammunition says).
     cover: clip.cover ? track(clip.cover, t)[0] : 0,
     belt: clip.beltOff === undefined ? null : t < clip.beltOff || t >= clip.beltOn,
+    // How far the right elbow is moved from its place, in the eye's space.
+    elbow: clip.elbow ? track(clip.elbow, t) : [0, 0, 0],
   };
 }
 
@@ -181,8 +183,11 @@ export function sniperClips(s) {
   const w = work(B - 0.2, 0.6), CYC = [0.0, -0.008, 0.0, 0.03, 0.05, 0.16];
   const cycle = { T: B, gun: [[0, Z], [0.12, CYC], [B - 0.2, CYC], [B, Z]], right: [[0, 'grip'], [0.12, 'bolt'], [B - 0.18, 'bolt'], [B - 0.02, 'grip']], bolt: w.bolt, cues: w.cues };
   const LEFT = [-0.06, 0.05, -0.04, 0.1, 0.7, 0.12], RIGHT = [-0.02, 0.05, -0.04, 0.06, -0.5, -0.2], PRESS = [-0.02, 0.02, -0.08, 0.04, 0.12, 0.3];
+  // The right elbow eases out and a little forward while the gun is turned and its bolt worked, so the stock clears the wrist.
+  const OUT = [0.14, 0, -0.06], HOME = [0, 0, 0];
   const inspect = {
     T: 3.4,
+    elbow: [[0, HOME], [0.5, OUT], [3.1, OUT], [3.4, HOME]],
     gun: [[0, Z], [0.55, LEFT], [1.15, nudge(LEFT, [0, 0.004, 0, 0.03, 0.06, 0.04])], [1.75, RIGHT], [2.0, RIGHT], [2.28, PRESS], [3.0, PRESS], [3.4, Z]],
     right: [[0, 'grip'], [0.12, 'straight'], [2.1, 'straight'], [2.3, 'bolt'], [3.1, 'bolt'], [3.36, 'grip']],
     left: [[0, 'grip']],
