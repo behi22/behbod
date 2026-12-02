@@ -1015,6 +1015,94 @@ def build_hood_down(name, tree, garment):
 
 hood_dn = build_hood_down('V3_hood_down', HOOD_TREE, hood_o)
 
+# ---------- the keeper kit's 22 on the hoodie's back ----------
+# Block numerals with rounded outer corners and a slight forward lean, a thin edge round each, laid on the back's fabric
+# (like the chain on the front) under where the hood rests, so they move with the hoodie. One material for the numbers
+# and one for the edge, so their colours can be picked.
+M_KIT_NUM = mat('M_Kit_Number', (0.9, 0.9, 0.88), 0.42, sheen=0.3)
+M_KIT_EDGE = mat('M_Kit_Edge', (0.198, 0.028, 0.93), 0.45, sheen=0.3)
+KIT_H, KIT_GAP, KIT_EDGE = 0.15, 0.035, 0.0045
+
+
+def two_outline(k=10):
+    # A block 2, 6 wide and 10 tall with strokes 1.7 thick, walked anticlockwise; outer corners rounded, inner ones sharp.
+    st = 1.7
+    corners = [((0, 0), 0.5), ((6, 0), 0.3), ((6, st), 0.3), ((st, st), 0), ((st, 5 - st / 2), 0), ((6, 5 - st / 2), 1.0), ((6, 10), 1.8),
+               ((0, 10), 0.6), ((0, 10 - st), 0.3), ((6 - st, 10 - st), 0), ((6 - st, 5 + st / 2), 0), ((0, 5 + st / 2), 0.4)]
+    out = []
+    for i, ((x, y), r) in enumerate(corners):
+        p, a, c = Vector((x, y)), Vector(corners[i - 1][0]), Vector(corners[(i + 1) % len(corners)][0])
+        if not r:
+            out.append(p)
+            continue
+        d0, d1 = (a - p).normalized(), (c - p).normalized()
+        q0, q1 = p + d0 * r, p + d1 * r
+        mid = p + (d0 + d1).normalized() * r * math.sqrt(2)
+        for j in range(k + 1):
+            t = j / k
+            ang0, ang1 = math.atan2(*(q0 - mid)[::-1]), math.atan2(*(q1 - mid)[::-1])
+            da = (ang1 - ang0 + math.pi) % (2 * math.pi) - math.pi
+            out.append(mid + Vector((math.cos(ang0 + da * t), math.sin(ang0 + da * t))) * r)
+    return out
+
+
+def grown(poly, e):
+    # The outline pushed out by e (corners mitred, as the inner corners are sharp).
+    out = []
+    n = len(poly)
+    for i in range(n):
+        a, p, c = poly[i - 1], poly[i], poly[(i + 1) % n]
+        n0, n1 = (p - a).normalized(), (c - p).normalized()
+        m0, m1 = Vector((n0.y, -n0.x)), Vector((n1.y, -n1.x))
+        m = (m0 + m1).normalized()
+        out.append(p + m * (e / max(0.35, m.dot(m0))))
+    return out
+
+
+def decal(b, polys, lift, mi):
+    # Each outline filled, cut fine enough to follow the back, every point laid onto the hoodie from behind; drawn
+    # mirrored so it reads the right way round from behind, facing out of the back.
+    for poly in polys:
+        t = bmesh.new()
+        t.faces.new([t.verts.new((-p.x, 1.0, p.y)) for p in poly])
+        t.normal_update()
+        bmesh.ops.triangulate(t, faces=t.faces[:], quad_method='BEAUTY', ngon_method='EAR_CLIP')
+        for _ in range(3):
+            bmesh.ops.subdivide_edges(t, edges=t.edges[:], cuts=1, use_grid_fill=True)
+        t.normal_update()
+        bmesh.ops.reverse_faces(t, faces=[f for f in t.faces if f.normal.y < 0])
+        for v in t.verts:
+            hit = HOOD_TREE.ray_cast(Vector((v.co.x, back_y + 0.5, v.co.z)), Vector((0, -1, 0)), 1.0)
+            assert hit[0] is not None, 'a point of the 22 missed the hoodie'
+            v.co = hit[0] + hit[1].normalized() * lift
+        vm = {v: b.verts.new(v.co) for v in t.verts}
+        for f in t.faces:
+            b.faces.new([vm[v] for v in f.verts]).material_index = mi
+        t.free()
+
+
+hood_low = min((hood_dn.matrix_world @ v.co).z for v in hood_dn.data.vertices[:HOOD_PARTS['V3_hood_down'][0]] if abs(v.co.x) < 0.16 and v.co.y > NECK_Y + 0.04)
+KIT_TOP = hood_low - KIT_GAP
+
+
+def build_22(b):
+    u = KIT_H / 10
+    shape, gap = [Vector((p.x + 0.1 * p.y, p.y)) for p in two_outline()], 1.2
+    digits = [[Vector(((p.x + dx) * u, KIT_TOP - KIT_H + p.y * u)) for p in shape] for dx in (-7 - gap / 2, gap / 2)]
+    decal(b, digits, 0.0028, 0)
+    decal(b, [grown(d, KIT_EDGE) for d in digits], 0.0021, 1)
+
+
+kit22 = bpy.data.objects.new('V3_kit_22', bpy.data.meshes.new('V3_kit_22'))
+SC.objects.link(kit22)
+kit22.matrix_world = mw
+bm22 = bmesh.new()
+build_22(bm22)
+finish(kit22, bm22, 0.0006, 0)
+kit22.data.materials.append(M_KIT_NUM)
+kit22.data.materials.append(M_KIT_EDGE)
+print('kit 22 from', round(KIT_TOP - KIT_H, 3), 'to', round(KIT_TOP, 3), '; the hood down reaches down to', round(hood_low, 3))
+
 # ---------- relaxed cargo pants from simple shapes: a hip block inside the hoodie and straight, slightly tapered legs ----------
 # The trouser hem ends just above the sneaker's collar, with the sock between them. It must not come down over the
 # collar: the hem follows the calf and the shoe the foot, so a bending ankle would push the collar through the cloth.
@@ -1457,6 +1545,7 @@ rig_to(hood_dn, hood_o)
 hood_weights(hood_dn, hood_o)
 for o in cargo_parts:
     rig_to(o, pants)
+rig_to(kit22, hood_o)
 for o in shoe_parts:
     rig_to(o, None)
 # The hood follows the head above the collar. The TV case is a rigid box on the head, so its hood is all the head's from
@@ -2453,7 +2542,8 @@ MOVES = ('Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Crouch_Idle_L
 ACC_CLEAR = {('V3_acc_watch', 'V3_hoodie/forearm_r'): (0.001, 'all'), ('V3_acc_watch', 'V3_body'): (0.002, 'all'),
              ('V3_acc_watch', 'V3_acc_bracelets'): (0.001, 'moves'), ('V3_acc_watch', 'V3_hoodie/body'): (0.0, 'shown'),
              ('V3_acc_backpack', 'V3_hoodie'): (0.002, 'moves'),
-             ('V3_acc_headphones_up', 'V3_hood_up'): (0.0005, 'all'), ('V3_acc_headphones_up_tv', 'V3_hood_up_tv'): (0.0005, 'all')}
+             ('V3_acc_headphones_up', 'V3_hood_up'): (0.0005, 'all'), ('V3_acc_headphones_up_tv', 'V3_hood_up_tv'): (0.0005, 'all'),
+             ('V3_kit_22', 'V3_hood_down'): (0.01, 'all'), ('V3_kit_22', 'V3_hoodie'): (0.0001, 'all'), ('V3_acc_backpack', 'V3_kit_22'): (0.001, 'moves')}
 for h, under in PHONES_ON.items():
     if h.startswith('down_'):
         for o in under[0]:

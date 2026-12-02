@@ -313,6 +313,30 @@ async function desktop(b) {
   }
   check('the headphones: the pair for each head and hood, resting on it with no gap, never into it or the hood', phonesOk, phoneRows.join(' | '));
 
+  // The keeper kit's 22 on the hoodie's back: shown with the kit only, lying on the fabric as it moves and never sinking
+  // into it, clear of the hood lying above it (a gap of over a centimetre) and of the backpack, which covers it.
+  const kit = await p.evaluate(() => {
+    const drawnNow = () => { let v = false; __loft.scene.getObjectByName('V3_kit_22')?.traverse(o => { if (!o.isMesh) return; let ok = true; for (let x = o; x; x = x.parent) ok = ok && x.visible; v = v || ok; }); return v; };
+    const had = __loft.progress.unlocked;
+    __loft.progress.unlocked = () => ['kit'];
+    __loft.me.setLook({ head: 'hood', hood: false, acc: ['backpack'], outfit: null });
+    const res = { plain: drawnNow(), worn: false, hoodie: 1, hood: 1, bag: 1, poses: 0 };
+    __loft.me.setLook({ outfit: 'kit' });
+    res.worn = drawnNow();
+    __sweep(() => {
+      const n = __now(['V3_kit_22']);
+      res.hoodie = Math.min(res.hoodie, __gap(n, __now(['V3_hoodie'])));
+      res.hood = Math.min(res.hood, __gap(n, __now(['V3_hood_down']), 0.03));
+      res.bag = Math.min(res.bag, __gap(n, __now(['V3_acc_backpack'])));
+      res.poses++;
+    });
+    __loft.me.setLook({ outfit: null, acc: [] });
+    __loft.progress.unlocked = had;
+    return res;
+  });
+  check('the keeper kit\'s 22: only with the kit, on the hoodie\'s back, clear of the hood above it and of the backpack', !kit.plain && kit.worn && kit.hoodie > 0.0001 && kit.hood >= 0.01 && kit.bag >= 0.001,
+    `${kit.plain ? 'SHOWN WITHOUT THE KIT, ' : ''}${kit.worn ? '' : 'NOT SHOWN WITH IT, '}${kit.poses} poses, closest: hoodie ${mm(kit.hoodie)} mm, hood down ${mm(kit.hood)} mm, backpack ${mm(kit.bag)} mm`);
+
   // The TV head under its hood: no corner of the case comes through the hood, standing, walking, running or crouched,
   // with the head turned and nodded as far as it looks round (seen as a light patch at the hood's lower edge from low
   // angles).

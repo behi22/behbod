@@ -84,6 +84,7 @@ export function makeMe(scene, gltf, opts) {
     // The TV has its own roomier hood, and folds its antennas away under it.
     show(tv ? 'V3_hood_up_tv' : 'V3_hood_up', up);
     show('V3_hood_down', !up);
+    show('V3_kit_22', look.outfit === 'kit');
     if (tv) show('V3_head_tv_antennas', !up);
     // The hood head with its hood down is a whole black head with the glowing eyes, not just the face inside the hood.
     if (look.head === 'hood') { show('V3_head_void', up); show('V3_head_void_full', !up); }
