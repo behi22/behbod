@@ -5,8 +5,6 @@ export const HEAD_NAMES = { hood: 'Hood', tv: 'TV', visor: 'Visor', emoji: 'Emoj
 // The hood head lives under its hood and the real you hides behind the mosaic; the screen heads go hood down.
 export const DEFAULT_HOOD = { hood: true, tv: false, visor: false, emoji: false, mosaic: true };
 export const ACCESSORIES = ['headphones', 'watch', 'backpack'];
-export const PALETTE = ['#1f2a44', '#141518', '#eceae4', '#2b2f3a', '#7b2ff7', '#3ee6c4', '#c0392b', '#e67e22', '#f1c40f', '#27ae60', '#2980b9', '#8e44ad',
-  '#d35400', '#7f8c8d', '#bdc3c7', '#ffffff', '#5d4037', '#ff6b81', '#00b894', '#0a3d62'];
 // Colourways you earn at the range.
 export const OUTFITS = {
   kit: { label: 'BEHI 22 keeper kit', colours: { hoodie: '#111114', pants: '#111114', shoes: '#f2f2f2' }, rib: '#7b2ff7' },

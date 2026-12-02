@@ -158,7 +158,23 @@ const me = makeMe(scene, meGltf, {
     if (wardrobe?.open) wardrobe.render();
   },
 });
-wardrobe = makeWardrobe(me, { unlocked: () => progress.unlocked() });
+// Dressing: the camera comes round to my front, and the picture slides so I stand beside the locker (above it on a phone).
+let dressCam = null;
+function wardrobeView() {
+  const el = wardrobe?.open && (mode === 'walk' || mode === 'sit' || mode === 'rising') ? document.querySelector('.wd') : null;
+  if (el) {
+    const r = el.getBoundingClientRect(), below = r.left < 1 && r.top > innerHeight * 0.2;
+    // The camera aims at my shoulders, so the picture also slides up a tenth to bring my feet into the frame.
+    camera.setViewOffset(innerWidth, innerHeight, below ? 0 : (innerWidth - r.left) / 2, (below ? r.height / 2 : 0) + innerHeight * 0.1, innerWidth, innerHeight);
+  } else if (camera.view?.enabled) camera.clearViewOffset();
+}
+function dressing(on) {
+  if (on && (mode === 'walk' || mode === 'sit')) dressCam = { back: dressCam?.back ?? { yaw, pitch, dist }, to: { yaw: facing, pitch: 0.14, dist: innerWidth <= 640 ? 5 : 3 } };
+  else if (!on && dressCam?.back) dressCam = mode === 'walk' || mode === 'sit' ? { to: dressCam.back, back: dressCam.back, closing: true } : null;
+  wardrobeView();
+}
+wardrobe = makeWardrobe(me, { unlocked: () => progress.unlocked(), onOpen: () => dressing(true), onClose: () => dressing(false) });
+addEventListener('resize', wardrobeView);
 const legs = window.__legs = makeLegs(me, col, { onStep: () => sound.burst(250 + Math.random() * 90, 1.2, 0.07, 0.1) });
 // Pishi sits at the north end of the keyboard, the end away from the mouse.
 let kbTop;
@@ -686,6 +702,7 @@ canvas.addEventListener('pointerup', e => {
 canvas.addEventListener('pointercancel', e => { if (dragging && e.pointerId === dragging.id) dragging = null; });
 canvas.addEventListener('wheel', e => {
   if (mode === 'scope') { scope.wheel(e.deltaY, e.deltaMode); return; }
+  dressCam = null;
   dist = Math.max(1.8, Math.min(6, dist * (1 + Math.sign(e.deltaY) * 0.08)));
 }, { passive: true });
 // Phones: a thumb stick in the corner walks me the way WASD does.
@@ -937,8 +954,16 @@ function step() {
   legsAsk.vx = vel.x; legsAsk.vz = vel.z; legsAsk.spin = spin;
   legs.tick(dt, legsAsk);
   me.lookAround(dt, idleT, facing, mode === 'walk', LOOKS);
+  if (dressCam && mode !== 'walk' && mode !== 'sit' && mode !== 'rising') dressCam = null;
   if (!desk.tick(dt, camLook, () => mode === 'desk')) {
     if (mode === 'walk' || mode === 'sit' || mode === 'rising') {
+      // Eased round to my front while dressing and back after; looking around by hand takes over at once.
+      if (dressCam && performance.now() - lastLook < 60) dressCam = null;
+      if (dressCam) {
+        const g = dressCam.to, k = Math.min(1, 4 * dt), dy = Math.atan2(Math.sin(g.yaw - yaw), Math.cos(g.yaw - yaw));
+        yaw += dy * k; pitch += (g.pitch - pitch) * k; dist += (g.dist - dist) * k;
+        if (dressCam.closing && Math.abs(dy) < 0.005 && Math.abs(g.dist - dist) < 0.005) dressCam = null;
+      }
       const tp = follow();
       camera.position.lerp(tp.p, Math.min(1, 7 * dt));
       camLook.lerp(tp.l, Math.min(1, 9 * dt));
@@ -1073,7 +1098,7 @@ door.ready(() => { hush(false); goIn(); });
 if (params.has('auto')) { door.skip(); $('gate').classList.add('gone'); qualityNotice.opened(); rangeLater(); }
 window.__loft = { pos, keys, useDesk, leaveDesk, nextHead: () => me.nextHead(), renderer, camera, scene, meta, world, me, progress, creatures, range, scope, audio, out3d, pianoMode, liveVideo, printer, rubik, act: id => act(things.items.find(i => i.id === id)), stand,
   walkTo: (x, y, z) => walkTo(b2t(x, y, z)), goTo, chair, get route() { return route ? route.points.length : 0; }, wardrobe,
-  get near() { return near?.id ?? null; }, get facing() { return facing; },
+  get near() { return near?.id ?? null; }, get facing() { return facing; }, get dressing() { return dressCam ? (dressCam.closing ? 'closing' : 'open') : null; },
   get head() { return me.head; }, get mode() { return mode; }, get tier() { return tierName; }, get tierHeld() { return heldTier?.to ?? null; }, setQuality, autoTierTo, get physics() { return physName; },
   get weights() { return me.weights; }, get headVisible() { return me.root.visible; }, get headMeshesShown() { return me.headMeshesShown; },
   set yaw(v) { yaw = v; lastLook = performance.now(); }, screens, deskView, screenCentre: () => b2t(...meta.screens.main.center),
