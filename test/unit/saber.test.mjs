@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLADE, REACH, VIEW, guard, bladeEnds, segDist, meets, hum, LEVELS, TELL, PAIR_GAP, FIRST, levelOf, rng, newTraining, nextAim, stepTraining, blocked, stung, returned, rest } from '../../web/src/pure/saber.js';
+import { BLADE, REACH, VIEW, guard, bladeEnds, segDist, meets, hum, LEVELS, TELL, PAIR_GAP, FIRST, levelOf, rng, newTraining, nextAim, stepTraining, blocked, stung, returned, rest, COLOURS, colourOf, nextColour, coreOf, sparkOf, reachOf } from '../../web/src/pure/saber.js';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
 const len = v => Math.hypot(...v);
@@ -189,4 +189,45 @@ test('the next aim moves far enough from the last, further once the drone gets s
   for (let i = 0; i < 200; i++) { const prev = tr.last, { aim } = nextAim(tr); if (Math.hypot(aim[0] - prev[0], aim[1] - prev[1]) >= 0.8) far++; tr.last = aim; }
   assert.ok(far >= 195, `${far} of 200 moved at least 0.8`);
   assert.ok(PAIR_GAP < LEVELS[LEVELS.length - 1].gap);
+});
+
+test('blade colours: seven, each named once with a glow at full strength and a swatch; an unknown pick is red', () => {
+  assert.equal(COLOURS.length, 7);
+  assert.equal(new Set(COLOURS.map(c => c.id)).size, 7);
+  for (const c of COLOURS) {
+    assert.equal(c.glow.length, 3);
+    assert.ok(c.glow.every(v => v >= 0 && v <= 1) && near(Math.max(...c.glow), 1), c.id);
+    assert.match(c.swatch, /^#[0-9a-f]{6}$/);
+    assert.ok(c.name && c.name[0] === c.name[0].toUpperCase());
+  }
+  for (const bad of [undefined, null, '', 'gold', 42]) assert.equal(colourOf(bad).id, 'red');
+  assert.equal(colourOf('blue').id, 'blue');
+});
+
+test('the next colour goes round every colour once and back to the first', () => {
+  const seen = [];
+  let c = COLOURS[0];
+  for (let i = 0; i < COLOURS.length; i++) { seen.push(c.id); c = nextColour(c.id); }
+  assert.deepEqual(seen, COLOURS.map(x => x.id));
+  assert.equal(c.id, COLOURS[0].id);
+  assert.equal(nextColour('nope').id, COLOURS[1].id);
+});
+
+test('the core is whiter than its glow, the sparks between, and both lean the way the colour does', () => {
+  for (const c of COLOURS) {
+    const core = coreOf(c), spark = sparkOf(c);
+    assert.ok(Math.min(...core) >= 2.4 && Math.max(...core) <= 3.6 + 1e-9, c.id);
+    for (let i = 0; i < 3; i++) assert.ok(c.glow[i] < spark[i] && spark[i] < core[i], `${c.id} ${i}`);
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (c.glow[i] > c.glow[j]) assert.ok(core[i] > core[j] && spark[i] > spark[j], `${c.id} ${i}>${j}`);
+  }
+});
+
+test('the lit length: none at off, all at on, always growing, and quick to leave the hilt', () => {
+  assert.equal(reachOf(0), 0);
+  assert.equal(reachOf(1), 1);
+  for (const bad of [NaN, -1, undefined]) assert.equal(reachOf(bad), 0);
+  assert.equal(reachOf(2), 1);
+  let was = -1;
+  for (let k = 0; k <= 1 + 1e-9; k += 0.01) { const r = reachOf(k); assert.ok(r >= was); was = r; }
+  assert.ok(reachOf(0.25) > 0.5, 'a quarter of the way through it is past half its length');
 });

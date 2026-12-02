@@ -114,3 +114,21 @@ export function stung(tr) { tr.streak = 0; tr.stung++; return tr.streak; }
 export function returned(tr) { tr.returned++; return tr.returned; }
 
 export function rest(tr) { tr.phase = 'wait'; tr.left = FIRST; return tr; }
+
+// Blade colours. `glow` is the light's own colour (linear, its strongest channel 1); `swatch` is the button's.
+export const COLOURS = [
+  { id: 'red', name: 'Red', glow: [1.0, 0.09, 0.05], swatch: '#ff3b30' },
+  { id: 'blue', name: 'Blue', glow: [0.1, 0.38, 1.0], swatch: '#2f8bff' },
+  { id: 'green', name: 'Green', glow: [0.16, 1.0, 0.1], swatch: '#38e05a' },
+  { id: 'purple', name: 'Purple', glow: [0.62, 0.12, 1.0], swatch: '#a65cff' },
+  { id: 'yellow', name: 'Yellow', glow: [1.0, 0.78, 0.06], swatch: '#ffd60a' },
+  { id: 'orange', name: 'Orange', glow: [1.0, 0.34, 0.03], swatch: '#ff8a1f' },
+  { id: 'white', name: 'White', glow: [0.82, 0.88, 1.0], swatch: '#f1f4ff' },
+];
+export const colourOf = id => COLOURS.find(c => c.id === id) || COLOURS[0];
+export const nextColour = id => COLOURS[(COLOURS.indexOf(colourOf(id)) + 1) % COLOURS.length];
+// White hot in the middle, leaning a little to its colour; the sparks whiter still.
+export const coreOf = c => c.glow.map(v => 2.4 + 1.2 * v);
+export const sparkOf = c => c.glow.map(v => 0.9 + 1.6 * v);
+// The lit length over the switch's 0..1: out fast and settling on the way up, slow then quick going back in.
+export const reachOf = k => { const q = 1 - Math.min(1, Math.max(0, Number.isFinite(k) ? k : 0)); return 1 - q * q * q; };
