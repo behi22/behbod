@@ -404,6 +404,8 @@ HEM_BOTTOM = zb('thigh_l') - 0.12
 RIB_TOP = HEM_BOTTOM + 0.055
 NECK_Y = neck_c.y + 0.004
 TILT = 0.2
+# How far the ribbed cuffs reach up the sleeve from their opening.
+CUFF_RIB = 0.045
 SHOULDER0 = sh_z - 0.03
 DOME_H = max(0.08, (neck_z - SHOULDER0) / 0.82)
 print('shoulder z', round(sh_z, 3), 'neck z', round(neck_z, 3), 'dome', round(DOME_H, 3))
@@ -547,6 +549,16 @@ def build_hoodie(name, tw, td, hem_bottom):
         oval(ring, neck_z + dz, rx, ry, r0x, r0y)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     face_out(bm, name)
+    # The rib meets the body on one clean line. Painted face by face the edges were a sawtooth, so the hem and the cuffs
+    # are cut along their edge first and no face straddles it; the collar is the neckband above the neck's own cut.
+    def split(faces, co, no):
+        fs = [f for f in faces if f.is_valid]
+        es = list({e for f in fs for e in f.edges})
+        vs = list({v for f in fs for v in f.verts})
+        bmesh.ops.bisect_plane(bm, geom=vs + es + fs, plane_co=Vector(co), plane_no=Vector(no))
+    split([f for f in bm.faces if f.calc_center_median().z < rib_top + 0.06], (0, 0, rib_top), (0, 0, 1))
+    for s in 'lr':
+        split([f for f in bm.faces if (f.calc_center_median() - cuff[s][0]).length < 0.13], cuff[s][0] - cuff[s][1] * CUFF_RIB, cuff[s][1])
     tree = BVHTree.FromBMesh(bm)
     # Linings inside the hem and the cuffs (after the tree, so nothing is projected onto them).
     pairs = lining(bm, min(mid, key=lambda l: cen(l).z), (0, 0, -1), 0.025, 0.94)
@@ -556,8 +568,8 @@ def build_hoodie(name, tw, td, hem_bottom):
     finish(o, bm, 0.01, 0, True)
     for p in o.data.polygons:
         c = mw @ p.center
-        collar = c.z > neck_z - 0.003 + TILT * (c.y - NECK_Y) and Vector((c.x, c.y - NECK_Y, 0)).length < r0x + 0.012
-        cf = any((c - cuff[s][0]).dot(cuff[s][1]) > -0.045 and (c - cuff[s][0]).length < 0.1 for s in 'lr')
+        collar = c.z > neck_z + 0.002 + TILT * (c.y - NECK_Y)
+        cf = any((c - cuff[s][0]).dot(cuff[s][1]) > -CUFF_RIB and (c - cuff[s][0]).length < 0.1 for s in 'lr')
         if collar or cf or c.z < rib_top:
             p.material_index = 1
     o.data.materials.append(M_RIB)
