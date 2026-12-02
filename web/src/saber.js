@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { b2t } from './engine.js';
-import { knightMaterials, buildHilt, buildBlade, bladeGlowMaterial, HILT, PLINTH, CASE, LID } from './knight.js';
+import { knightMaterials, buildHilt, buildBlade, bladeGlowMaterial, studio, HILT } from './knight.js';
+import { LOOKS, BLADES, makeBlade, lookMaterials } from './saberlooks.js';
 import { hatchWay, wayTime, wayAt } from './pure/hatch.js';
-import { BLADE, guard, bladeEnds, meets, hum, newTraining, stepTraining, blocked, stung, returned, rest, levelOf } from './pure/saber.js';
+import { BLADE, guard, bladeEnds, meets, hum, newTraining, stepTraining, blocked, stung, returned, rest, levelOf, COLOURS, colourOf, nextColour, coreOf, sparkOf, reachOf } from './pure/saber.js';
 export { makeKnight, readyKnight } from './knight.js';
 
 const CSS = `
@@ -26,6 +27,9 @@ const CSS = `
 body[data-mode="saber"] .keys, body[data-mode="saber"] .joy, body[data-mode="saber"] .touch, body[data-mode="saber"] .prompt, body[data-mode="saber"] .tag,
 body[data-mode="saber"] #who, body[data-mode="saber"] #hood, body[data-mode="saber"] #closet { display: none; }
 body[data-mode="saber"] canvas#view { cursor: none; }
+.sb-bar .sb-cols { display: flex; gap: 7px; align-items: center; pointer-events: auto; background: rgba(8,10,16,.74); border: 1px solid rgba(255,255,255,.14); padding: 6px 9px; border-radius: 999px; }
+.sb-bar .sb-cols button { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid rgba(8,10,16,.9); background: var(--c); box-shadow: 0 0 0 1px rgba(255,255,255,.22); }
+.sb-bar .sb-cols button.on { box-shadow: 0 0 0 2px #fff; }
 `;
 // Drawn bigger once out of the case, so it reads at training distance.
 const EYE = 1.55, GLIDE = 0.75, AHEAD = 2.4, AWAY = 1.6, BOLTS = 8, SPARKS = 64, LIGHT_UP = 0.16, GO_OUT = 0.26;
@@ -54,7 +58,7 @@ function buildDrone(env) {
   return { group: g, lens, eye };
 }
 
-export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio, store, onExit, onEvent }) {
+export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio, store, onExit, onEvent, search = location.search }) {
   const c = meta.colliders?.find(x => x.name === 'vader'), it = meta.interact?.find(x => x.id === 'vader');
   if (!knight || !c || !it) return null;
   const { renderer, scene } = engine;
@@ -63,20 +67,23 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
   const station = eyeAt.clone().addScaledVector(ahead, AHEAD).add(new THREE.Vector3(0, -0.08, 0));
   const facing = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(eyeAt, station, UP));
   const cx = (c.min[0] + c.max[0]) / 2, cy = (c.min[1] + c.max[1]) / 2, home = b2t(cx + 0.21, cy - 0.2, 1.0 + 0.046);
-  const box = { centre: [cx, 0, -cy], half: [CASE[0] / 2, CASE[2] / 2], top: PLINTH + 0.01 + CASE[1], lift: LID, clear: 0.08 };
+  const box = knight.box;
 
-  const env = knight.env, M = knightMaterials(env);
+  // Drafts for Behbod to pick from: ?saberlook=a|b for the hilt and blade, ?colours for the blade's colour.
+  const ask = new URLSearchParams(search), look = LOOKS[ask.get('saberlook')] ? ask.get('saberlook') : null, colours = ask.has('colours'), tinted = colours || !!look;
+  const env = knight.env, M = { ...knightMaterials(env), ...lookMaterials(env) };
   const hand = { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(camera.fov, camera.aspect, 0.01, 10) };
   hand.scene.add(new THREE.HemisphereLight(0xcdd8ff, 0x1c1410, 1.1));
   const key = new THREE.DirectionalLight(0xfff0e0, 1.8);
   key.position.set(0.4, 1, 0.3);
-  const redLight = new THREE.PointLight(0xff2a18, 0, 1.2, 2);
-  hand.scene.add(key, redLight);
+  const bladeLight = new THREE.PointLight(0xff2a18, 0, 1.2, 2);
+  hand.scene.add(key, bladeLight);
   const saber = new THREE.Group(), hilt = new THREE.Group();
-  buildHilt(M).build(hilt, M);
+  (look ? LOOKS[look] : buildHilt)(M).build(hilt, M);
   hilt.position.y = -HILT;
-  const glowMat = bladeGlowMaterial(0.04), blade = buildBlade(BLADE, 0.0115, M, glowMat);
-  blade.scale.y = 0.001; blade.visible = false;
+  const drawn = look ? makeBlade(BLADES[look], BLADE) : null, glowMat = drawn ? null : bladeGlowMaterial(0.04);
+  const blade = drawn ? drawn.group : buildBlade(BLADE, 0.0115, M, glowMat);
+  if (drawn) drawn.set(0, 1, 0); else { blade.scale.y = 0.001; blade.visible = false; }
   saber.add(hilt, blade);
   hand.scene.add(saber);
   const TRAIL = 9, trailPos = new Float32Array(TRAIL * 2 * 3), trailCol = new Float32Array(TRAIL * 2 * 3), trailIdx = [];
@@ -93,8 +100,10 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
   try { renderer.compile(hand.scene, hand.camera); } catch (e) { /* built on first sight instead */ }
 
   const drone = buildDrone(env);
-  const cradle = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.004, 8, 32), M.steel);
+  // Its own steel, so a blade colour's reflections stay on the hilt.
+  const cradle = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.004, 8, 32), M.steel.clone());
   cradle.rotation.x = Math.PI / 2; cradle.position.copy(home).setY(home.y - 0.04);
+  cradle.name = 'saber_cradle';
   scene.add(cradle);
   drone.group.position.copy(home);
   drone.group.lookAt(home.clone().add(new THREE.Vector3(1, 0, 0.6)));
@@ -122,6 +131,32 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
   scene.add(sparks);
   let sparkNext = 0;
 
+  // The blade's colour: its core and glow, the light it casts on the hilt, the crystal, the sparks and the trail,
+  // and the strip of it the hilt's metal reflects. Without a draft switch everything stays as it always was.
+  let colour = colourOf(colours ? store?.get('home.saber.colour') : 'red'), shine = env, shineOf = 'red';
+  function paint(c) {
+    colour = c;
+    if (drawn) drawn.colour(c.glow, coreOf(c)); else { glowMat.uniforms.color.value.setRGB(...c.glow); M.core.color.setRGB(...coreOf(c)); }
+    bladeLight.color.setRGB(...c.glow);
+    sparks.material.color.setRGB(...sparkOf(c));
+  }
+  // A new picture of the studio only when the colour changes, never at load.
+  function reflect() {
+    if (!tinted || shineOf === colour.id) return;
+    let next = env;
+    if (colour.id !== 'red') { const pm = new THREE.PMREMGenerator(renderer), s = studio(pm, null, new THREE.Color(...colour.glow)); next = s.env; s.done(); pm.dispose(); }
+    for (const m of Object.values(M)) if (m.envMap === shine) m.envMap = next;
+    if (shine !== env) shine.dispose();
+    shine = next; shineOf = colour.id;
+  }
+  function pick(c) {
+    paint(c);
+    store?.set('home.saber.colour', c.id);
+    reflect();
+    for (const b of bar?.querySelectorAll('.sb-cols button') || []) b.classList.toggle('on', b.dataset.id === c.id);
+  }
+  if (tinted) paint(colour);
+
   let active = false, enterK = 0, lit = false, litK = 0, tr = null, best = Number(store?.get('home.saber.best')) || 0;
   let hud = null, bar = null, pop = null, sting = null, lightBtn = null, wasLevel = 0;
   const from = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
@@ -143,7 +178,18 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
     lightBtn.addEventListener('click', () => setLit(!lit));
     const back = el('button', '', 'Put it back');
     back.addEventListener('click', () => api.exit());
-    bar.append(el('span', 'hint', coarse ? 'Drag to move the blade' : 'Move the mouse to guard. Space lights it. Esc puts it back.'), lightBtn, back);
+    bar.append(el('span', 'hint', coarse ? 'Drag to move the blade' : `Move the mouse to guard. Space lights it.${colours ? ' C changes colour.' : ''} Esc puts it back.`));
+    if (colours) {
+      const row = el('div', 'sb-cols');
+      for (const c of COLOURS) {
+        const b = el('button', c.id === colour.id ? 'on' : '');
+        b.dataset.id = c.id; b.title = `${c.name} blade`; b.setAttribute('aria-label', `${c.name} blade`); b.style.setProperty('--c', c.swatch);
+        b.addEventListener('click', () => { pick(c); b.blur(); });
+        row.append(b);
+      }
+      bar.append(row);
+    }
+    bar.append(lightBtn, back);
     pop = el('div', 'sb-pop'); sting = el('div', 'sb-sting');
     document.body.append(hud, bar, pop, sting);
     drawHud();
@@ -331,20 +377,27 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
     const rise = (1 - smooth(Math.min(1, enterK * 1.3))) * 0.35;
     saber.position.set(handAt.x, handAt.y - rise, handAt.z);
     saber.quaternion.setFromUnitVectors(UP, dirAt);
-    blade.visible = litK > 0.001;
-    blade.scale.y = Math.max(0.001, litK);
     const fl = 0.93 + 0.07 * Math.sin(performance.now() * 0.037) * Math.sin(performance.now() * 0.0233);
-    glowMat.uniforms.k.value = fl * (1 + 0.35 * swingK);
-    redLight.intensity = 0.25 * litK * fl;
-    redLight.position.set(handAt.x + dirAt.x * 0.25, handAt.y + dirAt.y * 0.25, handAt.z + dirAt.z * 0.25);
+    if (drawn) {
+      // A touch brighter while it shoots out, so the ignition reads.
+      drawn.set(reachOf(litK), fl * (1 + 0.35 * swingK) * (lit ? 1 + 0.4 * (1 - litK) : 1), performance.now() / 1000);
+      M.crystal.color.setRGB(...colour.glow).multiplyScalar(0.35 + 1.5 * litK * fl);
+    } else {
+      blade.visible = litK > 0.001;
+      blade.scale.y = Math.max(0.001, litK);
+      glowMat.uniforms.k.value = fl * (1 + 0.35 * swingK);
+    }
+    bladeLight.intensity = 0.25 * litK * fl;
+    bladeLight.position.set(handAt.x + dirAt.x * 0.25, handAt.y + dirAt.y * 0.25, handAt.z + dirAt.z * 0.25);
     trailAt.unshift([now.a.map((v, i) => v + (now.b[i] - v) * 0.5), now.b.slice()]);
     if (trailAt.length > TRAIL) trailAt.pop();
     trail.visible = litK > 0.9 && swingK > 0.1 && trailAt.length > 2;
     if (trail.visible) {
+      const tc = tinted ? colour.glow : [1, 0.1, 0.07];
       for (let i = 0; i < TRAIL; i++) {
         const [p, q] = trailAt[Math.min(i, trailAt.length - 1)], f = Math.pow(1 - i / (TRAIL - 1), 2.2) * swingK * 0.3;
         trailPos.set(p, i * 6); trailPos.set(q, i * 6 + 3);
-        trailCol.set([0, 0, 0, f, f * 0.1, f * 0.07], i * 6);
+        trailCol.set([0, 0, 0, f * tc[0], f * tc[1], f * tc[2]], i * 6);
       }
       trailGeo.attributes.position.needsUpdate = true; trailGeo.attributes.color.needsUpdate = true;
     }
@@ -356,8 +409,11 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
     get lit() { return lit; },
     get training() { return tr; },
     get best() { return best; },
+    get look() { return look || 'today'; },
+    get colour() { return tinted ? colour.id : null; },
     get blade() { return { a: now.a.slice(), b: now.b.slice(), k: litK }; },
     get drone() { return dronePos.clone(); },
+    get box() { return box; },
     get knight() { return { removed: knight.removed, out: knight.out, root: knight.root }; },
     get bolts() { return bolts.filter(b => b.live).map(b => ({ pos: b.pos.clone(), back: b.back })); },
     enter() {
@@ -367,6 +423,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
       const g = guard(pointer.x, pointer.y, view);
       handAt.fromArray(g.hand); dirAt.fromArray(g.dir);
       tr = newTraining((Math.random() * 1e9) | 1, best);
+      reflect();
       from.p.copy(camera.position); from.q.copy(camera.quaternion);
       knight.setOut(true);
       for (const b of bolts) { b.live = false; b.g.visible = false; }
@@ -392,6 +449,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
       if (!down || e.repeat) return c === 'Space' || c === 'KeyF';
       if (c === 'Escape' || c === 'KeyE') { api.exit(); return true; }
       if (c === 'Space' || c === 'KeyF') { if (enterK >= 1) setLit(!lit); return true; }
+      if (c === 'KeyC' && colours) { pick(nextColour(colour.id)); return true; }
       return false;
     },
     pose(dt, lookAt) {
@@ -426,6 +484,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
       audio?.caseHum(near ? 0.05 : 0, near ? knight.saberAt() : null);
     },
     // For test/saber.js.
+    get hand() { return { scene: hand.scene, camera: hand.camera, hilt, blade }; },
     point(x, y) { pointer.x = x; pointer.y = y; },
     hold(on) { hold = !!on; },
     test(kind) {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { b2t } from './engine.js';
+import { makeShowcase, TOP as SHOW_TOP } from './showcase.js';
 
 const S = 0.27, BASE_H = 0.022;
 export const PLINTH = 1.0, CASE = [0.66, 0.7, 0.66], LID = 0.2;
@@ -14,7 +15,7 @@ function finish(g, crease = 1.2) {
   for (const k of Object.keys(out.attributes)) if (k !== 'position' && k !== 'normal') out.deleteAttribute(k);
   return out;
 }
-const place = (g, p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1]) => g.applyMatrix4(new THREE.Matrix4().compose(V(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(...r)), V(...s)));
+export const place = (g, p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1]) => g.applyMatrix4(new THREE.Matrix4().compose(V(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(...r)), V(...s)));
 function between(g, a, b, unit = false) {
   const d = V(...b).sub(V(...a)), k = unit ? d.length() : 1;
   return g.applyMatrix4(new THREE.Matrix4().compose(V(...a), new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.clone().normalize()), V(1, k, 1)));
@@ -70,7 +71,7 @@ export function knightMaterials(env) {
 }
 
 // `tint` colours one piece of the vertex-coloured `lights`, so every lamp on him is one draw.
-function bucketer() {
+export function bucketer() {
   const b = new Map();
   const add = (mat, g, crease, tint) => {
     const out = finish(g, crease);
@@ -301,7 +302,7 @@ function buildHead(M) {
 }
 
 // Black lacquer is nearly all reflection, so this studio is most of how he looks.
-function studio(pm, more) {
+export function studio(pm, more, strip = 0xff2a1a) {
   const s = new THREE.Scene();
   s.add(new THREE.Mesh(new THREE.BoxGeometry(12, 7, 12), new THREE.MeshBasicMaterial({ color: 0x07090d, side: THREE.BackSide })));
   const panel = (w, h, hex, k, p, at) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(k), side: THREE.DoubleSide })); m.position.set(...p); m.lookAt(...at); s.add(m); };
@@ -309,7 +310,7 @@ function studio(pm, more) {
   panel(1.5, 4.5, 0x9db6ff, 1.1, [-5.8, 1.2, 0.5], [0, 1.2, 0.5]);
   panel(3, 1.6, 0xffb46e, 0.9, [3.5, 1.2, -5.8], [0, 1, 0]);
   panel(2.2, 1.2, 0xffc890, 0.7, [5.8, 1.8, 3], [0, 1, 0]);
-  panel(0.25, 3.5, 0xff2a1a, 1.6, [1.6, 1.0, 3.5], [0, 1, 0]);
+  panel(0.25, 3.5, strip, 1.6, [1.6, 1.0, 3.5], [0, 1, 0]);
   panel(12, 12, 0x15110e, 1, [0, -3.4, 0], [0, 0, 0]);
   more?.(panel);
   return { env: pm.fromScene(s, 0.035).texture, done: () => s.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }) };
@@ -358,7 +359,7 @@ export async function readyKnight(renderer) {
   return () => { for (const m of mats) m.dispose(); g.dispose(); };
 }
 
-export function makeKnight(scene, meta, roots, { renderer }) {
+export function makeKnight(scene, meta, roots, { renderer, search = location.search }) {
   const c = meta.colliders?.find(x => x.name === 'vader');
   if (!c) return null;
   const cx = (c.min[0] + c.max[0]) / 2, cy = (c.min[1] + c.max[1]) / 2;
@@ -378,7 +379,11 @@ export function makeKnight(scene, meta, roots, { renderer }) {
     const glow = front.clone().add(V(-0.1, 0.15, 0)).normalize().multiplyScalar(3);
     panel(0.45, 2.6, 0xff2a18, 2.2, glow.toArray(), [0, glow.y, 0]);
   });
-  pm.dispose(); plain.done(); lit.done();
+  // A draft of a finer case for Behbod to pick from (showcase.js), or the case as it is. The draft's metal sees a
+  // plain room lit from the front like a gallery, with none of the blade's red.
+  const kind = ['a', 'b', 'c'].find(k => k === new URLSearchParams(search).get('case')) || null;
+  const gallery = kind ? studio(pm, panel => panel(3.2, 1.8, 0xfff6ec, 1.1, [0, 1.6, 4.6], [0, 1, 0]), 0x2a2a2e) : null;
+  pm.dispose(); plain.done(); lit.done(); gallery?.done();
   const env = plain.env, M = knightMaterials(lit.env);
   const root = new THREE.Group();
   root.name = 'knight';
@@ -402,15 +407,16 @@ export function makeKnight(scene, meta, roots, { renderer }) {
   blade.position.y = HILT;
   saber.add(blade);
   figure.add(saber);
+  const [w, h, d] = CASE, gl = 0.008;
+  const tint = new THREE.MeshBasicMaterial({ color: 0x9fb6d8, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
+  const shine = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.05, metalness: 0, envMap: env, envMapIntensity: 0.55, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  const show = kind ? makeShowcase(root, M, gallery.env, kind, [tint, shine]) : null;
   const base = new THREE.Group();
   base.add(new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.2, BASE_H, 48), M.lacquer).translateY(BASE_H / 2));
   base.add(new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.0025, 6, 64), M.steel).rotateX(Math.PI / 2).translateZ(-BASE_H));
   base.add(new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.0012, 4, 64), M.glow).rotateX(Math.PI / 2).translateZ(-0.004));
-  root.add(base);
+  if (!show) root.add(base);
 
-  const [w, h, d] = CASE, gl = 0.008;
-  const tint = new THREE.MeshBasicMaterial({ color: 0x9fb6d8, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
-  const shine = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.05, metalness: 0, envMap: env, envMapIntensity: 0.55, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   const glass = new THREE.Group(), lid = new THREE.Group();
   // A plain tint plus an additive reflection: three dims the reflections of transparent materials.
   const panes = (parent, list) => {
@@ -430,18 +436,23 @@ export function makeKnight(scene, meta, roots, { renderer }) {
   for (const sx of [-1, 1]) lidEdges('steel', place(new THREE.BoxGeometry(gl, gl, d + gl), [sx * w / 2, 0, 0]), 0.5);
   lidEdges.build(lid, M);
   lid.position.y = y1;
-  root.add(glass, lid);
+  if (!show) root.add(glass, lid);
+  // For the training drone (pure/hatch.js): the glass, and the way the case opens.
+  const at = root.position, box = show
+    ? { ...show.box, centre: [at.x, 0, at.z], half: [show.box.half, show.box.half], top: PLINTH + SHOW_TOP, lift: LID, clear: 0.08, port: [at.x + show.box.port[0], at.z + show.box.port[1]] }
+    : { centre: [at.x, 0, at.z], half: [w / 2, d / 2], top: PLINTH + 0.01 + h, lift: LID, clear: 0.08 };
 
   let out = false, lidK = 0, look = 0, flick = 0;
   const local = V(0, 0, 0), tipAt = V(0, 0, 0);
   return {
-    root, env, materials: M, removed, glowMat,
+    root, env, materials: M, removed, glowMat, box, kind, show,
     saberAt: () => saber.localToWorld(tipAt.set(0, HILT + 0.45, 0)),
     get out() { return out; },
     setOut(on) { out = !!on; saber.visible = !out; },
     tick(dt, t, eye) {
       lidK += ((out ? 1 : 0) - lidK) * Math.min(1, dt * 4);
-      lid.position.y = y1 + LID * lidK * lidK * (3 - 2 * lidK);
+      const k = lidK * lidK * (3 - 2 * lidK);
+      if (show) show.tick(k, LID); else lid.position.y = y1 + LID * k;
       let want = 0;
       if (eye) {
         local.copy(eye); figure.worldToLocal(local);
