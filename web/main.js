@@ -173,7 +173,7 @@ function dressing(on) {
   else if (!on && dressCam?.back) dressCam = mode === 'walk' || mode === 'sit' ? { to: dressCam.back, back: dressCam.back, closing: true } : null;
   wardrobeView();
 }
-wardrobe = makeWardrobe(me, { unlocked: () => progress.unlocked(), onOpen: () => dressing(true), onClose: () => dressing(false) });
+wardrobe = makeWardrobe(me, { unlocked: () => progress.unlocked(), onOpen: () => { dressing(true); me.warm(renderer, camera, scene); }, onClose: () => dressing(false) });
 addEventListener('resize', wardrobeView);
 const legs = window.__legs = makeLegs(me, col, { onStep: () => sound.burst(250 + Math.random() * 90, 1.2, 0.07, 0.1) });
 // Pishi sits at the north end of the keyboard, the end away from the mouse.

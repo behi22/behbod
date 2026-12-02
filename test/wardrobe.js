@@ -231,6 +231,27 @@ const box = p => p.evaluate(() => { const r = document.querySelector('.wd').getB
     check('no page errors', errs.length === 0, errs.join(' | '));
   await ctx.close();
   }
+  // Gold, once yours, is readied when the wardrobe opens: the first gold worn builds no shader mid-frame (it froze the
+  // page for a quarter to half a second).
+  {
+    const ctx = await b.newContext({ viewport: { width: 1366, height: 768 } });
+    await ctx.addInitScript(() => { try { localStorage.setItem('loft.progress', JSON.stringify({ best: { range: 50 } })); } catch (e) { /* blocked storage */ } });
+    const p = await ctx.newPage(), errs = [];
+    p.on('pageerror', e => errs.push(e.message));
+    await p.goto(`${BASE}/?auto`);
+    await p.waitForFunction(() => window.__loft && __loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
+    await p.waitForTimeout(1500);
+    await p.keyboard.press('KeyO'); await p.waitForTimeout(2500);
+    const g = await p.evaluate(async () => {
+      const r = __loft.renderer, before = r.info.programs.length;
+      __loft.me.setLook({ colours: { shoes: 'gold', watch: 'gold' } });
+      await new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+      return { shoes: __loft.me.look.colours.shoes, built: r.info.programs.slice(before).map(q => q.name) };
+    });
+    check('gold, once yours, is readied when the wardrobe opens: the first gold worn builds no shader mid-frame', g.shoes === 'gold' && g.built.length === 0, JSON.stringify(g));
+    check('gold: no page errors', errs.length === 0, errs.join(' | '));
+    await ctx.close();
+  }
   console.log(fails ? `${fails} checks failed` : 'all checks passed');
   await b.close();
   process.exit(fails ? 1 : 0);

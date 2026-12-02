@@ -348,9 +348,31 @@ export function makeMe(scene, gltf, opts) {
     u.drift.value.set(Math.sin(now / 900) * 0.5, Math.cos(now / 1300) * 0.5);
   }
 
+  // The first gold worn would build its shaders mid-frame (a quarter to half a second's freeze); built when the wardrobe
+  // opens instead, once gold is yours (it can be won mid-visit). Gold's shaders differ only by its reflections, so each
+  // part that can be gold takes them for the build and gives them back at once, hidden parts shown for it, both ways the
+  // house may draw (to the screen, and into a picture for the effects), as the loading screen's warm-up does.
+  let warmedGold = false;
+  function warm(renderer, camera, scene) {
+    if (warmedGold || !unlocked().includes(GOLD) || !renderer?.compileAsync) return Promise.resolve();
+    warmedGold = true;
+    const goldable = [...new Set(Object.keys(KIND).flatMap(n => mats[n] || []))].filter(m => m.envMap !== studio());
+    const envs = goldable.map(m => m.envMap), hidden = [], picture = new THREE.WebGLRenderTarget(1, 1), target = renderer.getRenderTarget(), jobs = [];
+    try {
+      for (const m of goldable) { m.envMap = studio(); m.needsUpdate = true; }
+      root.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+      for (const t of [null, picture]) { renderer.setRenderTarget(t); jobs.push(renderer.compileAsync(root, camera, scene)); }
+    } finally {
+      renderer.setRenderTarget(target);
+      for (const o of hidden) o.visible = false;
+      goldable.forEach((m, i) => { m.envMap = envs[i]; m.needsUpdate = true; });
+    }
+    return Promise.all(jobs).catch(() => {}).then(() => picture.dispose());
+  }
+
   dress();
   return {
-    root, bones, acts, headNow, nextHead, dress, playOnce, holdPose, animate, placeBlob, lookAround, tickMosaic, drawFace,
+    root, bones, acts, headNow, nextHead, dress, playOnce, holdPose, animate, placeBlob, lookAround, tickMosaic, drawFace, warm,
     endOneShot() { oneShot = null; },
     get oneShot() { return oneShot; },
     get crouchK() { return crouchK; },
