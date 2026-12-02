@@ -125,7 +125,7 @@ export async function makeGun({ env, id = 'pistol', file, onCue, rest = breath, 
   for (const m of [skin, ...Object.values(hm)]) (mats[m.name] ||= new Set()).add(m);
   const makeHand = side => {
     const h = real.makeRealHand(side, real.geometry, skin);
-    h.root.getObjectByName(`${side}_arm`).add(real.makeSleeve(hm));
+    h.root.getObjectByName(`${side}_arm`).add(real.makeSleeve(hm, { long: true }));
     // My watch on the right wrist, in its own copy of the materials lit the range's way.
     if (side === 'right' && watch) h.root.getObjectByName('right_arm').add(real.makeWatch(watch(), m => lit(m.clone())));
     turn.add(h.root);

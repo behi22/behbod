@@ -267,7 +267,7 @@ async function desk(pages) {
 // On both pages from before the gun is picked, on the clock run by hand; each bone is taken in the eye's own space.
 async function gunRun(script) {
   const R = __loft.range, g = R.gun, roots = [g.hands.right.root, g.hands.left.root], P = __fp.parts(roots), watch = P.watch[0];
-  const res = ((window.__gunRuns ||= {})[g.id] ||= { hashes: [], worn: !!watch?.visible, near: {}, where: {}, shared: {}, hidden: { near: {}, where: {}, shared: {} }, sight: 9, inView: 0, aim: 0, phases: [] });
+  const res = ((window.__gunRuns ||= {})[g.id] ||= { hashes: [], worn: !!watch?.visible, near: {}, where: {}, shared: {}, hidden: { near: {}, where: {}, shared: {} }, sight: 9, inView: 0, aim: 0, phases: [], sleeveSeen: {} });
   const v = new __fp.THREE.Vector3(), rnd = Math.random, left = __fp.parts([g.hands.left.root]), right = __fp.parts([g.hands.right.root]);
   const cuff = watch && __fp.under(watch, right.sleeves[0]);
   Math.random = () => 0.5;
@@ -280,6 +280,24 @@ async function gunRun(script) {
       res.hashes.push(__fp.hash(roots, g.camera));
       res.aim = Math.max(res.aim, g.aim);
       if (res.phases.at(-1) !== R.debug.weapon.phase + '/' + R.state) res.phases.push(R.debug.weapon.phase + '/' + R.state);
+      // Each sleeve runs off the picture in every frame: its far end never in view, and it never cut open by the
+      // camera's near plane where it shows (both would show where the sleeve stops).
+      for (const side of ['left', 'right']) {
+        const cloth = g.hands[side].root.getObjectByName('sleeve')?.children[1];
+        if (!cloth) continue;
+        const A = cloth.geometry.attributes.position, ring = 27;
+        let end = false, cut = false;
+        for (let k = 0; k < A.count; k++) {
+          v.fromBufferAttribute(A, k).applyMatrix4(cloth.matrixWorld).applyMatrix4(g.camera.matrixWorldInverse);
+          const ahead = -v.z;
+          if (ahead <= g.camera.near) continue;
+          v.applyMatrix4(g.camera.projectionMatrix);
+          if (Math.abs(v.x) >= 1 || Math.abs(v.y) >= 1) continue;
+          if (k >= A.count - ring) end = true;
+          if (ahead < g.camera.near + 0.02) cut = true;
+        }
+        if (end || cut) (res.sleeveSeen[side] ||= { frames: 0, from: `${R.debug.weapon.phase} frame ${res.hashes.length}${end ? ', its end' : ''}${cut ? ', cut open' : ''}` }).frames++;
+      }
       if (!res.worn || res.hashes.length % 2) continue;
       // Whether any of the watch is in the picture, and while aiming how near the middle it comes.
       let seen = false, sight = 9;
@@ -309,7 +327,7 @@ async function gunRun(script) {
     }
   }
   Math.random = rnd;
-  return { id: g.id, hashes: res.hashes, worn: res.worn, near: res.near, where: res.where, shared: res.shared, hidden: res.hidden, sight: res.sight, inView: res.inView, frames: res.hashes.length, aim: res.aim, phases: res.phases };
+  return { id: g.id, hashes: res.hashes, worn: res.worn, near: res.near, where: res.where, shared: res.shared, hidden: res.hidden, sight: res.sight, inView: res.inView, frames: res.hashes.length, aim: res.aim, phases: res.phases, sleeveSeen: res.sleeveSeen };
 }
 // The sniper's whole look over, on both pages: every frame the stock stays clear of the right hand, the bare sleeve and
 // the watch, and the hands sit the same with the watch on or off.
@@ -419,6 +437,8 @@ async function range(pages) {
       `in view in ${a.inView} of ${Math.floor(a.frames / 2)} frames looked at${a.inView ? '; closest: ' + nearest(a) : ''}${shared(a)}`);
     console.log(`(range, ${id}, out of the picture: ${nearest(a.hidden)}${shared(a.hidden)})`);
     check(`range, ${id}: while aiming the watch stays well off the sight and the cross in the middle`, a.sight > 0.35, a.sight < 9 ? `closest ${a.sight.toFixed(2)} of the picture's height from its middle` : 'not aimed');
+    // His note (2026-12-02): on the long guns the left sleeve ended in view, as if the arm came out of nowhere.
+    check(`range, ${id}: both sleeves run off the picture through every move, their ends never in view`, !Object.keys(a.sleeveSeen).length && !Object.keys(c.sleeveSeen).length, JSON.stringify({ watch: a.sleeveSeen, bare: c.sleeveSeen }));
     if (id === 'sniper') await lookOver(pages);
     if (id === ids.at(-1)) await dressed(pages[0].p, id);
     await both(pages, () => { __loft.range.film(false); __loft.range.escape(); });
