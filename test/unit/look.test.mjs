@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sanitizeLook, hoodUp, wornColours, DEFAULT_LOOK } from '../../web/src/pure/look.js';
+import { sanitizeLook, hoodUp, wornColours, accessoryPart, DEFAULT_LOOK } from '../../web/src/pure/look.js';
 
 test('nothing saved gives his picked defaults: navy, black and white', () => {
   assert.deepEqual(sanitizeLook(null), DEFAULT_LOOK);
@@ -46,4 +46,16 @@ test('the hood follows each head until you choose, then your choice wins', () =>
 test('an earned colourway is what you wear', () => {
   assert.deepEqual(wornColours(sanitizeLook({})), { hoodie: '#1f2a44', pants: '#141518', shoes: '#eceae4', rib: '#1f2a44' });
   assert.equal(wornColours(sanitizeLook({ outfit: 'kit' }, { unlocked: ['kit'] })).hoodie, '#111114');
+});
+
+test('the headphones worn are the pair fitted to the hood up, the TV\'s roomier hood, or the head itself with the hood down', () => {
+  const part = (head, hood) => accessoryPart('headphones', sanitizeLook({ head, hood }, { mosaic: true }));
+  assert.equal(part('hood', true), 'V3_acc_headphones_up');
+  assert.equal(part('visor', true), 'V3_acc_headphones_up');
+  assert.equal(part('mosaic', null), 'V3_acc_headphones_up');
+  assert.equal(part('tv', true), 'V3_acc_headphones_up_tv');
+  for (const head of ['hood', 'tv', 'visor', 'emoji', 'mosaic']) assert.equal(part(head, false), 'V3_acc_headphones_down_' + head);
+  assert.equal(part('emoji', null), 'V3_acc_headphones_down_emoji');
+  assert.equal(accessoryPart('watch', sanitizeLook({})), 'V3_acc_watch');
+  assert.equal(accessoryPart('backpack', sanitizeLook({ head: 'tv' })), 'V3_acc_backpack');
 });

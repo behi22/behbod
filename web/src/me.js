@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { LOCO, CROUCH, STRIDE, blendWeights, strideRate } from './pure/blend.js';
-import { HEADS as ORDER, HEAD_NAMES as NAMES, sanitizeLook, hoodUp, wornColours } from './pure/look.js';
+import { HEADS as ORDER, HEAD_NAMES as NAMES, sanitizeLook, hoodUp, wornColours, accessoryPart } from './pure/look.js';
 import { veilRadius, mirrorImage } from './pure/veil.js';
 import { livePicture } from './canvastex.js';
 
@@ -94,7 +94,7 @@ export function makeMe(scene, gltf, opts) {
     if (look.head === 'hood') { show('V3_head_void', up); show('V3_head_void_full', !up); }
     // The TV and the Mosaic sit on necks of their own, with no ring.
     show('V3_socket', !(look.head === 'hood' && !up) && !tv && look.head !== 'mosaic');
-    for (const a of look.acc) show('V3_acc_' + a, true);
+    for (const a of look.acc) show(accessoryPart(a, look), true);
     const c = wornColours(look);
     tint(['M_Hoodie'], c.hoodie); tint(['M_Hoodie_Rib'], c.rib, 0.9); tint(['M_Pants'], c.pants); tint(['M_Pants_Pocket'], c.pants, 0.85); tint(['M_Shoe'], c.shoes);
     for (const m of mats.M_Visor || []) {

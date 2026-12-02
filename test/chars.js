@@ -281,6 +281,38 @@ async function desktop(b) {
   });
   check('the backpack keeps clear of the hoodie and the hood down in every pose', bag.hoodie >= 0.002 && bag.hood >= 0.002, `${bag.poses} poses, closest: hoodie ${mm(bag.hoodie)} mm, hood down ${mm(bag.hood)} mm`);
 
+  // The headphones: a pair fitted to each hood up (the TV's is roomier) and to each head with the hood down, the right
+  // one shown for what is worn, resting on it with no gap and never going into it; with the hood down they keep clear of
+  // the hood and the collar however the head turns (crouched with it turned printed, as for the hood).
+  const PHONE_UNDER = { hood: ['V3_head_void_full'], tv: ['V3_head_tv', 'V3_head_tv_antennas'], visor: ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], emoji: ['V3_head_emoji'], mosaic: ['V3_head_toy'] };
+  const PHONE_NAMES = ['up', 'up_tv', 'down_hood', 'down_tv', 'down_visor', 'down_emoji', 'down_mosaic'].map(k => 'V3_acc_headphones_' + k);
+  const phoneRows = [];
+  const swept = new Set();
+  let phonesOk = true;
+  for (const head of ['hood', 'tv', 'visor', 'emoji', 'mosaic']) for (const hood of [true, false]) {
+    await p.evaluate(([h, u]) => __loft.me.setLook({ head: h, hood: u, acc: ['headphones'] }), [head, hood]);
+    await p.waitForTimeout(60);
+    const want = 'V3_acc_headphones_' + (hood ? (head === 'tv' ? 'up_tv' : 'up') : 'down_' + head);
+    const shown = (await drawn(p, PHONE_NAMES)).map((d, i) => d && PHONE_NAMES[i]).filter(Boolean);
+    const under = hood ? [head === 'tv' ? 'V3_hood_up_tv' : 'V3_hood_up'] : PHONE_UNDER[head];
+    const r = await p.evaluate(([want, under, hood, sweep]) => {
+      const res = { rest: __gap(__now([want]), __now(under), 0.01), held: 1, tipped: 1, poses: 0 };
+      // The pair and what it sits on both move with the head; the hood up's lower edge and the hood down move with the
+      // neck and the back, so those are swept.
+      if (sweep) __sweep((label, tipped) => {
+        const d = __gap(__now([want]), __now(hood ? under : ['V3_hood_down', 'V3_hoodie']));
+        if (tipped) res.tipped = Math.min(res.tipped, d); else res.held = Math.min(res.held, d);
+        res.poses++;
+      });
+      return res;
+    }, [want, under, hood, !swept.has(want)]);
+    swept.add(want);
+    const ok = shown.length === 1 && shown[0] === want && r.rest >= 0.0005 && r.rest <= 0.003 && r.held >= (hood ? 0.0005 : 0.002);
+    if (!ok) phonesOk = false;
+    phoneRows.push(`${head}/${hood ? 'up' : 'down'}: ${shown.join('+').replace(/V3_acc_headphones_/g, '') || 'none'}, rests ${mm(r.rest)} mm${r.poses ? `, ${r.poses} poses, ${hood ? 'hood' : 'hood down and collar'} ${mm(r.held)} mm (crouched and turned ${mm(r.tipped)})` : ''}`);
+  }
+  check('the headphones: the pair for each head and hood, resting on it with no gap, never into it or the hood', phonesOk, phoneRows.join(' | '));
+
   // The TV head under its hood: no corner of the case comes through the hood, standing, walking, running or crouched,
   // with the head turned and nodded as far as it looks round (seen as a light patch at the hood's lower edge from low
   // angles).

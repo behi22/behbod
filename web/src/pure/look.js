@@ -30,6 +30,12 @@ export function sanitizeLook(raw, { unlocked = [], mosaic = false } = {}) {
 
 export const hoodUp = look => (look.hood === null ? DEFAULT_HOOD[look.head] : look.hood);
 
+// The mesh a worn accessory is: the headphones have a pair fitted to each hood up and to each head with the hood down.
+export function accessoryPart(acc, look) {
+  if (acc !== 'headphones') return 'V3_acc_' + acc;
+  return 'V3_acc_headphones_' + (hoodUp(look) ? (look.head === 'tv' ? 'up_tv' : 'up') : 'down_' + look.head);
+}
+
 // The colours actually worn: an earned colourway wins over the chosen colours.
 export function wornColours(look) {
   const o = look.outfit && OUTFITS[look.outfit];
