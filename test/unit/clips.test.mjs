@@ -99,6 +99,25 @@ test('the look over: the gun turns well round, the slide is eased back in the mi
   assert.ok(c.cues.some(x => x[1] === 'slidePull') && c.cues.some(x => x[1] === 'slideHome'));
 });
 
+test("only the sniper's look over moves the right elbow: out and back, eased, home at both ends", () => {
+  for (const [id, make] of Object.entries(CLIPS)) {
+    for (const [name, c] of Object.entries(make(stats(id, [])))) {
+      let most = 0, step = 0, was = sample(c, 0).elbow;
+      for (let f = 1; f <= Math.ceil(c.T * 60); f++) {
+        const e = sample(c, f / 60).elbow;
+        most = Math.max(most, Math.hypot(...e));
+        step = Math.max(step, Math.hypot(...e.map((x, i) => x - was[i])));
+        was = e;
+      }
+      for (const t of [0, c.T]) assert.ok(sample(c, t).elbow.every(x => x === 0), `${id} ${name}: the elbow is home at ${t}`);
+      if (id === 'sniper' && name === 'inspect') {
+        assert.ok(most > 0.1, `the elbow goes out ${most.toFixed(3)} m`);
+        assert.ok(step < 0.02, `at most ${step.toFixed(4)} m in a frame`);
+      } else assert.equal(most, 0, `${id} ${name} moves the elbow`);
+    }
+  }
+});
+
 test('the draw brings the free hand up to the gun', () => {
   const c = pistolClips(plain).draw;
   assert.equal(sample(c, 0).left.a, 'low');
