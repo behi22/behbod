@@ -1,6 +1,6 @@
 // Every sound is synthesised here, so the slice ships no audio files.
 export class Sound {
-  constructor() { this.ctx = null; this.on = false; this.lastPhase = 0; }
+  constructor() { this.ctx = null; this.on = false; this.lastPhase = null; }
   start() {
     if (this.ctx) return;
     const C = window.AudioContext || window.webkitAudioContext;
@@ -83,9 +83,11 @@ export class Sound {
   stepTick(action, speed) {
     if (!action) return;
     const clip = action.getClip(), ph = (action.time / clip.duration) % 1;
-    for (const at of [0.08, 0.58]) if ((this.lastPhase < at && ph >= at) || (this.lastPhase > ph && ph >= at)) this.burst(260 + Math.random() * 120, 1.2, 0.09, Math.min(0.5, 0.18 + speed * 0.05));
+    if (this.lastPhase !== null) for (const at of [0.08, 0.58]) if ((this.lastPhase < at && ph >= at) || (this.lastPhase > ph && ph >= at)) this.burst(260 + Math.random() * 120, 1.2, 0.09, Math.min(0.5, 0.18 + speed * 0.05));
     this.lastPhase = ph;
   }
+  // Steps paused (standing, in the air, landing, rolling): the next walk counts its steps from where its stride is then.
+  stepRest() { this.lastPhase = null; }
   jump() { this.burst(500, 0.8, 0.07, 0.15); }
   land() { this.burst(180, 1.0, 0.16, 0.5); }
   chair() { this.burst(900, 4, 0.2, 0.08); this.burst(300, 1, 0.12, 0.2, 0.05); }

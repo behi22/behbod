@@ -403,7 +403,7 @@ function plateTexture() {
   return t;
 }
 // `env`: the case's metal sees a plain room lit like a gallery, not the blade's red the figure carries.
-function buildCase(root, M, env, glass) {
+function buildCase(root, M, env, glass, plateYaw) {
   const lit = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, 0.11, 0.07) });
   lit.userData.lamp = 'glow';
   const steel = M.steel.clone(), dark = M.dark.clone(), chrome = M.steel.clone(), alu = M.steel.clone();
@@ -421,8 +421,8 @@ function buildCase(root, M, env, glass) {
   add('lacquer', lathe2([[0.197, 0.008], [0.197, 0.02], [0.193, BASE_H], [0, BASE_H]]), 0.5);
   add('steel', lathe2([[0.1966, 0.0176], [0.1986, 0.0179], [0.1986, 0.0196], [0.1966, 0.0199]]), 0.5);
   add('lit', hoop(0.2022, 0.0011, 0.0085), 0.5);
-  // The plate faces the lounge and the open room; the other front looks at the entry wall close by.
-  const PLATE_YAW = Math.PI;
+  // The plate is on the side he faces, so reading it you are looking at him.
+  const PLATE_YAW = plateYaw;
   add('steel', place(rbox(0.2, 0.05, 0.003, 0.001), [0, -0.115, 0.35 + 0.0015]).rotateY(PLATE_YAW), 0.9);
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) add('steel', place(new THREE.SphereGeometry(0.0026, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), [sx * 0.089, -0.115 + sy * 0.017, 0.353], [Math.PI / 2, 0, 0], [1, 0.45, 1]).rotateY(PLATE_YAW), 1.2);
   const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.0425), new THREE.MeshStandardMaterial({ map: plateTexture(), metalness: 0.85, roughness: 0.38, envMap: env, envMapIntensity: 1.1 }));
@@ -470,8 +470,10 @@ export function makeKnight(scene, meta, roots, { renderer }) {
   const oldGlass = roots.map(r => r.getObjectByName('vader_glass')).find(Boolean);
   if (oldGlass) oldGlass.visible = false;
 
-  // Between the front door's view and the spot where you take the saber.
-  const facing = THREE.MathUtils.degToRad(30), front = V(Math.sin(facing), 0, Math.cos(facing));
+  // He faces the spot where you stand with his saber, and the plate is on the case's side nearest that way.
+  const it = meta.interact?.find(x => x.id === 'vader'), centre = b2t(cx, cy, PLINTH), spot = it && b2t(it.at[0], it.at[1], PLINTH);
+  const facing = spot ? Math.atan2(spot.x - centre.x, spot.z - centre.z) : 0, front = V(Math.sin(facing), 0, Math.cos(facing));
+  const plateYaw = Math.round(facing / (Math.PI / 2)) * (Math.PI / 2);
   // The lamp and the blade's red live in his reflections: real lights cost every lit material in the house each frame.
   // One generator for both, and the first studio kept till the second is made, so the second builds no shaders of its own.
   const pm = new THREE.PMREMGenerator(renderer), plain = studio(pm), lit = studio(pm, panel => {
@@ -485,7 +487,7 @@ export function makeKnight(scene, meta, roots, { renderer }) {
   const env = plain.env, M = knightMaterials(lit.env);
   const root = new THREE.Group();
   root.name = 'knight';
-  root.position.copy(b2t(cx, cy, PLINTH));
+  root.position.copy(centre);
   scene.add(root);
   const figure = new THREE.Group();
   figure.position.y = BASE_H;
@@ -508,7 +510,7 @@ export function makeKnight(scene, meta, roots, { renderer }) {
   // A plain tint plus an additive reflection: three dims the reflections of transparent materials.
   const tint = new THREE.MeshBasicMaterial({ color: 0x9fb6d8, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   const shine = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.05, metalness: 0, envMap: env, envMapIntensity: 0.55, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-  const shell = buildCase(root, M, gallery.env, [tint, shine]);
+  const shell = buildCase(root, M, gallery.env, [tint, shine], plateYaw);
   // For the training drone (pure/hatch.js): the glass, and how high the lid lifts.
   const box = { centre: [root.position.x, 0, root.position.z], half: [GLASS, GLASS], top: PLINTH + TOP, lift: LID, clear: 0.08 };
 

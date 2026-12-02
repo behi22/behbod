@@ -127,7 +127,7 @@ const EARNED_PIC = {
   visor: pic('<circle cx="12" cy="12" r="8.4" fill="#c9ccd4"/><path d="M4.8 10.6h14.4v2.6a3.2 3.2 0 0 1-3.2 3.2H8a3.2 3.2 0 0 1-3.2-3.2z" fill="#ff2a20"/>'),
   gold: pic('<defs><linearGradient id="wdg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6e4f0d"/><stop offset=".4" stop-color="#f7e08f"/><stop offset=".6" stop-color="#b98a1e"/><stop offset=".8" stop-color="#fff3c2"/><stop offset="1" stop-color="#8b6513"/></linearGradient></defs><path d="M12 3a9 9 0 1 0 0 18c1.3 0 1.7-1.1 1.2-2-.6-1.1.2-2.3 1.4-2.3H17a4 4 0 0 0 4-4C21 7.4 17 3 12 3z" fill="url(#wdg)"/>'),
 };
-const CATS = [['look', 'Look', 'Head and hood'], ['colours', 'Colours', 'Pick a part, then its colour'], ['gear', 'Gear', 'What you carry and wear'], ['earned', 'Earned', 'Looks you unlock around the house']];
+const CATS = [['look', 'Look', 'Head and hood'], ['colours', 'Colors', 'Pick a part, then its color'], ['gear', 'Gear', 'What you carry and wear'], ['earned', 'Earned', 'Looks you unlock around the house']];
 const RECENT = 'loft.colours.recent';
 const GOLD_HINT = 'Three stars on any range stage.';
 
@@ -199,7 +199,7 @@ export function makeWardrobe(me, { unlocked, onOpen, onClose }) {
     // The custom colour: a shade square, a hue strip and a typed code, applied as you drag.
     const knob = h('b'), pad = h('div', { class: 'wd-pad', tabindex: '0', role: 'slider', 'aria-label': 'Shade: left is pale, up is bright' }, knob);
     const hue = h('input', { class: 'wd-hue', type: 'range', min: '0', max: '359', step: '1', 'aria-label': 'Hue' });
-    const now = h('div', { class: 'wd-now' }), hexIn = h('input', { maxlength: '7', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Colour code' }), hexBox = h('label', { class: 'wd-hex' }, [h('span', {}, '#'), hexIn]);
+    const now = h('div', { class: 'wd-now' }), hexIn = h('input', { maxlength: '7', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Color code' }), hexBox = h('label', { class: 'wd-hex' }, [h('span', {}, '#'), hexIn]);
     const rec = h('div', { class: 'wd-recent' });
     let pending = null;
     const apply = (keep = false) => {
@@ -242,7 +242,7 @@ export function makeWardrobe(me, { unlocked, onOpen, onClose }) {
     }
     ups.push(() => { if (!dragging) pull(); });
     ups.push(() => {
-      rec.replaceChildren(h('small', {}, recent.length ? 'Recent' : 'Your custom colours show up here.'));
+      rec.replaceChildren(h('small', {}, recent.length ? 'Recent' : 'Your custom colors show up here.'));
       for (const c of recent) {
         const b = button('wd-sw', '', () => { set({ colours: { [part]: c }, outfit: null }); }, { title: c.toUpperCase(), 'aria-label': `Recent ${c}`, style: `background:${c}` });
         b.setAttribute('aria-pressed', String(colourOf(part) === c));
@@ -262,8 +262,8 @@ export function makeWardrobe(me, { unlocked, onOpen, onClose }) {
 
   function gearSection() {
     const items = PARTS.slice(3).map(([id, name]) => {
-      const sub = h('small'), chip = h('i'), dot = button('wd-colbtn', '', () => { part = id; openSection('colours'); }, { 'aria-label': `${name} colour` });
-      dot.append(chip, 'Colour');
+      const sub = h('small'), chip = h('i'), dot = button('wd-colbtn', '', () => { part = id; openSection('colours'); }, { 'aria-label': `${name} color` });
+      dot.append(chip, 'Color');
       const tog = button('wd-tog', '', () => { const acc = me.look.acc; set({ acc: acc.includes(id) ? acc.filter(x => x !== id) : [...acc, id] }); }, { 'aria-label': `Wear the ${name.toLowerCase()}` });
       pressed(tog, () => me.look.acc.includes(id));
       ups.push(() => { const on = me.look.acc.includes(id); sub.textContent = on ? 'Wearing' : 'Off'; sub.classList.toggle('wd-ok', on); paint(chip, colourOf(id)); });
@@ -273,11 +273,13 @@ export function makeWardrobe(me, { unlocked, onOpen, onClose }) {
   }
 
   function earnedSection() {
+    // Worn only while the visor head is on: another head over a red visor is that head, not the visor.
+    const redVisor = () => me.look.visor === 'red' && me.look.head === 'visor';
     const rows = [
       ['mosaic', 'Mosaic head', () => me.mosaicUnlocked, 'Ask the computer at the desk who you are.', 'Your own head, behind a soft blur.', () => me.look.head === 'mosaic', () => set({ head: me.look.head === 'mosaic' ? 'hood' : 'mosaic', hood: null })],
       ['kit', OUTFITS.kit?.label ?? 'BEHI 22 keeper kit', () => has('kit'), "One star on the walkers' stage at the range.", 'A black hoodie with 22 on the back.', () => me.look.outfit === 'kit', () => set({ outfit: me.look.outfit === 'kit' ? null : 'kit' })],
-      ['visor', 'Red visor', () => has('visor'), 'Ten blocks in a row in the saber training.', 'The visor head, glowing red.', () => me.look.visor === 'red', () => set(me.look.visor === 'red' ? { visor: 'teal' } : { visor: 'red', head: 'visor', hood: null })],
-      ['gold', 'Gold', () => has('gold'), GOLD_HINT, 'A colour for any part, in Colours.', null, () => openSection('colours')],
+      ['visor', 'Red visor', () => has('visor'), 'Ten blocks in a row in the saber training.', 'The visor head, glowing red.', redVisor, () => set(redVisor() ? { visor: 'teal' } : { visor: 'red', head: 'visor', hood: null })],
+      ['gold', 'Gold', () => has('gold'), GOLD_HINT, 'A color for any part, in Colors.', null, () => openSection('colours')],
     ];
     const items = rows.map(([id, name, got, how, what, worn, act]) => {
       const sub = h('small'), b = button('wd-btn', '', act), row = h('div', { class: 'wd-item' }, [h('span', { html: EARNED_PIC[id] }), h('div', {}, [h('b', {}, name), sub]), b]);

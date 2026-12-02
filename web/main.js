@@ -10,6 +10,7 @@ import { makeMe, HEAD_NAMES } from './src/me.js';
 import { makeFollowCam } from './src/camera.js';
 import { makeDesk } from './src/desk.js';
 import { makeDeskHands } from './src/deskhands.js';
+import { makeDeskMouse } from './src/deskmouse.js';
 import { makeDesktopView } from './src/desktop.js';
 import { makeCmdFill } from './src/cmdfill.js';
 import { forIme } from './src/pure/ime.js';
@@ -148,7 +149,7 @@ world.showUnlocks(progress.unlocked()); screens.showUnlocks(progress.unlocked())
 let savedLook = null, wardrobe = null;
 try { savedLook = JSON.parse(store.get('loft.look') || 'null'); } catch (e) { savedLook = null; }
 // makeMe dresses me once while it builds, so this runs before `me` exists and must not use it.
-const me = makeMe(scene, meGltf, {
+const me = makeMe(scene, meGltf, { renderer,
   saved: savedLook, mosaic: params.has('mosaic') || progress.has('whoami'), unlocked: () => progress.unlocked(), sitposes: sitInfo,
   onLook: look => {
     $('who').textContent = HEAD_NAMES[look.head];
@@ -203,7 +204,7 @@ function earn(id) {
 
 await breathe();
 // ---------- the range, the telescope and the piano ----------
-const UNLOCK_NAMES = { kit: 'the keeper kit', gold: 'the gold colourway', visor: 'the red visor', vault: 'the secret room' };
+const UNLOCK_NAMES = { kit: 'the keeper kit', gold: 'the gold colorway', visor: 'the red visor', vault: 'the secret room' };
 const range = makeRange({
   engine, camera, meta, canvas, coarse, sfx: audio.sfx, music: audio.runMusic, progress, player: () => pos,
   // The sleeves in the hand are the hoodie I am wearing.
@@ -334,11 +335,11 @@ screens.command('scene', (say, arg) => {
   say(`lights: ${arg}`, ...(arg === 'visualizer' && !(sound.on && audio.music.current) ? ['play a record and it moves with the music.'] : []));
 });
 screens.command('lights', (say, arg) => { const r = lightsCommand(arg, lights.on); if (r.set !== null) lights.set(r.set); say(...r.lines); });
-screens.command('coolant', (say, arg) => say(world.coolant(arg) ? `coolant: ${arg}` : 'coolant colours: teal  purple  red  gold  white'));
+screens.command('coolant', (say, arg) => say(world.coolant(arg) ? `coolant: ${arg}` : 'coolant colors: teal  purple  red  gold  white'));
 screens.command('fan', say => say(deskBits.toggleFan(performance.now() / 1000) ? 'fan on.' : 'fan off.'));
 screens.command('print', (say, arg) => {
   const r = printer?.ask(arg);
-  say(...(r ? [r.toLowerCase()] : ['print <model>: rocket  pishi  bh22  knight  car  duck  skull  dino', '  any other word prints on a keychain, and the printer has more', '  then: taller  wider  twist  spikier  more points  or a colour']));
+  say(...(r ? [r.toLowerCase()] : ['print <model>: rocket  pishi  bh22  knight  car  duck  skull  dino', '  any other word prints on a keychain, and the printer has more', '  then: taller  wider  twist  spikier  more points  or a color']));
 });
 screens.command('music', (say, arg) => {
   const recs = audio.music.records;
@@ -372,6 +373,7 @@ const LOOKS = meta.looks.map(p => b2t(...p));
 const SPOTS = Object.fromEntries(Object.entries(meta.spots).map(([k, p]) => [k, b2t(...p)]));
 let vy = 0, grounded = true, facing = meta.spawn?.facing ?? Math.PI / 2, mode = 'walk', near = null, seat = null, airT = 0, idleT = 0, lean = 0, prevFacing = facing;
 let crouchHeld = false, lastCrouchTap = 0, rollT = 0, showStats = params.has('stats');
+const LAND_ON_THE_RUN = 0.3;
 let yaw = meta.spawn?.yaw ?? 0, pitch = meta.spawn?.pitch ?? 0.3, dist = coarse ? 4.3 : 3.3, dragging = null, lastLook = 0;
 // Where click-to-walk is heading: the waypoints still to reach, and what to do on arrival.
 let route = null;
@@ -400,6 +402,7 @@ const desk = makeDesk({ camera, me, meta, coarse, follow });
 const onKeys = v => { const kb = keyboard(); return !!v && !!kb && Math.hypot(v.x - kb.x, v.z - kb.z) < 0.3 && Math.abs(v.y - kb.y) < 0.15; };
 const deskHands = makeDeskHands({ scene, world, me, renderer, camera, lamp: () => lights.k, playing: () => { const g = screens.desktop.games.playing; return !!(g && !g.paused && !g.done); },
   taken: () => { const c = creatures.pishi; return [c.pos, c.hop?.a, c.hop?.b].some(onKeys); } }); window.__deskHands = deskHands;
+window.__deskMouse = makeDeskMouse({ scene, world });
 // The computer's desktop, laid over the monitor while I sit at it.
 const deskView = makeDesktopView({ camera, meta, screens, act: deskAct, coarse, sfx: audio.sfx, tapTerminal: () => { if (coarse) $('cmd').focus(); } });
 const deskCtx = () => ({ records: audio.music.records, playing: audio.music.current, sound: sound.on, quality: autoTier ? 'auto' : tierName, hood: me.hoodUp,
@@ -520,7 +523,7 @@ const SAY = {
   wall: 'The weather and this month, holidays circled.',
   trophies: 'The trophy shelf.',
   collection: 'The collection case.',
-  unlocks: 'Win these at the range: the keeper kit for a star on Walkers, the gold colourway for three stars on any stage, the red visor for three stars on every stage on Hard or ten saber blocks in a row.',
+  unlocks: 'Win these at the range: the keeper kit for a star on Walkers, the gold colorway for three stars on any stage, the red visor for three stars on every stage on Hard or ten saber blocks in a row.',
   mirror: 'Looking good.',
 };
 // The arcade, the mini goal and the console all play the shootout; the boards play their own games.
@@ -852,7 +855,8 @@ function walk(dt, now) {
     if (pos.y <= g) { pos.y = g; vy = 0; grounded = true; } else if (pos.y > g + 0.05) grounded = false;
   }
   physAt.copy(pos);
-  if (grounded && !wasGrounded && airT > 0.25) { me.playOnce('Jump_Land'); sound.land(); }
+  // Landing on the run, the landing's first moment and then the run again; standing, the whole of it.
+  if (grounded && !wasGrounded && airT > 0.25) { me.playOnce('Jump_Land', false, Math.hypot(vel.x, vel.z) > 1.5 ? LAND_ON_THE_RUN : 0); sound.land(); }
   // Safety net: if anything ever lets me slip out of the world, put me back where I last stood.
   if (grounded) { lastSafe.copy(pos); airT = 0; }
   else if (pos.y < -2) { pos.copy(lastSafe); vy = 0; vel.set(0, 0, 0); }
@@ -869,9 +873,11 @@ function walk(dt, now) {
   idleT = hs < 0.12 && grounded ? idleT + dt : 0;
   // Idle moments: left alone, I glance around, and now and then do something with my hands.
   if (idleT > 14 && !me.oneShot) { me.playOnce('Interact'); idleT = 4; }
+  else if (hs > 0.3 && me.oneShot === me.acts.Interact) me.endOneShot();
   me.root.position.copy(pos);
   me.root.rotation.set(0, facing, lean, 'YXZ');
-  if (grounded && rollT <= 0 && hs > 0.3) sound.stepTick(hs > 4.5 ? me.acts.Sprint_Loop : hs > 2.6 ? me.acts.Jog_Fwd_Loop : me.acts.Walk_Loop, hs);
+  if (grounded && rollT <= 0 && !me.oneShot && hs > 0.3) sound.stepTick(hs > 4.5 ? me.acts.Sprint_Loop : hs > 2.6 ? me.acts.Jog_Fwd_Loop : me.acts.Walk_Loop, hs);
+  else sound.stepRest();
   // Let the camera drift back behind me while I move and nobody is steering it.
   if (hs > 0.5 && now - lastLook > 1600 && !coarse) { let d = (facing + Math.PI) - yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); yaw += d * Math.min(1, 1.2 * dt); }
   if (-pos.z > meta.regions[1].min[1]) earn('balcony');
@@ -1105,5 +1111,5 @@ window.__loft = { pos, keys, useDesk, leaveDesk, nextHead: () => me.nextHead(), 
   get head() { return me.head; }, get mode() { return mode; }, get tier() { return tierName; }, get tierHeld() { return heldTier?.to ?? null; }, setQuality, autoTierTo, get physics() { return physName; },
   get weights() { return me.weights; }, get headVisible() { return me.root.visible; }, get headMeshesShown() { return me.headMeshesShown; },
   set yaw(v) { yaw = v; lastLook = performance.now(); }, screens, deskView, screenCentre: () => b2t(...meta.screens.main.center),
-  playFilm, get filmPlaying() { return film.playing; }, get houseGain() { return sound.ctx ? sound.master.gain.value : null; } };
+  playFilm, get filmPlaying() { return film.playing; }, sound, get houseGain() { return sound.ctx ? sound.master.gain.value : null; } };
 requestAnimationFrame(step);

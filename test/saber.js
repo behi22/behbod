@@ -6,6 +6,8 @@ require('fs').mkdirSync(OUT, { recursive: true });
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const b2t = (x, y, z) => ({ x, y: z, z: -y });
 let fails = 0;
+// What the in-play bar shows on a computer with the blade lit: keys to press, the mouse being busy with the blade.
+const KEYS_LIT = 'key:Spaceswitch off,key:Eput it back,key:Ccolor';
 const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name}${detail ? ' ' + detail : ''} ${ok ? 'PASS' : 'FAIL'}`); };
 
 function watch(p, errs) {
@@ -116,7 +118,7 @@ const CARD = p => p.evaluate(() => {
   return {
     card: __saber.card, shown: !!c, inView: !!r && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, wide: document.documentElement.scrollWidth <= innerWidth,
     swatches: c ? c.querySelectorAll('.sw').length : 0, levels: c ? [...c.querySelectorAll('.lv')].map(b => b.textContent) : [], go: c?.querySelector('.go')?.textContent,
-    focus: document.activeElement?.className || '', bar: [...document.querySelectorAll('.sb-bar:not(.off) button')].map(b => b.textContent),
+    focus: document.activeElement?.className || '', bar: [...document.querySelectorAll('.sb-bar:not(.off) > *')].map(b => b.textContent),
     small: c ? Math.min(...[...c.querySelectorAll('button')].map(b => b.getBoundingClientRect().height)) : 0,
   };
 });
@@ -159,6 +161,14 @@ const CARD = p => p.evaluate(() => {
       return { clear: hit ? +hit.distance.toFixed(2) : 30, to: hit?.object.name || '' };
     });
     check('the plate faces the open room, not a wall close by', facing.clear >= 4, JSON.stringify(facing));
+    const faces = await p.evaluate(async () => {
+      const THREE = await import('three');
+      const k = __saber.knight, fig = k.root.children[0], plate = __loft.scene.getObjectByName('case_plate');
+      const spot = __loft.meta.interact.find(i => i.id === 'vader').at, way = new THREE.Vector3(spot[0], 0, -spot[1]).sub(k.root.getWorldPosition(new THREE.Vector3())).setY(0).normalize();
+      const along = o => new THREE.Vector3(0, 0, 1).transformDirection(o.matrixWorld).setY(0).normalize();
+      return { him: +THREE.MathUtils.radToDeg(along(fig).angleTo(way)).toFixed(1), plate: +THREE.MathUtils.radToDeg(along(plate).angleTo(way)).toFixed(1) };
+    });
+    check('he faces the spot where you take his saber, and his plate is on that side of the case', faces.him < 2 && faces.plate < 46, JSON.stringify(faces));
     const fits = await p.evaluate(() => {
       const root = __saber.knight.root, v = root.position.clone(), lo = [9, 9, 9], hi = [-9, -9, -9];
       root.updateWorldMatrix(true, true);
@@ -174,6 +184,27 @@ const CARD = p => p.evaluate(() => {
     });
     // The frame's inner faces stand 0.323 from his middle, the lid 0.714 above his plinth.
     check('the knight and his raised saber stand clear inside the frame', fits[1] >= 0 && fits[4] < 0.69 && Math.max(-fits[0], -fits[2], fits[3], fits[5]) < 0.31, JSON.stringify(fits));
+    // Turned to face the spot, he must still clear the drone resting in his case and its cradle (nothing overlaps).
+    const rest = await p.evaluate(async () => {
+      const THREE = await import('three');
+      const fig = __saber.knight.root.children[0], v = new THREE.Vector3(), out = {};
+      fig.updateWorldMatrix(true, true);
+      for (const name of ['saber_drone', 'saber_cradle']) {
+        const o = __loft.scene.getObjectByName(name), box = new THREE.Box3().setFromObject(o, true).expandByScalar(0.005);
+        let inside = 0, near = 9;
+        fig.traverse(m => {
+          if (!m.isMesh || !m.visible) return;
+          for (let i = 0; i < m.geometry.attributes.position.count; i++) {
+            m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld);
+            if (box.containsPoint(v)) inside++;
+            near = Math.min(near, box.distanceToPoint(v));
+          }
+        });
+        out[name] = { inside, near: +near.toFixed(3) };
+      }
+      return out;
+    });
+    check('turned to face the spot, he stays clear of the drone resting in his case and of its cradle', rest.saber_drone.inside === 0 && rest.saber_cradle.inside === 0, JSON.stringify(rest));
     // The lid at its highest is 0.714 + 0.2 + its 13 mm frame over the plinth.
     const closed = await roomClear(p, 0.93);
     check('the case stays in its plinth\'s footprint and nothing in the room is in its way', closed.hits === 0 && closed.out === 0, JSON.stringify(closed));
@@ -199,10 +230,14 @@ const CARD = p => p.evaluate(() => {
 
     await p.keyboard.press('Enter');
     await p.waitForTimeout(500);
-    const lit = await p.evaluate(() => ({ lit: __saber.lit, k: __saber.blade.k, card: __saber.card, bar: [...document.querySelectorAll('.sb-bar:not(.off) button')].map(b => b.textContent), humming: __loft.audio.saber.humming.join(), still: __saber.still }));
-    check('Start lights it; it hums in the hand and the bar holds only the switch and the way out', lit.lit && lit.k > 0.99 && !lit.card && lit.bar.join() === 'Switch off,Put it back' && lit.humming === 'hand' && !lit.still, JSON.stringify(lit));
-    const inPlay = await p.evaluate(() => ({ cursor: getComputedStyle(document.querySelector('canvas#view')).cursor, hint: document.querySelector('.sb-bar .sb-key')?.textContent || '' }));
-    check('in play the pointer hides (it drives the blade) and a quiet hint says C changes the colour', inPlay.cursor === 'none' && inPlay.hint === 'Ccolour', JSON.stringify(inPlay));
+    const lit = await p.evaluate(() => ({ lit: __saber.lit, k: __saber.blade.k, card: __saber.card, bar: [...document.querySelectorAll('.sb-bar:not(.off) > *')].map(b => (b.tagName === 'BUTTON' ? 'button:' : 'key:') + b.textContent), humming: __loft.audio.saber.humming.join(), still: __saber.still }));
+    check('Start lights it; it hums in the hand and the bar holds only the switch, the way out and the color, as keys to press', lit.lit && lit.k > 0.99 && !lit.card && lit.bar.join() === KEYS_LIT && lit.humming === 'hand' && !lit.still, JSON.stringify(lit));
+    const inPlay = await p.evaluate(() => ({ cursor: getComputedStyle(document.querySelector('canvas#view')).cursor }));
+    check('in play the pointer hides (it drives the blade)', inPlay.cursor === 'none', JSON.stringify(inPlay));
+    await p.keyboard.press('Space'); await p.waitForTimeout(500);
+    const unlit = await p.evaluate(() => ({ lit: __saber.lit, bar: [...document.querySelectorAll('.sb-bar:not(.off) > *')].map(b => (b.tagName === 'BUTTON' ? 'button:' : 'key:') + b.textContent) }));
+    await p.keyboard.press('Space'); await p.waitForTimeout(500);
+    check('Space switches it off and the hint then says Space lights it; Space again lights it', !unlit.lit && unlit.bar[0] === 'key:Spacelight it' && (await p.evaluate(() => __saber.lit)), JSON.stringify(unlit));
 
     // The blade starts at the emitter's mouth: no red glow lies around the emitter once lit.
     await p.evaluate(() => { __saber.hold(true); __saber.point(0.25, -0.15); });
@@ -232,8 +267,9 @@ const CARD = p => p.evaluate(() => {
     const before = await p.evaluate(() => ({ ...__saber.training }));
     await p.evaluate(() => __saber.test('hit'));
     await p.waitForTimeout(1600);
-    const afterHit = await p.evaluate(() => ({ blocked: __saber.training.blocked, streak: __saber.training.streak, points: __saber.training.points, best: __saber.best }));
-    check('a bolt at the blade is blocked and scores a point', afterHit.blocked === before.blocked + 1 && afterHit.streak >= 1 && afterHit.points === before.points + 1, JSON.stringify(afterHit));
+    const afterHit = await p.evaluate(() => ({ blocked: __saber.training.blocked, streak: __saber.training.streak, points: __saber.training.points, returned: __saber.training.returned, best: __saber.best }));
+    // The blocked bolt may also fly back into the drone, which adds its own 3 points.
+    check('a bolt at the blade is blocked and scores a point (and 3 more if it flies back into the drone)', afterHit.blocked === before.blocked + 1 && afterHit.streak >= 1 && afterHit.points === before.points + 1 + 3 * (afterHit.returned - before.returned), JSON.stringify({ before: { points: before.points, returned: before.returned }, ...afterHit }));
     await p.evaluate(() => __saber.test('wide'));
     await p.waitForTimeout(1800);
     const afterWide = await p.evaluate(() => ({ stung: __saber.training.stung, streak: __saber.training.streak }));
@@ -467,8 +503,8 @@ const CARD = p => p.evaluate(() => {
         if (phone) await p.tap('.sb-card .lv[data-id="master"]'); else await p.click('.sb-card .lv[data-id="master"]');
         if (phone) await p.tap('.sb-card .go'); else { await p.focus('.sb-card .go'); await p.keyboard.press('Enter'); }
         await p.waitForTimeout(600);
-        const playing = await p.evaluate(() => ({ card: __saber.card, lit: __saber.lit, grade: __saber.grade, bar: [...document.querySelectorAll('.sb-bar:not(.off) button')].map(b => b.textContent) }));
-        check(`${tag}: Start from the card: playing, lit, only the switch and the way out on screen`, !playing.card && playing.lit && playing.grade === 'master' && playing.bar.join() === 'Switch off,Put it back', JSON.stringify(playing));
+        const playing = await p.evaluate(() => ({ card: __saber.card, lit: __saber.lit, grade: __saber.grade, bar: [...document.querySelectorAll('.sb-bar:not(.off) > *')].map(b => (b.tagName === 'BUTTON' ? 'button:' : 'key:') + b.textContent) }));
+        check(`${tag}: Start from the card: playing, lit, only the switch and the way out on screen${phone ? ', as buttons' : ' (and the color), as keys'}`, !playing.card && playing.lit && playing.grade === 'master' && playing.bar.join() === (phone ? 'button:Switch off,button:Put it back' : KEYS_LIT), JSON.stringify(playing));
         await p.evaluate(() => { __saber.hold(true); __saber.point(0.25, -0.15); });
         await p.waitForTimeout(400);
         await p.evaluate(() => __saber.test('hit'));

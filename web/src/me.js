@@ -3,6 +3,8 @@ import { LOCO, CROUCH, STRIDE, blendWeights, strideRate } from './pure/blend.js'
 import { HEADS as ORDER, HEAD_NAMES as NAMES, GOLD, sanitizeLook, hoodUp, wornColours, accessoryPart } from './pure/look.js';
 import { veilRadius, mirrorImage } from './pure/veil.js';
 import { livePicture } from './canvastex.js';
+import { prepare } from './range/room.js';
+import { whenIdle } from './pure/slices.js';
 
 const HEADS = { hood: ['V3_head_void'], tv: ['V3_head_tv', 'V3_head_tv_neck'], visor: ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], emoji: ['V3_head_emoji'], mosaic: ['V3_head_toy', 'V3_head_toy_neck'] };
 export const HEAD_NAMES = Object.fromEntries(Object.entries(NAMES).map(([k, v]) => [k, 'Head: ' + v]));
@@ -14,8 +16,7 @@ const ONCE = ['Jump_Start', 'Jump_Land', 'Sitting_Enter', 'Sitting_Exit', 'Inter
 const GOLD_FINISH = { cloth: [0.85, 0.28], leather: [1, 0.16], metal: [1, 0.1] };
 const KIND = { M_Hoodie: 'cloth', M_Hoodie_Rib: 'cloth', M_Pants: 'cloth', M_Pants_Pocket: 'cloth', M_Backpack: 'cloth', M_Shoe: 'leather', M_Watch_Strap: 'leather', M_Headphones: 'metal', M_Watch: 'metal' };
 let goldStudio = null;
-// The house has no reflections of its own to light a metal, so gold reflects a small warm studio, made the first time
-// gold is worn.
+// The house has no reflections of its own to light a metal, so gold reflects a small warm studio.
 function studio() {
   if (goldStudio) return goldStudio;
   const c = document.createElement('canvas');
@@ -32,6 +33,14 @@ function studio() {
   goldStudio.mapping = THREE.EquirectangularReflectionMapping;
   goldStudio.colorSpace = THREE.SRGBColorSpace;
   return goldStudio;
+}
+// The studio blurred into the reflections three draws metal with, while the house loads: made the moment gold was
+// first drawn, it held that frame for a twentieth of a second (two shaders and the blur, on the spot).
+function readyStudio(renderer) {
+  if (goldStudio?.mapping === THREE.CubeUVReflectionMapping || !renderer) return;
+  const pm = new THREE.PMREMGenerator(renderer), flat = studio();
+  goldStudio = pm.fromEquirectangular(flat).texture;
+  pm.dispose(); flat.dispose();
 }
 
 function radialShadow() {
@@ -82,6 +91,7 @@ export function sitClips(anims, info) {
 
 // Character v3, the designer-toy me. One model holds every head and accessory; the page shows one look at a time.
 export function makeMe(scene, gltf, opts) {
+  readyStudio(opts.renderer);
   const root = gltf.scene;
   const parts = {}, mats = {}, bones = {};
   root.traverse(o => {
@@ -216,12 +226,13 @@ export function makeMe(scene, gltf, opts) {
   for (const [n] of [...LOCO, ...CROUCH]) if (STRIDE[n] && acts[n]) acts[n].timeScale = 0;
   const weight = new Map(Object.values(acts).map(a => [a, 0]));
   let phase = 0, layer = 1, oneShot = null, oneShotEnd = 0, crouchK = 0;
-  function playOnce(name, hold = false) {
+  // `cut`: seconds of it to play before the moves underneath take back over (0, all of it).
+  function playOnce(name, hold = false, cut = 0) {
     const a = acts[name];
     if (!a) return;
     a.reset().play();
     oneShot = a;
-    oneShotEnd = hold ? Infinity : performance.now() + a.getClip().duration * 1000 / a.timeScale - 120;
+    oneShotEnd = hold ? Infinity : performance.now() + (cut > 0 ? cut * 1000 : a.getClip().duration * 1000 / a.timeScale - 120);
   }
   function holdPose(name) { const a = acts[name]; if (!a || oneShot === a) return; a.reset().play(); oneShot = a; oneShotEnd = Infinity; }
   function animate(dt, speed, crouching) {
@@ -350,24 +361,40 @@ export function makeMe(scene, gltf, opts) {
 
   // The first gold worn would build its shaders mid-frame (a quarter to half a second's freeze); built when the wardrobe
   // opens instead, once gold is yours (it can be won mid-visit). Gold's shaders differ only by its reflections, so each
-  // part that can be gold takes them for the build and gives them back at once, hidden parts shown for it, both ways the
-  // house may draw (to the screen, and into a picture for the effects), as the loading screen's warm-up does.
+  // part that can be gold has a stand-in in gold's reflections (the real parts are never touched), made ready the way the
+  // range is: a slice at a time between frames, both ways the house draws, and first used ahead (a program's first use
+  // reads its logs back, which held a frame on its own). The copies of my watch on the hands at the desk and the range
+  // take my watch's finish too, so each one in a scene by then is made ready the same way, once, with that scene's
+  // lights. The stand-ins are never disposed: that would give back the very programs they were made for.
   let warmedGold = false;
+  const warmedCopies = new WeakSet();
   function warm(renderer, camera, scene) {
-    if (warmedGold || !unlocked().includes(GOLD) || !renderer?.compileAsync) return Promise.resolve();
-    warmedGold = true;
-    const goldable = [...new Set(Object.keys(KIND).flatMap(n => mats[n] || []))].filter(m => m.envMap !== studio());
-    const envs = goldable.map(m => m.envMap), hidden = [], picture = new THREE.WebGLRenderTarget(1, 1), target = renderer.getRenderTarget(), jobs = [];
-    try {
-      for (const m of goldable) { m.envMap = studio(); m.needsUpdate = true; }
-      root.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
-      for (const t of [null, picture]) { renderer.setRenderTarget(t); jobs.push(renderer.compileAsync(root, camera, scene)); }
-    } finally {
-      renderer.setRenderTarget(target);
-      for (const o of hidden) o.visible = false;
-      goldable.forEach((m, i) => { m.envMap = envs[i]; m.needsUpdate = true; });
+    if (!unlocked().includes(GOLD) || !renderer?.compileAsync) return Promise.resolve();
+    const sets = [], goldable = new Set(Object.keys(KIND).flatMap(n => mats[n] || []));
+    if (!warmedGold) { warmedGold = true; sets.push([root, scene, m => goldable.has(m)]); }
+    for (const g of worn) {
+      let top = g;
+      while (top.parent) top = top.parent;
+      if (warmedCopies.has(g) || !top.isScene) continue;
+      warmedCopies.add(g);
+      sets.push([g, top, (m, o) => !!o.userData.wears && m !== o.userData.wears]);
     }
-    return Promise.all(jobs).catch(() => {}).then(() => picture.dispose());
+    return Promise.all(sets.map(([from, into, mine]) => {
+      const stand = new THREE.Group(), seen = new Set();
+      from.traverse(o => {
+        const m = o.material;
+        if (!o.isMesh || !m || Array.isArray(m) || m.envMap === studio() || !mine(m, o)) return;
+        const kind = `${m.uuid}|${!!o.isSkinnedMesh}|${Object.keys(o.geometry.attributes).join()}|${o.receiveShadow}`;
+        if (seen.has(kind)) return;
+        seen.add(kind);
+        const c = Object.assign(m.clone(), { onBeforeCompile: m.onBeforeCompile, customProgramCacheKey: m.customProgramCacheKey, envMap: studio() });
+        const twin = o.isSkinnedMesh ? new THREE.SkinnedMesh(o.geometry, c) : new THREE.Mesh(o.geometry, c);
+        if (o.isSkinnedMesh) twin.bind(o.skeleton, o.bindMatrix);
+        twin.receiveShadow = o.receiveShadow; twin.castShadow = o.castShadow;
+        stand.add(twin);
+      });
+      return stand.children.length ? prepare(renderer, stand, camera, { into, rest: whenIdle }) : null;
+    })).catch(() => {});
   }
 
   dress();

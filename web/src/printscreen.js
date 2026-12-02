@@ -190,7 +190,7 @@ export function printScreen(pr, { touch = false } = {}) {
   if (!touch) setTimeout(() => box.isConnected && box.focus({ preventScroll: true }), 80);
   return {
     nodes: [status, el('div', { className: 'ps-label' }, el('span', { textContent: 'PICK A MODEL' })), grid,
-      el('div', { className: 'ps-label' }, el('span', { textContent: 'COLOUR' })), sw,
+      el('div', { className: 'ps-label' }, el('span', { textContent: 'COLOR' })), sw,
       el('label', { className: 'ps-size' }, el('span', { textContent: 'Size' }), size, out), go, form, line, tip],
     stop: () => { clearInterval(clock); cancelAnimationFrame(filling); },
   };

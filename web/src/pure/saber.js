@@ -10,6 +10,14 @@ const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const gap = (a, b) => Math.hypot(...sub(a, b));
 
+// The mouse on the window (0 to 1 each way from the top left) to the blade's pointer (-1 to 1, up positive): the blade
+// is at its full reach with the mouse EDGE in from each side, so reaching never takes the mouse off the window.
+export const EDGE = 0.1;
+export function pointerAt(fx, fy) {
+  const k = 1 / (1 - 2 * EDGE), f = v => (Number.isFinite(v) ? v : 0.5);
+  return { x: clamp((f(fx) * 2 - 1) * k, -1, 1) || 0, y: clamp((1 - f(fy) * 2) * k, -1, 1) || 0 };
+}
+
 // The blade leans out with the hand so all of it stays in view on any screen shape.
 export function guard(x, y, view = VIEW) {
   const px = clamp(Number.isFinite(x) ? x : 0, -1, 1), py = clamp(Number.isFinite(y) ? y : 0, -1, 1);
@@ -90,12 +98,15 @@ export function newTraining(seed = 1, best = 0, start = 0) {
   return { t: 0, phase: 'wait', left: FIRST, streak: 0, best: Math.max(0, best | 0), start: gradeStart(start), blocked: 0, stung: 0, returned: 0, perfect: 0, points: 0, shots: 0, last: null, rand: rng(seed) };
 }
 
-// Never near the last aim, so the drone makes you move.
+// Never near the last aim, so the drone makes you move; always inside a rounded field, so no shot comes at a far
+// corner the mouse could only reach at the window's very edge.
 export function nextAim(tr) {
   const r = tr.rand, far = levelOf(tr.streak, tr.start) >= 2 ? 0.8 : 0.5;
   let aim = null;
   for (let i = 0; i < 12; i++) {
-    aim = [(r() * 2 - 1) * 0.85, (r() * 2 - 1) * 0.8];
+    let x, y;
+    do { x = r() * 2 - 1; y = r() * 2 - 1; } while (x * x + y * y > 1);
+    aim = [x * 0.85, y * 0.8];
     if (!tr.last || Math.hypot(aim[0] - tr.last[0], aim[1] - tr.last[1]) >= far) break;
   }
   return { aim, along: 0.4 + r() * 0.45 };

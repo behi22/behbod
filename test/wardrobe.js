@@ -31,7 +31,7 @@ const box = p => p.evaluate(() => { const r = document.querySelector('.wd').getB
     await p.keyboard.press('KeyO'); await p.waitForTimeout(300);
     let bx = await box(p);
     check('laptop: the locker opens below the corner chips, inside the screen', bx.y >= 60 && bx.bottom >= 10 && bx.right >= 10 && bx.over <= 0, JSON.stringify(bx));
-    for (const t of ['Look', 'Colours', 'Gear', 'Earned']) {
+    for (const t of ['Look', 'Colors', 'Gear', 'Earned']) {
       await tab(p, t); await p.waitForTimeout(150);
       const s = await box(p);
       console.log(`  ${t}: panel ${Math.round(s.w)}x${Math.round(s.h)}, body scrolls by ${s.scroll}px`);
@@ -42,7 +42,7 @@ const box = p => p.evaluate(() => { const r = document.querySelector('.wd').getB
     await p.click('.wd-seg button:has-text("Down")'); await p.waitForTimeout(100);
     check('hood down', (await look(p)).hood === false);
     await p.click('.wd-card[aria-label="Hood"]');
-    await tab(p, 'Colours');
+    await tab(p, 'Colors');
     await p.click('.wd-part:has-text("Cargos")');
     await p.click('.wd-sw[aria-label="Sand"]'); await p.waitForTimeout(100);
     check('a quick pick colours the chosen part', (await look(p)).colours.pants === '#c8b48a', (await look(p)).colours.pants);
@@ -71,7 +71,7 @@ const box = p => p.evaluate(() => { const r = document.querySelector('.wd').getB
     await tab(p, 'Gear');
     await p.click('.wd-tog[aria-label="Wear the watch"]'); await p.waitForTimeout(100);
     check('the gear switch puts the watch on', (await look(p)).acc.includes('watch'));
-    await p.click('.wd-colbtn[aria-label="Watch colour"]'); await p.waitForTimeout(100);
+    await p.click('.wd-colbtn[aria-label="Watch color"]'); await p.waitForTimeout(100);
     check('its colour square opens Colours on the watch', await p.$eval('.wd-part[aria-pressed="true"]', n => /Watch/.test(n.textContent)) && !(await p.$eval('section:nth-of-type(2)', n => n.hidden)));
     await tab(p, 'Earned');
     const locked = await p.$$eval('.wd-item.locked', ns => ns.length);
@@ -80,7 +80,14 @@ const box = p => p.evaluate(() => { const r = document.querySelector('.wd').getB
     await p.click('.wd-item:has-text("Red visor") .wd-btn'); await p.waitForTimeout(100);
     const lv = await look(p);
     check('Wear on the red visor puts on the visor head, red', lv.visor === 'red' && lv.head === 'visor', JSON.stringify({ head: lv.head, visor: lv.visor }));
-    await tab(p, 'Colours');
+    const said = () => p.$$eval('.wd-item:not(.locked)', rows => rows.map(r => `${r.querySelector('b').textContent}:${r.querySelector('.wd-btn')?.textContent}`));
+    await p.click('.wd-item:has-text("Mosaic head") .wd-btn'); await p.waitForTimeout(100);
+    const swapped = await said();
+    check('then Wear on the mosaic: only the mosaic says Take off, the red visor says Wear again', swapped.filter(x => x.endsWith(':Take off')).join() === 'Mosaic head:Take off' && swapped.includes('Red visor:Wear'), swapped.join(' | '));
+    await p.click('.wd-item:has-text("Red visor") .wd-btn'); await p.waitForTimeout(100);
+    const back = await said(), lv2 = await look(p);
+    check('and Wear on the red visor again: the visor head on, only it says Take off', lv2.head === 'visor' && lv2.visor === 'red' && back.filter(x => x.endsWith(':Take off')).join() === 'Red visor:Take off', back.join(' | '));
+    await tab(p, 'Colors');
     check('earned, gold opens', !(await p.$eval('.wd-gold', n => n.disabled)));
     await p.keyboard.press('Escape'); await p.waitForTimeout(100);
     check('Esc closes it', !(await p.$('.wd')));
@@ -122,7 +129,7 @@ const box = p => p.evaluate(() => { const r = document.querySelector('.wd').getB
     }
     const small = await p.$$eval('.wd button, .wd input', ns => ns.filter(n => { const r = n.getBoundingClientRect(); return r.width && (r.height < 24 || r.width < 24); }).map(n => n.className || n.tagName));
     if (name.startsWith('phone')) check(`${name}: every control at least 24 px`, small.length === 0, small.slice(0, 6).join(' '));
-    for (const t of ['Look', 'Colours', 'Gear', 'Earned']) {
+    for (const t of ['Look', 'Colors', 'Gear', 'Earned']) {
       await tab(p, t); await p.waitForTimeout(150);
     }
     check(`${name}: no page errors`, errs.length === 0, errs.join(' | '));
@@ -143,29 +150,31 @@ const box = p => p.evaluate(() => { const r = document.querySelector('.wd').getB
       return { yaw: +Math.atan2(d.x, d.z).toFixed(3), dist: +d.length().toFixed(2), front: +(flat.x * Math.sin(L.facing) + flat.z * Math.cos(L.facing)).toFixed(2), head: at(head), feet: at(feet), view: L.camera.view?.enabled ? [Math.round(L.camera.view.offsetX), Math.round(L.camera.view.offsetY)] : null, mode: L.mode, open: L.wardrobe.open };
     });
     const near = (a, b2, t) => Math.abs(Math.atan2(Math.sin(a - b2), Math.cos(a - b2))) < t;
+    // Where the camera rests once it has stopped easing: a slow browser can still be on its way after the usual wait.
+    const settled = async () => { let a = await cam(); for (let t = 0; t < 4000; t += 300) { await p.waitForTimeout(300); const b2 = await cam(); if (Math.abs(b2.yaw - a.yaw) < 0.005 && Math.abs(b2.dist - a.dist) < 0.02) return b2; a = b2; } return a; };
     const stand = async (x, y, z) => { await p.evaluate(q => { __loft.pos.set(q.x, q.y + 0.05, q.z); }, b2t(x, y, z)); await p.waitForTimeout(1500); };
 
     // 1. E at the wardrobe itself: I face its doors, so the camera comes round between me and it.
     await stand(6.8, 1.0, 3);
     await p.evaluate(() => { __loft.yaw = Math.PI; });
     await p.waitForTimeout(1200);
-    const before1 = await cam();
+    const before1 = await settled();
     await p.evaluate(() => __loft.act('wardrobe')); await p.waitForTimeout(2200);
     const at1 = await cam();
     check('E at the wardrobe: it opens, the camera comes to my front, head and feet in the picture left of the locker', at1.open && at1.front > 0.6 && at1.head[1] > 10 && at1.feet[1] < 760 && at1.feet[0] < 892, JSON.stringify(at1));
     await p.keyboard.press('Escape'); await p.waitForTimeout(2200);
-    const back1 = await cam();
+    const back1 = await settled();
     check('closing it eases the camera back where it was, the picture unshifted', !back1.open && back1.view === null && near(back1.yaw, before1.yaw, 0.08) && Math.abs(back1.dist - before1.dist) < 0.25, JSON.stringify({ before: before1, back: back1 }));
 
     // 2. Opened again while it is easing back: closing still returns to the first pose, not the halfway one.
     await stand(7.4, 1.0, 3);
     await p.evaluate(() => { __loft.yaw = 2.2; }); await p.waitForTimeout(1200);
-    const before2 = await cam();
+    const before2 = await settled();
     await p.keyboard.press('KeyO'); await p.waitForTimeout(1800);
     await p.keyboard.press('KeyO'); await p.waitForTimeout(250);
     await p.keyboard.press('KeyO'); await p.waitForTimeout(1500);
     await p.keyboard.press('KeyO'); await p.waitForTimeout(2500);
-    const back2 = await cam();
+    const back2 = await settled();
     check('open, close, open again halfway back, close: the camera ends where it started', near(back2.yaw, before2.yaw, 0.08) && Math.abs(back2.dist - before2.dist) < 0.25, JSON.stringify({ before: before2, back: back2 }));
 
     // 3. Zooming or dragging while dressing hands the camera back to me at once.
@@ -218,7 +227,7 @@ const box = p => p.evaluate(() => { const r = document.querySelector('.wd').getB
     // 7. The colour code field: Escape leaves the field, the next Escape closes the locker; typing never walks me.
     await p.evaluate(() => __loft.stand?.()); await p.waitForTimeout(1500);
     await p.keyboard.press('KeyO'); await p.waitForTimeout(300);
-    await p.click('.wd-tab:has-text("Colours")');
+    await p.click('.wd-tab:has-text("Colors")');
     const pos0 = await p.evaluate(() => __loft.pos.toArray());
     await p.click('.wd-hex input'); await p.keyboard.type('dddddd'); await p.waitForTimeout(400);
     const pos1 = await p.evaluate(() => __loft.pos.toArray());
@@ -241,6 +250,9 @@ const box = p => p.evaluate(() => { const r = document.querySelector('.wd').getB
     await p.goto(`${BASE}/?auto`);
     await p.waitForFunction(() => window.__loft && __loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
     await p.waitForTimeout(1500);
+    // The hands at the desk made first, my watch on them in steel, as on a visit that passed the desk before the gold.
+    await p.evaluate(async () => { __loft.me.setLook({ acc: ['watch'] }); await __deskHands.ready(); });
+    await p.waitForTimeout(1500);
     await p.keyboard.press('KeyO'); await p.waitForTimeout(2500);
     const g = await p.evaluate(async () => {
       const r = __loft.renderer, before = r.info.programs.length;
@@ -249,6 +261,18 @@ const box = p => p.evaluate(() => { const r = document.querySelector('.wd').getB
       return { shoes: __loft.me.look.colours.shoes, built: r.info.programs.slice(before).map(q => q.name) };
     });
     check('gold, once yours, is readied when the wardrobe opens: the first gold worn builds no shader mid-frame', g.shoes === 'gold' && g.built.length === 0, JSON.stringify(g));
+    await p.keyboard.press('Escape'); await p.waitForTimeout(1200);
+    const sat = await p.evaluate(async () => {
+      const r = __loft.renderer, before = r.info.programs.length, t0 = performance.now();
+      __loft.useDesk();
+      while (!(__loft.mode === 'desk' && __deskHands.group.visible) && performance.now() - t0 < 8000) await new Promise(res => setTimeout(res, 100));
+      await new Promise(res => setTimeout(res, 1500));
+      // Only the hands' own shaders count: a first sit builds one more for the desk itself (step 8's freeze pass).
+      const fresh = new Set(r.info.programs.slice(before)), mine = [];
+      __deskHands.group.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) { const q = r.properties.get(m).currentProgram; if (q && fresh.has(q)) mine.push(m.name); } });
+      return { mode: __loft.mode, shown: __deskHands.group.visible, built: mine, others: [...fresh].filter(q => !mine.includes(q.name)).map(q => q.name) };
+    });
+    check('and at the desk my gold watch on the hands builds no shader either', sat.mode === 'desk' && sat.shown && sat.built.length === 0, JSON.stringify(sat));
     check('gold: no page errors', errs.length === 0, errs.join(' | '));
     await ctx.close();
   }

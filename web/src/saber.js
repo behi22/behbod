@@ -4,8 +4,10 @@ import { b2t } from './engine.js';
 import { knightMaterials, bladeGlowMaterial, studio, HILT } from './knight.js';
 import { handMaterials, buildHandHilt, makeBlade, HAND_BLADE } from './handsaber.js';
 import { hatchWay, wayTime, wayAt } from './pure/hatch.js';
+import { prepare } from './range/room.js';
+import { whenIdle } from './pure/slices.js';
 import { BLADE, guard, bladeEnds, meets, hum, newTraining, stepTraining, blocked, stung, returned, rest, levelOf, COLOURS, colourOf, nextColour, coreOf, sparkOf, reachOf,
-  GRADES, gradeOf, bestKey, POINTS, COMBO, alongBlade, PERFECT, isPerfect, SLOW, slowStep } from './pure/saber.js';
+  GRADES, gradeOf, bestKey, POINTS, COMBO, alongBlade, PERFECT, isPerfect, SLOW, slowStep, pointerAt } from './pure/saber.js';
 export { makeKnight, readyKnight } from './knight.js';
 
 const CSS = `
@@ -64,6 +66,7 @@ body[data-mode="saber"] .keys, body[data-mode="saber"] .joy, body[data-mode="sab
 body[data-mode="saber"] #who, body[data-mode="saber"] #hood, body[data-mode="saber"] #closet { display: none; }
 /* The pointer hides only while it drives the blade; with the card up it is free everywhere. */
 body[data-mode="saber"]:not(.sb-carded) canvas#view { cursor: none; }
+.sb-bar .sb-key + .sb-key { margin-left: 14px; }
 .sb-bar .sb-key { margin-left: 6px; font-size: 13px; font-weight: 700; color: rgba(255,255,255,.85); text-shadow: 0 1px 4px rgba(0,0,0,.8); }
 .sb-bar .sb-key kbd { font: inherit; color: #fff; border: 1px solid rgba(255,255,255,.5); border-radius: 5px; padding: 1px 7px; margin-right: 7px; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
 `;
@@ -130,7 +133,6 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
   hand.scene.add(trail);
   const trailAt = [];
   engine.addLayer({ scene: hand.scene, camera: hand.camera, clearDepth: true, on: () => active && enterK > 0.35 });
-  try { renderer.compile(hand.scene, hand.camera); } catch (e) { /* built on first sight instead */ }
 
   const drone = buildDrone(env);
   // Its own steel, so a blade colour's reflections stay on the hilt.
@@ -163,6 +165,12 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
   sparks.frustumCulled = false; sparks.visible = false;
   scene.add(sparks);
   let sparkNext = 0;
+  // Every shader the game draws with, built a slice at a time once the house is idle, both ways the house draws (to
+  // the screen, and into the effects' picture): taking the saber used to build three on the spot, a tenth of a second.
+  whenIdle(2000).then(async () => {
+    await prepare(renderer, hand.scene, hand.camera, { rest: whenIdle });
+    for (const o of [cradle, drone.group, bolts[0].g, sparks]) await prepare(renderer, o, camera, { into: scene, rest: whenIdle });
+  }).catch(() => { /* built on first sight instead */ });
 
   // The blade's colour: its core and glow, the light it casts on the hilt, the crystal, the sparks and the trail,
   // and the strip of it the hilt's metal reflects. Kept on this device.
@@ -211,14 +219,20 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
   function showHud() {
     hud = el('div', 'sb-hud');
     hud.append(el('span', 'grade'), el('span', 'streak'), el('span', 'points'), el('span', 'combo'));
-    // While playing the bar holds only the switch and the way out: the mouse or a finger is busy with the blade.
+    // While playing the bar holds only the switch and the way out. The mouse is busy with the blade, so on a computer
+    // they are keys to press; a finger can still tap them as buttons.
     bar = el('div', 'sb-bar');
-    lightBtn = el('button', 'hot');
-    lightBtn.addEventListener('click', () => { setLit(!lit); lightBtn.blur(); });
-    const back = el('button', '', 'Put it back');
-    back.addEventListener('click', () => api.exit());
-    bar.append(lightBtn, back);
-    if (!coarse) { const key = el('span', 'sb-key'); key.append(el('kbd', '', 'C'), 'colour'); bar.append(key); }
+    const hint = (k, text) => { const e = el('span', 'sb-key'); e.append(el('kbd', '', k), text ?? ''); return e; };
+    if (coarse) {
+      lightBtn = el('button', 'hot');
+      lightBtn.addEventListener('click', () => { setLit(!lit); lightBtn.blur(); });
+      const back = el('button', '', 'Put it back');
+      back.addEventListener('click', () => api.exit());
+      bar.append(lightBtn, back);
+    } else {
+      lightBtn = hint('Space');
+      bar.append(lightBtn, hint('E', 'put it back'), hint('C', 'color'));
+    }
     pop = el('div', 'sb-pop'); sting = el('div', 'sb-sting'); glare = el('div', 'sb-flash');
     document.body.append(hud, bar, pop, sting, glare);
     drawHud();
@@ -233,7 +247,8 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
     m.replaceChildren(...Array.from({ length: COMBO }, (_, i) => el('i', i < n ? 'on' : '')), ...(visor ? [] : [el('em', '', 'Red visor')]));
     m.classList.toggle('full', n >= COMBO);
     for (const [e, on] of [[s, bump === 'streak'], [p, bump === 'points']]) if (on) { e.classList.remove('up'); void e.offsetWidth; e.classList.add('up'); }
-    lightBtn.textContent = lit ? 'Switch off' : 'Light it';
+    const now = lit ? 'Switch off' : 'Light it';
+    if (coarse) lightBtn.textContent = now; else lightBtn.replaceChildren(el('kbd', '', 'Space'), now.toLowerCase());
   }
   function say(text, big = false) {
     if (!pop) return;
@@ -278,7 +293,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
     quit.addEventListener('click', () => api.exit());
     acts.append(go, quit);
     const lbl = (text, value) => { const l = el('div', 'lbl', text); if (value) l.append(el('span', 'value')); return l; };
-    sheet.append(head, lbl('Blade', true), sw, lbl('Level'), lv, acts, el('p', 'note', coarse ? 'Drag to move the blade. Tap Light it to switch it on and off.' : 'Move the mouse to guard. Space lights it. C\u00a0changes colour. Esc pauses.'));
+    sheet.append(head, lbl('Blade', true), sw, lbl('Level'), lv, acts, el('p', 'note', coarse ? 'Drag to move the blade. Tap Light it to switch it on and off.' : 'Move the mouse to guard. Space lights it. C\u00a0changes color. Esc pauses.'));
     document.body.append(sheet);
     drawCard();
     go.focus({ preventScroll: true });
@@ -312,7 +327,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
   function setColour(id) { pick(colourOf(id)); drawCard(); }
   function setLevel(id) { grade = gradeOf(id); store?.set('home.saber.level', grade.id); drawCard(); }
 
-  const toPointer = e => { pointer.x = (e.clientX / innerWidth) * 2 - 1; pointer.y = 1 - (e.clientY / innerHeight) * 2; };
+  const toPointer = e => { const p = pointerAt(e.clientX / innerWidth, e.clientY / innerHeight); pointer.x = p.x; pointer.y = p.y; };
   // The mouse guards wherever it is; a finger or pen only while it is the one that touched the picture.
   const onMove = e => { if (active && !card && (e.pointerType === 'mouse' || e.pointerId === touchId)) toPointer(e); };
   let touchId = null;

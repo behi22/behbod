@@ -295,3 +295,28 @@ test('the slow moment: 30% for 0.4 s of real time at any frame rate, then full s
   assert.deepEqual(slowStep(0.3, NaN), { scale: SLOW.scale, left: 0.3 });
   assert.equal(SLOW.scale, 0.3);
 });
+
+// His note (2026-12-02): a bolt in a top corner could not be met; reaching for it took the mouse off the window, into
+// the browser's tabs. Every shot must be met with the mouse well inside the window, at least 15% in from each edge.
+test('every shot is met with the mouse at least 15% inside each edge of the window', async () => {
+  const S = await import('../../web/src/pure/saber.js');
+  assert.equal(typeof S.pointerAt, 'function', 'pointerAt maps the mouse on the window to the blade');
+  // Where on the window (0 to 1 each way, from the top left) the mouse must be for a pointer value.
+  const at = v => { for (let f = 0; f <= 1; f += 0.0005) if (S.pointerAt(f, 0.5).x >= v) return f; return 1; };
+  const tr = newTraining(11);
+  for (let i = 0; i < 2000; i++) {
+    const { aim } = nextAim(tr); tr.last = aim;
+    const fx = at(aim[0]), fy = 1 - at(aim[1]);
+    assert.ok(fx >= 0.15 && fx <= 0.85 && fy >= 0.15 && fy <= 0.85, `aim ${aim.map(v => v.toFixed(2))} needs the mouse at ${(fx * 100).toFixed(0)}%, ${(fy * 100).toFixed(0)}%`);
+  }
+});
+
+test('the mouse maps to the blade with headroom, centred, and never past its reach', async () => {
+  const S = await import('../../web/src/pure/saber.js');
+  assert.deepEqual(S.pointerAt(0.5, 0.5), { x: 0, y: 0 });
+  assert.deepEqual(S.pointerAt(0, 0), { x: -1, y: 1 });
+  assert.deepEqual(S.pointerAt(1, 1), { x: 1, y: -1 });
+  assert.equal(S.pointerAt(0.9, 0.5).x, 1, 'the full reach comes before the edge');
+  assert.ok(S.pointerAt(0.75, 0.25).x < 1 && S.pointerAt(0.75, 0.25).y < 1);
+  assert.deepEqual(S.pointerAt(NaN, Infinity), { x: 0, y: 0 });
+});
