@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import { bucketer, place, HILT } from './knight.js';
 
-// Two takes on the saber in the hand, switched by ?saberlook=a|b: a close to today's hilt, b a bolder one.
-// Hilts run up +y from the pommel (0) to the emitter's mouth (HILT), like knight.js's buildHilt.
+// The saber in the hand. Its hilt runs up +y from the pommel (0) to the emitter's mouth (HILT), like knight.js's buildHilt.
 const V2 = (x, y) => new THREE.Vector2(x, y);
 const lathe = (pts, seg = 56, a0 = 0) => new THREE.LatheGeometry(pts.map(([r, y]) => V2(r, y)), seg, a0);
 // A solid arc of ring between radii r0 and r1, from angle a0 to a1 around the hilt (0 faces +z), y0 up to y0 + h.
@@ -18,7 +17,7 @@ function sector(r0, r1, a0, a1, y0, h, e = 0.0003, seg = 18) {
 const radial = (g, a, r, y) => g.rotateX(Math.PI / 2).translate(0, 0, r).rotateY(a).translate(0, y, 0);
 const screw = (a, r, y, rad = 0.0009) => radial(new THREE.CylinderGeometry(rad, rad * 1.1, 0.0009, 10), a, r + 0.00035, y);
 
-export function lookMaterials(env) {
+export function handMaterials(env) {
   const std = (color, roughness, metalness, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, envMap: env, envMapIntensity: 1, ...extra });
   return {
     chrome: std(0xc9ccd2, 0.12, 1, { envMapIntensity: 1.25 }),
@@ -30,40 +29,9 @@ export function lookMaterials(env) {
   };
 }
 
-// a: today's shape, finished: a stepped pommel, rubber rings between thin steel spacers, a clamp with its switch
-// plate, button, lamp and screws, a vented neck, and a bevelled emitter with three claws round a recessed mouth.
-export function hiltA(M) {
-  const add = bucketer();
-  add('steel', lathe([[0, 0], [0.0112, 0], [0.0156, 0.0018], [0.0182, 0.0048], [0.0187, 0.0066], [0.0187, 0.0102], [0.0178, 0.0109], [0.0178, 0.0133], [0.0187, 0.014], [0.0187, 0.0178], [0.0174, 0.0192], [0.0172, 0.0285], [0.016, 0.0302]]), 0.6);
-  const rub = [[0.0158, 0.0302]], pitch = 0.02;
-  for (let i = 0; i < 7; i++) {
-    const y = 0.0302 + i * pitch;
-    rub.push([0.0158, y + 0.0013], [0.0173, y + 0.002], [0.0178, y + 0.0034], [0.0178, y + 0.0086], [0.0175, y + 0.0092], [0.0175, y + 0.011], [0.0178, y + 0.0116], [0.0178, y + 0.0168], [0.0173, y + 0.0182], [0.0158, y + 0.0189]);
-    if (i) add('steel', lathe([[0.0156, y - 0.0013], [0.0166, y - 0.001], [0.0166, y + 0.001], [0.0156, y + 0.0013]]), 0.6);
-  }
-  rub.push([0.0158, 0.1702]);
-  add('rubber', lathe(rub), 0.6);
-  add('steel', lathe([[0.0156, 0.1702], [0.0186, 0.1712], [0.0192, 0.1732], [0.0192, 0.176], [0.0198, 0.1766], [0.0198, 0.1795], [0.0192, 0.18], [0.0192, 0.1812], [0.0198, 0.1817], [0.0198, 0.1985], [0.0192, 0.199], [0.0192, 0.2002], [0.0198, 0.2007], [0.0198, 0.2034], [0.0184, 0.2048], [0.0149, 0.2056], [0.0149, 0.2252], [0.0158, 0.2262], [0.0158, 0.2292], [0.0168, 0.23], [0.0213, 0.2502], [0.0221, 0.2522], [0.0221, 0.2556], [0.0214, 0.2562], [0.0214, 0.2585], [0.0221, 0.2591], [0.0221, 0.2664], [0.0212, 0.2691], [0.0197, HILT], [0.0172, HILT], [0.0164, 0.2688], [0.0164, 0.2666], [0.0127, 0.2661], [0.0121, 0.265], [0, 0.265]]), 0.5);
-  // The switch plate faces +z, the side you see in the hand.
-  add('dark', sector(0.0196, 0.0217, -0.42, 0.42, 0.1812, 0.0178), 0.5);
-  add('rubber', radial(new THREE.CylinderGeometry(0.0031, 0.0034, 0.0026, 20), 0, 0.0217 + 0.0013, 0.1888), 0.6);
-  add('glow', radial(new THREE.CylinderGeometry(0.0011, 0.0011, 0.0008, 12), 0, 0.0217 + 0.0004, 0.1958), 0.6);
-  for (const a of [-0.27, 0.27]) for (const y of [0.1828, 0.1974]) add('steel', screw(a, 0.0217, y), 0.6);
-  for (let i = 0; i < 6; i++) add('dark', place(new THREE.BoxGeometry(0.0026, 0.0152, 0.0012), [Math.sin(i * Math.PI / 3 + Math.PI / 6) * 0.0149, 0.2154, Math.cos(i * Math.PI / 3 + Math.PI / 6) * 0.0149], [0, i * Math.PI / 3 + Math.PI / 6, 0]), 0.5);
-  for (let i = 0; i < 4; i++) add('steel', screw(i * Math.PI / 2 + Math.PI / 4, 0.0221, 0.2627, 0.0008), 0.6);
-  // Claws: tapered, rising beside the blade, their feet on the emitter's lip.
-  const claw = new THREE.Shape();
-  claw.moveTo(0.0168, 0.2664); claw.lineTo(0.0219, 0.2664); claw.lineTo(0.0213, 0.2738); claw.lineTo(0.0199, 0.2772); claw.lineTo(0.0186, 0.2772); claw.lineTo(0.0176, 0.2716); claw.closePath();
-  for (let i = 0; i < 3; i++) {
-    const g = new THREE.ExtrudeGeometry(claw, { depth: 0.0036, bevelEnabled: true, bevelThickness: 0.0003, bevelSize: 0.0003, bevelSegments: 1, curveSegments: 1 });
-    add('chrome', g.translate(0, 0, -0.0018).rotateY(-Math.PI / 2).rotateY(i * Math.PI * 2 / 3 + Math.PI), 0.5);
-  }
-  return add;
-}
-
-// b: bolder. An eight-sided pommel, a six-sided gunmetal grip with rubber pads, a slide switch on a rail, an open
+// An eight-sided pommel, a six-sided gunmetal grip with rubber pads, a slide switch on a rail, an open
 // chamber where the crystal shows the blade's colour, and a polished emitter half hooded on its far side.
-export function hiltB(M) {
+export function buildHandHilt(M) {
   const add = bucketer(), F = Math.PI / 6;
   add('gun', lathe([[0, 0], [0.0108, 0], [0.0172, 0.0036], [0.0196, 0.0086], [0.0196, 0.0246], [0.0181, 0.0276], [0.0181, 0.03]], 8, Math.PI / 8), 0.5);
   add('ti', lathe([[0.0197, 0.0128], [0.0205, 0.0134], [0.0205, 0.0172], [0.0197, 0.0178]]), 0.6);
@@ -102,7 +70,7 @@ export function hiltB(M) {
   return add;
 }
 
-// The blade for the new looks: a white-hot core that keeps its round tip at any length, and glow ribbons that always
+// The blade: a white-hot core that keeps its round tip at any length, and glow ribbons that always
 // face the eye, with a soft falloff across and round the tip, growing in from the mouth. One length uniform drives both.
 const CORE_VS = `uniform float len, full, r; varying vec3 vN, vV; void main() {
   vec3 p = position; p.y = p.y > full - r ? p.y - (full - len) : min(p.y, max(0.0, len - r));
@@ -122,11 +90,8 @@ const GLOW_FS = `uniform vec3 color; uniform float k, gain, fade, time; varying 
   float wave = 1.0 + 0.05 * sin(vY * 47.0 - time * 19.0) + 0.035 * sin(vY * 21.0 + time * 11.0);
   gl_FragColor = vec4(color * g * gain * k * wave * smoothstep(0.0, fade, vY), 1.0); }`;
 
-export const BLADES = {
-  // Each glow layer: its width either side, its strength, and how far from the mouth it takes to grow in.
-  a: { r: 0.0105, layers: [[0.05, 1.05, 0.028]] },
-  b: { r: 0.0122, layers: [[0.034, 1.25, 0.024], [0.11, 0.42, 0.07]] },
-};
+// Each glow layer: its width either side, its strength, and how far from the mouth it takes to grow in.
+export const HAND_BLADE = { r: 0.0122, layers: [[0.034, 1.25, 0.024], [0.11, 0.42, 0.07]] };
 
 export function makeBlade(spec, full) {
   const group = new THREE.Group(), { r } = spec;
@@ -167,5 +132,3 @@ export function makeBlade(spec, full) {
     },
   };
 }
-
-export const LOOKS = { a: hiltA, b: hiltB };

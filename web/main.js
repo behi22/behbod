@@ -266,7 +266,8 @@ const lights = makeLights(scene, world, { sfx: audio.sfx, skip: [knight?.root] }
 const pishiCam = makePishiCam({ renderer, scene, screen: scene.getObjectByName('screen_pishi'), texture: screens.textures.pishi, pishi: creatures.pishi, me, coarse }); window.__pishiCam = pishiCam;
 persia.tableReady.then(() => lights.adopt());
 const sunbeams = makeSunbeams({ scene, renderer, camera, sky: out3d, weather: () => (outside.known ? outside.weather : null), lamps: lights.uniforms.room, quality: () => tierName }); window.__sunbeams = sunbeams;
-const saber = makeSaber({ engine, camera, canvas, coarse, knight, meta, audio: audio.saber, store, onExit: () => { mode = 'walk'; me.root.visible = true; } });
+const saber = makeSaber({ engine, camera, canvas, coarse, knight, meta, audio: audio.saber, store, progress, onExit: () => { mode = 'walk'; me.root.visible = true; },
+  onUnlock: () => { world.showUnlocks(progress.unlocked()); screens.showUnlocks(progress.unlocked()); wardrobe.render(); } });
 const saberEye = new THREE.Vector3();
 window.__saber = saber;
 if (saber) { const vi = meta.interact.find(i => i.id === 'vader'); if (vi) vi.label = 'Take the saber'; }
@@ -501,7 +502,7 @@ const SAY = {
   wall: 'The weather and this month, holidays circled.',
   trophies: 'The trophy shelf.',
   collection: 'The collection case.',
-  unlocks: 'Win these at the range: the keeper kit for a star on Walkers, the gold colourway for three stars on any stage, the red visor for three stars on every stage on Hard.',
+  unlocks: 'Win these at the range: the keeper kit for a star on Walkers, the gold colourway for three stars on any stage, the red visor for three stars on every stage on Hard or ten saber blocks in a row.',
   mirror: 'Looking good.',
 };
 // The arcade, the mini goal and the console all play the shootout; the boards play their own games.
@@ -917,9 +918,9 @@ const qualityNotice = makeQualityNotice({ seen: () => !!store.get('home.qnote'),
 // The automatic quality moves to another level (the judge in the frame loop calls this).
 function autoTierTo(next) { heldTier = null; qualityNotice.stepped(tierName, next); tierName = next; engine.setTier(next); }
 function step() {
-  // Under my story or the about page the room holds still (a weak phone spends itself on what is in front, and nothing
+  // Under my story, the about page or the saber's card the room holds still (a weak phone spends itself on what is in front, and nothing
   // behind blinks mid-read); the pause must not count as slow frames, or the automatic quality would step down.
-  if (film.playing || panels.variant === 'about') { clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); requestAnimationFrame(step); return; }
+  if (film.playing || panels.variant === 'about' || saber?.still) { clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); requestAnimationFrame(step); return; }
   const dt = Math.min(clock.getDelta(), 1 / 20), now = performance.now(), t = now / 1000;
   renderer.info.reset();
   const hs = mode === 'walk' ? walk(dt, now) : 0;
