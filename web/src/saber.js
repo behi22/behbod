@@ -62,7 +62,10 @@ const CSS = `
 .sb-card .note { margin: 12px 0 0; color: #8a93a6; }
 body[data-mode="saber"] .keys, body[data-mode="saber"] .joy, body[data-mode="saber"] .touch, body[data-mode="saber"] .prompt, body[data-mode="saber"] .tag,
 body[data-mode="saber"] #who, body[data-mode="saber"] #hood, body[data-mode="saber"] #closet { display: none; }
-body[data-mode="saber"] canvas#view { cursor: none; }
+/* The pointer hides only while it drives the blade; with the card up it is free everywhere. */
+body[data-mode="saber"]:not(.sb-carded) canvas#view { cursor: none; }
+.sb-bar .sb-key { margin-left: 6px; font-size: 13px; font-weight: 700; color: rgba(255,255,255,.85); text-shadow: 0 1px 4px rgba(0,0,0,.8); }
+.sb-bar .sb-key kbd { font: inherit; color: #fff; border: 1px solid rgba(255,255,255,.5); border-radius: 5px; padding: 1px 7px; margin-right: 7px; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
 `;
 // Drawn bigger once out of the case, so it reads at training distance.
 const EYE = 1.55, GLIDE = 0.75, AHEAD = 2.4, AWAY = 1.6, BOLTS = 8, SPARKS = 64, LIGHT_UP = 0.16, GO_OUT = 0.26;
@@ -215,6 +218,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
     const back = el('button', '', 'Put it back');
     back.addEventListener('click', () => api.exit());
     bar.append(lightBtn, back);
+    if (!coarse) { const key = el('span', 'sb-key'); key.append(el('kbd', '', 'C'), 'colour'); bar.append(key); }
     pop = el('div', 'sb-pop'); sting = el('div', 'sb-sting'); glare = el('div', 'sb-flash');
     document.body.append(hud, bar, pop, sting, glare);
     drawHud();
@@ -246,6 +250,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
   // The start card: shown first and again on pause, with the mouse free; the blade's colour, the grade, Start.
   function showCard(kind) {
     card = kind;
+    document.body.classList.add('sb-carded');
     sheet?.remove();
     audio?.hum(0);
     held.clear(); touchId = null;
@@ -288,6 +293,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
   }
   function closeCard() {
     sheet?.remove(); sheet = null; card = null;
+    document.body.classList.remove('sb-carded');
     bar?.classList.remove('off');
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   }
@@ -570,6 +576,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
       audio?.hum(0);
       for (const e of [hud, bar, pop, sting, glare, sheet]) e?.remove();
       hud = bar = pop = sting = glare = sheet = lightBtn = null;
+      document.body.classList.remove('sb-carded');
       flyTo(home, false, () => { if (!active) { knight.setOut(false); dronePos.copy(home); drone.group.position.copy(home); drone.group.lookAt(tmp.copy(home).add(new THREE.Vector3(1, 0, 0.6))); } });
       onExit?.();
     },

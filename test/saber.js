@@ -149,6 +149,16 @@ const CARD = p => p.evaluate(() => {
       return { removed: k.removed, stray, out: k.out, figure: !!__loft.scene.getObjectByName('knight_lacquer'), plate: !!__loft.scene.getObjectByName('case_plate') };
     });
     check('the stand-in is cut out of the room and the knight stands in his case, its plate on the plinth', built.removed > 100 && built.stray === 0 && built.figure && built.plate && !built.out, JSON.stringify(built));
+    const facing = await p.evaluate(async () => {
+      const THREE = await import('three');
+      const plate = __loft.scene.getObjectByName('case_plate'), own = plate.parent;
+      const o = plate.getWorldPosition(new THREE.Vector3()), n = new THREE.Vector3(0, 0, 1).transformDirection(plate.matrixWorld).setY(0).normalize();
+      const inCase = m => { for (let q = m; q; q = q.parent) if (q === own) return true; return false; };
+      const meshes = []; __loft.scene.traverse(m => { if (m.isMesh && m.visible && !inCase(m)) meshes.push(m); });
+      const hit = new THREE.Raycaster(o.clone().setY(1.5).addScaledVector(n, 0.05), n, 0, 30).intersectObjects(meshes, false)[0];
+      return { clear: hit ? +hit.distance.toFixed(2) : 30, to: hit?.object.name || '' };
+    });
+    check('the plate faces the open room, not a wall close by', facing.clear >= 4, JSON.stringify(facing));
     const fits = await p.evaluate(() => {
       const root = __saber.knight.root, v = root.position.clone(), lo = [9, 9, 9], hi = [-9, -9, -9];
       root.updateWorldMatrix(true, true);
@@ -184,11 +194,15 @@ const CARD = p => p.evaluate(() => {
     check('the lid up on its rods, still nothing in its way', opened.hits === 0 && opened.out === 0, JSON.stringify(opened));
     const still = await p.evaluate(() => new Promise(r => { const c0 = __saber.clock; setTimeout(() => r({ still: __saber.still, moved: __saber.clock - c0 }), 600); }));
     check('behind the card the game waits and the room holds still', still.still && still.moved === 0, JSON.stringify(still));
+    const freeCursor = await p.evaluate(() => getComputedStyle(document.querySelector('canvas#view')).cursor);
+    check('with the card up the pointer shows over the whole room, not only inside the card', freeCursor !== 'none', freeCursor);
 
     await p.keyboard.press('Enter');
     await p.waitForTimeout(500);
     const lit = await p.evaluate(() => ({ lit: __saber.lit, k: __saber.blade.k, card: __saber.card, bar: [...document.querySelectorAll('.sb-bar:not(.off) button')].map(b => b.textContent), humming: __loft.audio.saber.humming.join(), still: __saber.still }));
     check('Start lights it; it hums in the hand and the bar holds only the switch and the way out', lit.lit && lit.k > 0.99 && !lit.card && lit.bar.join() === 'Switch off,Put it back' && lit.humming === 'hand' && !lit.still, JSON.stringify(lit));
+    const inPlay = await p.evaluate(() => ({ cursor: getComputedStyle(document.querySelector('canvas#view')).cursor, hint: document.querySelector('.sb-bar .sb-key')?.textContent || '' }));
+    check('in play the pointer hides (it drives the blade) and a quiet hint says C changes the colour', inPlay.cursor === 'none' && inPlay.hint === 'Ccolour', JSON.stringify(inPlay));
 
     // The blade starts at the emitter's mouth: no red glow lies around the emitter once lit.
     await p.evaluate(() => { __saber.hold(true); __saber.point(0.25, -0.15); });

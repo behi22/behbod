@@ -421,10 +421,13 @@ function buildCase(root, M, env, glass) {
   add('lacquer', lathe2([[0.197, 0.008], [0.197, 0.02], [0.193, BASE_H], [0, BASE_H]]), 0.5);
   add('steel', lathe2([[0.1966, 0.0176], [0.1986, 0.0179], [0.1986, 0.0196], [0.1966, 0.0199]]), 0.5);
   add('lit', hoop(0.2022, 0.0011, 0.0085), 0.5);
-  add('steel', place(rbox(0.2, 0.05, 0.003, 0.001), [0, -0.115, 0.35 + 0.0015]), 0.9);
-  for (const sx of [-1, 1]) for (const sy of [-1, 1]) add('steel', place(new THREE.SphereGeometry(0.0026, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), [sx * 0.089, -0.115 + sy * 0.017, 0.353], [Math.PI / 2, 0, 0], [1, 0.45, 1]), 1.2);
+  // The plate faces the lounge and the open room; the other front looks at the entry wall close by.
+  const PLATE_YAW = Math.PI;
+  add('steel', place(rbox(0.2, 0.05, 0.003, 0.001), [0, -0.115, 0.35 + 0.0015]).rotateY(PLATE_YAW), 0.9);
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) add('steel', place(new THREE.SphereGeometry(0.0026, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), [sx * 0.089, -0.115 + sy * 0.017, 0.353], [Math.PI / 2, 0, 0], [1, 0.45, 1]).rotateY(PLATE_YAW), 1.2);
   const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.0425), new THREE.MeshStandardMaterial({ map: plateTexture(), metalness: 0.85, roughness: 0.38, envMap: env, envMapIntensity: 1.1 }));
-  plate.position.set(0, -0.115, 0.3531);
+  plate.position.set(0, -0.115, 0.3531).applyAxisAngle(new THREE.Vector3(0, 1, 0), PLATE_YAW);
+  plate.rotation.y = PLATE_YAW;
   plate.name = 'case_plate';
   root.add(plate);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
