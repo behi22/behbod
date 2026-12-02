@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLADE, REACH, VIEW, guard, bladeEnds, segDist, meets, hum, LEVELS, TELL, PAIR_GAP, FIRST, levelOf, rng, newTraining, nextAim, stepTraining, blocked, stung, returned, rest } from '../../web/src/pure/saber.js';
+import { BLADE, REACH, VIEW, guard, bladeEnds, segDist, meets, hum, LEVELS, TELL, PAIR_GAP, FIRST, levelOf, rng, newTraining, nextAim, stepTraining, blocked, stung, returned, rest, COLOURS, colourOf, nextColour, coreOf, sparkOf, reachOf, GRADES, gradeOf, bestKey, POINTS, COMBO, alongBlade, PERFECT, isPerfect, SLOW, slowStep } from '../../web/src/pure/saber.js';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
 const len = v => Math.hypot(...v);
@@ -94,7 +94,7 @@ test('the hum rises and brightens with the swing, and rests below a gentle wave'
 });
 
 test('levels: four clean blocks to the next, faster and closer each time, capped at the last', () => {
-  assert.deepEqual([0, 3, 4, 7, 8, 15, 16, 99, -3].map(levelOf), [0, 0, 1, 1, 2, 3, 4, 4, 0]);
+  assert.deepEqual([0, 3, 4, 7, 8, 15, 16, 99, -3].map(s => levelOf(s)), [0, 0, 1, 1, 2, 3, 4, 4, 0]);
   for (let i = 1; i < LEVELS.length; i++) {
     assert.ok(LEVELS[i].speed > LEVELS[i - 1].speed && LEVELS[i].gap < LEVELS[i - 1].gap && LEVELS[i].pair >= LEVELS[i - 1].pair);
   }
@@ -189,4 +189,109 @@ test('the next aim moves far enough from the last, further once the drone gets s
   for (let i = 0; i < 200; i++) { const prev = tr.last, { aim } = nextAim(tr); if (Math.hypot(aim[0] - prev[0], aim[1] - prev[1]) >= 0.8) far++; tr.last = aim; }
   assert.ok(far >= 195, `${far} of 200 moved at least 0.8`);
   assert.ok(PAIR_GAP < LEVELS[LEVELS.length - 1].gap);
+});
+
+test('blade colours: seven, each named once with a glow at full strength and a swatch; an unknown pick is red', () => {
+  assert.equal(COLOURS.length, 7);
+  assert.equal(new Set(COLOURS.map(c => c.id)).size, 7);
+  for (const c of COLOURS) {
+    assert.equal(c.glow.length, 3);
+    assert.ok(c.glow.every(v => v >= 0 && v <= 1) && near(Math.max(...c.glow), 1), c.id);
+    assert.match(c.swatch, /^#[0-9a-f]{6}$/);
+    assert.ok(c.name && c.name[0] === c.name[0].toUpperCase());
+  }
+  for (const bad of [undefined, null, '', 'gold', 42]) assert.equal(colourOf(bad).id, 'red');
+  assert.equal(colourOf('blue').id, 'blue');
+});
+
+test('the next colour goes round every colour once and back to the first', () => {
+  const seen = [];
+  let c = COLOURS[0];
+  for (let i = 0; i < COLOURS.length; i++) { seen.push(c.id); c = nextColour(c.id); }
+  assert.deepEqual(seen, COLOURS.map(x => x.id));
+  assert.equal(c.id, COLOURS[0].id);
+  assert.equal(nextColour('nope').id, COLOURS[1].id);
+});
+
+test('the core is whiter than its glow, the sparks between, and both lean the way the colour does', () => {
+  for (const c of COLOURS) {
+    const core = coreOf(c), spark = sparkOf(c);
+    assert.ok(Math.min(...core) >= 2.4 && Math.max(...core) <= 3.6 + 1e-9, c.id);
+    for (let i = 0; i < 3; i++) assert.ok(c.glow[i] < spark[i] && spark[i] < core[i], `${c.id} ${i}`);
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (c.glow[i] > c.glow[j]) assert.ok(core[i] > core[j] && spark[i] > spark[j], `${c.id} ${i}>${j}`);
+  }
+});
+
+test('the lit length: none at off, all at on, always growing, and quick to leave the hilt', () => {
+  assert.equal(reachOf(0), 0);
+  assert.equal(reachOf(1), 1);
+  for (const bad of [NaN, -1, undefined]) assert.equal(reachOf(bad), 0);
+  assert.equal(reachOf(2), 1);
+  let was = -1;
+  for (let k = 0; k <= 1 + 1e-9; k += 0.01) { const r = reachOf(k); assert.ok(r >= was); was = r; }
+  assert.ok(reachOf(0.25) > 0.5, 'a quarter of the way through it is past half its length');
+});
+
+test('grades: Padawan, Knight and Master start the drone at their own level, still a level up every four blocks', () => {
+  assert.deepEqual(GRADES.map(g => g.id), ['padawan', 'knight', 'master']);
+  assert.equal(gradeOf('nope').id, 'padawan');
+  for (const g of GRADES) {
+    assert.equal(levelOf(0, g.start), g.start);
+    assert.equal(levelOf(4, g.start), Math.min(LEVELS.length - 1, g.start + 1));
+    const tr = newTraining(5, 0, g.start), shot = run(tr, FIRST + TELL + 0.01).find(e => e.type === 'fire');
+    assert.equal(shot.speed, LEVELS[g.start].speed, g.id);
+  }
+  assert.ok(GRADES[0].start < GRADES[1].start && GRADES[1].start < GRADES[2].start);
+  assert.equal(levelOf(400, 3), LEVELS.length - 1);
+  assert.equal(newTraining(1, 0, 99).start, LEVELS.length - 1);
+  assert.equal(newTraining(1, 0, -2).start, 0);
+});
+
+test('each grade keeps its own best; Padawan keeps the one best\'s old key', () => {
+  assert.equal(bestKey('padawan'), 'home.saber.best');
+  assert.equal(bestKey('knight'), 'home.saber.best.knight');
+  assert.equal(bestKey('master'), 'home.saber.best.master');
+  assert.equal(bestKey(undefined), 'home.saber.best');
+  assert.equal(new Set(GRADES.map(g => bestKey(g.id))).size, 3);
+});
+
+test('points: a block scores 1 and a bolt sent back into the drone 3; a sting scores nothing', () => {
+  const tr = newTraining(1);
+  blocked(tr); blocked(tr);
+  assert.equal(tr.points, 2 * POINTS.block);
+  returned(tr);
+  assert.equal(tr.points, 2 * POINTS.block + POINTS.back);
+  assert.equal(POINTS.back, 3);
+  stung(tr);
+  assert.equal(tr.points, 5);
+  assert.equal(COMBO, 10);
+});
+
+test('along the blade: 0 at the emitter, 1 at the tip, the middle in between, clamped past the ends', () => {
+  const a = [0, 0, -0.5], b = [0, 0.78, -0.5];
+  assert.ok(near(alongBlade([0.05, 0.39, -0.5], a, b), 0.5));
+  assert.equal(alongBlade([0, -1, -0.5], a, b), 0);
+  assert.equal(alongBlade([0, 5, -0.5], a, b), 1);
+  assert.equal(alongBlade([1, 1, 1], a, a), 0);
+});
+
+test('a perfect block is a late one in the middle third; early, or off the middle, is a plain block', () => {
+  assert.ok(isPerfect(0.5, true));
+  assert.ok(isPerfect(PERFECT.lo, true) && isPerfect(PERFECT.hi, true));
+  assert.ok(!isPerfect(0.5, false));
+  assert.ok(!isPerfect(0.2, true) && !isPerfect(0.8, true));
+  assert.ok(!isPerfect(0.5, 1), 'only a real yes counts as late');
+});
+
+test('the slow moment: 30% for 0.4 s of real time at any frame rate, then full speed; bad steps are harmless', () => {
+  for (const fps of [30, 60, 144]) {
+    let left = SLOW.time, slowFor = 0, game = 0;
+    for (let i = 0; i < fps; i++) { const s = slowStep(left, 1 / fps); left = s.left; game += s.scale / fps; if (s.scale < 1) slowFor += 1 / fps; }
+    assert.ok(Math.abs(slowFor - SLOW.time) <= 1 / fps + 1e-9, `${fps} fps: slowed ${slowFor.toFixed(3)} s`);
+    assert.ok(Math.abs(game - (1 - SLOW.time * (1 - SLOW.scale))) <= 1 / fps + 1e-9, `${fps} fps: ${game.toFixed(3)} game seconds in one real second`);
+  }
+  assert.deepEqual(slowStep(0, 0.016), { scale: 1, left: 0 });
+  assert.deepEqual(slowStep(NaN, 0.016), { scale: 1, left: 0 });
+  assert.deepEqual(slowStep(0.3, NaN), { scale: SLOW.scale, left: 0.3 });
+  assert.equal(SLOW.scale, 0.3);
 });

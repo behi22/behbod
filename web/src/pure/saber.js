@@ -70,7 +70,15 @@ export const LEVELS = [
   { speed: 4.3, gap: 1.0, pair: 0.5 },
 ];
 export const TELL = 0.55, PAIR_GAP = 0.32, FIRST = 1.4;
-export const levelOf = streak => Math.min(LEVELS.length - 1, Math.floor(Math.max(0, streak) / 4));
+const gradeStart = v => Math.min(LEVELS.length - 1, Math.max(0, Math.floor(v) || 0));
+// `start`: the level the training opens at (its grade); it still climbs one every four clean blocks.
+export const levelOf = (streak, start = 0) => Math.min(LEVELS.length - 1, Math.max(0, Math.floor(start) || 0) + Math.floor(Math.max(0, streak) / 4));
+export const GRADES = [{ id: 'padawan', name: 'Padawan', start: 0 }, { id: 'knight', name: 'Knight', start: 2 }, { id: 'master', name: 'Master', start: 3 }];
+export const gradeOf = id => GRADES.find(g => g.id === id) || GRADES[0];
+// Each grade keeps its own best; Padawan keeps the key the one best always had.
+export const bestKey = id => gradeOf(id).id === 'padawan' ? 'home.saber.best' : `home.saber.best.${gradeOf(id).id}`;
+// A block scores 1, a bolt sent back into the drone 3; this many blocks in a row earns the red visor.
+export const POINTS = { block: 1, back: 3 }, COMBO = 10;
 
 // Seeded so the tests can replay a run.
 export function rng(seed) {
@@ -78,13 +86,13 @@ export function rng(seed) {
   return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-export function newTraining(seed = 1, best = 0) {
-  return { t: 0, phase: 'wait', left: FIRST, streak: 0, best: Math.max(0, best | 0), blocked: 0, stung: 0, returned: 0, shots: 0, last: null, rand: rng(seed) };
+export function newTraining(seed = 1, best = 0, start = 0) {
+  return { t: 0, phase: 'wait', left: FIRST, streak: 0, best: Math.max(0, best | 0), start: gradeStart(start), blocked: 0, stung: 0, returned: 0, perfect: 0, points: 0, shots: 0, last: null, rand: rng(seed) };
 }
 
 // Never near the last aim, so the drone makes you move.
 export function nextAim(tr) {
-  const r = tr.rand, far = levelOf(tr.streak) >= 2 ? 0.8 : 0.5;
+  const r = tr.rand, far = levelOf(tr.streak, tr.start) >= 2 ? 0.8 : 0.5;
   let aim = null;
   for (let i = 0; i < 12; i++) {
     aim = [(r() * 2 - 1) * 0.85, (r() * 2 - 1) * 0.8];
@@ -98,7 +106,7 @@ export function stepTraining(tr, dt) {
   if (!(dt > 0)) return out;
   tr.t += dt; tr.left -= dt;
   while (tr.left <= 0) {
-    const L = LEVELS[levelOf(tr.streak)];
+    const L = LEVELS[levelOf(tr.streak, tr.start)];
     if (tr.phase === 'wait') { tr.phase = 'tell'; tr.left += TELL; out.push({ type: 'tell' }); continue; }
     const second = tr.phase === 'pair', shot = nextAim(tr);
     tr.last = shot.aim; tr.shots++;
@@ -109,8 +117,40 @@ export function stepTraining(tr, dt) {
   return out;
 }
 
-export function blocked(tr) { tr.streak++; tr.blocked++; if (tr.streak > tr.best) tr.best = tr.streak; return tr.streak; }
+export function blocked(tr) { tr.streak++; tr.blocked++; tr.points += POINTS.block; if (tr.streak > tr.best) tr.best = tr.streak; return tr.streak; }
 export function stung(tr) { tr.streak = 0; tr.stung++; return tr.streak; }
-export function returned(tr) { tr.returned++; return tr.returned; }
+export function returned(tr) { tr.returned++; tr.points += POINTS.back; return tr.returned; }
 
 export function rest(tr) { tr.phase = 'wait'; tr.left = FIRST; return tr; }
+
+// Blade colours. `glow` is the light's own colour (linear, its strongest channel 1); `swatch` is the button's.
+export const COLOURS = [
+  { id: 'red', name: 'Red', glow: [1.0, 0.09, 0.05], swatch: '#ff3b30' },
+  { id: 'blue', name: 'Blue', glow: [0.1, 0.38, 1.0], swatch: '#2f8bff' },
+  { id: 'green', name: 'Green', glow: [0.16, 1.0, 0.1], swatch: '#38e05a' },
+  { id: 'purple', name: 'Purple', glow: [0.62, 0.12, 1.0], swatch: '#a65cff' },
+  { id: 'yellow', name: 'Yellow', glow: [1.0, 0.78, 0.06], swatch: '#ffd60a' },
+  { id: 'orange', name: 'Orange', glow: [1.0, 0.34, 0.03], swatch: '#ff8a1f' },
+  { id: 'white', name: 'White', glow: [0.82, 0.88, 1.0], swatch: '#f1f4ff' },
+];
+export const colourOf = id => COLOURS.find(c => c.id === id) || COLOURS[0];
+export const nextColour = id => COLOURS[(COLOURS.indexOf(colourOf(id)) + 1) % COLOURS.length];
+// White hot in the middle, leaning a little to its colour; the sparks whiter still.
+export const coreOf = c => c.glow.map(v => 2.4 + 1.2 * v);
+export const sparkOf = c => c.glow.map(v => 0.9 + 1.6 * v);
+// The lit length over the switch's 0..1: out fast and settling on the way up, slow then quick going back in.
+export const reachOf = k => { const q = 1 - Math.min(1, Math.max(0, Number.isFinite(k) ? k : 0)); return 1 - q * q * q; };
+
+// Where along the blade (0 at the emitter, 1 at the tip) the point p is nearest.
+export function alongBlade(p, a, b) {
+  const d = sub(b, a), n = dot(d, d);
+  return n < 1e-12 ? 0 : clamp(dot(sub(p, a), d) / n, 0, 1);
+}
+// A perfect block: in the middle third of the blade, and the blade only just got there (where it was `ago` seconds
+// before, it would have missed). It slows the game to `scale` for `time` seconds of real time.
+export const PERFECT = { lo: 1 / 3, hi: 2 / 3, ago: 0.12 }, SLOW = { scale: 0.3, time: 0.4 };
+export const isPerfect = (along, late) => late === true && along >= PERFECT.lo && along <= PERFECT.hi;
+export function slowStep(left, dt) {
+  const l = Number.isFinite(left) && left > 0 ? left : 0, d = Number.isFinite(dt) && dt > 0 ? dt : 0;
+  return { scale: l > 0 ? SLOW.scale : 1, left: Math.max(0, l - d) };
+}
