@@ -337,6 +337,37 @@ async function desktop(b) {
   check('the keeper kit\'s 22: only with the kit, on the hoodie\'s back, clear of the hood above it and of the backpack', !kit.plain && kit.worn && kit.hoodie > 0.0001 && kit.hood >= 0.01 && kit.bag >= 0.001,
     `${kit.plain ? 'SHOWN WITHOUT THE KIT, ' : ''}${kit.worn ? '' : 'NOT SHOWN WITH IT, '}${kit.poses} poses, closest: hoodie ${mm(kit.hoodie)} mm, hood down ${mm(kit.hood)} mm, backpack ${mm(kit.bag)} mm`);
 
+  // Gold, once earned at the range, on any one part: a metal finish with reflections on that part's materials only, both
+  // strengths of it; another colour puts the part back as it was. Before it is earned, gold is not taken.
+  const gold = await p.evaluate(() => {
+    const PARTS = { hoodie: ['M_Hoodie', 'M_Hoodie_Rib'], pants: ['M_Pants', 'M_Pants_Pocket'], shoes: ['M_Shoe'], headphones: ['M_Headphones'], watch: ['M_Watch', 'M_Watch_Strap'], backpack: ['M_Backpack'] };
+    const mats = {};
+    __loft.scene.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) (mats[m.name] ||= new Set()).add(m); });
+    const all = Object.values(PARTS).flat(), state = () => Object.fromEntries(all.map(n => [n, [...mats[n]].map(m => [m.metalness, m.roughness, !!m.envMap].join())]));
+    const me = __loft.me, had = __loft.progress.unlocked, res = { locked: null, rows: [], ok: true };
+    __loft.progress.unlocked = () => [];
+    me.setLook({ colours: { hoodie: 'gold' }, outfit: null });
+    res.locked = me.look.colours.hoodie;
+    __loft.progress.unlocked = () => ['gold'];
+    const plain = me.look.colours, before = state();
+    for (const [part, names] of Object.entries(PARTS)) {
+      for (const finish of ['satin', 'polished']) {
+        me.setGoldFinish(finish);
+        me.setLook({ colours: { [part]: 'gold' } });
+        const golden = all.filter(n => [...mats[n]].every(m => m.envMap && m.metalness >= 0.55));
+        const same = golden.length === names.length && names.every(n => golden.includes(n));
+        res.rows.push(`${part} ${finish}: ${golden.join('+')} ${names.map(n => [...mats[n]][0].metalness.toFixed(2) + '/' + [...mats[n]][0].roughness.toFixed(2)).join(' ')}`);
+        if (!same) res.ok = false;
+      }
+      me.setLook({ colours: { [part]: plain[part] } });
+      if (JSON.stringify(state()) !== JSON.stringify(before)) { res.ok = false; res.rows.push(`${part}: NOT PUT BACK`); }
+    }
+    me.setGoldFinish('satin');
+    __loft.progress.unlocked = had;
+    return res;
+  });
+  check('gold, once earned, gives a part a real gold finish on its own materials, in both strengths, and goes back cleanly', gold.locked !== 'gold' && gold.ok, `${gold.locked === 'gold' ? 'TAKEN BEFORE EARNED; ' : ''}${gold.rows.join(' | ')}`);
+
   // The TV head under its hood: no corner of the case comes through the hood, standing, walking, running or crouched,
   // with the head turned and nodded as far as it looks round (seen as a light patch at the hood's lower edge from low
   // angles).

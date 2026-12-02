@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { LOCO, CROUCH, STRIDE, blendWeights, strideRate } from './pure/blend.js';
-import { HEADS as ORDER, HEAD_NAMES as NAMES, sanitizeLook, hoodUp, wornColours, accessoryPart } from './pure/look.js';
+import { HEADS as ORDER, HEAD_NAMES as NAMES, GOLD, sanitizeLook, hoodUp, wornColours, accessoryPart } from './pure/look.js';
 import { veilRadius, mirrorImage } from './pure/veil.js';
 import { livePicture } from './canvastex.js';
 
@@ -9,6 +9,34 @@ export const HEAD_NAMES = Object.fromEntries(Object.entries(NAMES).map(([k, v]) 
 // His picked proportions: 90% height overall and the head at 90%.
 const HEIGHT = 0.9, HEAD_SIZE = 0.9;
 const ONCE = ['Jump_Start', 'Jump_Land', 'Sitting_Enter', 'Sitting_Exit', 'Interact', 'Roll'];
+// Gold: a real gold finish on any part that wears it, suited to what it is: cloth keeps its weave under a soft sheen,
+// leather and the shoes shine more, the watch case and the headphones are metal. Two strengths for him to pick from,
+// [metalness, roughness] for each kind.
+const GOLD_FINISH = {
+  satin: { cloth: [0.65, 0.42], leather: [0.8, 0.3], metal: [1, 0.26] },
+  polished: { cloth: [0.85, 0.28], leather: [1, 0.16], metal: [1, 0.1] },
+};
+const KIND = { M_Hoodie: 'cloth', M_Hoodie_Rib: 'cloth', M_Pants: 'cloth', M_Pants_Pocket: 'cloth', M_Backpack: 'cloth', M_Shoe: 'leather', M_Watch_Strap: 'leather', M_Headphones: 'metal', M_Watch: 'metal' };
+let goldStudio = null;
+// The house has no reflections of its own to light a metal, so gold reflects a small warm studio, made the first time
+// gold is worn.
+function studio() {
+  if (goldStudio) return goldStudio;
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 128;
+  const g = c.getContext('2d'), sky = g.createLinearGradient(0, 0, 0, 128);
+  sky.addColorStop(0, '#fff4e0'); sky.addColorStop(0.42, '#9a8a74'); sky.addColorStop(0.55, '#4c4238'); sky.addColorStop(1, '#16130f');
+  g.fillStyle = sky; g.fillRect(0, 0, 256, 128);
+  for (const [x, y, r, a] of [[52, 22, 46, 0.95], [182, 34, 34, 0.7], [118, 92, 60, 0.25]]) {
+    const glow = g.createRadialGradient(x, y, 2, x, y, r);
+    glow.addColorStop(0, `rgba(255,248,232,${a})`); glow.addColorStop(1, 'rgba(255,248,232,0)');
+    g.fillStyle = glow; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+  }
+  goldStudio = new THREE.CanvasTexture(c);
+  goldStudio.mapping = THREE.EquirectangularReflectionMapping;
+  goldStudio.colorSpace = THREE.SRGBColorSpace;
+  return goldStudio;
+}
 
 function radialShadow() {
   const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -73,7 +101,21 @@ export function makeMe(scene, gltf, opts) {
   let look = sanitizeLook(opts.saved, { unlocked: unlocked(), mosaic: mosaicUnlocked });
   // A head with several materials loads as a group whose parts carry their own names, so switch the whole subtree.
   const show = (n, on) => (parts[n] || []).forEach(o => o.traverse(c => { c.visible = on; }));
-  const tint = (names, hex, k = 1) => names.forEach(n => (mats[n] || []).forEach(m => { m.color.set(hex).multiplyScalar(k); if (m.sheen > 0) { m.sheen = 0.25; m.sheenRoughness = 0.85; m.sheenColor.copy(m.color); } }));
+  // Each material as it came, to go back to from gold.
+  const made = new Map(Object.values(mats).flat().map(m => [m, { metalness: m.metalness, roughness: m.roughness, envMap: m.envMap, envMapIntensity: m.envMapIntensity }]));
+  let goldFinish = 'satin';
+  const tint = (names, colour, k = 1) => names.forEach(n => (mats[n] || []).forEach(m => {
+    const gold = colour === GOLD;
+    if (gold) {
+      const [metalness, roughness] = GOLD_FINISH[goldFinish][KIND[n]];
+      Object.assign(m, { metalness, roughness, envMap: studio(), envMapIntensity: 1.4 });
+      m.color.setRGB(1, 0.7, 0.26).multiplyScalar(k);
+    } else {
+      Object.assign(m, made.get(m));
+      m.color.set(colour).multiplyScalar(k);
+    }
+    if (m.sheen > 0) { m.sheen = gold ? 0.5 : 0.25; m.sheenRoughness = gold ? 0.45 : 0.85; m.sheenColor.copy(m.color); }
+  }));
   // The socks keep their own colour but take the same soft sheen as the cloth that is tinted (the file's is full white).
   for (const m of mats.M_Sock || []) if (m.sheen > 0) { m.sheen = 0.25; m.sheenRoughness = 0.85; m.sheenColor.copy(m.color); }
   const visorBase = (mats.M_Visor || [])[0]?.color.clone(), visorGlow = (mats.M_Visor || [])[0]?.emissive?.clone();
@@ -93,6 +135,7 @@ export function makeMe(scene, gltf, opts) {
     for (const a of look.acc) show(accessoryPart(a, look), true);
     const c = wornColours(look);
     tint(['M_Hoodie'], c.hoodie); tint(['M_Hoodie_Rib'], c.rib, 0.9); tint(['M_Pants'], c.pants); tint(['M_Pants_Pocket'], c.pants, 0.85); tint(['M_Shoe'], c.shoes);
+    tint(['M_Headphones'], c.headphones); tint(['M_Watch', 'M_Watch_Strap'], c.watch); tint(['M_Backpack'], c.backpack);
     for (const m of mats.M_Visor || []) {
       if (look.visor === 'red') { m.color.set('#ff2a20'); m.emissive?.set('#ff2a20'); } else { if (visorBase) m.color.copy(visorBase); if (visorGlow) m.emissive?.copy(visorGlow); }
     }
@@ -291,6 +334,9 @@ export function makeMe(scene, gltf, opts) {
     get hoodUp() { return hoodUp(look); },
     setLook, toggleHood() { setLook({ hood: !hoodUp(look) }); },
     get mosaicUnlocked() { return mosaicUnlocked; },
+    // Gold's finish, satin or polished, until he picks one.
+    get goldFinish() { return goldFinish; },
+    setGoldFinish(name) { if (Object.hasOwn(GOLD_FINISH, name)) { goldFinish = name; dress(); } },
     unlockMosaic() { mosaicUnlocked = true; },
     get weights() { return Object.fromEntries([...weight].filter(([, w]) => w > 0.01).map(([a, w]) => [a.getClip().name, +w.toFixed(2)])); },
     // Meshes of the current head that would actually draw (every ancestor visible).
