@@ -11,7 +11,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
 function watch(p, errs) {
   p.on('pageerror', e => errs.push(e.message));
   p.on('response', r => { if (r.status() >= 400) errs.push(`http ${r.status()} ${r.url().slice(0, 140)}`); });
-  p.on('requestfailed', r => { if (!/youtube|googlevideo|ytimg/.test(r.url())) errs.push(`failed ${r.url().slice(0, 140)} ${r.failure()?.errorText || ''}`); });
+  p.on('requestfailed', r => { if (!/youtube|googlevideo|google|gstatic|ytimg|ggpht|doubleclick|open-meteo/.test(r.url())) errs.push(`failed ${r.url().slice(0, 140)} ${r.failure()?.errorText || ''}`); });
   p.on('console', m => { if (m.type() === 'error' && !/favicon/.test(m.text()) && !/youtube/.test(m.location()?.url || '')) errs.push(m.text().slice(0, 200)); });
 }
 async function open(b, opts, q = opts.isMobile ? 'medium' : 'ultra') {
