@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeProgress } from '../../web/src/pure/progress.js';
+import { makeProgress, UNLOCK_RULES } from '../../web/src/pure/progress.js';
+import { STAGE } from '../../web/src/pure/stages.js';
 import { sanitizeLook } from '../../web/src/pure/look.js';
 
 const memory = (init = {}) => { const m = { ...init }; return { get: k => m[k] ?? null, set: (k, v) => { m[k] = v; }, m }; };
@@ -133,4 +134,29 @@ test('the old unlocks move to the new range as decided: the kit on the walkers, 
   assert.ok(!top.unlocked().includes('visor'), 'three stars on the last stage on Normal is not enough');
   assert.deepEqual(top.rangeResult('long', 'hard', 2, 900).unlocks, [], 'nor two on Hard');
   assert.deepEqual(top.rangeResult('long', 'hard', 3, 900).unlocks, ['visor', 'vault']);
+});
+
+test('ten saber blocks in a row earn the red visor; nine do not, and a shorter streak later takes nothing away', () => {
+  const store = memory(), p = makeProgress(store);
+  assert.deepEqual(p.score('saber', 9), []);
+  assert.ok(!p.unlocked().includes('visor'));
+  assert.deepEqual(p.score('saber', 10), ['visor']);
+  assert.deepEqual(p.score('saber', 3), []);
+  assert.equal(p.best('saber'), 10);
+  const again = makeProgress(store);
+  assert.ok(again.unlocked().includes('visor'), 'kept on this device');
+  assert.equal(again.best('saber'), 10);
+});
+
+test('the saber streak is checked when read back, and the visor still comes from the range for those who earned it there', () => {
+  for (const bad of [-4, 'ten', null, NaN, '12']) {
+    const p = makeProgress(memory({ 'loft.progress': JSON.stringify({ best: { saber: bad } }) }));
+    assert.equal(p.best('saber'), 0, String(bad));
+    assert.ok(!p.unlocked().includes('visor'), String(bad));
+  }
+  assert.equal(makeProgress(memory({ 'loft.progress': JSON.stringify({ best: { saber: 11.7 } }) })).best('saber'), 11);
+  const ranger = makeProgress(memory());
+  for (const stage of Object.keys(STAGE)) ranger.rangeResult(stage, 'hard', 3, 100);
+  assert.ok(ranger.unlocked().includes('visor') && ranger.best('saber') === 0, 'three stars on every stage on Hard, no saber at all');
+  assert.ok(UNLOCK_RULES.visor({}, 10) && !UNLOCK_RULES.visor({}, 9));
 });
