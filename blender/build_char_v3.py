@@ -1067,7 +1067,7 @@ def decal(b, polys, lift, mi):
         t.faces.new([t.verts.new((-p.x, 1.0, p.y)) for p in poly])
         t.normal_update()
         bmesh.ops.triangulate(t, faces=t.faces[:], quad_method='BEAUTY', ngon_method='EAR_CLIP')
-        for _ in range(3):
+        for _ in range(2):
             bmesh.ops.subdivide_edges(t, edges=t.edges[:], cuts=1, use_grid_fill=True)
         t.normal_update()
         bmesh.ops.reverse_faces(t, faces=[f for f in t.faces if f.normal.y < 0])
@@ -2129,7 +2129,7 @@ def headphones(name, under, cy, cz, gap=PH_GAP):
                     out.append((hit[0].x - o.x, hit[0].z - o.z))
         return out
 
-    NJ, RADII = 64, (0.0, 0.25, 0.5, 0.75, 1.0)
+    NJ, RADII = 48, (0.0, 0.25, 0.5, 0.75, 1.0)
     at = lambda j, rr: (cy + math.cos(2 * math.pi * j / NJ) * rr, cz + math.sin(2 * math.pi * j / NJ) * rr)
     surf, inner = {}, 0.0
     for sx in (-1, 1):
@@ -2164,7 +2164,7 @@ def headphones(name, under, cy, cz, gap=PH_GAP):
     # The band's line over the top, pulled taut like the real thing from one slider's end to the other over the points a
     # hair's gap plus its cushion and half its own thickness off the surface: it rests on the head or hood and bridges
     # any dips (between curls, say).
-    O, NB = Vector((0, cy, z_e)), 144
+    O, NB = Vector((0, cy, z_e)), 120
     rays = [Vector((math.cos(math.pi * i / NB), 0, math.sin(math.pi * i / NB))) for i in range(1, NB)]
     lift = gap + CUSH_T + BAND_T / 2
     # The surface under the band's whole width (seen by rays, and every point of it, so nothing the rays slip past is
