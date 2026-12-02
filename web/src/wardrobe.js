@@ -276,7 +276,7 @@ export function makeWardrobe(me, { unlocked, onOpen, onClose }) {
     const rows = [
       ['mosaic', 'Mosaic head', () => me.mosaicUnlocked, 'Ask the computer at the desk who you are.', 'Your own head, behind a soft blur.', () => me.look.head === 'mosaic', () => set({ head: me.look.head === 'mosaic' ? 'hood' : 'mosaic', hood: null })],
       ['kit', OUTFITS.kit?.label ?? 'BEHI 22 keeper kit', () => has('kit'), "One star on the walkers' stage at the range.", 'A black hoodie with 22 on the back.', () => me.look.outfit === 'kit', () => set({ outfit: me.look.outfit === 'kit' ? null : 'kit' })],
-      ['visor', 'Red visor', () => has('visor'), 'Three stars on every range stage, on Hard.', 'The visor head, glowing red.', () => me.look.visor === 'red', () => set(me.look.visor === 'red' ? { visor: 'teal' } : { visor: 'red', head: 'visor', hood: null })],
+      ['visor', 'Red visor', () => has('visor'), 'Ten blocks in a row in the saber training.', 'The visor head, glowing red.', () => me.look.visor === 'red', () => set(me.look.visor === 'red' ? { visor: 'teal' } : { visor: 'red', head: 'visor', hood: null })],
       ['gold', 'Gold', () => has('gold'), GOLD_HINT, 'A colour for any part, in Colours.', null, () => openSection('colours')],
     ];
     const items = rows.map(([id, name, got, how, what, worn, act]) => {
