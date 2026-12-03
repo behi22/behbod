@@ -82,6 +82,34 @@ export function holidayAt(date, force = null) {
   return best ? { ...best, text: best.greet(v) } : null;
 }
 
+// The next holiday after today, worked out once a day (it walks the calendar forward day by day).
+const nextCache = { day: '', val: null };
+export function nextHoliday(now) {
+  const v = vanTime(now), day = `${v.y}-${v.m}-${v.d}`;
+  if (nextCache.day === day) return nextCache.val;
+  let best = null;
+  for (let d = 1; d < 120 && !best; d++) { const h = holidayAt(new Date(now.getTime() + d * DAY)); if (h) best = { ...h, days: d }; }
+  nextCache.day = day; nextCache.val = best;
+  return best;
+}
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+// Today in Vancouver in words: the day of the week, the month and day, and a key that changes at midnight.
+export function dayWords(date) {
+  const v = vanTime(date);
+  return { weekday: WEEKDAYS[new Date(D(v.y, v.m, v.d)).getUTCDay()], date: `${MONTHS[v.m - 1]} ${v.d}`, key: `${v.y}-${v.m}-${v.d}` };
+}
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+// What the holiday screen says when asked: the day and date, then today's holiday from the calendar on my GitHub
+// profile, or that there is none and which comes next. `text` is the whole of it in one line.
+export function dayCard(date, force = null) {
+  const d = dayWords(date), h = holidayAt(date, force), eyebrow = `${d.weekday}, ${d.date}`;
+  if (h) return { eyebrow, title: cap(h.text), sub: 'From the calendar on my GitHub profile', text: `${eyebrow}. ${cap(h.text)}, from the calendar on my GitHub profile.` };
+  const n = nextHoliday(date), next = n ? `Next: ${n.text}, in ${n.days} day${n.days > 1 ? 's' : ''}` : '';
+  return { eyebrow, title: 'No holiday today', sub: next || null, text: `${eyebrow}. No holiday today.${next ? ` ${next}.` : ''}` };
+}
+
 // Open-Meteo's WMO weather codes, reduced to what the window can show.
 export function weatherFromCode(code) {
   if ([71, 73, 75, 77, 85, 86].includes(code)) return 'snow';

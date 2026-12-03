@@ -7,6 +7,7 @@ const ICON = {
   unl: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.7-1.6"/>',
   msg: '<path d="M4 5h16v10H9.5L5 19z"/>',
   note: '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/>',
+  day: '<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
   'BH-22': '<rect x="5" y="8" width="14" height="10" rx="3"/><path d="M12 4.5V8M9.5 13h.01M14.5 13h.01"/>',
   Pishi: '<path d="M5 19.5v-8L4 5l4 3h8l4-3-1 6.5v8z"/><path d="M9.5 13.5h.01M14.5 13.5h.01"/>',
   Jessi: '<path d="M6 9.5C6 7 8.7 5.5 12 5.5S18 7 18 9.5V15a6 6 0 0 1-12 0z"/><path d="M6.5 8 4 6v6l2 1M17.5 8 20 6v6l-2 1M10 12h.01M14 12h.01M11 16h2"/>',
@@ -20,7 +21,7 @@ export function makeNotes({ lane, live, liveNote = live }) {
     const nt = document.createElement('div');
     nt.className = `nt nt-${n.kind}`;
     nt.style.setProperty('--dur', `${n.dur}ms`);
-    nt.innerHTML = `<span class="bar"></span><span class="ic">${svg(ICON[n.from] || ICON[n.kind] || ICON.msg)}</span>`;
+    nt.innerHTML = `<span class="bar"></span><span class="ic">${svg(ICON[n.icon] || ICON[n.from] || ICON[n.kind] || ICON.msg)}</span>`;
     const tx = document.createElement('span'); tx.className = 'tx';
     if (n.eyebrow) { const eb = span('eb', n.eyebrow); if (n.meta) eb.append(span('em', n.meta)); tx.append(eb); }
     tx.append(span('tt', n.title));

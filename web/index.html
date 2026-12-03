@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Allura&family=Archivo:wght@800;900&family=JetBrains+Mono:wght@400;700&family=Noto+Nastaliq+Urdu:wght@500&family=Pacifico&display=swap" rel="stylesheet">
 <style>
-  :root { color-scheme: dark; --accent: #3ee6c4; --ink: #e8edf5; --dim: #8a93a6; --bg: #05070b; --panel: rgba(8, 12, 18, .72); }
+  :root { color-scheme: dark; --glass: rgba(10, 13, 20, .8); --glass-line: rgba(255, 255, 255, .1); --accent: #3ee6c4; --ink: #e8edf5; --dim: #8a93a6; --bg: #05070b; --panel: rgba(8, 12, 18, .72); }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; overflow: hidden; }
   canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
   .hud { position: fixed; inset: 0; pointer-events: none; }
@@ -70,28 +70,29 @@
   .prompt.on ~ .pring.on { opacity: 1; }
   /* The controls, on a first visit. */
   .ctl { position: absolute; left: calc(16px + env(safe-area-inset-left, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; width: 376px; max-width: calc(100% - 32px); padding: 14px 14px 12px;
-    border-radius: 16px; background: rgba(10, 13, 20, .8); border: 1px solid rgba(255, 255, 255, .1); opacity: 0; transform: translateY(10px) scale(.98); transform-origin: 0 100%; visibility: hidden;
+    border-radius: 16px; background: var(--glass); border: 1px solid var(--glass-line); opacity: 0; transform: translateY(10px) scale(.98); transform-origin: 0 100%; visibility: hidden;
     transition: opacity .3s ease-out, transform .4s cubic-bezier(.2, .8, .2, 1), visibility 0s .4s; }
   .ctl.on { opacity: 1; transform: none; visibility: visible; transition: opacity .3s ease-out, transform .4s cubic-bezier(.2, .8, .2, 1); }
-  .ctl h4 { margin: 0 0 10px; font-size: 10.5px; font-weight: 500; letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
-  .ctl .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; font-size: 12px; color: #cfd6e2; }
-  .ctl .grid span { display: flex; align-items: center; gap: 8px; }
-  .ctl kbd { font: 700 11px 'JetBrains Mono', monospace; min-width: 22px; box-sizing: border-box; text-align: center; padding: 2px 6px; border-radius: 6px; border: 1px solid rgba(62, 230, 196, .55); color: var(--accent); }
-  .ctl p { margin: 10px 0 0; font-size: 11px; color: var(--dim); }
+  .ctl h4 { margin: 0 0 12px; font-size: 10.5px; font-weight: 500; letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
+  /* Two columns of key and word: every key in a column is as wide as its widest, so the words line up. */
+  .ctl .grid { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 9px 10px; align-items: center; font-size: 12px; color: #cfd6e2; }
+  .ctl .grid > span { white-space: nowrap; }
+  .ctl .grid > span:nth-child(4n + 2) { margin-right: 6px; }
+  .ctl kbd { font: 700 11px 'JetBrains Mono', monospace; justify-self: stretch; box-sizing: border-box; text-align: center; padding: 3px 7px; border-radius: 6px; border: 1px solid rgba(62, 230, 196, .5); background: rgba(62, 230, 196, .06); color: var(--accent); }
+  .ctl p { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, .07); font-size: 11px; color: var(--dim); }
   .ctl .ph { display: none; }
   .kpill { position: absolute; left: calc(16px + env(safe-area-inset-left, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; gap: 8px; padding: 7px 12px 7px 9px;
-    font: inherit; font-size: 12px; color: var(--ink); background: rgba(10, 13, 20, .72); border: 1px solid rgba(255, 255, 255, .12); border-radius: 999px; cursor: pointer; pointer-events: auto;
+    font: inherit; font-size: 12px; color: var(--ink); background: var(--glass); border: 1px solid var(--glass-line); border-radius: 999px; cursor: pointer; pointer-events: auto;
     opacity: 0; visibility: hidden; transition: opacity .3s ease-out .15s, visibility 0s .45s; }
   .kpill.on { opacity: 1; visibility: visible; transition: opacity .3s ease-out .15s; }
   .kpill svg { width: 17px; height: 17px; color: var(--accent); }
   .kpill kbd { font: 700 10.5px 'JetBrains Mono', monospace; border: 1px solid rgba(255, 255, 255, .3); border-radius: 5px; padding: 0 5px; color: #aab3c3; }
   .kpill:focus-visible, .ib:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* Top right: me (the wardrobe, which holds the heads, the hood and everything I wear) and the sound. */
-  .corner { position: absolute; right: calc(16px + env(safe-area-inset-right, 0px)); top: calc(12px + env(safe-area-inset-top, 0px)); display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: rgba(5, 7, 11, .45); pointer-events: auto; }
+  .corner { position: absolute; right: calc(16px + env(safe-area-inset-right, 0px)); top: calc(12px + env(safe-area-inset-top, 0px)); display: flex; gap: 2px; padding: 3px; border-radius: 13px; background: var(--glass); border: 1px solid var(--glass-line); pointer-events: auto; }
   .ib { position: relative; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: #dfe6f1; cursor: pointer; }
   .ib:hover { background: rgba(255, 255, 255, .08); }
   .ib svg { width: 19px; height: 19px; }
-  .ib[data-tip]:hover::after { content: attr(data-tip); position: absolute; top: calc(100% + 8px); right: 0; white-space: nowrap; font-size: 11px; padding: 5px 9px; border-radius: 7px; background: rgba(8, 11, 17, .92); border: 1px solid rgba(255, 255, 255, .12); color: var(--ink); }
   #snd .i-on, #snd.on .i-off { display: none; }
   #snd.on .i-on { display: block; }
   .joy { display: none; }
@@ -229,7 +230,7 @@
   @media (pointer: coarse) {
     .prompt, .pring { display: none; }
     .ctl .pc { display: none; }
-    .ctl .ph { display: grid; }
+    .ctl .ph { display: grid; grid-template-columns: 1fr 1fr; }
     .ctl { bottom: calc(222px + env(safe-area-inset-bottom, 0px)); }
     body[data-mode="walk"] #use.hot { border-color: var(--accent); color: #e9fffa; background: rgba(62, 230, 196, .2); font-weight: 700; }
     .nt { pointer-events: none; }
@@ -250,7 +251,7 @@
 <canvas id="view"></canvas>
 <div class="hud">
   <div class="tag"><b>BEHBOD</b> · HOME<span class="long"> · WORK IN PROGRESS</span></div>
-  <div class="corner"><button class="ib" id="closet" aria-label="Wardrobe" data-tip="Wardrobe · O"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="4.2"/><path d="M4.5 20.5c1.5-3.7 4.3-5.6 7.5-5.6s6 1.9 7.5 5.6"/></svg></button><button class="ib" id="snd" aria-pressed="false" data-tip="Sound"><svg class="i-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h3.5L12 6.5v11L7.5 14H4z"/><path d="M16 10l4 4M20 10l-4 4"/></svg><svg class="i-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h3.5L12 6.5v11L7.5 14H4z"/><path d="M16 9.5a3.6 3.6 0 0 1 0 5M18.5 7.5a6.5 6.5 0 0 1 0 9"/></svg><span class="sr">Sound off</span></button></div>
+  <div class="corner"><button class="ib" id="closet" aria-label="Wardrobe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="4.2"/><path d="M4.5 20.5c1.5-3.7 4.3-5.6 7.5-5.6s6 1.9 7.5 5.6"/></svg></button><button class="ib" id="snd" aria-pressed="false"><svg class="i-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h3.5L12 6.5v11L7.5 14H4z"/><path d="M16 10l4 4M20 10l-4 4"/></svg><svg class="i-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h3.5L12 6.5v11L7.5 14H4z"/><path d="M16 9.5a3.6 3.6 0 0 1 0 5M18.5 7.5a6.5 6.5 0 0 1 0 9"/></svg><span class="sr">Sound off</span></button></div>
   <div class="stats" id="stats"></div>
   <input id="cmd" class="cmd" type="text" enterkeyhint="send" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="type a command, like help" aria-label="Terminal command">
   <div class="lane" id="lane" aria-hidden="true"></div>
@@ -259,9 +260,9 @@
   <div class="prompt" id="prompt"><b>E</b>Use computer</div>
   <div class="pring" id="pring"></div>
   <div class="ctl" id="ctl" role="note" aria-label="Controls"><h4>Controls</h4>
-    <div class="grid pc"><span><kbd>WASD</kbd>move</span><span><kbd>Drag</kbd>look</span><span><kbd>Shift</kbd>run</span><span><kbd>Space</kbd>jump</span><span><kbd>E</kbd>use</span><span><kbd>C</kbd>crouch, twice to roll</span><span><kbd>Click</kbd>walk there</span><span><kbd>O</kbd>wardrobe</span><span><kbd>H</kbd>head, <kbd>G</kbd>hood</span><span><kbd>Esc</kbd>back</span></div>
+    <div class="grid pc"><kbd>WASD</kbd><span>move</span><kbd>Drag</kbd><span>look</span><kbd>Shift</kbd><span>run</span><kbd>Space</kbd><span>jump</span><kbd>E</kbd><span>use</span><kbd>Click</kbd><span>walk there</span><kbd>C</kbd><span>crouch</span><kbd>C C</kbd><span>roll</span><kbd>H</kbd><span>head</span><kbd>G</kbd><span>hood</span><kbd>O</kbd><span>wardrobe</span><kbd>Esc</kbd><span>back</span></div>
     <div class="grid ph"><span>Walk with the circle</span><span>Drag to look</span><span>Tap the floor to go there</span><span>Use, near things</span></div>
-    <p>Folds away once you start moving.</p></div>
+    <p>Folds away once you walk. K brings it back.</p></div>
   <button class="kpill" id="kpill" aria-expanded="false" aria-controls="ctl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="11" rx="2"/><path d="M7 11h.01M11 11h.01M15 11h.01M8 14.5h8"/></svg>Controls<kbd>K</kbd></button>
   <div class="joy" id="joy" aria-label="Walk"><i></i></div>
   <div class="touch"><button class="chip" data-go="desk">Desk</button><button class="chip" data-go="window">Window</button><button class="chip" data-go="lounge">Lounge</button><button class="chip" id="use">Use</button></div>

@@ -60,6 +60,7 @@ import { makeNotes } from './src/notes.js';
 import { makePrompt } from './src/prompt.js';
 import { makeControls } from './src/controls.js';
 import { tierStep, ease, makeQualityNotice, refreshFrom } from './src/pure/tier.js';
+import { dayCard } from './src/pure/calendar.js';
 import { lastMoved, waits } from './src/pure/still.js';
 import { makeCanvases } from './screens.js';
 import { Sound } from './sound.js';
@@ -104,7 +105,7 @@ const videos = () => (media.videos || []).filter(v => /^[A-Za-z0-9_-]{11}$/.test
 // The house's zones come first; a lit zone (the range) is fetched once the house is up.
 const [zoneGltfs, meGltf] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb, z.id))), load.glb('assets/behbod_v3.glb', 'me')]);
 
-const screens = makeCanvases(meta, { videos, awake: key => awakeFor(key) });
+const screens = makeCanvases(meta, { videos, awake: key => awakeFor(key), holiday: params.get('holiday') });
 const col = makeCollision(meta);
 const phys = await makePhysics(col);
 const physName = phys ? phys.name : 'boxes';
@@ -573,7 +574,7 @@ function act(it) {
     return toast(d.open ? 'The bookcase swings open.' : 'The bookcase swings shut.');
   }
   if (it.id === 'wardrobe') { world.openWardrobe(performance.now() / 1000); audio.sfx.door('wardrobe', at); return wardrobe.show(); }
-  if (it.id === 'holiday') return toast(screens.holiday ? screens.holiday.text : 'No holiday today.');
+  if (it.id === 'holiday') return notes.push({ kind: 'msg', icon: 'day', ...dayCard(new Date(), params.get('holiday')) });
   { const said = persia.poke(it.id); if (said) return toast(said); }
   if (it.id === 'bh22' || it.id === 'pishi' || it.id === 'jessi') {
     // A pet or a treat: I crouch down to them for a moment.
@@ -1091,7 +1092,7 @@ function setQuality(next) {
   engine.setTier(tierName);
 }
 // The sound button is an icon; its words are for screen readers (and say which way it is set).
-function soundShown(on) { const b = $('snd'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.querySelector('.sr').textContent = on ? 'Sound on' : 'Sound off'; b.dataset.tip = on ? 'Sound on' : 'Sound off'; }
+function soundShown(on) { const b = $('snd'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.querySelector('.sr').textContent = on ? 'Sound on' : 'Sound off'; }
 $('snd').addEventListener('click', () => soundShown(sound.toggle()));
 if (showStats) $('stats').style.display = 'block';
 
