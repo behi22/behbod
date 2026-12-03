@@ -99,8 +99,7 @@ def build(M, E, G):
         plane('screen_holiday', 1.02, 0.62, (0.032, 1.9, 1.45), E['screen'], '+X')
         screen('holiday', (0.032, 1.9, 1.45), 1.02, 0.62, normal='+X')
         wallspot('holiday', 'w', 1.35, 2.45, 1.1, 1.8)
-        for i, (dy, m) in enumerate(((-0.45, 'gold'), (-0.15, 'red'), (0.2, 'leaf2'), (0.5, 'tile'))):
-            cyl(f'holiday_thing{i}', 0.05, 0.12, (0.2, 1.9 + dy, top + 0.06), M[m], seg=16, kind='emit')
+        # The desk's lantern, lit in the day's holiday colour, is made by the page (web/src/lantern.js).
         collider('holiday_table', (0.0, 1.15, -1), (0.4, 2.65, top))
         interact('holiday', 'What day is it?', (1.0, 1.9, 0), r=0.55)
         # The about board on the entry wall, made like a departure board, the resume under it, the neon above.

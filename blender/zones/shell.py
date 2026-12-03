@@ -2,7 +2,8 @@
 ceiling, beams and skylight, the mezzanine slab and rail, the stairs along the west wall, the sunken lounge, the
 piano dais and the raised studio."""
 import math
-from lib.core import zone, box, cyl, plane, ring, tube, collider, floor, area, META
+import bmesh
+from lib.core import zone, box, cyl, plane, ring, tube, collider, floor, area, link, P, META
 from zones.layout import *
 
 
@@ -16,14 +17,40 @@ def disc_floors(cx, cy, r, z, bands=14):
             floor(cx - hw, y0, cx + hw, y1, z)
 
 
+# Each floor level is a plate this thick laid over the slabs below it.
+PLATE = 0.03
+
+
+def plate(name, xs, ys, holes, z, t, mat):
+    # A floor as one piece over a grid of cells (the cells in `holes` left open), its top welded so the bake lays it
+    # out as one patch with no join to show, and its open edges turned down `t` to cover the slabs it sits on.
+    bm = bmesh.new()
+    vs = {}
+
+    def v(i, j):
+        if (i, j) not in vs:
+            vs[(i, j)] = bm.verts.new(P((xs[i], ys[j], z)))
+        return vs[(i, j)]
+    for i in range(len(xs) - 1):
+        for j in range(len(ys) - 1):
+            if (i, j) not in holes:
+                bm.faces.new((v(i, j), v(i + 1, j), v(i + 1, j + 1), v(i, j + 1)))
+    rim = [e for e in bm.edges if len(e.link_faces) == 1]
+    down = [g for g in bmesh.ops.extrude_edge_only(bm, edges=rim)['geom'] if isinstance(g, bmesh.types.BMVert)]
+    bmesh.ops.translate(bm, vec=(0, 0, -t), verts=down)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    return link(name, bm, mat)
+
+
 def build(M, E, G):
     # Its walls are wide and plain, where bake grain shows most: four times the samples.
     with zone('shell', px=4096, samples=4):
         x0, y0, x1, y1 = PIT
-        # Ground floor around the sunken lounge, as thick slabs whose sides are the lounge's walls.
+        # Ground floor around the sunken lounge: thick slabs whose sides are the lounge's walls, under one plate.
         for name, (a, b, c, d) in {'n': (0, y1, W, D), 's': (0, 0, W, y0), 'w': (0, y0, x0, y1), 'e': (x1, y0, W, y1)}.items():
-            box(f'floor_{name}', (c - a, d - b, 0.6), ((a + c) / 2, (b + d) / 2, -0.3), M['floor'])
+            box(f'floor_{name}', (c - a, d - b, 0.6 - PLATE), ((a + c) / 2, (b + d) / 2, -0.3 - PLATE / 2), M['floor'])
             floor(a, b, c, d, 0.0)
+        plate('floor_top', (0, x0, x1, W), (0, y0, y1, D), {(1, 1)}, 0.0, PLATE, M['floor'])
         sx0, sy0, sx1, sy1 = PIT_STEPS
         box('floor_pit', (x1 - x0, y1 - y0, 0.2), ((x0 + x1) / 2, (y0 + y1) / 2, PIT_Z - 0.1), M['floor_dark'])
         floor(x0, y0, x1, y1, PIT_Z)
@@ -51,9 +78,11 @@ def build(M, E, G):
         # The raised studio, with steps cut into its north edge.
         a, b, c, d = STUDIO
         qa, qb, qc, qd = STUDIO_STEPS
-        box('studio_w', (qa - a, d - b, STUDIO_Z), ((a + qa) / 2, (b + d) / 2, STUDIO_Z / 2), M['floor'])
-        box('studio_e', (c - qc, d - b, STUDIO_Z), ((qc + c) / 2, (b + d) / 2, STUDIO_Z / 2), M['floor'])
-        box('studio_mid', (qc - qa, qb - b, STUDIO_Z), ((qa + qc) / 2, (b + qb) / 2, STUDIO_Z / 2), M['floor'])
+        hz = STUDIO_Z - PLATE
+        box('studio_w', (qa - a, d - b, hz), ((a + qa) / 2, (b + d) / 2, hz / 2), M['floor'])
+        box('studio_e', (c - qc, d - b, hz), ((qc + c) / 2, (b + d) / 2, hz / 2), M['floor'])
+        box('studio_mid', (qc - qa, qb - b, hz), ((qa + qc) / 2, (b + qb) / 2, hz / 2), M['floor'])
+        plate('studio_top', (a, qa, qc, c), (b, qb, d), {(1, 1)}, STUDIO_Z, PLATE, M['floor'])
         floor(a, b, qa, d, STUDIO_Z)
         floor(qc, b, c, d, STUDIO_Z)
         floor(qa, b, qc, qb, STUDIO_Z)

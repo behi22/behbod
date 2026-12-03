@@ -60,6 +60,7 @@ import { makeNotes } from './src/notes.js';
 import { makePrompt } from './src/prompt.js';
 import { makeControls } from './src/controls.js';
 import { makeShellFinish } from './src/shellfinish.js';
+import { makeLantern } from './src/lantern.js';
 import { tierStep, ease, makeQualityNotice, refreshFrom } from './src/pure/tier.js';
 import { dayCard } from './src/pure/calendar.js';
 import { lastMoved, waits } from './src/pure/still.js';
@@ -412,6 +413,7 @@ phys?.place(pos);
 // The DEPLOY button and the desk fan; the pets' treat jar.
 const deskBits = makeDeskBits({ scene, meta, world, screens, creatures, onDeploy: () => { audio.sfx.deploy(); earn('deploy'); } });
 const jar = makeTreatJar(scene, { creatures, sfx: audio.sfx });
+const lantern = makeLantern(scene, { force: params.get('holiday') }); window.__lantern = lantern;
 things.items.push(deskBits.spot, jar.spot); window.__desk = deskBits; window.__jar = jar;
 
 const followPose = makeFollowCam(col, meta.regions);
@@ -1037,7 +1039,7 @@ function step() {
   deskView.tick(mode === 'desk' && !desk.gliding);
   deskHands.tick(dt, mode === 'desk' || mode === 'leaving', me.root.visible);
   world.tick(dt, t, mode === 'desk', camera.position, pos, creatures.positions);
-  deskBits.tick(dt, t, cctx); jar.tick(t);
+  deskBits.tick(dt, t, cctx); jar.tick(t); lantern.tick(dt);
   cctx.mode = mode; cctx.facing = facing; cctx.stand = seat ? seat.at : null;
   // The page knows the mode, so the walking controls strip can step aside while a game or the desk has the screen.
   if (document.body.dataset.mode !== mode) document.body.dataset.mode = mode;

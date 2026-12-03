@@ -225,7 +225,6 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
     }
     paintRGB(A, B);
   }
-  named('holiday_thing').forEach((o, i) => { o.visible = !!screens.holiday && i === (screens.holiday.id.length % 4); });
 
   // The live mirror in the dressing area.
   let mirror = null;
@@ -308,7 +307,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
   const buckets = new Map();
   for (const o of loose) {
     const m = o.material;
-    if (!o.parent || o.name.endsWith('_baked') || isScreen(o.name) || !m.isMeshBasicMaterial || m.map || m.transparent || pinned(o) || /^(holiday_thing|unlock_|fish)/.test(o.name)) continue;
+    if (!o.parent || o.name.endsWith('_baked') || isScreen(o.name) || !m.isMeshBasicMaterial || m.map || m.transparent || pinned(o) || /^(unlock_|fish)/.test(o.name)) continue;
     const k = m.color.getHexString() + (m.fog ? 'f' : '') + (m.userData.lamp || '');
     if (!buckets.has(k)) buckets.set(k, []);
     buckets.get(k).push(o);
