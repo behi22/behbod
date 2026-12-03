@@ -13,7 +13,7 @@ PIECES = {
     'scarf': (('coat_scarf',), ('hook3', 'hook_rail')),
     'umbrella hook': (('umbrella_hook',), ()),
     'shoe bench and sneakers': (('shoebench_', 'sneaker'), ()),
-    'holiday desk': (('hdesk_', 'holiday_thing'), ()),
+    'holiday desk': (('hdesk_',), ()),
     'mailbox': (('mailbox', 'screen_mailbox'), ()),
     'about board and neon': (('about_case', 'screen_about', 'neon'), ()),
     'resume clipboard': (('clipboard', 'screen_resume'), ()),

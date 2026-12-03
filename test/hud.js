@@ -173,6 +173,16 @@ const settle = p => p.waitForTimeout(900);
   const day = await p.evaluate(() => { const c = document.querySelector('#lane .nt'); return { eb: c?.querySelector('.eb')?.textContent, tt: c?.querySelector('.tt')?.textContent, live: document.getElementById('toast').textContent }; });
   check('E at the holiday screen says the day and date and the holiday (or that there is none)', /^(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, [A-Z][a-z]+ \d{1,2}$/.test(day.eb || '') && !!day.tt && day.live.startsWith(day.eb + '. '), JSON.stringify(day));
 
+  // The holiday desk: a lantern lit in the day's holiday colour (warm on a day with none), and no plain stand-ins left.
+  const lamp = await p.evaluate(async () => {
+    const { holidayAt } = await import('/src/pure/calendar.js'), h = holidayAt(new Date()), L = window.__lantern, left = [];
+    __loft.scene.traverse(o => { if (/^holiday_thing/.test(o.name)) left.push(o.name); });
+    const want = h ? h.c.hot.toLowerCase() : '#ffcf8a';
+    L.show('nope'); const none = L.colour; L.show(null);
+    return { colour: L.colour, want, none, holiday: L.holiday, today: h?.id ?? null, left, inHouse: !!__loft.scene.getObjectByName('holiday_lantern') };
+  });
+  check("the holiday desk's lantern glows in the day's colour, warm on a day with none, with no plain stand-ins left", lamp.inHouse && lamp.colour === lamp.want && lamp.holiday === lamp.today && lamp.none === '#ffcf8a' && lamp.left.length === 0, JSON.stringify(lamp));
+
   // A second visit starts with the button, not the card.
   await p.reload();
   await p.waitForFunction(() => window.__loft && __loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
