@@ -10,6 +10,7 @@ import { makeMe, HEAD_NAMES } from './src/me.js';
 import { makeFollowCam } from './src/camera.js';
 import { makeDesk } from './src/desk.js';
 import { makeDeskHands } from './src/deskhands.js';
+import { makeDeskMouse } from './src/deskmouse.js';
 import { makeDesktopView } from './src/desktop.js';
 import { makeCmdFill } from './src/cmdfill.js';
 import { forIme } from './src/pure/ime.js';
@@ -54,7 +55,7 @@ import { makeNav } from './src/pure/nav.js';
 import { makeProgress, ACHIEVEMENTS } from './src/pure/progress.js';
 import { makeSunbeams } from './src/sunbeams.js';
 import { makeMatchday } from './src/matchday.js';
-import { hoodUp, wornColours } from './src/pure/look.js';
+import { hoodUp, wornColours, hexOf } from './src/pure/look.js';
 import { tierStep, ease, makeQualityNotice, refreshFrom } from './src/pure/tier.js';
 import { lastMoved, waits } from './src/pure/still.js';
 import { makeCanvases } from './screens.js';
@@ -148,7 +149,7 @@ world.showUnlocks(progress.unlocked()); screens.showUnlocks(progress.unlocked())
 let savedLook = null, wardrobe = null;
 try { savedLook = JSON.parse(store.get('loft.look') || 'null'); } catch (e) { savedLook = null; }
 // makeMe dresses me once while it builds, so this runs before `me` exists and must not use it.
-const me = makeMe(scene, meGltf, {
+const me = makeMe(scene, meGltf, { renderer,
   saved: savedLook, mosaic: params.has('mosaic') || progress.has('whoami'), unlocked: () => progress.unlocked(), sitposes: sitInfo,
   onLook: look => {
     $('who').textContent = HEAD_NAMES[look.head];
@@ -158,7 +159,23 @@ const me = makeMe(scene, meGltf, {
     if (wardrobe?.open) wardrobe.render();
   },
 });
-wardrobe = makeWardrobe(me, { unlocked: () => progress.unlocked() });
+// Dressing: the camera comes round to my front, and the picture slides so I stand beside the locker (above it on a phone).
+let dressCam = null;
+function wardrobeView() {
+  const el = wardrobe?.open && (mode === 'walk' || mode === 'sit' || mode === 'rising') ? document.querySelector('.wd') : null;
+  if (el) {
+    const r = el.getBoundingClientRect(), below = r.left < 1 && r.top > innerHeight * 0.2;
+    // The camera aims at my shoulders, so the picture also slides up a tenth to bring my feet into the frame.
+    camera.setViewOffset(innerWidth, innerHeight, below ? 0 : (innerWidth - r.left) / 2, (below ? r.height / 2 : 0) + innerHeight * 0.1, innerWidth, innerHeight);
+  } else if (camera.view?.enabled) camera.clearViewOffset();
+}
+function dressing(on) {
+  if (on && (mode === 'walk' || mode === 'sit')) dressCam = { back: dressCam?.back ?? { yaw, pitch, dist }, to: { yaw: facing, pitch: 0.14, dist: innerWidth <= 640 ? 5 : 3 } };
+  else if (!on && dressCam?.back) dressCam = mode === 'walk' || mode === 'sit' ? { to: dressCam.back, back: dressCam.back, closing: true } : null;
+  wardrobeView();
+}
+wardrobe = makeWardrobe(me, { unlocked: () => progress.unlocked(), onOpen: () => { dressing(true); me.warm(renderer, camera, scene); }, onClose: () => dressing(false) });
+addEventListener('resize', wardrobeView);
 const legs = window.__legs = makeLegs(me, col, { onStep: () => sound.burst(250 + Math.random() * 90, 1.2, 0.07, 0.1) });
 // Pishi sits at the north end of the keyboard, the end away from the mouse.
 let kbTop;
@@ -187,11 +204,13 @@ function earn(id) {
 
 await breathe();
 // ---------- the range, the telescope and the piano ----------
-const UNLOCK_NAMES = { kit: 'the keeper kit', gold: 'the gold colourway', visor: 'the red visor', vault: 'the secret room' };
+const UNLOCK_NAMES = { kit: 'the keeper kit', gold: 'the gold colorway', visor: 'the red visor', vault: 'the secret room' };
 const range = makeRange({
   engine, camera, meta, canvas, coarse, sfx: audio.sfx, music: audio.runMusic, progress, player: () => pos,
   // The sleeves in the hand are the hoodie I am wearing.
-  look: () => { const c = wornColours(me.look); return { M_Hoodie: c.hoodie, M_Hoodie_Rib: c.rib }; },
+  look: () => { const c = wornColours(me.look); return { M_Hoodie: hexOf(c.hoodie), M_Hoodie_Rib: hexOf(c.rib) }; },
+  // My watch on the right wrist in the hand, as on my body.
+  watch: () => me.watchKit(),
   // A star earns the achievement; what a run unlocks shows up on the unlock stands and in the wardrobe at once.
   onResult: (res, got) => {
     if (res.stars > 0) earn('range');
@@ -266,7 +285,8 @@ const lights = makeLights(scene, world, { sfx: audio.sfx, skip: [knight?.root] }
 const pishiCam = makePishiCam({ renderer, scene, screen: scene.getObjectByName('screen_pishi'), texture: screens.textures.pishi, pishi: creatures.pishi, me, coarse }); window.__pishiCam = pishiCam;
 persia.tableReady.then(() => lights.adopt());
 const sunbeams = makeSunbeams({ scene, renderer, camera, sky: out3d, weather: () => (outside.known ? outside.weather : null), lamps: lights.uniforms.room, quality: () => tierName }); window.__sunbeams = sunbeams;
-const saber = makeSaber({ engine, camera, canvas, coarse, knight, meta, audio: audio.saber, store, onExit: () => { mode = 'walk'; me.root.visible = true; } });
+const saber = makeSaber({ engine, camera, canvas, coarse, knight, meta, audio: audio.saber, store, progress, onExit: () => { mode = 'walk'; me.root.visible = true; },
+  onUnlock: () => { world.showUnlocks(progress.unlocked()); screens.showUnlocks(progress.unlocked()); wardrobe.render(); } });
 const saberEye = new THREE.Vector3();
 window.__saber = saber;
 if (saber) { const vi = meta.interact.find(i => i.id === 'vader'); if (vi) vi.label = 'Take the saber'; }
@@ -315,11 +335,11 @@ screens.command('scene', (say, arg) => {
   say(`lights: ${arg}`, ...(arg === 'visualizer' && !(sound.on && audio.music.current) ? ['play a record and it moves with the music.'] : []));
 });
 screens.command('lights', (say, arg) => { const r = lightsCommand(arg, lights.on); if (r.set !== null) lights.set(r.set); say(...r.lines); });
-screens.command('coolant', (say, arg) => say(world.coolant(arg) ? `coolant: ${arg}` : 'coolant colours: teal  purple  red  gold  white'));
+screens.command('coolant', (say, arg) => say(world.coolant(arg) ? `coolant: ${arg}` : 'coolant colors: teal  purple  red  gold  white'));
 screens.command('fan', say => say(deskBits.toggleFan(performance.now() / 1000) ? 'fan on.' : 'fan off.'));
 screens.command('print', (say, arg) => {
   const r = printer?.ask(arg);
-  say(...(r ? [r.toLowerCase()] : ['print <model>: rocket  pishi  bh22  knight  car  duck  skull  dino', '  any other word prints on a keychain, and the printer has more', '  then: taller  wider  twist  spikier  more points  or a colour']));
+  say(...(r ? [r.toLowerCase()] : ['print <model>: rocket  pishi  bh22  knight  car  duck  skull  dino', '  any other word prints on a keychain, and the printer has more', '  then: taller  wider  twist  spikier  more points  or a color']));
 });
 screens.command('music', (say, arg) => {
   const recs = audio.music.records;
@@ -353,6 +373,7 @@ const LOOKS = meta.looks.map(p => b2t(...p));
 const SPOTS = Object.fromEntries(Object.entries(meta.spots).map(([k, p]) => [k, b2t(...p)]));
 let vy = 0, grounded = true, facing = meta.spawn?.facing ?? Math.PI / 2, mode = 'walk', near = null, seat = null, airT = 0, idleT = 0, lean = 0, prevFacing = facing;
 let crouchHeld = false, lastCrouchTap = 0, rollT = 0, showStats = params.has('stats');
+const LAND_ON_THE_RUN = 0.3;
 let yaw = meta.spawn?.yaw ?? 0, pitch = meta.spawn?.pitch ?? 0.3, dist = coarse ? 4.3 : 3.3, dragging = null, lastLook = 0;
 // Where click-to-walk is heading: the waypoints still to reach, and what to do on arrival.
 let route = null;
@@ -381,6 +402,7 @@ const desk = makeDesk({ camera, me, meta, coarse, follow });
 const onKeys = v => { const kb = keyboard(); return !!v && !!kb && Math.hypot(v.x - kb.x, v.z - kb.z) < 0.3 && Math.abs(v.y - kb.y) < 0.15; };
 const deskHands = makeDeskHands({ scene, world, me, renderer, camera, lamp: () => lights.k, playing: () => { const g = screens.desktop.games.playing; return !!(g && !g.paused && !g.done); },
   taken: () => { const c = creatures.pishi; return [c.pos, c.hop?.a, c.hop?.b].some(onKeys); } }); window.__deskHands = deskHands;
+window.__deskMouse = makeDeskMouse({ scene, world });
 // The computer's desktop, laid over the monitor while I sit at it.
 const deskView = makeDesktopView({ camera, meta, screens, act: deskAct, coarse, sfx: audio.sfx, tapTerminal: () => { if (coarse) $('cmd').focus(); } });
 const deskCtx = () => ({ records: audio.music.records, playing: audio.music.current, sound: sound.on, quality: autoTier ? 'auto' : tierName, hood: me.hoodUp,
@@ -501,7 +523,7 @@ const SAY = {
   wall: 'The weather and this month, holidays circled.',
   trophies: 'The trophy shelf.',
   collection: 'The collection case.',
-  unlocks: 'Win these at the range: the keeper kit for a star on Walkers, the gold colourway for three stars on any stage, the red visor for three stars on every stage on Hard.',
+  unlocks: 'Win these at the range: the keeper kit for a star on Walkers, the gold colorway for three stars on any stage, the red visor for three stars on every stage on Hard or ten saber blocks in a row.',
   mirror: 'Looking good.',
 };
 // The arcade, the mini goal and the console all play the shootout; the boards play their own games.
@@ -686,6 +708,7 @@ canvas.addEventListener('pointerup', e => {
 canvas.addEventListener('pointercancel', e => { if (dragging && e.pointerId === dragging.id) dragging = null; });
 canvas.addEventListener('wheel', e => {
   if (mode === 'scope') { scope.wheel(e.deltaY, e.deltaMode); return; }
+  dressCam = null;
   dist = Math.max(1.8, Math.min(6, dist * (1 + Math.sign(e.deltaY) * 0.08)));
 }, { passive: true });
 // Phones: a thumb stick in the corner walks me the way WASD does.
@@ -832,7 +855,8 @@ function walk(dt, now) {
     if (pos.y <= g) { pos.y = g; vy = 0; grounded = true; } else if (pos.y > g + 0.05) grounded = false;
   }
   physAt.copy(pos);
-  if (grounded && !wasGrounded && airT > 0.25) { me.playOnce('Jump_Land'); sound.land(); }
+  // Landing on the run, the landing's first moment and then the run again; standing, the whole of it.
+  if (grounded && !wasGrounded && airT > 0.25) { me.playOnce('Jump_Land', false, Math.hypot(vel.x, vel.z) > 1.5 ? LAND_ON_THE_RUN : 0); sound.land(); }
   // Safety net: if anything ever lets me slip out of the world, put me back where I last stood.
   if (grounded) { lastSafe.copy(pos); airT = 0; }
   else if (pos.y < -2) { pos.copy(lastSafe); vy = 0; vel.set(0, 0, 0); }
@@ -849,9 +873,11 @@ function walk(dt, now) {
   idleT = hs < 0.12 && grounded ? idleT + dt : 0;
   // Idle moments: left alone, I glance around, and now and then do something with my hands.
   if (idleT > 14 && !me.oneShot) { me.playOnce('Interact'); idleT = 4; }
+  else if (hs > 0.3 && me.oneShot === me.acts.Interact) me.endOneShot();
   me.root.position.copy(pos);
   me.root.rotation.set(0, facing, lean, 'YXZ');
-  if (grounded && hs > 0.3) sound.stepTick(hs > 4.5 ? me.acts.Sprint_Loop : hs > 2.6 ? me.acts.Jog_Fwd_Loop : me.acts.Walk_Loop, hs);
+  if (grounded && rollT <= 0 && !me.oneShot && hs > 0.3) sound.stepTick(hs > 4.5 ? me.acts.Sprint_Loop : hs > 2.6 ? me.acts.Jog_Fwd_Loop : me.acts.Walk_Loop, hs);
+  else sound.stepRest();
   // Let the camera drift back behind me while I move and nobody is steering it.
   if (hs > 0.5 && now - lastLook > 1600 && !coarse) { let d = (facing + Math.PI) - yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); yaw += d * Math.min(1, 1.2 * dt); }
   if (-pos.z > meta.regions[1].min[1]) earn('balcony');
@@ -917,9 +943,9 @@ const qualityNotice = makeQualityNotice({ seen: () => !!store.get('home.qnote'),
 // The automatic quality moves to another level (the judge in the frame loop calls this).
 function autoTierTo(next) { heldTier = null; qualityNotice.stepped(tierName, next); tierName = next; engine.setTier(next); }
 function step() {
-  // Under my story or the about page the room holds still (a weak phone spends itself on what is in front, and nothing
+  // Under my story, the about page or the saber's card the room holds still (a weak phone spends itself on what is in front, and nothing
   // behind blinks mid-read); the pause must not count as slow frames, or the automatic quality would step down.
-  if (film.playing || panels.variant === 'about') { clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); requestAnimationFrame(step); return; }
+  if (film.playing || panels.variant === 'about' || saber?.still) { clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); requestAnimationFrame(step); return; }
   const dt = Math.min(clock.getDelta(), 1 / 20), now = performance.now(), t = now / 1000;
   renderer.info.reset();
   const hs = mode === 'walk' ? walk(dt, now) : 0;
@@ -937,8 +963,16 @@ function step() {
   legsAsk.vx = vel.x; legsAsk.vz = vel.z; legsAsk.spin = spin;
   legs.tick(dt, legsAsk);
   me.lookAround(dt, idleT, facing, mode === 'walk', LOOKS);
+  if (dressCam && mode !== 'walk' && mode !== 'sit' && mode !== 'rising') dressCam = null;
   if (!desk.tick(dt, camLook, () => mode === 'desk')) {
     if (mode === 'walk' || mode === 'sit' || mode === 'rising') {
+      // Eased round to my front while dressing and back after; looking around by hand takes over at once.
+      if (dressCam && performance.now() - lastLook < 60) dressCam = null;
+      if (dressCam) {
+        const g = dressCam.to, k = Math.min(1, 4 * dt), dy = Math.atan2(Math.sin(g.yaw - yaw), Math.cos(g.yaw - yaw));
+        yaw += dy * k; pitch += (g.pitch - pitch) * k; dist += (g.dist - dist) * k;
+        if (dressCam.closing && Math.abs(dy) < 0.005 && Math.abs(g.dist - dist) < 0.005) dressCam = null;
+      }
       const tp = follow();
       camera.position.lerp(tp.p, Math.min(1, 7 * dt));
       camLook.lerp(tp.l, Math.min(1, 9 * dt));
@@ -1073,9 +1107,9 @@ door.ready(() => { hush(false); goIn(); });
 if (params.has('auto')) { door.skip(); $('gate').classList.add('gone'); qualityNotice.opened(); rangeLater(); }
 window.__loft = { pos, keys, useDesk, leaveDesk, nextHead: () => me.nextHead(), renderer, camera, scene, meta, world, me, progress, creatures, range, scope, audio, out3d, pianoMode, liveVideo, printer, rubik, act: id => act(things.items.find(i => i.id === id)), stand,
   walkTo: (x, y, z) => walkTo(b2t(x, y, z)), goTo, chair, get route() { return route ? route.points.length : 0; }, wardrobe,
-  get near() { return near?.id ?? null; }, get facing() { return facing; },
+  get near() { return near?.id ?? null; }, get facing() { return facing; }, get dressing() { return dressCam ? (dressCam.closing ? 'closing' : 'open') : null; },
   get head() { return me.head; }, get mode() { return mode; }, get tier() { return tierName; }, get tierHeld() { return heldTier?.to ?? null; }, setQuality, autoTierTo, get physics() { return physName; },
   get weights() { return me.weights; }, get headVisible() { return me.root.visible; }, get headMeshesShown() { return me.headMeshesShown; },
   set yaw(v) { yaw = v; lastLook = performance.now(); }, screens, deskView, screenCentre: () => b2t(...meta.screens.main.center),
-  playFilm, get filmPlaying() { return film.playing; }, get houseGain() { return sound.ctx ? sound.master.gain.value : null; } };
+  playFilm, get filmPlaying() { return film.playing; }, sound, get houseGain() { return sound.ctx ? sound.master.gain.value : null; } };
 requestAnimationFrame(step);

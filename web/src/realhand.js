@@ -87,21 +87,24 @@ export function handMaterial(look, { skinUrl = 'assets/hand/skin.webp' } = {}) {
 
 // The hoodie's sleeve over the forearm, along the arm bone (x toward the elbow): a ribbed cuff that starts two
 // centimetres up from the wrist, then the loose knit, both oval like the forearm and centred a little toward the palm.
-function sleeveGeometry(rib) {
+// `more` rings carry the knit on along the same line, every ring before them as it was: at the range a gun held far
+// out put the sleeve's end on screen, so there it runs on past the edge of the view.
+const SLEEVE_ON = 18;
+function sleeveGeometry(rib, more = 0) {
   const rings = [], R = 26, cy = -0.005;
   const ring = (x, rz, ry) => rings.push({ x, rz, ry });
   if (rib) {
     ring(0.019, 0.026, 0.023);
     for (let i = 0; i <= 8; i++) { const u = i / 8; ring(0.02 + 0.055 * u, 0.031 + 0.0012 * Math.sin(Math.PI * u), 0.0285 + 0.0012 * Math.sin(Math.PI * u)); }
   } else {
-    for (let i = 0; i <= 14; i++) { const u = i / 14; ring(0.07 + 0.28 * u, 0.0335 + 0.016 * u ** 0.8, 0.031 + 0.014 * u ** 0.8); }
+    for (let i = 0; i <= 14 + more; i++) { const u = i / 14; ring(0.07 + 0.28 * u, 0.0335 + 0.016 * u ** 0.8, 0.031 + 0.014 * u ** 0.8); }
   }
   const pos = [], uv = [], idx = [];
   rings.forEach((r, i) => {
     for (let k = 0; k <= R; k++) {
       const a = 2 * Math.PI * k / R, f = rib ? 1 : 1 + 0.03 * Math.sin(i * 0.9 + k * 0.45) * Math.sin(k * 0.3 + 1) * Math.min(1, i / 3);
       pos.push(r.x, cy + r.ry * f * Math.cos(a), r.rz * f * Math.sin(a));
-      uv.push(k / R, i / (rings.length - 1));
+      uv.push(k / R, i / (rib ? rings.length - 1 : 14));
     }
   });
   for (let i = 0; i < rings.length - 1; i++) for (let k = 0; k < R; k++) {
@@ -115,10 +118,30 @@ function sleeveGeometry(rib) {
   g.computeVertexNormals();
   return g;
 }
-export function makeSleeve(mats) {
+export function makeSleeve(mats, { long = false } = {}) {
   const g = new THREE.Group();
-  g.add(new THREE.Mesh(sleeveGeometry(true), mats.rib), new THREE.Mesh(sleeveGeometry(false), mats.cloth));
+  g.add(new THREE.Mesh(sleeveGeometry(true), mats.rib), new THREE.Mesh(sleeveGeometry(false, long ? SLEEVE_ON : 0), mats.cloth));
   g.name = 'sleeve';
+  return g;
+}
+
+// My watch over this sleeve's cuff, for the right arm: the body's own watch (me.js watchKit), on the forearm's line with
+// its face on the back of the wrist. This cuff is 0.63 the body's across, so the watch is too, its middle the body's
+// 4 cm (scaled) up from the cuff's end. `prepare` gives a piece a material of its own (the range's light).
+const WATCH_SIZE = 0.63, WATCH_AT = new THREE.Vector3(0.019 + 0.04 * WATCH_SIZE, -0.005, 0);
+const WATCH_TURN = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1)));
+export function makeWatch(kit, prepare = m => m) {
+  const g = new THREE.Group();
+  for (const { geometry, material } of kit.parts) {
+    const m = new THREE.Mesh(geometry, prepare(material));
+    m.userData.wears = material;
+    g.add(m);
+  }
+  g.name = 'watch';
+  g.position.copy(WATCH_AT);
+  g.quaternion.copy(WATCH_TURN);
+  g.scale.setScalar(WATCH_SIZE);
+  kit.wear(g);
   return g;
 }
 

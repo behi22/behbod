@@ -15,7 +15,7 @@ import { newSwing, swing } from '../pure/swing.js';
 const FOV = 50;
 // A push that carries a spring `peak` away before it comes back.
 const punch = (s, peak) => kick(s, peak * Math.sqrt(s.k) * Math.E);
-const REST = { gun: [0, 0, 0, 0, 0, 0], right: { a: 'grip', b: 'grip', k: 0 }, left: { a: 'grip', b: 'grip', k: 0 }, mag: [0, 0], slide: null, bolt: [0, 0], cover: 0, belt: null };
+const REST = { gun: [0, 0, 0, 0, 0, 0], right: { a: 'grip', b: 'grip', k: 0 }, left: { a: 'grip', b: 'grip', k: 0 }, mag: [0, 0], slide: null, bolt: [0, 0], cover: 0, belt: null, elbow: [0, 0, 0] };
 const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 WHITE.colorSpace = THREE.SRGBColorSpace; WHITE.needsUpdate = true;
 // How far the eye sits behind a scope's eyepiece when aimed (a holo sight keeps the eye where the iron sights had it).
@@ -41,7 +41,7 @@ function flashTexture() {
   return t;
 }
 
-export async function makeGun({ env, id = 'pistol', file, onCue, rest = breath }) {
+export async function makeGun({ env, id = 'pistol', file, onCue, rest = breath, watch = null }) {
   const spec = RIGS[id];
   if (!spec) throw new Error('no such gun: ' + id);
   // The hip in the eye's space (x right, y up, -z ahead), the way the magazine comes out, the grip's middle a clip turns about.
@@ -125,7 +125,9 @@ export async function makeGun({ env, id = 'pistol', file, onCue, rest = breath }
   for (const m of [skin, ...Object.values(hm)]) (mats[m.name] ||= new Set()).add(m);
   const makeHand = side => {
     const h = real.makeRealHand(side, real.geometry, skin);
-    h.root.getObjectByName(`${side}_arm`).add(real.makeSleeve(hm));
+    h.root.getObjectByName(`${side}_arm`).add(real.makeSleeve(hm, { long: true }));
+    // My watch on the right wrist, in its own copy of the materials lit the range's way.
+    if (side === 'right' && watch) h.root.getObjectByName('right_arm').add(real.makeWatch(watch(), m => lit(m.clone())));
     turn.add(h.root);
     return h;
   };
@@ -384,6 +386,7 @@ export async function makeGun({ env, id = 'pistol', file, onCue, rest = breath }
       if (clip) { for (const name of cues(clip, st.clipT, ct)) onCue?.(name, id); st.clipT = ct; }
       const now = clip ? sample(clip, ct) : REST, back = st.outK > 0 && st.outFrom ? smoother(st.outK) : 0, was = st.outFrom;
       const G = back ? now.gun.map((x, i) => x + (was.gun[i] - x) * back) : now.gun;
+      const E = back ? now.elbow.map((x, i) => x + (was.elbow[i] - x) * back) : now.elbow;
 
       // The slide: kicked back by a shot, locked back when empty until let go, or held back by a hand.
       st.shotT += dt; st.freeT += dt;
@@ -480,7 +483,8 @@ export async function makeGun({ env, id = 'pistol', file, onCue, rest = breath }
       for (const side of ['right', 'left']) {
         let p = pick(side, now[side]);
         if (back) p = blend(p, pick(side, was[side]), back);
-        hands[side].pose(p, forearm(side, p, arr(eyeToGun(elbows[side], v2))));
+        const elbow = side === 'right' && (E[0] || E[1] || E[2]) ? elbows.right.map((x, i) => x + E[i]) : elbows[side];
+        hands[side].pose(p, forearm(side, p, arr(eyeToGun(elbow, v2))));
       }
       glareRGB.value.copy(glare.color).multiplyScalar(glare.intensity);
       if (glare.intensity > 0) glare.getWorldPosition(glareAt.value);

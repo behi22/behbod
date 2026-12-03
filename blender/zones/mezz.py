@@ -72,7 +72,7 @@ def build(M, E, G):
         collider('mirror', (MX - 0.45, 0.0, z - 1), (MX + 0.45, 0.1, z + 2.0))
         wallspot('mirror', 's_mezz', MX - 0.45, MX + 0.45, z + 0.1, z + 2.0)
         interact('mirror', 'Look in the mirror', (MX, 1.2, z), r=0.5)
-        for i, (ux, name, label) in enumerate(((6.1, 'unlock_kit', 'BEHI 22 keeper kit'), (6.8, 'unlock_gold', 'Gold colourway'), (7.5, 'unlock_visor', 'Red visor'))):
+        for i, (ux, name, label) in enumerate(((6.1, 'unlock_kit', 'BEHI 22 keeper kit'), (6.8, 'unlock_gold', 'Gold colorway'), (7.5, 'unlock_visor', 'Red visor'))):
             cyl(f'{name}_plinth', 0.16, 0.9, (ux, 3.6, z + 0.45), M['black'], seg=24)
             cyl(f'{name}_glow', 0.15, 0.006, (ux, 3.6, z + 0.905), E['holo'], seg=24, kind='emit')
             plane(f'screen_{name}', 0.26, 0.08, (ux, 3.765, z + 0.6), E['screen'], '+Y')

@@ -331,6 +331,50 @@ async function jump(p, label) {
   check(`${label}: jumping in place and from a walk let go in the air, the arms never come up toward the rest pose's T`, r.least > 0.999, `the moves' weights add up to at least ${r.least.toFixed(3)} of a whole (${r.at})`);
 }
 
+// ---------- a running jump: one thud on landing, no footsteps in the air or in the landing, then steps again ----------
+async function runJump(p, label) {
+  await standAt(p, [11.5, 11, 0], 0, 1200);
+  const r = await p.evaluate(() => new Promise(res => {
+    const L = __loft, m = L.me, s = L.sound, burst = s.burst, look = m.lookAround, t0 = performance.now(), log = [];
+    let step = 0;
+    // A walking footstep lasts 0.09 s, the landing's thud is the low 180 Hz one.
+    s.burst = function (freq, q, dur, ...rest) { log.push({ t: performance.now() - t0, kind: freq === 180 ? 'land' : dur === 0.09 ? 'step' : 'other', shot: m.oneShot?.getClip().name || null }); return burst.call(this, freq, q, dur, ...rest); };
+    m.lookAround = (...a) => {
+      look(...a);
+      const t = performance.now() - t0;
+      if (step === 0) { L.keys.add('KeyW'); L.keys.add('ShiftLeft'); step = 1; }
+      if (step === 1 && t > 1800) { L.keys.add('Space'); step = 2; }
+      if (step === 2 && t > 4200) { L.keys.delete('KeyW'); L.keys.delete('ShiftLeft'); step = 3; }
+      if (t > 4600) { m.lookAround = look; s.burst = burst; L.keys.delete('KeyW'); L.keys.delete('ShiftLeft'); res(log); }
+    };
+  }));
+  const land = r.find(x => x.kind === 'land'), jumpAt = r.find(x => x.t > 1800 && x.kind === 'other')?.t ?? 1800;
+  const inJump = r.filter(x => x.kind === 'step' && /^Jump_/.test(x.shot || ''));
+  const after = land ? r.filter(x => x.kind === 'step' && x.t > land.t) : [];
+  const firstAfter = after[0] ? after[0].t - land.t : null;
+  check(`${label}: a running jump makes no footstep in the air or while landing, one thud on landing, and the run's steps come back after`, r.filter(x => x.t < jumpAt && x.kind === 'step').length > 3 && !!land && !inJump.length && after.length >= 3 && firstAfter > 150, `${inJump.length} steps in the jump (${inJump.map(x => x.shot).join(' ')}), the first step ${firstAfter === null ? 'never' : Math.round(firstAfter) + ' ms'} after the thud, ${after.length} steps after`);
+}
+
+// ---------- the idle fidget: walking off ends it, and the steps start with the walk ----------
+async function fidget(p, label) {
+  await standAt(p, [11.5, 11, 0], 0, 1200);
+  const r = await p.evaluate(() => new Promise(res => {
+    const L = __loft, m = L.me, s = L.sound, burst = s.burst, look = m.lookAround, t0 = performance.now(), steps = [];
+    let step = 0, still = null;
+    s.burst = function (freq, q, dur, ...rest) { if (dur === 0.09) steps.push(performance.now() - t0); return burst.call(this, freq, q, dur, ...rest); };
+    m.lookAround = (...a) => {
+      look(...a);
+      const t = performance.now() - t0;
+      if (step === 0) { m.playOnce('Interact'); step = 1; }
+      if (step === 1 && t > 300) { L.keys.add('KeyW'); step = 2; }
+      if (step === 2 && t > 650) { still = m.oneShot?.getClip().name || null; step = 3; }
+      if (t > 2000) { m.lookAround = look; s.burst = burst; L.keys.delete('KeyW'); res({ long: m.acts.Interact.getClip().duration, still, steps }); }
+    };
+  }));
+  const first = r.steps.find(t => t > 300);
+  check(`${label}: walking off during the idle fidget ends it, and the footsteps start with the walk`, r.still === null && first !== undefined && first - 300 < 1000 && r.steps.length >= 2, `fidget ${r.long.toFixed(2)} s long, still playing 350 ms into the walk: ${r.still}, first step ${first === undefined ? 'never' : Math.round(first - 300) + ' ms'} after W, ${r.steps.length} steps`);
+}
+
 // ---------- the face blur stays on my head while the hips drop on the stairs ----------
 async function blur(p, label, aspect) {
   await p.evaluate(() => __loft.me.setLook({ head: 'mosaic', hood: null }));
@@ -394,6 +438,8 @@ async function timing(b) {
       await turn(d.p, 'desktop');
       await stop(d.p, 'desktop');
       await jump(d.p, 'desktop');
+      await runJump(d.p, 'desktop');
+      await fidget(d.p, 'desktop');
       await blur(d.p, 'desktop', 1280 / 720);
       check('desktop: no page errors, console errors or failed requests', d.errs.length === 0, d.errs.slice(0, 6).join(' | '));
       await d.ctx.close();

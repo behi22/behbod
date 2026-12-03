@@ -1,14 +1,47 @@
 import * as THREE from 'three';
 import { LOCO, CROUCH, STRIDE, blendWeights, strideRate } from './pure/blend.js';
-import { HEADS as ORDER, HEAD_NAMES as NAMES, FITS, sanitizeLook, hoodUp, wornColours } from './pure/look.js';
+import { HEADS as ORDER, HEAD_NAMES as NAMES, GOLD, sanitizeLook, hoodUp, wornColours, accessoryPart } from './pure/look.js';
 import { veilRadius, mirrorImage } from './pure/veil.js';
 import { livePicture } from './canvastex.js';
+import { prepare } from './range/room.js';
+import { whenIdle } from './pure/slices.js';
 
-const HEADS = { hood: ['V3_head_void'], tv: ['V3_head_tv', 'V3_head_tv_neck'], visor: ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], emoji: ['V3_head_emoji'], mosaic: ['V3_head_toy'] };
+const HEADS = { hood: ['V3_head_void'], tv: ['V3_head_tv', 'V3_head_tv_neck'], visor: ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], emoji: ['V3_head_emoji'], mosaic: ['V3_head_toy', 'V3_head_toy_neck'] };
 export const HEAD_NAMES = Object.fromEntries(Object.entries(NAMES).map(([k, v]) => [k, 'Head: ' + v]));
 // His picked proportions: 90% height overall and the head at 90%.
 const HEIGHT = 0.9, HEAD_SIZE = 0.9;
 const ONCE = ['Jump_Start', 'Jump_Land', 'Sitting_Enter', 'Sitting_Exit', 'Interact', 'Roll'];
+// Gold: a polished gold finish (his pick) on any part that wears it, suited to what it is: cloth keeps its weave under
+// a sheen, leather and the shoes shine more, the watch case and the headphones are metal. [metalness, roughness].
+const GOLD_FINISH = { cloth: [0.85, 0.28], leather: [1, 0.16], metal: [1, 0.1] };
+const KIND = { M_Hoodie: 'cloth', M_Hoodie_Rib: 'cloth', M_Pants: 'cloth', M_Pants_Pocket: 'cloth', M_Backpack: 'cloth', M_Shoe: 'leather', M_Watch_Strap: 'leather', M_Headphones: 'metal', M_Watch: 'metal' };
+let goldStudio = null;
+// The house has no reflections of its own to light a metal, so gold reflects a small warm studio.
+function studio() {
+  if (goldStudio) return goldStudio;
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 128;
+  const g = c.getContext('2d'), sky = g.createLinearGradient(0, 0, 0, 128);
+  sky.addColorStop(0, '#fff4e0'); sky.addColorStop(0.42, '#9a8a74'); sky.addColorStop(0.55, '#4c4238'); sky.addColorStop(1, '#16130f');
+  g.fillStyle = sky; g.fillRect(0, 0, 256, 128);
+  for (const [x, y, r, a] of [[52, 22, 46, 0.95], [182, 34, 34, 0.7], [118, 92, 60, 0.25]]) {
+    const glow = g.createRadialGradient(x, y, 2, x, y, r);
+    glow.addColorStop(0, `rgba(255,248,232,${a})`); glow.addColorStop(1, 'rgba(255,248,232,0)');
+    g.fillStyle = glow; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+  }
+  goldStudio = new THREE.CanvasTexture(c);
+  goldStudio.mapping = THREE.EquirectangularReflectionMapping;
+  goldStudio.colorSpace = THREE.SRGBColorSpace;
+  return goldStudio;
+}
+// The studio blurred into the reflections three draws metal with, while the house loads: made the moment gold was
+// first drawn, it held that frame for a twentieth of a second (two shaders and the blur, on the spot).
+function readyStudio(renderer) {
+  if (goldStudio?.mapping === THREE.CubeUVReflectionMapping || !renderer) return;
+  const pm = new THREE.PMREMGenerator(renderer), flat = studio();
+  goldStudio = pm.fromEquirectangular(flat).texture;
+  pm.dispose(); flat.dispose();
+}
 
 function radialShadow() {
   const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -58,6 +91,7 @@ export function sitClips(anims, info) {
 
 // Character v3, the designer-toy me. One model holds every head and accessory; the page shows one look at a time.
 export function makeMe(scene, gltf, opts) {
+  readyStudio(opts.renderer);
   const root = gltf.scene;
   const parts = {}, mats = {}, bones = {};
   root.traverse(o => {
@@ -73,7 +107,20 @@ export function makeMe(scene, gltf, opts) {
   let look = sanitizeLook(opts.saved, { unlocked: unlocked(), mosaic: mosaicUnlocked });
   // A head with several materials loads as a group whose parts carry their own names, so switch the whole subtree.
   const show = (n, on) => (parts[n] || []).forEach(o => o.traverse(c => { c.visible = on; }));
-  const tint = (names, hex, k = 1) => names.forEach(n => (mats[n] || []).forEach(m => { m.color.set(hex).multiplyScalar(k); if (m.sheen > 0) { m.sheen = 0.25; m.sheenRoughness = 0.85; m.sheenColor.copy(m.color); } }));
+  // Each material as it came, to go back to from gold.
+  const made = new Map(Object.values(mats).flat().map(m => [m, { metalness: m.metalness, roughness: m.roughness, envMap: m.envMap, envMapIntensity: m.envMapIntensity }]));
+  const tint = (names, colour, k = 1) => names.forEach(n => (mats[n] || []).forEach(m => {
+    const gold = colour === GOLD;
+    if (gold) {
+      const [metalness, roughness] = GOLD_FINISH[KIND[n]];
+      Object.assign(m, { metalness, roughness, envMap: studio(), envMapIntensity: 1.4 });
+      m.color.setRGB(1, 0.7, 0.26).multiplyScalar(k);
+    } else {
+      Object.assign(m, made.get(m));
+      m.color.set(colour).multiplyScalar(k);
+    }
+    if (m.sheen > 0) { m.sheen = gold ? 0.5 : 0.25; m.sheenRoughness = gold ? 0.45 : 0.85; m.sheenColor.copy(m.color); }
+  }));
   // The socks keep their own colour but take the same soft sheen as the cloth that is tinted (the file's is full white).
   for (const m of mats.M_Sock || []) if (m.sheen > 0) { m.sheen = 0.25; m.sheenRoughness = 0.85; m.sheenColor.copy(m.color); }
   const visorBase = (mats.M_Visor || [])[0]?.color.clone(), visorGlow = (mats.M_Visor || [])[0]?.emissive?.clone();
@@ -83,23 +130,54 @@ export function makeMe(scene, gltf, opts) {
     const up = hoodUp(look), tv = look.head === 'tv';
     // The TV has its own roomier hood, and folds its antennas away under it.
     show(tv ? 'V3_hood_up_tv' : 'V3_hood_up', up);
-    show(look.fit.hoodie === 'relaxed' ? 'V3_hood_down_relaxed' : 'V3_hood_down', !up);
+    show('V3_hood_down', !up);
+    show('V3_kit_22', look.outfit === 'kit');
     if (tv) show('V3_head_tv_antennas', !up);
     // The hood head with its hood down is a whole black head with the glowing eyes, not just the face inside the hood.
     if (look.head === 'hood') { show('V3_head_void', up); show('V3_head_void_full', !up); }
-    show('V3_socket', !(look.head === 'hood' && !up) && !tv);
-    for (const [k, sfx] of Object.entries(FITS.hoodie)) { show('V3_hoodie' + sfx, look.fit.hoodie === k); show('V3_pocket' + sfx, look.fit.hoodie === k); }
-    for (const [k, sfx] of Object.entries(FITS.pants)) for (const n of ['V3_pants', 'V3_cargo_l', 'V3_cargo_r', 'V3_flap_l', 'V3_flap_r']) show(n + sfx, look.fit.pants === k);
-    for (const a of look.acc) show('V3_acc_' + a, true);
+    // The TV and the Mosaic sit on necks of their own, with no ring.
+    show('V3_socket', !(look.head === 'hood' && !up) && !tv && look.head !== 'mosaic');
+    for (const a of look.acc) show(accessoryPart(a, look), true);
     const c = wornColours(look);
     tint(['M_Hoodie'], c.hoodie); tint(['M_Hoodie_Rib'], c.rib, 0.9); tint(['M_Pants'], c.pants); tint(['M_Pants_Pocket'], c.pants, 0.85); tint(['M_Shoe'], c.shoes);
+    tint(['M_Headphones'], c.headphones); tint(['M_Watch', 'M_Watch_Strap'], c.watch); tint(['M_Backpack'], c.backpack);
     for (const m of mats.M_Visor || []) {
       if (look.visor === 'red') { m.color.set('#ff2a20'); m.emissive?.set('#ff2a20'); } else { if (visorBase) m.color.copy(visorBase); if (visorGlow) m.emissive?.copy(visorGlow); }
     }
+    dressElsewhere();
     opts.onLook?.(look);
   }
+  // My watch as the first-person hands wear it (realhand.js makeWatch): its pieces in its own frame (x towards the hand,
+  // y out of its face) with my materials, made once when first asked for; each copy worn is shown while I wear the watch
+  // and, where it has materials of its own (the range's light), takes my watch's colours.
+  let kit = null;
+  const worn = new Set();
+  function dressElsewhere() {
+    const on = look.acc.includes('watch');
+    for (const g of worn) {
+      g.visible = on;
+      g.traverse(o => {
+        const m = o.material, s = o.userData.wears;
+        if (s && m !== s) { m.color.copy(s.color); Object.assign(m, { metalness: s.metalness, roughness: s.roughness, envMap: s.envMap, envMapIntensity: s.envMapIntensity }); }
+      });
+    }
+  }
+  function watchKit() {
+    if (kit) return kit;
+    const frame = parts.V3_acc_watch_frame[0], toFrame = new THREE.Matrix4(), pieces = [];
+    frame.updateMatrix();
+    for (const g of parts.V3_acc_watch) g.traverse(o => {
+      if (!o.isSkinnedMesh) return;
+      const geometry = o.geometry.clone();
+      geometry.deleteAttribute('skinIndex'); geometry.deleteAttribute('skinWeight');
+      geometry.applyMatrix4(toFrame.copy(frame.matrix).invert().multiply(o.skeleton.boneInverses[o.skeleton.bones.indexOf(bones.lowerarm_r)]).multiply(o.bindMatrix));
+      pieces.push({ geometry, material: o.material });
+    });
+    kit = { parts: pieces, wear(g) { worn.add(g); dressElsewhere(); } };
+    return kit;
+  }
   function setLook(patch) {
-    look = sanitizeLook({ ...look, ...patch, fit: { ...look.fit, ...patch.fit }, colours: { ...look.colours, ...patch.colours } }, { unlocked: unlocked(), mosaic: mosaicUnlocked });
+    look = sanitizeLook({ ...look, ...patch, colours: { ...look.colours, ...patch.colours } }, { unlocked: unlocked(), mosaic: mosaicUnlocked });
     dress();
   }
   function nextHead() {
@@ -148,12 +226,13 @@ export function makeMe(scene, gltf, opts) {
   for (const [n] of [...LOCO, ...CROUCH]) if (STRIDE[n] && acts[n]) acts[n].timeScale = 0;
   const weight = new Map(Object.values(acts).map(a => [a, 0]));
   let phase = 0, layer = 1, oneShot = null, oneShotEnd = 0, crouchK = 0;
-  function playOnce(name, hold = false) {
+  // `cut`: seconds of it to play before the moves underneath take back over (0, all of it).
+  function playOnce(name, hold = false, cut = 0) {
     const a = acts[name];
     if (!a) return;
     a.reset().play();
     oneShot = a;
-    oneShotEnd = hold ? Infinity : performance.now() + a.getClip().duration * 1000 / a.timeScale - 120;
+    oneShotEnd = hold ? Infinity : performance.now() + (cut > 0 ? cut * 1000 : a.getClip().duration * 1000 / a.timeScale - 120);
   }
   function holdPose(name) { const a = acts[name]; if (!a || oneShot === a) return; a.reset().play(); oneShot = a; oneShotEnd = Infinity; }
   function animate(dt, speed, crouching) {
@@ -280,9 +359,47 @@ export function makeMe(scene, gltf, opts) {
     u.drift.value.set(Math.sin(now / 900) * 0.5, Math.cos(now / 1300) * 0.5);
   }
 
+  // The first gold worn would build its shaders mid-frame (a quarter to half a second's freeze); built when the wardrobe
+  // opens instead, once gold is yours (it can be won mid-visit). Gold's shaders differ only by its reflections, so each
+  // part that can be gold has a stand-in in gold's reflections (the real parts are never touched), made ready the way the
+  // range is: a slice at a time between frames, both ways the house draws, and first used ahead (a program's first use
+  // reads its logs back, which held a frame on its own). The copies of my watch on the hands at the desk and the range
+  // take my watch's finish too, so each one in a scene by then is made ready the same way, once, with that scene's
+  // lights. The stand-ins are never disposed: that would give back the very programs they were made for.
+  let warmedGold = false;
+  const warmedCopies = new WeakSet();
+  function warm(renderer, camera, scene) {
+    if (!unlocked().includes(GOLD) || !renderer?.compileAsync) return Promise.resolve();
+    const sets = [], goldable = new Set(Object.keys(KIND).flatMap(n => mats[n] || []));
+    if (!warmedGold) { warmedGold = true; sets.push([root, scene, m => goldable.has(m)]); }
+    for (const g of worn) {
+      let top = g;
+      while (top.parent) top = top.parent;
+      if (warmedCopies.has(g) || !top.isScene) continue;
+      warmedCopies.add(g);
+      sets.push([g, top, (m, o) => !!o.userData.wears && m !== o.userData.wears]);
+    }
+    return Promise.all(sets.map(([from, into, mine]) => {
+      const stand = new THREE.Group(), seen = new Set();
+      from.traverse(o => {
+        const m = o.material;
+        if (!o.isMesh || !m || Array.isArray(m) || m.envMap === studio() || !mine(m, o)) return;
+        const kind = `${m.uuid}|${!!o.isSkinnedMesh}|${Object.keys(o.geometry.attributes).join()}|${o.receiveShadow}`;
+        if (seen.has(kind)) return;
+        seen.add(kind);
+        const c = Object.assign(m.clone(), { onBeforeCompile: m.onBeforeCompile, customProgramCacheKey: m.customProgramCacheKey, envMap: studio() });
+        const twin = o.isSkinnedMesh ? new THREE.SkinnedMesh(o.geometry, c) : new THREE.Mesh(o.geometry, c);
+        if (o.isSkinnedMesh) twin.bind(o.skeleton, o.bindMatrix);
+        twin.receiveShadow = o.receiveShadow; twin.castShadow = o.castShadow;
+        stand.add(twin);
+      });
+      return stand.children.length ? prepare(renderer, stand, camera, { into, rest: whenIdle }) : null;
+    })).catch(() => {});
+  }
+
   dress();
   return {
-    root, bones, acts, headNow, nextHead, dress, playOnce, holdPose, animate, placeBlob, lookAround, tickMosaic, drawFace,
+    root, bones, acts, headNow, nextHead, dress, playOnce, holdPose, animate, placeBlob, lookAround, tickMosaic, drawFace, warm,
     endOneShot() { oneShot = null; },
     get oneShot() { return oneShot; },
     get crouchK() { return crouchK; },
@@ -291,6 +408,7 @@ export function makeMe(scene, gltf, opts) {
     get hoodUp() { return hoodUp(look); },
     setLook, toggleHood() { setLook({ hood: !hoodUp(look) }); },
     get mosaicUnlocked() { return mosaicUnlocked; },
+    watchKit,
     unlockMosaic() { mosaicUnlocked = true; },
     get weights() { return Object.fromEntries([...weight].filter(([, w]) => w > 0.01).map(([a, w]) => [a.getClip().name, +w.toFixed(2)])); },
     // Meshes of the current head that would actually draw (every ancestor visible).

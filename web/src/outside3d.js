@@ -262,6 +262,10 @@ export function makeOutside3d(opts = {}) {
         camera.fov = mainCamera.fov; camera.aspect = mainCamera.aspect; camera.zoom = mainCamera.zoom ?? 1;
         camera.updateProjectionMatrix();
       }
+      // The picture slid up under the phone's wardrobe (or framed by the gunsmith): the sky slides with it.
+      const v = mainCamera.view, o = camera.view;
+      if (v?.enabled) { if (!o?.enabled || o.offsetX !== v.offsetX || o.offsetY !== v.offsetY || o.fullWidth !== v.fullWidth || o.fullHeight !== v.fullHeight) camera.setViewOffset(v.fullWidth, v.fullHeight, v.offsetX, v.offsetY, v.width, v.height); }
+      else if (o?.enabled) camera.clearViewOffset();
     }
     camera.updateMatrixWorld();
 

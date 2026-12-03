@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { b2t } from './engine.js';
 
-const S = 0.27, PLINTH = 1.0, BASE_H = 0.022, CASE = [0.66, 0.7, 0.66], LID = 0.2;
+const S = 0.27, BASE_H = 0.022;
+const PLINTH = 1.0, CASE = [0.66, 0.7, 0.66], LID = 0.2;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const V2 = (x, y) => new THREE.Vector2(x, y);
 
@@ -13,7 +15,7 @@ function finish(g, crease = 1.2) {
   for (const k of Object.keys(out.attributes)) if (k !== 'position' && k !== 'normal') out.deleteAttribute(k);
   return out;
 }
-const place = (g, p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1]) => g.applyMatrix4(new THREE.Matrix4().compose(V(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(...r)), V(...s)));
+export const place = (g, p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1]) => g.applyMatrix4(new THREE.Matrix4().compose(V(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(...r)), V(...s)));
 function between(g, a, b, unit = false) {
   const d = V(...b).sub(V(...a)), k = unit ? d.length() : 1;
   return g.applyMatrix4(new THREE.Matrix4().compose(V(...a), new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.clone().normalize()), V(1, k, 1)));
@@ -69,7 +71,7 @@ export function knightMaterials(env) {
 }
 
 // `tint` colours one piece of the vertex-coloured `lights`, so every lamp on him is one draw.
-function bucketer() {
+export function bucketer() {
   const b = new Map();
   const add = (mat, g, crease, tint) => {
     const out = finish(g, crease);
@@ -299,7 +301,7 @@ function buildHead(M) {
 }
 
 // Black lacquer is nearly all reflection, so this studio is most of how he looks.
-function studio(pm, more) {
+export function studio(pm, more, strip = 0xff2a1a) {
   const s = new THREE.Scene();
   s.add(new THREE.Mesh(new THREE.BoxGeometry(12, 7, 12), new THREE.MeshBasicMaterial({ color: 0x07090d, side: THREE.BackSide })));
   const panel = (w, h, hex, k, p, at) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(k), side: THREE.DoubleSide })); m.position.set(...p); m.lookAt(...at); s.add(m); };
@@ -307,7 +309,7 @@ function studio(pm, more) {
   panel(1.5, 4.5, 0x9db6ff, 1.1, [-5.8, 1.2, 0.5], [0, 1.2, 0.5]);
   panel(3, 1.6, 0xffb46e, 0.9, [3.5, 1.2, -5.8], [0, 1, 0]);
   panel(2.2, 1.2, 0xffc890, 0.7, [5.8, 1.8, 3], [0, 1, 0]);
-  panel(0.25, 3.5, 0xff2a1a, 1.6, [1.6, 1.0, 3.5], [0, 1, 0]);
+  panel(0.25, 3.5, strip, 1.6, [1.6, 1.0, 3.5], [0, 1, 0]);
   panel(12, 12, 0x15110e, 1, [0, -3.4, 0], [0, 0, 0]);
   more?.(panel);
   return { env: pm.fromScene(s, 0.035).texture, done: () => s.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }) };
@@ -356,6 +358,108 @@ export async function readyKnight(renderer) {
   return () => { for (const m of mats) m.dispose(); g.dispose(); };
 }
 
+// The case round the figure, built round the plinth's top middle: steel bands round the plinth's top and foot, an
+// engraved plate, a two-step machined base with a faint lit line, a satin frame (corner posts, rails at the foot and
+// the top) holding the glass, and a framed glass lid that rises on four chrome rods out of the corner posts.
+const TOP = 0.714, GLASS = 0.33, RAIL = 0.016, POST = 0.014, LID_H = 0.012;
+const rbox = (w, h, d, r = 0.002) => new RoundedBoxGeometry(w, h, d, 2, r);
+const hoop = (r, tube, y) => new THREE.TorusGeometry(r, tube, 8, 96).rotateX(Math.PI / 2).translate(0, y, 0);
+const lathe2 = (pts, seg = 96) => new THREE.LatheGeometry(pts.map(([r, y]) => V2(r, y)), seg);
+function rounded(s, h, r) {
+  const p = new THREE.Path();
+  p.moveTo(-s + r, -h); p.lineTo(s - r, -h); p.quadraticCurveTo(s, -h, s, -h + r); p.lineTo(s, h - r); p.quadraticCurveTo(s, h, s - r, h);
+  p.lineTo(-s + r, h); p.quadraticCurveTo(-s, h, -s, h - r); p.lineTo(-s, -h + r); p.quadraticCurveTo(-s, -h, -s + r, -h);
+  return p;
+}
+// A band hugging the plinth's sides: a square ring outside `inner`, `out` thick, from y0 up by h.
+function plinthBand(inner, out, y0, h) {
+  const s = new THREE.Shape(rounded(inner + out, inner + out, 0.004).getPoints(4));
+  s.holes.push(new THREE.Path(rounded(inner, inner, 0.0005).getPoints(1)));
+  return new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 4 }).rotateX(-Math.PI / 2).translate(0, y0, 0);
+}
+function plateTexture() {
+  const c = document.createElement('canvas');
+  c.width = 1024; c.height = 256;
+  const g = c.getContext('2d'), grad = g.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, '#c9c6bf'); grad.addColorStop(0.5, '#e3e0d8'); grad.addColorStop(1, '#b4b1aa');
+  g.fillStyle = grad; g.fillRect(0, 0, 1024, 256);
+  // Brushed: fine streaks along its length, the same every visit.
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${rnd() < 0.5 ? '255,255,255' : '60,58,54'},${0.04 + rnd() * 0.06})`; g.fillRect(rnd() * 1024, rnd() * 256, 60 + rnd() * 400, 1); }
+  g.strokeStyle = 'rgba(40,38,35,.55)'; g.lineWidth = 3; g.strokeRect(22, 22, 980, 212);
+  g.textAlign = 'center';
+  const cut = (text, font, y, spacing) => {
+    g.font = font;
+    if ('letterSpacing' in g) g.letterSpacing = spacing;
+    g.fillStyle = 'rgba(255,255,255,.55)'; g.fillText(text, 512, y + 2);
+    g.fillStyle = '#26241f'; g.fillText(text, 512, y);
+  };
+  cut('DARTH VADER', '600 84px Georgia, "Times New Roman", serif', 138, '14px');
+  cut('DARK LORD OF THE SITH', '500 30px Georgia, "Times New Roman", serif', 194, '9px');
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+// `env`: the case's metal sees a plain room lit like a gallery, not the blade's red the figure carries.
+function buildCase(root, M, env, glass, plateYaw) {
+  const lit = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, 0.11, 0.07) });
+  lit.userData.lamp = 'glow';
+  const steel = M.steel.clone(), dark = M.dark.clone(), chrome = M.steel.clone(), alu = M.steel.clone();
+  for (const m of [steel, dark, chrome, alu]) m.envMap = env;
+  chrome.color.set(0xc9ccd2); chrome.roughness = 0.12;
+  alu.color.set(0xaeb3bb); alu.roughness = 0.34;
+  const own = { ...M, lit, steel, dark, chrome, alu }, add = bucketer();
+  const panes = (parent, list) => {
+    const g = mergeGeometries(list.map(([geo, p, r]) => place(geo, p, r)));
+    for (const m of glass) { const q = new THREE.Mesh(g, m); q.renderOrder = 3; parent.add(q); }
+  };
+  add('steel', plinthBand(0.3495, 0.0065, -0.036, 0.026), 0.6);
+  add('steel', plinthBand(0.3495, 0.0065, -0.999, 0.024), 0.6);
+  add('steel', lathe2([[0, 0], [0.208, 0], [0.21, 0.0015], [0.21, 0.0062], [0.2075, 0.008], [0.197, 0.008]]), 0.5);
+  add('lacquer', lathe2([[0.197, 0.008], [0.197, 0.02], [0.193, BASE_H], [0, BASE_H]]), 0.5);
+  add('steel', lathe2([[0.1966, 0.0176], [0.1986, 0.0179], [0.1986, 0.0196], [0.1966, 0.0199]]), 0.5);
+  add('lit', hoop(0.2022, 0.0011, 0.0085), 0.5);
+  // The plate is on the side he faces, so reading it you are looking at him.
+  const PLATE_YAW = plateYaw;
+  add('steel', place(rbox(0.2, 0.05, 0.003, 0.001), [0, -0.115, 0.35 + 0.0015]).rotateY(PLATE_YAW), 0.9);
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) add('steel', place(new THREE.SphereGeometry(0.0026, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), [sx * 0.089, -0.115 + sy * 0.017, 0.353], [Math.PI / 2, 0, 0], [1, 0.45, 1]).rotateY(PLATE_YAW), 1.2);
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.0425), new THREE.MeshStandardMaterial({ map: plateTexture(), metalness: 0.85, roughness: 0.38, envMap: env, envMapIntensity: 1.1 }));
+  plate.position.set(0, -0.115, 0.3531).applyAxisAngle(new THREE.Vector3(0, 1, 0), PLATE_YAW);
+  plate.rotation.y = PLATE_YAW;
+  plate.name = 'case_plate';
+  root.add(plate);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    add('alu', place(rbox(POST, TOP, POST, 0.0025), [sx * GLASS, TOP / 2, sz * GLASS]), 0.9);
+    add('dark', place(new THREE.CylinderGeometry(0.0052, 0.0052, 0.0006, 16), [sx * GLASS, TOP + 0.0002, sz * GLASS]), 0.6);
+  }
+  for (const y of [RAIL / 2, TOP - RAIL / 2]) for (const s of [-1, 1]) {
+    add('alu', place(rbox(2 * GLASS - POST, RAIL, 0.012), [0, y, s * GLASS]), 0.9);
+    add('alu', place(rbox(0.012, RAIL, 2 * GLASS - POST), [s * GLASS, y, 0]), 0.9);
+  }
+  const wall = 2 * GLASS - POST, wh = TOP - 2 * RAIL, wy = TOP / 2;
+  panes(root, [[new THREE.PlaneGeometry(wall, wh), [0, wy, GLASS], [0, 0, 0]], [new THREE.PlaneGeometry(wall, wh), [0, wy, -GLASS], [0, Math.PI, 0]], [new THREE.PlaneGeometry(wall, wh), [GLASS, wy, 0], [0, Math.PI / 2, 0]], [new THREE.PlaneGeometry(wall, wh), [-GLASS, wy, 0], [0, -Math.PI / 2, 0]]]);
+  add.build(root, own);
+  // The lid: its frame with corner blocks and its glass, from the middle of its underside; the rods grow with its lift.
+  const lid = new THREE.Group(), f = bucketer(), rodGroup = new THREE.Group(), r = bucketer();
+  for (const s of [-1, 1]) {
+    f('alu', place(rbox(2 * GLASS - POST, LID_H, POST), [0, LID_H / 2, s * GLASS]), 0.9);
+    f('alu', place(rbox(POST, LID_H, 2 * GLASS - POST), [s * GLASS, LID_H / 2, 0]), 0.9);
+  }
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    f('alu', place(rbox(POST + 0.003, LID_H + 0.002, POST + 0.003, 0.003), [sx * GLASS, LID_H / 2, sz * GLASS]), 0.9);
+    r('chrome', place(new THREE.CylinderGeometry(0.0042, 0.0042, 1, 16), [sx * GLASS, 0.5, sz * GLASS]), 0.6);
+  }
+  f.build(lid, own);
+  panes(lid, [[new THREE.PlaneGeometry(wall, wall), [0, LID_H / 2, 0], [-Math.PI / 2, 0, 0]]]);
+  r.build(rodGroup, own);
+  lid.position.y = rodGroup.position.y = TOP;
+  rodGroup.visible = false;
+  root.add(lid, rodGroup);
+  return { lift: k => { lid.position.y = TOP + LID * k; rodGroup.scale.y = Math.max(1e-4, LID * k); rodGroup.visible = k > 0.002; } };
+}
+
 export function makeKnight(scene, meta, roots, { renderer }) {
   const c = meta.colliders?.find(x => x.name === 'vader');
   if (!c) return null;
@@ -366,8 +470,10 @@ export function makeKnight(scene, meta, roots, { renderer }) {
   const oldGlass = roots.map(r => r.getObjectByName('vader_glass')).find(Boolean);
   if (oldGlass) oldGlass.visible = false;
 
-  // Between the front door's view and the spot where you take the saber.
-  const facing = THREE.MathUtils.degToRad(30), front = V(Math.sin(facing), 0, Math.cos(facing));
+  // He faces the spot where you stand with his saber, and the plate is on the case's side nearest that way.
+  const it = meta.interact?.find(x => x.id === 'vader'), centre = b2t(cx, cy, PLINTH), spot = it && b2t(it.at[0], it.at[1], PLINTH);
+  const facing = spot ? Math.atan2(spot.x - centre.x, spot.z - centre.z) : 0, front = V(Math.sin(facing), 0, Math.cos(facing));
+  const plateYaw = Math.round(facing / (Math.PI / 2)) * (Math.PI / 2);
   // The lamp and the blade's red live in his reflections: real lights cost every lit material in the house each frame.
   // One generator for both, and the first studio kept till the second is made, so the second builds no shaders of its own.
   const pm = new THREE.PMREMGenerator(renderer), plain = studio(pm), lit = studio(pm, panel => {
@@ -376,11 +482,12 @@ export function makeKnight(scene, meta, roots, { renderer }) {
     const glow = front.clone().add(V(-0.1, 0.15, 0)).normalize().multiplyScalar(3);
     panel(0.45, 2.6, 0xff2a18, 2.2, glow.toArray(), [0, glow.y, 0]);
   });
-  pm.dispose(); plain.done(); lit.done();
+  const gallery = studio(pm, panel => panel(3.2, 1.8, 0xfff6ec, 1.1, [0, 1.6, 4.6], [0, 1, 0]), 0x2a2a2e);
+  pm.dispose(); plain.done(); lit.done(); gallery.done();
   const env = plain.env, M = knightMaterials(lit.env);
   const root = new THREE.Group();
   root.name = 'knight';
-  root.position.copy(b2t(cx, cy, PLINTH));
+  root.position.copy(centre);
   scene.add(root);
   const figure = new THREE.Group();
   figure.position.y = BASE_H;
@@ -400,46 +507,25 @@ export function makeKnight(scene, meta, roots, { renderer }) {
   blade.position.y = HILT;
   saber.add(blade);
   figure.add(saber);
-  const base = new THREE.Group();
-  base.add(new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.2, BASE_H, 48), M.lacquer).translateY(BASE_H / 2));
-  base.add(new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.0025, 6, 64), M.steel).rotateX(Math.PI / 2).translateZ(-BASE_H));
-  base.add(new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.0012, 4, 64), M.glow).rotateX(Math.PI / 2).translateZ(-0.004));
-  root.add(base);
-
-  const [w, h, d] = CASE, gl = 0.008;
+  // A plain tint plus an additive reflection: three dims the reflections of transparent materials.
   const tint = new THREE.MeshBasicMaterial({ color: 0x9fb6d8, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   const shine = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.05, metalness: 0, envMap: env, envMapIntensity: 0.55, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-  const glass = new THREE.Group(), lid = new THREE.Group();
-  // A plain tint plus an additive reflection: three dims the reflections of transparent materials.
-  const panes = (parent, list) => {
-    const g = mergeGeometries(list.map(([pw, ph, p, r]) => place(new THREE.PlaneGeometry(pw, ph), p, r)));
-    for (const m of [tint, shine]) { const q = new THREE.Mesh(g, m); q.renderOrder = 3; parent.add(q); }
-  };
-  const y0 = 0.01, y1 = 0.01 + h, ym = (y0 + y1) / 2;
-  panes(glass, [[w, h, [0, ym, d / 2], [0, 0, 0]], [w, h, [0, ym, -d / 2], [0, Math.PI, 0]], [d, h, [w / 2, ym, 0], [0, Math.PI / 2, 0]], [d, h, [-w / 2, ym, 0], [0, -Math.PI / 2, 0]]]);
-  panes(lid, [[w, d, [0, 0, 0], [-Math.PI / 2, 0, 0]]]);
-  const edges = bucketer();
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) edges('steel', place(new THREE.BoxGeometry(gl, h, gl), [sx * w / 2, (y0 + y1) / 2, sz * d / 2]), 0.5);
-  for (const sz of [-1, 1]) edges('steel', place(new THREE.BoxGeometry(w + gl, gl, gl), [0, y0, sz * d / 2]), 0.5);
-  for (const sx of [-1, 1]) edges('steel', place(new THREE.BoxGeometry(gl, gl, d + gl), [sx * w / 2, y0, 0]), 0.5);
-  edges.build(glass, M);
-  const lidEdges = bucketer();
-  for (const sz of [-1, 1]) lidEdges('steel', place(new THREE.BoxGeometry(w + gl, gl, gl), [0, 0, sz * d / 2]), 0.5);
-  for (const sx of [-1, 1]) lidEdges('steel', place(new THREE.BoxGeometry(gl, gl, d + gl), [sx * w / 2, 0, 0]), 0.5);
-  lidEdges.build(lid, M);
-  lid.position.y = y1;
-  root.add(glass, lid);
+  const shell = buildCase(root, M, gallery.env, [tint, shine], plateYaw);
+  // For the training drone (pure/hatch.js): the glass, and how high the lid lifts.
+  const box = { centre: [root.position.x, 0, root.position.z], half: [GLASS, GLASS], top: PLINTH + TOP, lift: LID, clear: 0.08 };
 
   let out = false, lidK = 0, look = 0, flick = 0;
   const local = V(0, 0, 0), tipAt = V(0, 0, 0);
   return {
-    root, env, materials: M, removed, glowMat,
+    root, env, materials: M, removed, glowMat, box,
     saberAt: () => saber.localToWorld(tipAt.set(0, HILT + 0.45, 0)),
     get out() { return out; },
+    // The lid and his head have come to rest (within a hair), so a still frame of him is a true one.
+    get settled() { return Math.abs((out ? 1 : 0) - lidK) < 2e-3 && Math.abs(look) < 0.02; },
     setOut(on) { out = !!on; saber.visible = !out; },
     tick(dt, t, eye) {
       lidK += ((out ? 1 : 0) - lidK) * Math.min(1, dt * 4);
-      lid.position.y = y1 + LID * lidK * lidK * (3 - 2 * lidK);
+      shell.lift(lidK * lidK * (3 - 2 * lidK));
       let want = 0;
       if (eye) {
         local.copy(eye); figure.worldToLocal(local);

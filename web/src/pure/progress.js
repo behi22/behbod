@@ -2,6 +2,7 @@
 // is injected so the tests can run without a browser); anything read back is checked before it is used.
 import { STAGE, DIFFICULTIES, totalStars, legend } from './stages.js';
 import { GUN, gunsFor } from './arsenal.js';
+import { COMBO } from './saber.js';
 
 export const ACHIEVEMENTS = {
   welcome: 'Welcome home', whoami: 'The real you', secret: 'Found the secret door', balcony: 'Out on the balcony',
@@ -11,12 +12,13 @@ export const ACHIEVEMENTS = {
   goal: 'Scored at the mini goal', range: 'Earned a star at the range', heads: 'Tried every head', vault: 'Opened the secret room',
 };
 // What the range unlocks besides its guns: the keeper kit for a star on the walkers' stage, the gold colourway for
-// three stars on any stage, the red visor and the secret room for three stars on every stage on Hard.
+// three stars on any stage, the red visor and the secret room for three stars on every stage on Hard. The red visor
+// also comes with ten saber blocks in a row (`streak`, the best saber streak).
 const starsOn = (best, stage) => { const b = best[stage]; return b ? Math.max(b.easy | 0, b.normal | 0, b.hard | 0) : 0; };
 export const UNLOCK_RULES = {
   kit: best => starsOn(best, 'walkers') >= 1,
   gold: best => Object.keys(best).some(stage => starsOn(best, stage) >= 3),
-  visor: best => legend(best),
+  visor: (best, streak) => streak >= COMBO || legend(best),
   vault: best => legend(best),
 };
 // The scores of the first range (a holo round) that unlocked the same things: anyone who earned them then keeps them.
@@ -46,7 +48,7 @@ export function makeProgress(storage) {
     }
   }
   const rangeBest = () => Object.fromEntries(Object.entries(state.range).map(([stage, by]) => [stage, Object.fromEntries(Object.entries(by).map(([d, v]) => [d, v.stars]))]));
-  const unlocked = () => { const best = rangeBest(); return UNLOCKS.filter(([id, need]) => (state.best.range || 0) >= need || UNLOCK_RULES[id](best)).map(([id]) => id); };
+  const unlocked = () => { const best = rangeBest(); return UNLOCKS.filter(([id, need]) => (state.best.range || 0) >= need || UNLOCK_RULES[id](best, state.best.saber || 0)).map(([id]) => id); };
   if (raw.best && typeof raw.best === 'object') for (const [k, v] of Object.entries(raw.best)) if (/^[a-z]{2,20}$/.test(k) && Number.isFinite(v) && v >= 0) state.best[k] = Math.floor(v);
   const save = () => { try { storage.set(KEY, JSON.stringify(state)); } catch (e) { /* storage may be blocked; progress then lasts the visit */ } };
   return {
@@ -59,7 +61,7 @@ export function makeProgress(storage) {
     },
     list: () => state.earned.map(id => ({ id, title: ACHIEVEMENTS[id] })),
     best: game => state.best[game] || 0,
-    // Records a score; returns the unlocks it newly earned.
+    // Records a score (the saber's is its longest streak); returns the unlocks it newly earned.
     score(game, value) {
       const before = this.unlocked();
       if (Number.isFinite(value) && value > (state.best[game] || 0)) { state.best[game] = Math.floor(value); save(); }

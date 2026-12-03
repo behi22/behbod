@@ -18,6 +18,13 @@ const lerp3 = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, 
 const ELBOW = { back: 0.24, down: 0.09, out: 0.11 };
 // A key press that named a key: an input's text changing just after it is that same press, not another.
 const SAME_PRESS = 0.15;
+// The desk lamps sit about 40 cm from my watch: in its own copy of each material their direct highlight is held to a
+// glint (linear light), so polished gold never blooms into a blob.
+const GLINT = 1.2;
+const glint = m => Object.assign(m.clone(), {
+  onBeforeCompile: sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n  reflectedLight.directSpecular = min( reflectedLight.directSpecular, vec3( ${GLINT.toFixed(2)} ) );`); },
+  customProgramCacheKey: () => 'desk-glint',
+});
 
 export function makeDeskHands({ scene, world, me, renderer, camera, playing = () => false, lamp = () => 1, taken = () => false }) {
   let kit = null, readying = null, seated = false, free = true, shown = 0, typing = 0, lastKey = -1e9, named = -1e9, clock = 0, clicks = 0;
@@ -80,7 +87,7 @@ export function makeDeskHands({ scene, world, me, renderer, camera, playing = ()
 
   async function build() {
     await whenIdle();
-    const [{ loadHand, makeRealHand, makeSleeve, handMaterial }, { DESK_POSES, KEYS: TABLE }] = await Promise.all([import('./realhand.js'), import('./pure/realposes.js')]);
+    const [{ loadHand, makeRealHand, makeSleeve, makeWatch, handMaterial }, { DESK_POSES, KEYS: TABLE }] = await Promise.all([import('./realhand.js'), import('./pure/realposes.js')]);
     await whenIdle();
     const geo = await loadHand();
     await whenIdle();
@@ -95,6 +102,7 @@ export function makeDeskHands({ scene, world, me, renderer, camera, playing = ()
       const h = makeRealHand(side, geo, toy);
       await whenIdle();
       h.root.getObjectByName(`${side}_arm`).add(makeSleeve({ cloth: mats.M_Hoodie, rib: mats.M_Hoodie_Rib || mats.M_Hoodie }));
+      if (side === 'right') h.root.getObjectByName('right_arm').add(makeWatch(me.watchKit(), glint));
       group.add(h.root);
       hands[side] = h;
     }
