@@ -6,7 +6,7 @@ import { makeOutside } from './src/outside.js';
 import { makeUmbrella } from './src/umbrella.js';
 import { makeAquarium } from './src/aquarium.js';
 import { makePhysics } from './src/physics.js';
-import { makeMe, HEAD_NAMES } from './src/me.js';
+import { makeMe } from './src/me.js';
 import { makeFollowCam } from './src/camera.js';
 import { makeDesk } from './src/desk.js';
 import { makeDeskHands } from './src/deskhands.js';
@@ -55,7 +55,10 @@ import { makeNav } from './src/pure/nav.js';
 import { makeProgress, ACHIEVEMENTS } from './src/pure/progress.js';
 import { makeSunbeams } from './src/sunbeams.js';
 import { makeMatchday } from './src/matchday.js';
-import { hoodUp, wornColours, hexOf } from './src/pure/look.js';
+import { wornColours, hexOf } from './src/pure/look.js';
+import { makeNotes } from './src/notes.js';
+import { makePrompt } from './src/prompt.js';
+import { makeControls } from './src/controls.js';
 import { tierStep, ease, makeQualityNotice, refreshFrom } from './src/pure/tier.js';
 import { lastMoved, waits } from './src/pure/still.js';
 import { makeCanvases } from './screens.js';
@@ -74,6 +77,11 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { 
 
 const engine = makeEngine(canvas, coarse);
 const { renderer, scene, camera } = engine;
+// The messages, the prompt and the controls card, ready before anything can say something.
+const notes = makeNotes({ lane: $('lane'), live: $('toast'), liveNote: $('notice') });
+notes.warm();
+const prompt = makePrompt({ el: $('prompt'), ring: $('pring'), scene, camera });
+const controls = makeControls({ card: $('ctl'), pill: $('kpill'), store, coarse });
 // An unknown ?q= falls back to auto rather than stopping the page.
 let tierName = Object.hasOwn(TIERS, params.get('q') || '') ? params.get('q') : 'auto', autoTier = tierName === 'auto';
 engine.onTier(name => { world?.setGloss(name === 'high' || name === 'ultra'); world?.setMirror(name !== 'low'); });
@@ -152,8 +160,6 @@ try { savedLook = JSON.parse(store.get('loft.look') || 'null'); } catch (e) { sa
 const me = makeMe(scene, meGltf, { renderer,
   saved: savedLook, mosaic: params.has('mosaic') || progress.has('whoami'), unlocked: () => progress.unlocked(), sitposes: sitInfo,
   onLook: look => {
-    $('who').textContent = HEAD_NAMES[look.head];
-    $('hood').textContent = hoodUp(look) ? 'Hood up' : 'Hood down';
     store.set('loft.look', JSON.stringify(look));
     if (progress.sawHead(look.head) >= 5) earn('heads');
     if (wardrobe?.open) wardrobe.render();
@@ -192,14 +198,23 @@ const creatures = makeCreatures(scene, meta, {
   house: { piano: audio.piano, music: () => (audio.piano.playing || audio.piano.idle < 2 ? 'piano' : sound.on && audio.music.current ? 'record' : null), sun: () => (sunbeams.on && sunbeams.k > 0.3 ? sunbeams.sun : null), dark: () => !!out3d && out3d.light.dayK < 0.15, clear: () => outside.weather === 'clear' },
   onEvent: (name, data) => { if (name === 'pishi_keys') { if (mode === 'desk') screens.type(data); } else if (name === 'fan') { deskBits.fanOn(performance.now() / 1000); audio.sfx.click(world.fanAt); } else earn(name); },
 });
-function toast(text) {
-  const t = $('toast'); if (!t) return;
-  t.textContent = text; t.classList.add('on');
-  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 3600 + text.length * 25);
-}
+function toast(text) { notes.push(text); }
 function earn(id) {
   const title = progress.earn(id);
-  if (title) setTimeout(() => { toast('Achievement: ' + title); audio.sfx.achievement(); }, 400);
+  if (title) setTimeout(() => { notes.push({ kind: 'ach', title, count: progress.list().length, of: Object.keys(ACHIEVEMENTS).length }); audio.sfx.achievement(); }, 400);
+}
+// What a run or the saber unlocks is told once I am back in the house, where I can go and wear it.
+const UNLOCK_SAY = { kit: ['The keeper kit', 'wear'], gold: ['The gold colorway', 'wear'], visor: ['The red visor', 'wear'], vault: ['The secret room', 'Its door is at the range'] };
+let toldUnlocks = new Set(progress.unlocked()), unlockQueue = [];
+function noteUnlocks() {
+  for (const u of progress.unlocked()) if (!toldUnlocks.has(u) && UNLOCK_SAY[u]) { toldUnlocks.add(u); unlockQueue.push(u); }
+}
+function tellUnlocks() {
+  for (const u of unlockQueue) {
+    const [title, how] = UNLOCK_SAY[u];
+    notes.push({ kind: 'unl', title, sub: how === 'wear' ? (coarse ? 'Wear it in the wardrobe' : 'Wear it in the wardrobe · O') : how });
+  }
+  unlockQueue = [];
 }
 
 await breathe();
@@ -214,7 +229,7 @@ const range = makeRange({
   // A star earns the achievement; what a run unlocks shows up on the unlock stands and in the wardrobe at once.
   onResult: (res, got) => {
     if (res.stars > 0) earn('range');
-    world.showUnlocks(progress.unlocked()); screens.showUnlocks(progress.unlocked()); wardrobe.render();
+    world.showUnlocks(progress.unlocked()); screens.showUnlocks(progress.unlocked()); wardrobe.render(); noteUnlocks();
     return got.unlocks.map(u => UNLOCK_NAMES[u]);
   },
   // Its rooms are drawn while I am in them or the bookcase door stands open.
@@ -286,7 +301,7 @@ const pishiCam = makePishiCam({ renderer, scene, screen: scene.getObjectByName('
 persia.tableReady.then(() => lights.adopt());
 const sunbeams = makeSunbeams({ scene, renderer, camera, sky: out3d, weather: () => (outside.known ? outside.weather : null), lamps: lights.uniforms.room, quality: () => tierName }); window.__sunbeams = sunbeams;
 const saber = makeSaber({ engine, camera, canvas, coarse, knight, meta, audio: audio.saber, store, progress, onExit: () => { mode = 'walk'; me.root.visible = true; },
-  onUnlock: () => { world.showUnlocks(progress.unlocked()); screens.showUnlocks(progress.unlocked()); wardrobe.render(); } });
+  onUnlock: () => { world.showUnlocks(progress.unlocked()); screens.showUnlocks(progress.unlocked()); wardrobe.render(); noteUnlocks(); } });
 const saberEye = new THREE.Vector3();
 window.__saber = saber;
 if (saber) { const vi = meta.interact.find(i => i.id === 'vader'); if (vi) vi.label = 'Take the saber'; }
@@ -676,6 +691,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyH' && mode === 'walk') me.nextHead();
   if (e.code === 'KeyG') me.toggleHood();
   if (e.code === 'KeyO') wardrobe.toggle();
+  if (e.code === 'KeyK' && !e.repeat && mode === 'walk') controls.toggle();
   if (e.code === 'Backquote') { showStats = !showStats; $('stats').style.display = showStats ? 'block' : 'none'; }
   if (e.code === 'Space') e.preventDefault();
 });
@@ -766,7 +782,6 @@ makeCmdFill($('cmd'), screens.commands);
 $('use').addEventListener('click', () => {
   if (mode === 'desk') leaveDesk(); else if (mode === 'sit') stand(); else if (mode === 'range') range.exit(); else if (mode === 'scope') scope.exit(); else if (mode === 'pens') pens.exit(); else if (mode === 'saber') saber.exit(); else if (near) act(near);
 });
-$('hood').addEventListener('click', () => me.toggleHood());
 $('closet').addEventListener('click', () => wardrobe.toggle());
 const ray = new THREE.Raycaster(), floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 // What a click can land on to walk there: the house's zones, and the range's rooms once they are in.
@@ -891,9 +906,15 @@ function walk(dt, now) {
     const a = things.nearest(pos), c = creatures.nearest(pos);
     near = !c ? a : !a ? c : Math.hypot(pos.x - c.x, pos.z - c.z) < Math.hypot(pos.x - a.x, pos.z - a.z) ? c : a;
   }
-  if (near && (near !== was || $('prompt').lastChild.nodeValue !== near.label)) $('prompt').lastChild.nodeValue = near.label;
+  if (near && (near !== was || $('prompt').lastChild.nodeValue !== near.label)) { $('prompt').lastChild.nodeValue = near.label; prompt.measure(); }
   // A panel open over the room hides the prompt, so the two never overlap.
-  $('prompt').classList.toggle('on', !!near && !panels.open);
+  const offer = !!near && !panels.open;
+  $('prompt').classList.toggle('on', offer);
+  if (offer && !coarse) prompt.place(near);
+  // On a phone the Use button says what it would do, so there is no prompt to read as well.
+  if (coarse) { const say = offer ? near.label : 'Use'; if ($('use').textContent !== say) $('use').textContent = say; $('use').classList.toggle('hot', offer); }
+  controls.tick(dt, hs > 0.3);
+  if (unlockQueue.length && !panels.open) tellUnlocks();
   return hs;
 }
 
@@ -932,13 +953,9 @@ const lens = { fov: camera.fov, was: camera.fov, normal: camera.fov };
 let judgeRest = true, judgedMode = null;
 const restJudge = () => { judgeRest = true; };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) restJudge(); });
-// The quality note has a line of its own under the toast, so no other message (the welcome achievement comes up a
-// moment after the page opens) can replace it before it is read.
-function notice(text) {
-  const n = $('notice'); if (!n) return;
-  n.textContent = text; n.classList.add('on');
-  clearTimeout(notice.h); notice.h = setTimeout(() => n.classList.remove('on'), 9000);
-}
+// The quality note is a card of its own in the lane, so a message straight after it (the welcome achievement comes up a
+// moment after the page opens) comes in above it rather than in its place.
+function notice(text) { notes.push({ kind: 'note', eyebrow: 'Quality', title: 'Lowered to keep things smooth', sub: "Change it in the computer's Settings", text }); }
 const qualityNotice = makeQualityNotice({ seen: () => !!store.get('home.qnote'), remember: () => store.set('home.qnote', '1'), show: notice });
 // The automatic quality moves to another level (the judge in the frame loop calls this).
 function autoTierTo(next) { heldTier = null; qualityNotice.stepped(tierName, next); tierName = next; engine.setTier(next); }
@@ -1073,8 +1090,9 @@ function setQuality(next) {
   restJudge();
   engine.setTier(tierName);
 }
-$('who').addEventListener('click', () => { if (mode === 'walk') me.nextHead(); });
-$('snd').addEventListener('click', () => { const on = sound.toggle(); $('snd').textContent = on ? 'Sound on' : 'Sound off'; $('snd').classList.toggle('on', on); });
+// The sound button is an icon; its words are for screen readers (and say which way it is set).
+function soundShown(on) { const b = $('snd'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.querySelector('.sr').textContent = on ? 'Sound on' : 'Sound off'; b.dataset.tip = on ? 'Sound on' : 'Sound off'; }
+$('snd').addEventListener('click', () => soundShown(sound.toggle()));
 if (showStats) $('stats').style.display = 'block';
 
 // Full sharpness on a capable computer; weaker machines and phones start lower instead of stuttering through the first
@@ -1099,17 +1117,18 @@ door.progress(0.95); $('gate').dataset.stage = 'warming';
 lights.adopt();
 await engine.warmUp();
 screens.contrib.start(() => !film.playing);
-function goIn() { $('gate').classList.add('gone'); qualityNotice.opened(); sound.start(); $('snd').textContent = 'Sound on'; $('snd').classList.add('on'); earn('welcome'); rangeLater(); }
+function goIn() { $('gate').classList.add('gone'); qualityNotice.opened(); sound.start(); soundShown(true); earn('welcome'); controls.start(); rangeLater(); }
 $('enter').classList.add('ready');
 const matchday = makeMatchday({ world, store, clock: () => (out3d ? out3d.clock() : new Date()) }); matchday.start(); window.__matchday = matchday;
 // In through the door: straight from Enter, or from my story's end; the sound comes up as I step in.
 door.ready(() => { hush(false); goIn(); });
-if (params.has('auto')) { door.skip(); $('gate').classList.add('gone'); qualityNotice.opened(); rangeLater(); }
+if (params.has('auto')) { door.skip(); $('gate').classList.add('gone'); qualityNotice.opened(); controls.start(); rangeLater(); }
 window.__loft = { pos, keys, useDesk, leaveDesk, nextHead: () => me.nextHead(), renderer, camera, scene, meta, world, me, progress, creatures, range, scope, audio, out3d, pianoMode, liveVideo, printer, rubik, act: id => act(things.items.find(i => i.id === id)), stand,
   walkTo: (x, y, z) => walkTo(b2t(x, y, z)), goTo, chair, get route() { return route ? route.points.length : 0; }, wardrobe,
   get near() { return near?.id ?? null; }, get facing() { return facing; }, get dressing() { return dressCam ? (dressCam.closing ? 'closing' : 'open') : null; },
   get head() { return me.head; }, get mode() { return mode; }, get tier() { return tierName; }, get tierHeld() { return heldTier?.to ?? null; }, setQuality, autoTierTo, get physics() { return physName; },
   get weights() { return me.weights; }, get headVisible() { return me.root.visible; }, get headMeshesShown() { return me.headMeshesShown; },
   set yaw(v) { yaw = v; lastLook = performance.now(); }, screens, deskView, screenCentre: () => b2t(...meta.screens.main.center),
-  playFilm, get filmPlaying() { return film.playing; }, sound, get houseGain() { return sound.ctx ? sound.master.gain.value : null; } };
+  playFilm, get filmPlaying() { return film.playing; }, sound, get houseGain() { return sound.ctx ? sound.master.gain.value : null; },
+  toast, notes, controls, prompt, noteUnlocks, get things() { return things.items; } };
 requestAnimationFrame(step);

@@ -37,7 +37,7 @@ export function makeTreatJar(scene, { creatures, sfx }) {
   group.add(lid, glass);
   scene.add(group);
 
-  const spot = { id: 'treats', at: [...stand], r: 0.6, label: 'Shake the treat jar', x: stand[0], y: stand[2], z: -stand[1] };
+  const spot = { id: 'treats', at: [...stand], r: 0.6, label: 'Shake the treat jar', x: stand[0], y: stand[2], z: -stand[1], obj: group };
   const reach = new THREE.Sphere(group.position.clone().setY(group.position.y + H / 2), 0.13), hitAt = new THREE.Vector3();
   let wobble = -9, now = 0;
   return {

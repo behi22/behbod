@@ -277,13 +277,20 @@ const termLines = p => p.evaluate(() => __loft.screens.desktop.term.lines.slice(
       return { left: q.left, right: q.right, vw: innerWidth, scrolls: w.scrollHeight > w.clientHeight, pic: pic.width > 100 && pic.height > 50, inView, last: [...w.querySelectorAll('.dt-t')].at(-1).textContent };
     });
     check(`${tag}: the reader fills the screen, its picture on top, the whole story below`, r.left >= 0 && r.right <= r.vw && r.pic && r.inView && r.last.endsWith('the mother and the child.'), JSON.stringify(r));
-    await p.tap('.dt-win[data-app="shahnameh"] .dt-pill:text-is("Sohrab")'); await p.waitForTimeout(300);
-    // Read down to the end, then the next story from a tab (pressed where it is, without scrolling back up first).
+    // Read down to the end of a story long enough to scroll on this screen, then the next story from a tab (pressed
+    // where it is, without scrolling back up first).
+    // (A tall enough screen shows every story whole; then there is nothing to scroll, and only the switch is checked.)
+    const tabs = await p.evaluate(() => [...document.querySelectorAll('.dt-win[data-app="shahnameh"] .dt-pill')].map(b => b.textContent).filter(t => t !== 'Siavash'));
+    let scrolls = false;
+    for (const t of tabs) {
+      await p.tap(`.dt-win[data-app="shahnameh"] .dt-pill:text-is("${t}")`); await p.waitForTimeout(300);
+      if ((scrolls = await p.evaluate(() => { const w = document.querySelector('.dt-win[data-app="shahnameh"]'); return w.scrollHeight > w.clientHeight + 40; }))) break;
+    }
     await p.evaluate(() => { const w = document.querySelector('.dt-win[data-app="shahnameh"]'); w.scrollTop = w.scrollHeight; }); await p.waitForTimeout(150);
     const down = await p.evaluate(() => document.querySelector('.dt-win[data-app="shahnameh"]').scrollTop);
     await p.evaluate(() => [...document.querySelectorAll('.dt-win[data-app="shahnameh"] .dt-pill')].find(b => b.textContent === 'Siavash').click()); await p.waitForTimeout(300);
     const s2 = await p.evaluate(() => [__loft.screens.desktop.reader.story, document.querySelector('.dt-win[data-app="shahnameh"] .dt-t').textContent, document.querySelector('.dt-win[data-app="shahnameh"]').scrollTop]);
-    check(`${tag}: its tabs switch the story, and a new one starts at the top`, down > 20 && s2[0] === 'siavash' && s2[1] === 'Siavash and the Fire' && s2[2] === 0, `scrolled ${down}, then ${s2.join(' | ')}`);
+    check(`${tag}: its tabs switch the story, and a new one starts at the top`, (down > 20 || !scrolls) && s2[0] === 'siavash' && s2[1] === 'Siavash and the Fire' && s2[2] === 0, `scrolled ${down}${scrolls ? '' : ' (every story fits)'}, then ${s2.join(' | ')}`);
     await p.screenshot({ path: `${OUT}/${tag}-reader.png` });
     await ctx.close();
   }

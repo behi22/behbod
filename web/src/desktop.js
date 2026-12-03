@@ -478,7 +478,7 @@ export function makeDesktopView({ camera, meta, screens, act, tapTerminal, coars
       box = { w: W, h: H }; scale = wide / W;
       tf = `matrix3d(${m.map(n => +n.toFixed(9)).join(',')})`;
     } else {
-      // Below the row of buttons in the corner, which wraps onto more lines on a narrow phone.
+      // Below the buttons in the corner.
       if (topFor !== `${innerWidth}x${innerHeight}`) { topFor = `${innerWidth}x${innerHeight}`; topY = Math.max(60, (document.querySelector('.corner')?.getBoundingClientRect().bottom || 52) + 8); }
       const left = 10, top = topY, w = innerWidth - 20, h = Math.max(200, innerHeight - top - 150);
       scale = Math.min(w / NARROW_W, h / NARROW_H);

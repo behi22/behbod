@@ -44,7 +44,7 @@ const CSS = `
 .gs-bar .base { background: #dfe9ec; } .gs-bar .gain { background: #5fe3d0; } .gs-bar .loss { background: #ff8a6a; }
 .gs-blurb { color: #a9c2c9; font-weight: 400; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, .08); min-height: 3.2em; }
 .gs-blurb b { color: #fff; display: block; margin-bottom: 2px; }
-body.gs-on .rg, body.gs-on .corner, body.gs-on #prompt { visibility: hidden; }
+body.gs-on .rg, body.gs-on .corner, body.gs-on #prompt, body.gs-on #pring { visibility: hidden; }
 @media (max-width: 1080px) and (min-width: 721px) { .gs { grid-template-columns: 250px minmax(0, 1fr) 270px; } }
 @media (max-width: 720px) and (orientation: portrait) {
   .gs { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(190px, 1fr) auto auto auto; grid-template-areas: "head" "stage" "slots" "opts" "stats"; gap: 8px; padding-left: calc(10px + env(safe-area-inset-left, 0px)); padding-right: calc(10px + env(safe-area-inset-right, 0px)); }

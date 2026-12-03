@@ -137,10 +137,10 @@ const VIEWS = { spawn: [2.55, 1.2, 0, 0.15], lounge: [10.6, 11.6, 0, -2.0], stud
   const balconyEarned = await p.evaluate(() => __loft.progress.has('balcony'));
   console.log('stepping onto the balcony earns its achievement', balconyEarned ? 'PASS' : 'FAIL');
 
-  // The hood: G flips it on any head, and the chip says which way it is.
-  const hood0 = await p.evaluate(() => [__loft.me.hoodUp, document.getElementById('hood').textContent]);
+  // The hood: G flips it on any head.
+  const hood0 = await p.evaluate(() => [__loft.me.hoodUp]);
   await p.keyboard.press('KeyG'); await p.waitForTimeout(200);
-  const hood1 = await p.evaluate(() => [__loft.me.hoodUp, document.getElementById('hood').textContent]);
+  const hood1 = await p.evaluate(() => [__loft.me.hoodUp]);
   // The hood head with its hood down is one black head on a black neck: the whole void head shows, the white socket
   // does not; with the hood up it is the other way round.
   const drawn = names => p.evaluate(ns => ns.map(n => { const o = __loft.scene.getObjectByName(n); if (!o) return null; let v = false; o.traverse(c => { if (!c.isMesh) return; let ok = true; for (let x = c; x; x = x.parent) ok = ok && x.visible; v = v || ok; }); return v; }), names);
@@ -150,7 +150,7 @@ const VIEWS = { spawn: [2.55, 1.2, 0, 0.15], lounge: [10.6, 11.6, 0, -2.0], stud
   await p.keyboard.press('KeyH'); await p.waitForTimeout(200);
   await p.keyboard.press('KeyG'); await p.waitForTimeout(200);
   const hood2 = await p.evaluate(() => [__loft.me.head, __loft.me.hoodUp]);
-  const hoodOk = hood0[0] !== hood1[0] && hood1[1] === (hood1[0] ? 'Hood up' : 'Hood down') && hood2[0] !== 'hood';
+  const hoodOk = hood0[0] !== hood1[0] && hood2[0] !== 'hood';
   console.log('hood toggle', hood0.join('/'), '->', hood1.join('/'), '| on head', hood2.join(' '), hoodOk ? 'PASS' : 'FAIL');
 
   // The wardrobe: O opens it, a colour pick changes the look and is saved, Escape closes it. (Using every thing above
@@ -207,30 +207,30 @@ const VIEWS = { spawn: [2.55, 1.2, 0, 0.15], lounge: [10.6, 11.6, 0, -2.0], stud
   console.log('settings opens from the dock and its hood button works:', setOpen, wantDown, '->', hoodPill, setOpen && hoodPill !== wantDown ? 'PASS' : 'FAIL');
   // Picture quality has one control, here in Settings; the corner of the page has none.
   await p.click('.dt-win[data-app="settings"] .dt-pill:text-is("medium")'); await p.waitForTimeout(400);
-  const qMedium = await p.evaluate(() => [__loft.tier, !!document.getElementById('q'), [...document.querySelectorAll('.corner .chip')].some(c => /quality/i.test(c.textContent))]);
+  const qMedium = await p.evaluate(() => [__loft.tier, !!document.getElementById('q'), [...document.querySelectorAll('.corner button')].some(c => /quality/i.test(c.textContent + (c.dataset.tip || '')))]);
   await p.click('.dt-win[data-app="settings"] .dt-pill:text-is("auto")'); await p.waitForTimeout(400);
   const qAuto = await p.evaluate(() => [...document.querySelectorAll('.dt-win[data-app="settings"] .dt-pill.on')].map(b => b.textContent));
   console.log('quality is set in Settings only:', qMedium[0], '-> back to', qAuto[0], '| corner button', qMedium[1] || qMedium[2], qMedium[0] === 'medium' && qAuto.includes('auto') && !qAuto.includes('medium') && !qMedium[1] && !qMedium[2] ? 'PASS' : 'FAIL');
-  // The first time the quality lowers itself, a note says so and where its control is, on a line of its own that the
-  // toast cannot replace; the second time, nothing. (If this run's own frame rate already lowered it, the visitor has
+  // The first time the quality lowers itself, a note says so and where its control is, a card of its own in the lane
+  // that a message after it does not replace; the second time, nothing. (If this run's own frame rate already lowered it, the visitor has
   // been told and only the second half applies; on the lowest level there is nothing lower to step to.)
   const told = await p.evaluate(async () => {
-    const wait = ms => new Promise(r => setTimeout(r, ms)), order = ['low', 'medium', 'high', 'ultra'], note = document.getElementById('notice'), toast = document.getElementById('toast');
+    const wait = ms => new Promise(r => setTimeout(r, ms)), order = ['low', 'medium', 'high', 'ultra'], note = document.getElementById('notice');
+    const card = () => !!document.querySelector('#lane .nt-note');
     const was = __loft.tier, lower = order[Math.max(0, order.indexOf(was) - 1)];
     const before = localStorage.getItem('home.qnote') === '1';
-    note.classList.remove('on'); note.textContent = '';
+    __loft.notes.clear(); note.textContent = '';
     __loft.autoTierTo(lower);
-    const first = [note.classList.contains('on'), note.textContent, localStorage.getItem('home.qnote')];
+    const first = [card(), note.textContent, localStorage.getItem('home.qnote')];
     // Another message straight after must not take the note away.
-    toast.textContent = 'something else'; toast.classList.add('on');
+    __loft.toast('something else');
     await wait(50);
-    const kept = note.classList.contains('on') && /quality/i.test(note.textContent);
-    toast.classList.remove('on'); toast.textContent = '';
-    note.classList.remove('on'); note.textContent = '';
+    const kept = card() && /quality/i.test(note.textContent) && document.getElementById('toast').textContent === 'something else';
+    __loft.notes.clear(); note.textContent = '';
     // Back up and down again: a second step down, on any machine with a level below its own.
     __loft.autoTierTo(was); __loft.autoTierTo(lower);
     await wait(50);
-    const again = note.classList.contains('on');
+    const again = card() || note.textContent !== '';
     __loft.autoTierTo(was);
     return { was, lower, before, first, kept, again, steps: lower !== was };
   });

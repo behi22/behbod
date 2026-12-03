@@ -18,7 +18,7 @@ export function makeDeskBits({ scene, meta, world, screens, creatures, onDeploy 
   const top = Math.max(...desks.map(c => c.max[2])), floor = DEPLOY_SPOT[2];
   // Confetti settles on the desk's top over the desk, and on the studio floor past its edge.
   const settle = p => (desks.some(c => p.x > c.min[0] && p.x < c.max[0] && -p.z > c.min[1] && -p.z < c.max[1]) ? top : floor) + 0.003;
-  const at = DEPLOY_SPOT, spot = { id: 'deploy', at, r: 0.42, label: 'Press DEPLOY', x: at[0], y: at[2], z: -at[1] };
+  const at = DEPLOY_SPOT, spot = { id: 'deploy', at, r: 0.42, label: 'Press DEPLOY', x: at[0], y: at[2], z: -at[1], mark: btn.clone().setY(btn.y + 0.04) };
   const reach = new THREE.Sphere(btn.clone(), 0.06), hitAt = new THREE.Vector3();
   let confetti = null;
   const fan = newFan(), webcam = makeWebcam(scene, meta), keyLight = makeKeyLight(scene, world);

@@ -171,7 +171,7 @@ const ones = s => s.room.every(v => v === 1) && s.bulb.every(v => v === 1) && s.
         await p.waitForFunction(() => __loft.route === 0 && __loft.near === 'hello_hoop', null, { timeout: 15000 }).catch(() => {});
         await p.waitForTimeout(500);
       }
-      const t = await toast(p), box = await p.evaluate(() => { const r = document.getElementById('toast').getBoundingClientRect(); return [r.left, r.right, r.bottom, innerWidth, innerHeight]; });
+      const t = await toast(p), box = await p.evaluate(() => { const c = document.querySelector('#lane .nt'), r = c.getBoundingClientRect(); return [r.left, r.right, r.bottom, innerWidth, innerHeight]; });
       check(`${tag}: a tap on the hoop walks there and reads it, and the card fits the screen`, at.top === 'CANVAS' && H.SAYS.includes(t) && box[0] >= 0 && box[1] <= box[3] && box[2] <= box[4], `${JSON.stringify(at)} ${t.slice(0, 30)}`);
       await p.screenshot({ path: path.join(OUT, `${tag}-hoop.png`) });
       // The Use button reads it too.

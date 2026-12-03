@@ -39,8 +39,7 @@ export const CSS = `
 .pn-box .ps-type input { margin: 0; flex: 1; min-width: 0; padding: 7px 10px; }
 .pn-printer .pn-said { font-size: 12px; margin: 6px 2px 0; min-height: 1.3em; }
 .pn-printer .dim { margin: 2px 2px 0; font-size: 11px; }
-body[data-mode="printer"] .keys, body[data-mode="printer"] .joy, body[data-mode="printer"] .touch, body[data-mode="printer"] #who,
-body[data-mode="printer"] #hood, body[data-mode="printer"] #closet { display: none; }
+body[data-mode="printer"] .joy, body[data-mode="printer"] .touch, body[data-mode="printer"] #closet { display: none; }
 @media (max-width: 560px) and (orientation: portrait) {
   .pn.pn-printer { place-items: end stretch; padding: 8px; }
   .pn.pn-printer .pn-box { width: 100%; height: min(60dvh, 540px); padding: 12px 12px 10px; }
