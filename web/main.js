@@ -79,6 +79,7 @@ const engine = makeEngine(canvas, coarse);
 const { renderer, scene, camera } = engine;
 // The messages, the prompt and the controls card, ready before anything can say something.
 const notes = makeNotes({ lane: $('lane'), live: $('toast'), liveNote: $('notice') });
+notes.warm();
 const prompt = makePrompt({ el: $('prompt'), ring: $('pring'), scene, camera });
 const controls = makeControls({ card: $('ctl'), pill: $('kpill'), store, coarse });
 // An unknown ?q= falls back to auto rather than stopping the page.

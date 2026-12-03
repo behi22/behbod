@@ -28,6 +28,8 @@ export function makeNotes({ lane, live, liveNote = live }) {
     nt.append(tx);
     return nt;
   }
+  // The cards showing now, newest first (not the unseen warm-up ones).
+  const showing = () => [...lane.children].filter(s => s.classList.contains('slot') && !s.closing);
   function close(slot) {
     if (slot.closing) return;
     slot.closing = true; clearTimeout(slot.t);
@@ -43,7 +45,7 @@ export function makeNotes({ lane, live, liveNote = live }) {
     slot.className = 'slot'; inner.className = 'inner'; pad.className = 'pad';
     pad.append(nt); inner.append(pad); slot.append(inner);
     lane.prepend(slot);
-    overflow([...lane.children].filter(s => !s.closing)).forEach(close);
+    overflow(showing()).forEach(close);
     let left = n.dur, started = 0;
     const arm = () => { started = performance.now(); slot.t = setTimeout(() => close(slot), left); };
     nt.addEventListener('mouseenter', () => { if (!nt.classList.contains('open') || slot.closing) return; clearTimeout(slot.t); left -= performance.now() - started; nt.classList.add('hold'); });
@@ -58,8 +60,20 @@ export function makeNotes({ lane, live, liveNote = live }) {
   }
   return {
     push,
+    // While the house loads under the welcome screen: the title font fetched and one card of each kind laid out out of
+    // sight, so the first real message (the welcome achievement, as the house appears) has nothing left to load.
+    warm() {
+      document.fonts?.load("800 17px 'Archivo'").catch(() => {});
+      const box = document.createElement('div');
+      box.className = 'lane-warm';
+      for (const n of [{ kind: 'ach', title: 'Welcome home', count: 1, of: 21 }, { kind: 'unl', title: 'The gold colorway', sub: 'Wear it' }, 'BH-22: hello', { kind: 'note', eyebrow: 'Quality', title: 'Lowered', sub: 'Settings' }]) {
+        const nt = card(noteOf(n)); nt.classList.add('in', 'open'); box.append(nt);
+      }
+      lane.append(box);
+      requestAnimationFrame(() => requestAnimationFrame(() => box.remove()));
+    },
     clear() { lane.textContent = ''; },
     // What is showing now, newest first: for the tests.
-    get shown() { return [...lane.children].filter(s => !s.closing).map(s => s.querySelector('.nt').className.match(/nt-(\w+)/)[1] + ':' + s.querySelector('.tt').textContent); },
+    get shown() { return showing().map(s => s.querySelector('.nt').className.match(/nt-(\w+)/)[1] + ':' + s.querySelector('.tt').textContent); },
   };
 }
