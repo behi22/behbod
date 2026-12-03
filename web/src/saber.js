@@ -62,8 +62,7 @@ const CSS = `
 .sb-card .go:hover { background: rgba(62,230,196,.24); }
 .sb-card .quit { min-height: 46px; padding: 0 16px; border-radius: 11px; border: 1px solid rgba(255,255,255,.15); background: rgba(255,255,255,.05); }
 .sb-card .note { margin: 12px 0 0; color: #8a93a6; }
-body[data-mode="saber"] .keys, body[data-mode="saber"] .joy, body[data-mode="saber"] .touch, body[data-mode="saber"] .prompt, body[data-mode="saber"] .tag,
-body[data-mode="saber"] #who, body[data-mode="saber"] #hood, body[data-mode="saber"] #closet { display: none; }
+body[data-mode="saber"] .joy, body[data-mode="saber"] .touch, body[data-mode="saber"] .prompt, body[data-mode="saber"] .tag, body[data-mode="saber"] #closet { display: none; }
 /* The pointer hides only while it drives the blade; with the card up it is free everywhere. */
 body[data-mode="saber"]:not(.sb-carded) canvas#view { cursor: none; }
 .sb-bar .sb-key + .sb-key { margin-left: 14px; }

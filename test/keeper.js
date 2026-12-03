@@ -344,8 +344,12 @@ const CORNER_EYE = [[9.4, 3.9, 0.55], [10.25, 3.62, 0.1]];
       check('phone: tapping the ball as it comes down keeps it up', s.count === 3, `${s.count} touches; under the finger: ${under.join(', ')}`);
       await p.screenshot({ path: path.join(OUT, 'phone-juggling.png') });
       await waitRest(p);
-      const prompt = await p.evaluate(() => { const r = document.getElementById('prompt').getBoundingClientRect(), u = document.getElementById('use').getBoundingClientRect(); return { overlap: !(r.bottom <= u.top || r.top >= u.bottom || r.right <= u.left || r.left >= u.right), inside: r.left >= 0 && r.right <= innerWidth }; });
-      check('phone: the prompt fits the screen and clears the buttons', !prompt.overlap && prompt.inside, JSON.stringify(prompt));
+      // Back beside the ball where it came to rest, so it is the thing on offer.
+      await standBy(p, -0.85, 0.2);
+      await p.waitForFunction(() => __loft.near === 'keepy', null, { timeout: 8000 }).catch(() => {});
+      await p.waitForTimeout(300);
+      const prompt = await p.evaluate(() => { const pr = document.getElementById('prompt'), u = document.getElementById('use'), r = u.getBoundingClientRect(); return { label: pr.lastChild.nodeValue, near: __loft.near, use: u.textContent, hot: u.classList.contains('hot'), shown: getComputedStyle(pr).display !== 'none', inside: r.left >= 0 && r.right <= innerWidth }; });
+      check('phone: the Use button says what it does, with no prompt over the buttons', prompt.near === 'keepy' && prompt.use === prompt.label && prompt.hot && !prompt.shown && prompt.inside, JSON.stringify(prompt));
       check('phone: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
     }

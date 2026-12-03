@@ -21,11 +21,12 @@ export function makeSpots({ scene, meta, panels, desktop, adopt, renderer = null
   const names = meta.projects || [];
   const frames = names.map((project, i) => {
     const s = meta.screens?.[`proj${i}`];
-    return s ? item({ id: `proj${i}`, project, label: `See ${project}`, at: [STAIR_MID, s.center[1], s.center[2] - FRAME_HANG], r: 0.38 }) : null;
+    return s ? item({ id: `proj${i}`, project, label: `See ${project}`, at: [STAIR_MID, s.center[1], s.center[2] - FRAME_HANG], r: 0.38, obj: scene.getObjectByName(`screen_proj${i}`) }) : null;
   }).filter(Boolean);
-  const frameMeshes = frames.map(f => scene.getObjectByName(`screen_${f.id}`)).filter(Boolean);
+  const frameMeshes = frames.map(f => f.obj).filter(Boolean);
   const shelf = makeGameShelf(scene, { adopt, renderer });
   const book = item(BOOK_SPOT);
+  book.mark = b2t(BOOK.at[0], BOOK.at[1], BOOK.at[2] + BOOK.size[2] / 2);
   // An unseen box round the book, only for clicks: the book itself is part of the room's baked mesh.
   const bookBox = new THREE.Mesh(new THREE.BoxGeometry(BOOK.size[0], BOOK.size[2], BOOK.size[1]), new THREE.MeshBasicMaterial());
   bookBox.position.copy(b2t(...BOOK.at));

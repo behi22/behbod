@@ -163,7 +163,7 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
         const use = await p.evaluate(() => { const r = document.getElementById('use').getBoundingClientRect(); return { w: r.width, h: r.height, x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
         await p.touchscreen.tap(use.x, use.y);
         await p.waitForTimeout(250);
-        const t = await toast(p), box = await p.evaluate(() => { const r = document.getElementById('toast').getBoundingClientRect(); return [r.left, r.right, innerWidth]; });
+        const t = await toast(p), box = await p.evaluate(() => { const c = document.querySelector('#lane .nt'), r = c.getBoundingClientRect(); return [r.left, r.right, innerWidth]; });
         check(`${name}: Use at ${id} reads its card, and it fits the screen`, t === P.SAYS[id][0] && box[0] >= 0 && box[1] <= box[2], `${t.slice(0, 40)} ${box.map(Math.round).join(',')}`);
         await p.screenshot({ path: path.join(OUT, `phone-${name}-${id}.png`) });
       }

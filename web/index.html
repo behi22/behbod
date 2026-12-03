@@ -18,25 +18,88 @@
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; overflow: hidden; }
   canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
   .hud { position: fixed; inset: 0; pointer-events: none; }
-  .keys { position: absolute; left: calc(16px + env(safe-area-inset-left, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--dim); max-width: calc(100% - 32px); }
-  body[data-mode="desk"] .keys, body[data-mode="range"] .keys, body[data-mode="pens"] .keys, body[data-mode="scope"] .keys,
   body[data-mode="desk"] .joy, body[data-mode="range"] .joy, body[data-mode="pens"] .joy, body[data-mode="scope"] .joy { display: none; }
+  body:not([data-mode="walk"]) .ctl, body:not([data-mode="walk"]) .kpill, body:not([data-mode="walk"]) .pring { display: none; }
   /* At the firing line the range has the glass to itself, bar the sound switch. */
-  body[data-mode="range"] .tag, body[data-mode="range"] #who, body[data-mode="range"] #hood, body[data-mode="range"] #closet, body[data-mode="range"] .touch, body[data-mode="range"] .prompt { display: none; }
-  .keys b { display: inline-block; min-width: 18px; padding: 2px 6px; margin-right: 4px; border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 5px; color: var(--accent); text-align: center; font-weight: 700; box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 25%, transparent); }
-  .prompt { position: absolute; left: 50%; top: 62%; transform: translate(-50%, 0); padding: 8px 14px; background: var(--panel); border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; white-space: nowrap; }
+  body[data-mode="range"] .tag, body[data-mode="range"] #closet, body[data-mode="range"] .touch, body[data-mode="range"] .prompt, body[data-mode="range"] .pring { display: none; }
+  .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* Messages: one lane at the top left. A line draws down the screen's edge, the words slide out of it on a soft
+     shadow, and the line shrinks as the message runs out. */
+  .lane { position: absolute; left: 0; top: calc(44px + env(safe-area-inset-top, 0px)); width: min(400px, calc(100% - 16px)); display: flex; flex-direction: column; }
+  .slot { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .32s cubic-bezier(.2, .8, .2, 1); }
+  .slot.in { grid-template-rows: 1fr; }
+  .slot > .inner { min-height: 0; overflow: clip; overflow-clip-margin: 16px; }
+  .slot .pad { padding-bottom: 8px; }
+  .nt { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 10px 52px 10px calc(18px + env(safe-area-inset-left, 0px)); pointer-events: auto; opacity: 0;
+    background: linear-gradient(90deg, rgba(5, 7, 11, .8) 0%, rgba(5, 7, 11, .6) 50%, rgba(5, 7, 11, 0) 100%); transition: opacity .26s ease-out; }
+  .nt.in { opacity: 1; }
+  .lane .slot:nth-child(2) .nt.in { opacity: .9; }
+  .lane .slot:nth-child(3) .nt.in { opacity: .72; }
+  .nt.out { opacity: 0 !important; }
+  .nt .bar { position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); box-shadow: 0 0 12px rgba(62, 230, 196, .7); transform: scaleY(0); transform-origin: 50% 0; transition: transform .2s ease-out; }
+  .nt.in .bar { transform: scaleY(1); }
+  .nt.open .bar { animation: nt-time var(--dur) linear forwards; transform-origin: 50% 100%; }
+  .nt.hold .bar { animation-play-state: paused; }
+  @keyframes nt-time { from { transform: scaleY(1); } to { transform: scaleY(0); } }
+  .nt-unl .bar { background: #ffd27a; box-shadow: 0 0 14px rgba(255, 210, 122, .8); }
+  .nt-msg .bar, .nt-note .bar { background: rgba(255, 255, 255, .7); box-shadow: none; }
+  .nt .ic, .nt .tx { opacity: 0; transform: translateX(-14px); transition: opacity .3s ease-out .08s, transform .38s cubic-bezier(.2, .8, .2, 1) .08s; }
+  .nt.open .ic, .nt.open .tx { opacity: 1; transform: none; }
+  .nt .ic { flex: none; width: 18px; height: 22px; display: grid; place-items: center; color: var(--accent); }
+  .nt .ic svg { width: 17px; height: 17px; }
+  .nt-unl .ic, .nt-unl .eb { color: #ffd27a; }
+  .nt-msg .ic, .nt-note .ic { color: #cfd8e6; }
+  .nt .tx { display: flex; flex-direction: column; min-width: 0; }
+  .nt .eb { display: flex; gap: 10px; align-items: baseline; margin-bottom: 4px; font-size: 10px; line-height: 1.2; letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
+  .nt-ach .eb { color: var(--accent); }
+  .nt .eb .em { letter-spacing: .06em; color: #aeb7c6; }
+  .nt .tt { font-size: 13px; line-height: 1.4; color: #f1f5fb; text-shadow: 0 1px 8px rgba(0, 0, 0, .6); }
+  .nt-ach .tt, .nt-unl .tt { font: 800 17px/1.2 'Archivo', 'Arial Black', sans-serif; letter-spacing: .02em; }
+  .nt-note .tt { font-weight: 700; }
+  .nt .sb { margin-top: 4px; font-size: 11px; line-height: 1.4; color: #aab3c3; text-shadow: 0 1px 8px rgba(0, 0, 0, .6); }
+  body[data-mode="saber"] .lane { top: calc(64px + env(safe-area-inset-top, 0px)); }
+  /* The prompt over the thing: a ring on it, the key and what it does above. Out of view it sits low in the middle. */
+  .prompt { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; color: #f1f5fb; white-space: nowrap;
+    text-shadow: 0 1px 8px rgba(0, 0, 0, .85); opacity: 0; transition: opacity .2s ease-out; will-change: transform; }
   .prompt.on { opacity: 1; }
-  .toast { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); padding: 8px 14px; background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; font-size: 13px; color: var(--accent); opacity: 0; transition: opacity .3s; width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; text-align: center; }
-  .toast.on { opacity: 1; }
-  .toast.notice { top: calc(18% + 64px); }
-  .prompt b { color: var(--bg); background: var(--accent); padding: 1px 8px; border-radius: 4px; margin-right: 8px; }
-  .corner { position: absolute; right: calc(16px + env(safe-area-inset-right, 0px)); top: calc(16px + env(safe-area-inset-top, 0px)); display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; pointer-events: auto; max-width: calc(100% - 150px); }
+  .prompt.low { left: 50%; top: auto; bottom: calc(112px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%) !important; }
+  .prompt b { display: grid; place-items: center; box-sizing: border-box; min-width: 24px; height: 24px; padding: 0 6px; border: 1.5px solid var(--accent); border-radius: 6px; color: var(--accent); background: rgba(5, 7, 11, .55); text-shadow: none; }
+  .pring { position: absolute; left: 0; top: 0; box-sizing: border-box; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent); box-shadow: 0 0 10px rgba(62, 230, 196, .7); opacity: 0; transition: opacity .2s; will-change: transform; }
+  .pring::after { content: ''; position: absolute; left: 50%; bottom: 100%; width: 1px; height: 16px; margin-left: -.5px; background: linear-gradient(to top, rgba(62, 230, 196, .9), rgba(62, 230, 196, 0)); }
+  .prompt.on ~ .pring.on { opacity: 1; }
+  /* The controls, on a first visit. */
+  .ctl { position: absolute; left: calc(16px + env(safe-area-inset-left, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; width: 376px; max-width: calc(100% - 32px); padding: 14px 14px 12px;
+    border-radius: 16px; background: rgba(10, 13, 20, .8); border: 1px solid rgba(255, 255, 255, .1); opacity: 0; transform: translateY(10px) scale(.98); transform-origin: 0 100%; visibility: hidden;
+    transition: opacity .3s ease-out, transform .4s cubic-bezier(.2, .8, .2, 1), visibility 0s .4s; }
+  .ctl.on { opacity: 1; transform: none; visibility: visible; transition: opacity .3s ease-out, transform .4s cubic-bezier(.2, .8, .2, 1); }
+  .ctl h4 { margin: 0 0 10px; font-size: 10.5px; font-weight: 500; letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
+  .ctl .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; font-size: 12px; color: #cfd6e2; }
+  .ctl .grid span { display: flex; align-items: center; gap: 8px; }
+  .ctl kbd { font: 700 11px 'JetBrains Mono', monospace; min-width: 22px; box-sizing: border-box; text-align: center; padding: 2px 6px; border-radius: 6px; border: 1px solid rgba(62, 230, 196, .55); color: var(--accent); }
+  .ctl p { margin: 10px 0 0; font-size: 11px; color: var(--dim); }
+  .ctl .ph { display: none; }
+  .kpill { position: absolute; left: calc(16px + env(safe-area-inset-left, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; gap: 8px; padding: 7px 12px 7px 9px;
+    font: inherit; font-size: 12px; color: var(--ink); background: rgba(10, 13, 20, .72); border: 1px solid rgba(255, 255, 255, .12); border-radius: 999px; cursor: pointer; pointer-events: auto;
+    opacity: 0; visibility: hidden; transition: opacity .3s ease-out .15s, visibility 0s .45s; }
+  .kpill.on { opacity: 1; visibility: visible; transition: opacity .3s ease-out .15s; }
+  .kpill svg { width: 17px; height: 17px; color: var(--accent); }
+  .kpill kbd { font: 700 10.5px 'JetBrains Mono', monospace; border: 1px solid rgba(255, 255, 255, .3); border-radius: 5px; padding: 0 5px; color: #aab3c3; }
+  .kpill:focus-visible, .ib:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* Top right: me (the wardrobe, which holds the heads, the hood and everything I wear) and the sound. */
+  .corner { position: absolute; right: calc(16px + env(safe-area-inset-right, 0px)); top: calc(12px + env(safe-area-inset-top, 0px)); display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: rgba(5, 7, 11, .45); pointer-events: auto; }
+  .ib { position: relative; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: #dfe6f1; cursor: pointer; }
+  .ib:hover { background: rgba(255, 255, 255, .08); }
+  .ib svg { width: 19px; height: 19px; }
+  .ib[data-tip]:hover::after { content: attr(data-tip); position: absolute; top: calc(100% + 8px); right: 0; white-space: nowrap; font-size: 11px; padding: 5px 9px; border-radius: 7px; background: rgba(8, 11, 17, .92); border: 1px solid rgba(255, 255, 255, .12); color: var(--ink); }
+  #snd .i-on, #snd.on .i-off { display: none; }
+  #snd.on .i-on { display: block; }
   .joy { display: none; }
   .chip { font: inherit; font-size: 12px; color: var(--ink); background: var(--panel); border: 1px solid rgba(255,255,255,.14); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
   .chip.on { border-color: var(--accent); color: var(--accent); }
   .tag { position: absolute; left: calc(16px + env(safe-area-inset-left, 0px)); top: calc(16px + env(safe-area-inset-top, 0px)); font-size: 12px; color: var(--dim); letter-spacing: .08em; }
   .tag b { color: var(--accent); font-weight: 700; }
-  .stats { position: absolute; right: calc(16px + env(safe-area-inset-right, 0px)); top: calc(52px + env(safe-area-inset-top, 0px)); font-size: 11px; color: var(--dim); text-align: right; display: none; }
+  .stats { position: absolute; right: calc(16px + env(safe-area-inset-right, 0px)); top: calc(60px + env(safe-area-inset-top, 0px)); font-size: 11px; color: var(--dim); text-align: right; display: none; }
+  @media (prefers-reduced-motion: reduce) { .slot, .nt, .nt *, .prompt, .pring, .ctl, .kpill { transition-duration: .01s !important; animation-duration: .01s !important; } }
   /* The door and my story, in blueprint ink: drawing-paper blue, white-blue ink in three strengths. */
   :root { --bp-paper: #0c2350; --bp-deep: #071636; --bp-grid: rgba(150,195,255,.075); --bp-ink: #f2f7ff; --bp-soft: #b5cff2; --bp-faint: #7d9cc9; --bp-line: #dceaff; --bp-glow: rgba(170,210,255,.38); --bp-navy: #0b1f45; --display: 'Archivo', 'Arial Black', sans-serif; }
   .gate, .i-paper { background: linear-gradient(var(--bp-grid) 1px, transparent 1px) 0 0 / 24px 24px, linear-gradient(90deg, var(--bp-grid) 1px, transparent 1px) 0 0 / 24px 24px, radial-gradient(ellipse at 50% 40%, var(--bp-paper) 0%, var(--bp-deep) 100%); }
@@ -163,19 +226,22 @@
   .cmd { display: none; position: absolute; left: calc(16px + env(safe-area-inset-left, 0px)); right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(70px + env(safe-area-inset-bottom, 0px)); font: inherit; font-size: 16px; color: var(--ink); background: var(--panel); border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); border-radius: 8px; padding: 10px 12px; pointer-events: auto; }
   .cmd:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (pointer: coarse) {
-    .keys { display: none; }
+    .prompt, .pring { display: none; }
+    .ctl .pc { display: none; }
+    .ctl .ph { display: grid; }
+    .ctl { bottom: calc(222px + env(safe-area-inset-bottom, 0px)); }
+    body[data-mode="walk"] #use.hot { border-color: var(--accent); color: #e9fffa; background: rgba(62, 230, 196, .2); font-weight: 700; }
+    .nt { pointer-events: none; }
     .touch { display: flex; position: absolute; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); gap: 8px; pointer-events: auto; flex-wrap: wrap; justify-content: center; width: calc(100% - 32px); }
-    .prompt { top: auto; bottom: 74px; }
     .joy { display: block; position: absolute; left: calc(20px + env(safe-area-inset-left, 0px)); bottom: calc(96px + env(safe-area-inset-bottom, 0px)); width: 112px; height: 112px; border-radius: 50%;
       background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.18); pointer-events: auto; touch-action: none; }
     .joy i { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 35%, transparent); border: 1px solid var(--accent); }
     .at-desk .cmd { display: block; }
-    .at-desk .prompt { display: none; }
   }
   @media (max-width: 560px) {
     .tag .long { display: none; }
-    .corner { top: calc(44px + env(safe-area-inset-top, 0px)); left: calc(16px + env(safe-area-inset-left, 0px)); right: calc(16px + env(safe-area-inset-right, 0px)); flex-wrap: wrap; }
-    .stats { top: calc(124px + env(safe-area-inset-top, 0px)); left: calc(16px + env(safe-area-inset-left, 0px)); right: auto; text-align: left; }
+    .lane { width: 100%; }
+    .stats { top: calc(60px + env(safe-area-inset-top, 0px)); }
   }
 </style>
 </head>
@@ -183,13 +249,19 @@
 <canvas id="view"></canvas>
 <div class="hud">
   <div class="tag"><b>BEHBOD</b> · HOME<span class="long"> · WORK IN PROGRESS</span></div>
-  <div class="corner"><button class="chip" id="who">Head: hood</button><button class="chip" id="hood">Hood up</button><button class="chip" id="closet">Wardrobe</button><button class="chip" id="snd">Sound off</button></div>
+  <div class="corner"><button class="ib" id="closet" aria-label="Wardrobe" data-tip="Wardrobe · O"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="4.2"/><path d="M4.5 20.5c1.5-3.7 4.3-5.6 7.5-5.6s6 1.9 7.5 5.6"/></svg></button><button class="ib" id="snd" aria-pressed="false" data-tip="Sound"><svg class="i-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h3.5L12 6.5v11L7.5 14H4z"/><path d="M16 10l4 4M20 10l-4 4"/></svg><svg class="i-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h3.5L12 6.5v11L7.5 14H4z"/><path d="M16 9.5a3.6 3.6 0 0 1 0 5M18.5 7.5a6.5 6.5 0 0 1 0 9"/></svg><span class="sr">Sound off</span></button></div>
   <div class="stats" id="stats"></div>
   <input id="cmd" class="cmd" type="text" enterkeyhint="send" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="type a command, like help" aria-label="Terminal command">
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <div class="toast notice" id="notice" role="status" aria-live="polite"></div>
+  <div class="lane" id="lane" aria-hidden="true"></div>
+  <div class="sr" id="toast" role="status" aria-live="polite"></div>
+  <div class="sr" id="notice" role="status" aria-live="polite"></div>
   <div class="prompt" id="prompt"><b>E</b>Use computer</div>
-  <div class="keys"><span><b>WASD</b>move</span><span><b>Shift</b>run</span><span><b>Space</b>jump</span><span><b>Drag</b>look</span><span><b>E</b>use</span><span><b>C</b>crouch, tap twice to roll</span><span><b>H</b>head</span><span><b>G</b>hood</span><span><b>O</b>wardrobe</span><span><b>Click</b>walk there</span><span><b>Esc</b>back</span></div>
+  <div class="pring" id="pring"></div>
+  <div class="ctl" id="ctl" role="note" aria-label="Controls"><h4>Controls</h4>
+    <div class="grid pc"><span><kbd>WASD</kbd>move</span><span><kbd>Drag</kbd>look</span><span><kbd>Shift</kbd>run</span><span><kbd>Space</kbd>jump</span><span><kbd>E</kbd>use</span><span><kbd>C</kbd>crouch, twice to roll</span><span><kbd>Click</kbd>walk there</span><span><kbd>O</kbd>wardrobe</span><span><kbd>H</kbd>head, <kbd>G</kbd>hood</span><span><kbd>Esc</kbd>back</span></div>
+    <div class="grid ph"><span>Walk with the circle</span><span>Drag to look</span><span>Tap the floor to go there</span><span>Use, near things</span></div>
+    <p>Folds away once you start moving.</p></div>
+  <button class="kpill" id="kpill" aria-expanded="false" aria-controls="ctl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="11" rx="2"/><path d="M7 11h.01M11 11h.01M15 11h.01M8 14.5h8"/></svg>Controls<kbd>K</kbd></button>
   <div class="joy" id="joy" aria-label="Walk"><i></i></div>
   <div class="touch"><button class="chip" data-go="desk">Desk</button><button class="chip" data-go="window">Window</button><button class="chip" data-go="lounge">Lounge</button><button class="chip" id="use">Use</button></div>
 </div>
