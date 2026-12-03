@@ -1,6 +1,6 @@
 // The loft's other screens and prints, each a canvas: the boards, frames, labels and little displays around the world.
 import { drawGirih, drawPoster, drawProject, vanTime, seeded } from './room2.js';
-import { holidayAt } from './src/pure/calendar.js';
+import { holidayAt, nextHoliday, dayWords } from './src/pure/calendar.js';
 import { BUILDING } from './src/about.js';
 import { drawSheet } from './src/sheetdraw.js';
 
@@ -12,20 +12,9 @@ const PROJECTS = {
   'visitor-classifier': ['reads a site, sorts its visitors by interest', 'grid'],
   behbod: ['this home, built from scratch', 'grid'],
 };
-const DAYS = 864e5;
 
 function text(g, s, x, y, px, col, weight = 400, font = MONO, align = 'left') {
   g.font = `${weight} ${px}px ${font}`; g.fillStyle = col; g.textAlign = align; g.fillText(s, x, y);
-}
-// The next holiday after today, worked out once a day (it walks the calendar forward day by day).
-const nextCache = { day: '', val: null };
-function nextHoliday(now) {
-  const v = vanTime(now), day = `${v.y}-${v.m}-${v.d}`;
-  if (nextCache.day === day) return nextCache.val;
-  let best = null;
-  for (let d = 1; d < 120 && !best; d++) { const h = holidayAt(new Date(now.getTime() + d * DAYS)); if (h) best = { ...h, days: d }; }
-  nextCache.day = day; nextCache.val = best;
-  return best;
 }
 
 // A woven kilim, 1 px to a millimetre: a madder field with three stepped medallions, an indigo border of zigzags, an
@@ -291,14 +280,22 @@ export function makePanels(surface, ctx) {
     g.letterSpacing = '0px';
   });
 
-  // The holiday corner: today's holiday from the README's calendar, or the next one.
+  // The holiday corner: the day and date in Vancouver, then today's holiday from the README's calendar, or the next one.
+  // It is drawn again when the day changes, checked once a minute.
+  let holidayDay = '';
   add('holiday', 1020, 620, g => {
-    const h = ctx.holiday, n = h ? null : nextHoliday(new Date());
+    const now = new Date(), d = dayWords(now), h = holidayAt(now, ctx.force), n = h ? null : nextHoliday(now);
+    holidayDay = d.key;
     g.fillStyle = h ? h.c.hot : '#14161c'; g.fillRect(0, 0, 1020, 620);
     g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, 0, 1020, 620);
-    text(g, h ? h.text : 'no holiday today', 510, 290, 70, '#fff', 700, MONO, 'center');
-    text(g, h ? 'from the calendar on my GitHub profile' : n ? `next: ${n.text}, in ${n.days} days` : '', 510, 380, 32, '#e8edf5', 400, MONO, 'center');
+    g.letterSpacing = '8px';
+    text(g, `${d.weekday} · ${d.date}`.toUpperCase(), 514, 176, 32, 'rgba(255,255,255,.86)', 700, MONO, 'center');
+    g.letterSpacing = '0px';
+    g.fillStyle = 'rgba(255,255,255,.4)'; g.fillRect(470, 214, 80, 3);
+    text(g, h ? h.text : 'no holiday today', 510, 330, 74, '#fff', 700, MONO, 'center');
+    text(g, h ? 'from the calendar on my GitHub profile' : n ? `next: ${n.text}, in ${n.days} day${n.days > 1 ? 's' : ''}` : '', 510, 428, 30, '#e8edf5', 400, MONO, 'center');
   });
+  live.push({ f: () => { if (dayWords(new Date()).key !== holidayDay) redraw('holiday'); }, every: 60000, last: 0 });
 
   // The about board, made like an airport departure board.
   // The about board: a split-flap departures board. NAME and BASED stay put; BUILDS, LOVES and STATUS take turns flipping

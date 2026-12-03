@@ -42,7 +42,10 @@ const CSS = `
 .wd-part[aria-pressed="true"] { border-color: #3ee6c4; background: rgba(62,230,196,.09); }
 .wd-part[aria-pressed="true"] svg { color: #3ee6c4; }
 .wd-quick { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
-.wd-sw { aspect-ratio: 1; border-radius: 10px; border: 1px solid rgba(255,255,255,.2); padding: 0; position: relative; box-shadow: inset 0 -6px 10px rgba(0,0,0,.18), inset 0 2px 3px rgba(255,255,255,.12); }
+.wd-sw { aspect-ratio: 1; border-radius: 10px; border: 1px solid rgba(255,255,255,.2); padding: 0; position: relative; box-shadow: inset 0 -6px 10px rgba(0,0,0,.18), inset 0 2px 3px rgba(255,255,255,.12); transition: transform .14s ease-out, box-shadow .14s ease-out, border-color .14s; }
+/* A hovered swatch lifts a little and its name shows in the label above, in place of the browser's tooltip. */
+.wd-sw:hover:not(:disabled), .wd-sw:focus-visible { transform: translateY(-2px); border-color: rgba(255,255,255,.55); box-shadow: inset 0 -6px 10px rgba(0,0,0,.18), inset 0 2px 3px rgba(255,255,255,.12), 0 6px 14px rgba(0,0,0,.4); }
+.wd-lbl span.peek { color: #fff; }
 .wd-sw[aria-pressed="true"] { outline: 2px solid #3ee6c4; outline-offset: 2px; }
 .wd-sw[aria-pressed="true"]::after { content: ''; position: absolute; inset: 0; margin: auto; width: 34%; height: 34%; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px rgba(0,0,0,.35); }
 .wd-gold { background: conic-gradient(from 200deg at 40% 35%, #6e4f0d, #f7e08f, #b98a1e, #fff3c2, #8b6513, #e8c158, #6e4f0d); }
@@ -182,17 +185,21 @@ export function makeWardrobe(me, { unlocked, onOpen, onClose }) {
       return b;
     }));
     const which = h('span');
-    ups.push(() => { which.textContent = `${PARTS.find(p => p[0] === part)[1]}: ${label(part, colourOf(part))}`; });
+    const showWhich = name => { which.textContent = `${PARTS.find(p => p[0] === part)[1]}: ${name ?? label(part, colourOf(part))}`; which.classList.toggle('peek', !!name); };
+    const peek = (b, name) => { for (const [on, off] of [['pointerenter', 'pointerleave'], ['focus', 'blur']]) { b.addEventListener(on, () => showWhich(typeof name === 'function' ? name() : name)); b.addEventListener(off, () => showWhich()); } };
+    ups.push(() => showWhich());
     const quick = h('div', { class: 'wd-quick' }, [
       ...QUICK.map(([hex, name]) => {
-        const b = button('wd-sw', '', () => { set({ colours: { [part]: hex }, outfit: null }); pull(); }, { title: name, 'aria-label': name, style: `background:${hex}` });
+        const b = button('wd-sw', '', () => { set({ colours: { [part]: hex }, outfit: null }); pull(); }, { 'aria-label': name, style: `background:${hex}` });
         pressed(b, () => colourOf(part) === hex);
+        peek(b, name);
         return b;
       }),
       (() => {
         const b = button('wd-sw wd-gold', '', () => set({ colours: { [part]: 'gold' }, outfit: null }), { 'aria-label': 'Gold' });
         pressed(b, () => colourOf(part) === 'gold');
-        ups.push(() => { const ok = has('gold'); b.disabled = !ok; b.title = ok ? 'Gold' : `Gold. ${GOLD_HINT}`; b.querySelector('svg')?.remove(); if (!ok) b.insertAdjacentHTML('beforeend', ICONS.lock.replace('wd-lock', '')); });
+        peek(b, () => (has('gold') ? 'Gold' : 'Gold, locked'));
+        ups.push(() => { const ok = has('gold'); b.disabled = !ok; b.querySelector('svg')?.remove(); if (!ok) b.insertAdjacentHTML('beforeend', ICONS.lock.replace('wd-lock', '')); });
         return b;
       })(),
     ]);
@@ -244,7 +251,8 @@ export function makeWardrobe(me, { unlocked, onOpen, onClose }) {
     ups.push(() => {
       rec.replaceChildren(h('small', {}, recent.length ? 'Recent' : 'Your custom colors show up here.'));
       for (const c of recent) {
-        const b = button('wd-sw', '', () => { set({ colours: { [part]: c }, outfit: null }); }, { title: c.toUpperCase(), 'aria-label': `Recent ${c}`, style: `background:${c}` });
+        const b = button('wd-sw', '', () => { set({ colours: { [part]: c }, outfit: null }); }, { 'aria-label': `Recent ${c}`, style: `background:${c}` });
+        peek(b, c.toUpperCase());
         b.setAttribute('aria-pressed', String(colourOf(part) === c));
         rec.append(b);
       }

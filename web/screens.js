@@ -323,8 +323,9 @@ export function makeCanvases(meta, opts = {}) {
   S.mat = surface(...MAT);
   S.timer = surface(220, 150);
   S.neon = surface(1300, 320);
-  const holiday = holidayAt(new Date());
-  const neon = () => drawNeon(S.neon, holiday ? holiday.text : 'hello, friend.', holiday ? holiday.c.hot : '#ff6a5c');
+  const holiday = holidayAt(new Date(), opts.holiday || null);
+  // The neon always says hello; the day's holiday has its own screen by the door.
+  const neon = () => drawNeon(S.neon, 'hello, friend.', '#ff6a5c');
   drawWorldMat(S.mat);
   drawTimer(S.timer, performance.now());
   neon();
@@ -366,7 +367,7 @@ export function makeCanvases(meta, opts = {}) {
     t.needsUpdate = true;
   })();
 
-  const panels = makePanels(surface, { weather: () => outside.weather || 'clear', holiday, videos: opts.videos || (() => []), projects: meta.projects || [], awake: opts.awake || (() => true) });
+  const panels = makePanels(surface, { weather: () => outside.weather || 'clear', holiday, force: opts.holiday || null, videos: opts.videos || (() => []), projects: meta.projects || [], awake: opts.awake || (() => true) });
   Object.assign(S, panels.S);
   for (const [k, v] of Object.entries(S)) T[k] = v.t;
   let acc = 0, slow = 0, sec = -1, backdrop = true;

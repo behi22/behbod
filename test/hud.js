@@ -152,6 +152,27 @@ const settle = p => p.waitForTimeout(900);
   const said = s1[0] === (s1[2] ? 'Sound on' : 'Sound off') && s1[1] === String(s1[2]) && (WHICH !== 'chromium' || s1[2]);
   check('me opens the wardrobe; the sound button turns the sound on and says so', ward && s0.join() === 'Sound off,false' && said, JSON.stringify({ ward, s0, s1 }));
 
+  // No hover labels on the corner's buttons, and the wardrobe's swatches name themselves in the label above, not in a tooltip.
+  const tips = await p.evaluate(() => [...document.querySelectorAll('.corner button')].filter(x => x.title || x.dataset.tip).length);
+  await p.click('#closet'); await p.waitForTimeout(700);
+  await p.click('.wd-tab:has-text("Colors")'); await p.waitForTimeout(400);
+  const sw = await p.$('.wd-quick .wd-sw:not(:disabled)'), named = await sw.getAttribute('aria-label');
+  const before = await p.evaluate(() => document.querySelector('.wd-quick').previousElementSibling?.querySelector('span')?.textContent);
+  await sw.hover(); await p.waitForTimeout(250);
+  const hovered = await p.evaluate(() => { const s = document.querySelector('.wd-quick').previousElementSibling.querySelector('span'); return { text: s.textContent, peek: s.classList.contains('peek'), titles: [...document.querySelectorAll('.wd-sw')].filter(x => x.title).length }; });
+  await p.mouse.move(5, 400); await p.waitForTimeout(250);
+  const after = await p.evaluate(() => document.querySelector('.wd-quick').previousElementSibling.querySelector('span').textContent);
+  await p.keyboard.press('Escape'); await p.waitForTimeout(600);
+  check('no hover labels on the corner; a hovered swatch names itself in the label and no swatch has a tooltip', tips === 0 && hovered.text.endsWith(': ' + named) && hovered.peek && hovered.titles === 0 && after === before, JSON.stringify({ tips, named, before, hovered, after }));
+
+  // The holiday screen by the door: E there says the day and date, then the holiday from the GitHub calendar or the next one.
+  const hol = await p.evaluate(() => __loft.meta.interact.find(i => i.id === 'holiday').at);
+  await p.evaluate(q => { __loft.notes.clear(); __loft.pos.set(q.x, q.y + 0.05, q.z); }, b2t(...hol));
+  await p.waitForFunction(() => __loft.near === 'holiday', null, { timeout: 8000 }).catch(() => {});
+  await p.keyboard.press('KeyE'); await p.waitForTimeout(700);
+  const day = await p.evaluate(() => { const c = document.querySelector('#lane .nt'); return { eb: c?.querySelector('.eb')?.textContent, tt: c?.querySelector('.tt')?.textContent, live: document.getElementById('toast').textContent }; });
+  check('E at the holiday screen says the day and date and the holiday (or that there is none)', /^(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, [A-Z][a-z]+ \d{1,2}$/.test(day.eb || '') && !!day.tt && day.live.startsWith(day.eb + '. '), JSON.stringify(day));
+
   // A second visit starts with the button, not the card.
   await p.reload();
   await p.waitForFunction(() => window.__loft && __loft.renderer.info.render.calls > 0, null, { timeout: 120000 });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { vanTime, sunElev, skyPhase, moonPhase, holidayAt, weatherFromCode, DAY } from '../../web/src/pure/calendar.js';
+import { vanTime, sunElev, skyPhase, moonPhase, holidayAt, weatherFromCode, DAY, dayWords, dayCard, nextHoliday } from '../../web/src/pure/calendar.js';
 
 // Noon in Vancouver on a summer date is 19:00 UTC.
 const vanNoon = (y, m, d) => new Date(Date.UTC(y, m - 1, d, 19));
@@ -63,4 +63,27 @@ test('a plain day has no holiday, and a forced id overrides the date', () => {
 test('weather codes map to what the window can show', () => {
   const cases = { 0: 'clear', 1: 'clear', 2: 'cloudy', 3: 'cloudy', 45: 'fog', 48: 'fog', 51: 'rain', 61: 'rain', 80: 'rain', 95: 'rain', 71: 'snow', 77: 'snow', 86: 'snow' };
   for (const [code, want] of Object.entries(cases)) assert.equal(weatherFromCode(+code), want, `code ${code}`);
+});
+
+test("the day in words is Vancouver's day, even when it is already tomorrow in UTC", () => {
+  assert.deepEqual(dayWords(vanNoon(2026, 12, 3)), { weekday: 'Thursday', date: 'December 3', key: '2026-12-3' });
+  // 5:30 am on the 4th in UTC is still the evening of the 3rd in Vancouver, at either of its offsets.
+  assert.equal(dayWords(new Date(Date.UTC(2026, 11, 4, 5, 30))).date, 'December 3');
+  assert.equal(dayWords(vanNoon(2027, 1, 1)).weekday, 'Friday');
+});
+
+test("the holiday screen's card: the date, then the holiday from the GitHub calendar", () => {
+  const c = dayCard(vanNoon(2026, 12, 3));
+  assert.deepEqual([c.eyebrow, c.title, c.sub], ['Thursday, December 3', 'First snow', 'From the calendar on my GitHub profile']);
+  assert.equal(c.text, 'Thursday, December 3. First snow, from the calendar on my GitHub profile.');
+  assert.equal(dayCard(vanNoon(2026, 12, 3), 'yalda').title, 'Happy yalda');
+});
+
+test('with no holiday it says so and names the next one, with the right plural', () => {
+  const h = holidayAt(vanNoon(2026, 1, 20)), n = nextHoliday(vanNoon(2026, 1, 20));
+  assert.equal(h, null);
+  const c = dayCard(vanNoon(2026, 1, 20));
+  assert.equal(c.title, 'No holiday today');
+  assert.equal(c.sub, `Next: ${n.text}, in ${n.days} day${n.days > 1 ? 's' : ''}`);
+  assert.ok(n.days >= 1 && n.days < 120);
 });
