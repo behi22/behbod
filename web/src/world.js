@@ -131,7 +131,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
         const water = name === 'aqua_water';
         // One pass: a flat tint looks the same either way round, and two passes re-pick its shader twice a frame.
         if (name === 'pc_mesh') o.material = new THREE.MeshBasicMaterial({ map: perforated(), color: 0x1b1d21, transparent: true, depthWrite: false, fog: true, side: THREE.DoubleSide, forceSinglePass: true });
-        else o.material = new THREE.MeshBasicMaterial({ color: water ? 0x1f7fa8 : 0x9fb6d8, transparent: true, opacity: name === 'window_glass' || name === 'pc_glass' ? 0.05 : water ? 0.3 : 0.12, depthWrite: false, fog: true, side: THREE.DoubleSide, forceSinglePass: true });
+        else o.material = new THREE.MeshBasicMaterial({ color: water ? 0x1f7fa8 : 0x9fb6d8, transparent: true, opacity: name.startsWith('window_glass') || /^slider_\w+_glass$/.test(name) || name === 'pc_glass' ? 0.05 : water ? 0.3 : 0.12, depthWrite: false, fog: true, side: THREE.DoubleSide, forceSinglePass: true });
         o.renderOrder = 2;
       } else if (EMISSIVE[m.name]) {
         const [r, g, b, k] = EMISSIVE[m.name];
