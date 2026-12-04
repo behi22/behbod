@@ -16,8 +16,9 @@ function edges(m) {
 for (const name of Object.keys(MAPS)) {
   test(`${name}: no line where one copy of the map meets the next`, () => {
     const e = edges(makeMap(name, 0.5));
-    assert.ok(e.wrapCol <= e.inCol * 1.6 + 2, `across its sides: ${e.wrapCol.toFixed(2)} at the edge, ${e.inCol.toFixed(2)} inside`);
-    assert.ok(e.wrapRow <= e.inRow * 1.6 + 2, `across its top and bottom: ${e.wrapRow.toFixed(2)} at the edge, ${e.inRow.toFixed(2)} inside`);
+    // Tight enough that a step of 2 on a smooth map fails (the plaster's sweep once broke every 2 m and read as a line).
+    assert.ok(e.wrapCol <= e.inCol * 1.6 + 0.5, `across its sides: ${e.wrapCol.toFixed(2)} at the edge, ${e.inCol.toFixed(2)} inside`);
+    assert.ok(e.wrapRow <= e.inRow * 1.6 + 0.5, `across its top and bottom: ${e.wrapRow.toFixed(2)} at the edge, ${e.inRow.toFixed(2)} inside`);
   });
 }
 
