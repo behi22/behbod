@@ -3,11 +3,13 @@ departure-board about panel with the neon over it, the resume clipboard, the gue
 hook; the bookshelf with its secret door, a reading chair, the keeper's corner, and BH-22's dock under the stairs. The
 finer pieces (the coats, the shoe bench, the holiday desk, the mailbox, the clipboard, the lectern, the succulent, the
 dock) are in entry_props.py."""
+import math
 import random
+import bmesh
 import bpy
 from mathutils import Vector, Matrix
 from lib.core import (zone, box, cyl, sphere, plane, tube, collider, point, screen, interact, seat, wallspot, char_light,
-                      lamp, META)
+                      lamp, link, P, META)
 from zones import entry_props as props
 from zones.layout import MEZZ_UNDER, SECRET_DOOR, FRONT_DOOR, DOOR_RECESS, DOOR_CASING, ENTRY_WALL_X, PARTITION_X, STAIRS, WALL
 
@@ -54,6 +56,30 @@ def front_door(M, fa, fb, top=2.2):
     box('front_door_turn', (0.012, 0.02, 0.04), (hx, y_face + 0.018, 1.2), M['brass'], bevel=0.004, seg=2)
     cyl('front_door_spy', 0.012, 0.006, ((x0 + x1) / 2, y_face + 0.003, 1.55), M['brass'], seg=16, axis='Y')
     cyl('front_door_spy_glass', 0.006, 0.007, ((x0 + x1) / 2, y_face + 0.003, 1.55), M['black'], seg=12, axis='Y')
+
+
+def bent_tube(name, pts, r, mat, seg=12):
+    # A round tube along a path, each ring carried on from the last (no sudden turn of its frame round a bend), closed at
+    # both ends.
+    bm = bmesh.new()
+    V = [Vector(P(p)) for p in pts]
+    tang = [(V[min(i + 1, len(V) - 1)] - V[max(i - 1, 0)]).normalized() for i in range(len(V))]
+    n = tang[0].orthogonal().normalized()
+    rings = []
+    for i, p in enumerate(V):
+        if i:
+            q = tang[i - 1].rotation_difference(tang[i])
+            n = (q @ n).normalized()
+        b = tang[i].cross(n)
+        rings.append([bm.verts.new(p + (n * math.cos(2 * math.pi * k / seg) + b * math.sin(2 * math.pi * k / seg)) * r) for k in range(seg)])
+    for i in range(len(rings) - 1):
+        for k in range(seg):
+            bm.faces.new((rings[i][k], rings[i][(k + 1) % seg], rings[i + 1][(k + 1) % seg], rings[i + 1][k]))
+    bm.faces.new(rings[0][::-1]); bm.faces.new(rings[-1])
+    o = link(name, bm, mat)
+    for f in o.data.polygons:
+        f.use_smooth = True
+    return o
 
 
 def build(M, E, G):
@@ -183,30 +209,24 @@ def build(M, E, G):
         plane('screen_jersey', 0.62, 0.77, (PX - 0.045, 2.25, 2.0), M['kit_white'], '-X')
         screen('jersey', (PX - 0.045, 2.25, 2.0), 0.62, 0.77)
         wallspot('jersey', 'partition', 1.9, 2.6, 1.57, 2.43)
-        # The mini goal faces the room: two posts and a crossbar, stays running back down to a bar on the floor by the
-        # partition, and a net of thin cords on the back and both sides.
+        # The mini goal faces the room, built like a real one: round white posts and a crossbar bent round at the top
+        # corners, a curved stay from each corner back down to a floor frame, pegs at its back corners. The fine net
+        # hangs on the stays and is the page's (META['goal_net'] says where).
         GF, GB, GY0, GY1, GH = PX - 0.45, PX - 0.05, 1.8, 2.7, 0.6
+        RB = 0.06
+        # A quarter turn round (y, z) = c, from angle a0 to a1, its inner points only.
+        arc = lambda c, a0, a1: [(GF, c[0] + RB * math.cos(a0 + (a1 - a0) * k / 6), c[1] + RB * math.sin(a0 + (a1 - a0) * k / 6)) for k in range(1, 6)]
+        frame = ([(GF, GY0, 0.0), (GF, GY0, GH - RB)] + arc((GY0 + RB, GH - RB), math.pi, math.pi / 2) + [(GF, GY0 + RB, GH), (GF, GY1 - RB, GH)]
+                 + arc((GY1 - RB, GH - RB), math.pi / 2, 0) + [(GF, GY1, GH - RB), (GF, GY1, 0.0)])
+        bent_tube('goal_frame', frame, 0.024, M['white'], seg=14)
+        stay = [(GF + 0.005, GH - 0.02), (GF + 0.2, GH - 0.04), (GB, 0.3), (GB, 0.03)]
+        bez = lambda t: tuple((1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t * t * c + t ** 3 * d for a, b, c, d in zip(*stay))
         for sy, y in ((-1, GY0), (1, GY1)):
-            tube(f'goal_post{sy}', [(GF, y, 0), (GF, y, GH)], 0.025, M['white'])
-            tube(f'goal_back{sy}', [(GF, y, GH), (GB, y, 0.02)], 0.015, M['white'])
-        tube('goal_bar', [(GF, GY0, GH), (GF, GY1, GH)], 0.025, M['white'])
-        tube('goal_floor', [(GB, GY0, 0.02), (GB, GY1, 0.02)], 0.015, M['white'])
-        stay_z = lambda x: GH + (0.02 - GH) * (x - GF) / (GB - GF)
-        for k in range(1, 9):
-            y = GY0 + (GY1 - GY0) * k / 9
-            tube(f'goal_net_v{k}', [(GF, y, GH), (GB, y, 0.02)], 0.004, M['white'], seg=4)
-        for k in range(1, 6):
-            t = k / 6
-            x, zz = GF + (GB - GF) * t, GH + (0.02 - GH) * t
-            tube(f'goal_net_h{k}', [(x, GY0, zz), (x, GY1, zz)], 0.004, M['white'], seg=4)
-        for sy, y in ((-1, GY0), (1, GY1)):
-            for k in range(1, 4):
-                x = GF + (GB - GF) * k / 4
-                tube(f'goal_side{sy}_v{k}', [(x, y, 0.0), (x, y, stay_z(x))], 0.004, M['white'], seg=4)
-            for k in range(1, 4):
-                zz = GH * k / 4
-                x1 = GF + (GB - GF) * (GH - zz) / (GH - 0.02)
-                tube(f'goal_side{sy}_h{k}', [(GF, y, zz), (x1, y, zz)], 0.004, M['white'], seg=4)
+            bent_tube(f'goal_stay{sy}', [(x, y, z) for x, z in (bez(k / 12) for k in range(13))], 0.016, M['white'], seg=10)
+            bent_tube(f'goal_floor_side{sy}', [(GF, y, 0.014), (GB, y, 0.014)], 0.014, M['white'], seg=10)
+            sphere(f'goal_peg{sy}', 0.02, (GB, y, 0.02), M['white'], sub=2)
+        bent_tube('goal_floor', [(GB, GY0, 0.014), (GB, GY1, 0.014)], 0.014, M['white'], seg=10)
+        META['goal_net'] = {'front': round(GF, 4), 'back': round(GB, 4), 'y0': GY0, 'y1': GY1, 'h': GH, 'stay': [[round(v, 4) for v in p] for p in stay]}
         collider('goal', (PX - 0.5, 1.78, -1), (PX - 0.01, 2.72, 0.62))
         point('goal', (PX - 0.3, 2.25, 0.3))
         # Penalties with BH-22 in goal: the spot, the middle of the goal line, the mouth inside the posts and under the bar.

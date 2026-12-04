@@ -184,18 +184,24 @@ const STUDIO_FLOOR = [19.2, 1.7, 0.45];
     }
 
     if (want('penball')) {
-      // The old keepy-up ball's football, smaller, is the penalty ball now: twelve pentagons on white, a soft shadow,
-      // resting on the spot; the juggling is gone, so nothing offers it and no second ball lies in the corner.
+      // The penalty ball: white with eight large stars (navy and green in turn) from its map, a soft shadow, resting on
+      // the spot; the juggling is gone, so nothing offers it and no second ball lies in the corner. The net hangs in
+      // the goal behind it.
       const { ctx, p, errs } = await open(b, DESK);
+      await p.waitForFunction(() => { let ok = false; __loft.scene.getObjectByName('penalty_ball')?.traverse(o => { if (o.material?.map?.image?.complete) ok = true; }); return ok; }, null, { timeout: 15000 }).catch(() => {});
       const r = await p.evaluate(() => {
         const S = __loft.scene, ball = S.getObjectByName('penalty_ball'), spot = __loft.meta.points.pen_spot;
         if (!ball) return { ball: false };
-        let radius = 0;
-        ball.traverse(o => { if (o.isMesh) { o.geometry.computeBoundingSphere(); radius = Math.max(radius, o.geometry.boundingSphere.radius); } });
+        let radius = 0, map = null;
+        ball.traverse(o => { if (o.isMesh) { o.geometry.computeBoundingSphere(); radius = Math.max(radius, o.geometry.boundingSphere.radius); map = o.material.map?.image || map; } });
+        const net = S.getObjectByName('goal_net');
         return { ball: true, keepy: !!S.getObjectByName('keepy_ball'), at: [ball.position.x, ball.position.y, ball.position.z], spot, radius: +radius.toFixed(4),
-          offered: __loft.things.some(t => /keep (the|it)/i.test(t.label || '') || t.id === 'keepy') };
+          offered: __loft.things.some(t => /keep (the|it)/i.test(t.label || '') || t.id === 'keepy'), map: map ? [map.naturalWidth || map.width, map.naturalHeight || map.height] : null,
+          net: net ? net.children.length : 0 };
       });
       check('the penalty ball is the football, about 15 cm across', r.ball && r.radius > 0.07 && r.radius < 0.085, JSON.stringify(r));
+      check('it wears its star map', JSON.stringify(r.map) === '[1024,512]', JSON.stringify(r.map));
+      check('the net hangs in the goal: its back and both sides', r.net === 3, String(r.net));
       check('it rests on the spot', r.ball && Math.abs(r.at[0] - r.spot[0]) < 1e-6 && Math.abs(r.at[2] + r.spot[1]) < 1e-6 && Math.abs(r.at[1] - (r.spot[2] + 0.075)) < 1e-6, JSON.stringify(r.at));
       check('no keepy-up ball anywhere, and nothing offers juggling', !r.keepy && !r.offered, JSON.stringify(r));
       await p.evaluate(([x, y, z]) => __loft.pos.set(x, z + 0.05, -y), [8.9, 2.25, 0]);
