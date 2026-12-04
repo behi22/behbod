@@ -5,8 +5,8 @@ import { kitRow } from './kit.js';
 const GAMES = {
   // The arcade cabinet's own menu: its two games side by side.
   arcade: { title: 'ARCADE', menu: [['skills', 'Skills Shooter', 'The Claude game. Shoot the skills, dodge the bugs, catch Claude.'], ['striker', 'Striker 22', 'Five penalties to take, five to save, then sudden death.', 'kit']] },
-  // The TV's menu: join the live match in either role, watch the save of the week, or put my videos or my story on instead.
-  tv: { title: 'MATCH NIGHT', menu: [['match-striker', 'Join as striker', 'Ninety seconds up front for BEHI FC. Score what you can.', 'kit'], ['match-keeper', 'Join as keeper', 'Ninety seconds in goal. The bots are coming.', 'kit'], ['replay', 'Save of the week', "This week's best save, again in slow motion."], ['@videos', 'Watch my videos', 'Switch the TV over to my channel.'], ['@film', 'Watch my story', 'Two minutes: how I got here, from day one.']] },
+  // The TV's menu: join the live match in either role, or watch the save of the week.
+  tv: { title: 'MATCH NIGHT', menu: [['match-striker', 'Join as striker', 'Ninety seconds up front for BEHI FC. Score what you can.', 'kit'], ['match-keeper', 'Join as keeper', 'Ninety seconds in goal. The bots are coming.', 'kit'], ['replay', 'Save of the week', "This week's best save, again in slow motion."]] },
   'match-striker': { title: 'MATCH NIGHT', load: () => import('./match.js').then(m => ({ mount: (b, api) => m.mount(b, api, 'striker') })) },
   'match-keeper': { title: 'MATCH NIGHT', load: () => import('./match.js').then(m => ({ mount: (b, api) => m.mount(b, api, 'keeper') })) },
   replay: { title: 'SAVE OF THE WEEK', load: () => import('./replay.js') },
@@ -19,7 +19,7 @@ const GAMES = {
 let current = null;
 export const isGameOpen = () => !!(current && current.open);
 
-export function openGame(name, { onClose, onEvent, actions = {} } = {}) {
+export function openGame(name, { onClose, onEvent } = {}) {
   const def = GAMES[name];
   if (!def) throw new Error(`Unknown game "${name}". Use ${Object.keys(GAMES).join(', ')}.`);
   if (current) current.close();
@@ -81,10 +81,7 @@ export function openGame(name, { onClose, onEvent, actions = {} } = {}) {
     // A menu hands over to the game picked: that game opens in place of the menu, with the same hooks.
     body.replaceChildren(h('div', { class: 'g-menu' }, def.menu.map(([id, title, line, kit]) =>
       h('div', { class: 'g-card g-pick' }, h('h2', { text: title }), h('p', { text: line }), kit ? kitRow() : null,
-        h('div', { class: 'g-row' }, button(id.startsWith('@') ? 'Go' : 'Play', () => {
-          // An entry starting with @ is not a game: it closes the menu and hands back to the room.
-          if (id.startsWith('@')) { handle.close(); actions[id.slice(1)]?.(); } else openGame(id, { onClose, onEvent, actions });
-        }, 'g-main'))))));
+        h('div', { class: 'g-row' }, button('Play', () => openGame(id, { onClose, onEvent }), 'g-main'))))));
     body.querySelector('.g-main')?.focus({ preventScroll: true });
     return handle;
   }

@@ -22,18 +22,27 @@ def m(v):
 # origin). feet: (forward of the origin, height) of the ankles. lean: degrees the back leans back (negative: forward).
 # hands: where the hands rest. mid: the in-between pose when sitting down ('chair', 'crouch' or None).
 FAMILIES = {
-    'sofa':    dict(seat=0.50, hip_back=0.30, lean=12, feet=(0.10, 0.076), spread=0.11, hands='lap', head=-6, mid='chair'),
+    # Sofas and armchairs 0.50 m high, measured from the cushion's top; the hips sit 2.5 cm up so the thighs rest on
+    # the cushion instead of in it, the knees just past its front edge. The shins are too short to reach the floor
+    # flat-footed from there, so the toes go down to it.
+    'sofa':    dict(seat=0.525, hip_back=0.40, lean=20, feet=(0.09, 0.135), toes=45, spread=0.11, hands='lap', head=-8, mid='chair'),
     'lounge':  dict(seat=0.41, hip_back=0.28, lean=16, feet=(0.18, 0.076), spread=0.12, hands='lap', head=-8, mid='chair'),
     'bench':   dict(seat=0.45, hip_back=0.26, lean=-3, feet=(0.06, 0.076), spread=0.12, hands='knees', head=-4, mid='chair'),
-    # Bean bags: the hips sink about 13 cm into the bag.
-    'low':     dict(seat=0.28, hip_back=0.30, lean=30, feet=(0.32, 0.076), spread=0.15, hands='belly', head=-14, mid='crouch'),
+    # Bean bags: the hips sink about 9 cm into the bag, the knees up over its front, the feet on the floor beyond it.
+    'low':     dict(seat=0.32, hip_back=0.30, lean=22, feet=(0.36, 0.076), spread=0.15, hands='belly', head=-12, mid='crouch', knees_up=True),
     'cross':   dict(seat=0.14, hip_back=0.10, lean=-4, feet=(0.16, 0.06), spread=-0.10, hands='knees', head=-6, mid='crouch', cross=True),
     'stool':   dict(seat=0.77, hip_back=0.10, lean=-6, feet=(0.10, 0.33), spread=0.10, hands='counter', head=-4, mid=None),
-    'egg':     dict(seat=0.87, hip_back=0.12, lean=22, feet=(0.30, 0.90), spread=0.10, hands='knees', head=-10, mid=None, knees_up=True),
+    # The egg chair: knees hugged, leaning into them so the hood stays under the shell's top and clear of the stand,
+    # the feet on its cushion inside the lip.
+    'egg':     dict(seat=0.87, hip_back=0.12, lean=8, feet=(0.04, 0.90), spread=0.10, hands='knees', head=-18, mid=None, knees_up=True),
     'recline': dict(seat=0.40, hip_back=0.32, lean=38, feet=(0.34, 0.076), spread=0.14, hands='belly', head=-22, mid='chair'),
     'piano':   dict(seat=0.57, hip_back=0.30, lean=-7, feet=(0.12, 0.076), spread=0.13, hands='keys', head=-12, mid='chair'),
     # The window seat: back against the pillows on the glass, knees up, feet on the cushion.
-    'nook':    dict(seat=0.53, hip_back=0.14, lean=14, feet=(0.20, 0.60), spread=0.10, hands='knees', head=-8, mid='chair', knees_up=True),
+    'nook':    dict(seat=0.53, hip_back=0.14, lean=14, feet=(0.06, 0.60), spread=0.10, hands='knees', head=-8, mid='chair', knees_up=True),
+    # The lounge's deep three-seater: as 'sofa', leaning further back toward its cushions.
+    'couch':   dict(seat=0.525, hip_back=0.40, lean=25, feet=(0.09, 0.135), toes=45, spread=0.12, hands='lap', head=-10, mid='chair'),
+    # The video corner's chairs: a firm seat 0.40 m high, the hips 4.5 cm up so the thighs rest on it, toes down.
+    'club':    dict(seat=0.445, hip_back=0.28, lean=20, feet=(0.16, 0.115), toes=40, spread=0.12, hands='lap', head=-8, mid='chair'),
 }
 
 
@@ -156,7 +165,12 @@ def build_pose(arm, base, spec, breathe=0.0, look=0.0):
             target = Vector((sx * m(spec['spread']), -m(fy), m(fz)))
             pole = Vector((sx * 0.1, -1.0, 0.9 if spec.get('knees_up') else 0.25))
         two_bone(arm, f'thigh_{side}', f'calf_{side}', target, pole)
-        foot_dir = Vector((0, -0.55, 0.84)) if fz > 0.3 and fy > 0.4 else Vector((0, -0.89, -0.45))
+        if 'toes' in spec:
+            # Toes down to the floor from a seat the shins are too short to reach flat-footed.
+            r = math.radians(spec['toes'])
+            foot_dir = Vector((0, -math.cos(r), -math.sin(r)))
+        else:
+            foot_dir = Vector((0, -0.55, 0.84)) if fz > 0.3 and fy > 0.4 else Vector((0, -0.89, -0.45))
         aim(arm, f'foot_{side}', foot_dir)
         aim(arm, f'ball_{side}', Vector((0, -1, 0.02)))
     # Arms: hands to where this family rests them; elbows out and back.

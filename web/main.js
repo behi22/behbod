@@ -400,7 +400,7 @@ let route = null;
 const things = makeInteract(meta.interact || []);
 things.items.push(...shah.spots);
 things.items.push(...hello.spots);
-const keeper = makeKeeper(scene, meta, { sfx: audio.sfx, toast, store, coarse, walkTo, creatures }); things.items.push(...keeper.spots); window.__keeper = keeper;
+const keeper = makeKeeper(scene, meta, { coarse, creatures }); window.__keeper = keeper;
 things.items.push(...lights.spots);
 const spots = makeSpots({ scene, meta, panels, desktop: screens.desktop, adopt: o => lights.adopt(o), renderer, coarse }); things.items.push(...spots.items);
 const umbrella = makeUmbrella(scene, { outside, adopt: o => lights.adopt(o) }); window.__umbrella = umbrella;
@@ -548,14 +548,13 @@ const SAY = {
   mirror: 'Looking good.',
 };
 // The arcade, the mini goal and the console all play the shootout; the boards play their own games.
-const GAME_AT = { arcade: 'arcade', console: 'striker', holochess: 'holochess', backgammon: 'backgammon' };
+const GAME_AT = { arcade: 'arcade', holochess: 'holochess', backgammon: 'backgammon' };
 const GAME_WIN = { striker: 'striker', holochess: 'chess', backgammon: 'backgammon' };
-function playGame(name, actions) {
+function playGame(name) {
   wardrobe.hide();
   keys.clear(); route = null;
   restJudge();
   openGame(name, {
-    actions,
     onClose: restJudge,
     onEvent: (type, d) => {
       if (type === 'win' && GAME_WIN[d.game]) { earn(GAME_WIN[d.game]); creatures.feel('happy'); }
@@ -563,7 +562,7 @@ function playGame(name, actions) {
     },
   });
 }
-let tvNext = 0, petCrouch = 0;
+let petCrouch = 0;
 function act(it) {
   if (!it) return;
   if (it.id === 'desk') return useDesk();
@@ -587,7 +586,6 @@ function act(it) {
     return;
   }
   if (it.id === 'penalties') return enterPens();
-  if (keeper.act(it.id)) return;
   if (GAME_AT[it.id]) return playGame(GAME_AT[it.id]);
   if (it.id === 'records') return playRecord();
   if (it.id === 'deploy') return deskBits.press();
@@ -600,8 +598,8 @@ function act(it) {
   if (it.id === 'about' || it.id === 'guestbook' || it.id === 'mailbox') return panels[it.id]();
   if (it.id === 'printer' && printer) return enterPrinter();
   if (it.id === 'secret_room' && progress.unlocked().includes('vault')) { earn('vault'); return toast('The secret room is yours.'); }
-  // The TV shows the live match: join it as striker or keeper, switch to my videos (it flips through them in turn), or play my film.
-  if (it.id === 'tv') return playGame('tv', { videos: () => { const n = videos().length; playVideo(n ? tvNext++ % n : 0); }, film: () => playFilm() });
+  // The TV shows the live match: join it as striker or keeper, or watch the save of the week.
+  if (it.id === 'tv') return playGame('tv');
   if (/^video\d$/.test(it.id)) return playVideo(+it.id.slice(5));
   if (it.id === 'rg_bench') return enterRange(true);
   { const said = lights.poke(it.id); if (said) return toast(said); }
@@ -800,7 +798,7 @@ function tapMove(e) {
   { const it = hello.hit(ray, walkable); if (it) { walkTo(b2t(...it.at), () => act(it)); return; } }
   { const it = deskBits.hit(ray, walkable) ? deskBits.spot : jar.hit(ray, walkable); if (it) { walkTo(b2t(...it.at), () => act(it)); return; } }
   { const it = lights.hit(ray, walkable); if (it) { walkTo(b2t(...it.at), () => act(it)); return; } }
-  if (keeper.tap(ray, walkable, pos)) return;
+  if (keeper.tap(ray, walkable)) return;
   if (ray.intersectObjects(world.deskThings, false).length) { walkTo(SPOTS.desk, useDesk); return; }
   { const it = printer?.hit(ray, walkable); if (it) { walkTo(b2t(...it.at), () => act(it)); return; } }
   // Clicking a resident walks me over to them and says hello on arrival.
@@ -1030,7 +1028,7 @@ function step() {
   persia.tick(dt, t);
   tvMatch?.tick(dt, camera);
   pens?.tick(dt);
-  keeper.tick(dt, mode === 'walk' ? pos : null, vel);
+  keeper.tick(dt);
   me.drawFace(now);
   me.tickMosaic(now, camera, engine.mosaicU);
   const nearDesk = camera.position.distanceTo(deskUse) < 10;

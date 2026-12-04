@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { makeInteract, headingToFacing } from '../../web/src/pure/interact.js';
 import { makeRegions } from '../../web/src/pure/regions.js';
 import { makeCollision } from '../../web/src/pure/collide.js';
@@ -12,24 +13,13 @@ test('the nearest thing in reach wins', () => {
   assert.equal(it.nearest({ x: 1.0, y: 0, z: 0 }).id, 'b');
 });
 
-test('a fixed spot in reach wins over a moving one, even a nearer one: the keepy-up ball resting by the penalties spot', () => {
-  const it = makeInteract([{ id: 'penalties', at: [8.9, 2.25, 0], r: 0.6 }]);
-  it.items.push({ id: 'keepy', at: [9.2, 2.25, 0], x: 9.2, y: 0, z: -2.25, r: 1.1, moving: true });
-  assert.equal(it.nearest({ x: 9.4, y: 0, z: -2.25 }).id, 'penalties');
-  // Out of the spot's reach, the ball is there to kick.
-  assert.equal(it.nearest({ x: 10, y: 0, z: -2.25 }).id, 'keepy');
-});
-
-test('mid-juggle by the penalties spot E stays with the ball: in play, the nearer one wins as usual', () => {
-  const it = makeInteract([{ id: 'penalties', at: [8.9, 2.25, 0], r: 0.6 }]);
-  const ball = { id: 'keepy', at: [9.2, 2.25, 0], x: 9.2, y: 0, z: -2.25, r: 1.1, moving: true, inPlay: true };
-  it.items.push(ball);
-  assert.equal(it.nearest({ x: 9.4, y: 0, z: -2.25 }).id, 'keepy');
-  // Nearer the spot than the ball, the spot.
-  assert.equal(it.nearest({ x: 8.95, y: 0, z: -2.25 }).id, 'penalties');
-  // Once the ball lies still again, the spot wins.
-  ball.inPlay = false;
-  assert.equal(it.nearest({ x: 9.4, y: 0, z: -2.25 }).id, 'penalties');
+test('the TV answers E from anywhere in front of it, not only from the lounge by the bean bag', () => {
+  const meta = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8'));
+  const it = makeInteract(meta.interact);
+  // On the floor before it, on the hearth's edge, and at the lounge's near edge (three's axes: x east, y up, z = -north).
+  for (const [x, y, z] of [[1.75, 0, -10.6], [1.2, 0, -11.3], [2.25, 0, -9.7], [2.6, -0.45, -10.9]]) assert.equal(it.nearest({ x, y, z })?.id, 'tv', `at ${x}, ${z}`);
+  // Nothing offers the old console spot: the table beside it is for looking at the games.
+  assert.ok(!meta.interact.some(i => i.id === 'console'));
 });
 
 test('nothing out of reach, and nothing on another floor', () => {

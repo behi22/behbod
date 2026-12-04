@@ -19,7 +19,7 @@ export function makeNotes({ lane, live, liveNote = live }) {
   const span = (cls, text) => { const s = document.createElement('span'); s.className = cls; s.textContent = text; return s; };
   function card(n) {
     const nt = document.createElement('div');
-    nt.className = `nt nt-${n.kind}`;
+    nt.className = `nt nt-${n.kind}${n.icon === 'day' ? ' nt-day' : ''}`;
     nt.style.setProperty('--dur', `${n.dur}ms`);
     nt.innerHTML = `<span class="bar"></span><span class="ic">${svg(ICON[n.icon] || ICON[n.from] || ICON[n.kind] || ICON.msg)}</span>`;
     const tx = document.createElement('span'); tx.className = 'tx';

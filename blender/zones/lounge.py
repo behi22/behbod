@@ -87,11 +87,11 @@ def build(M, E, G):
             collider(f'couch_e_arm{i}', (GX + 0.95, GY + sy * 1.39 - 0.09, z - 1), (GX + 1.9, GY + sy * 1.39 + 0.09, z + 0.6))
         for i, (by, m) in enumerate(((GY + 1.05, 'cushion_teal'), (GY - 1.05, 'cushion_rust'))):
             box(f'pillow{i}', (0.14, 0.36, 0.32), (GX + 1.6, by, z + 0.62), M[m], bevel=0.06, seg=3, tilt=(0, -0.25, 0))
-        seat('couch_east', 'Sit on the couch', (GX + 0.6, GY, z), (GX + 1.55, GY, z + 0.50), 180, 'sofa')
+        seat('couch_east', 'Sit on the couch', (GX + 0.6, GY, z), (GX + 1.31, GY, z + 0.525), 180, 'couch')
         for i, (name, sy, face) in enumerate((('couch_north', 1, 270), ('couch_south', -1, 90))):
             cy = GY + sy * 1.75
             armchair(f'armchair{i}', M, (GX, cy, z), 'n' if sy > 0 else 's', 'sofa')
-            seat(name, 'Sit in the armchair', (GX, cy - sy * 0.85, z), (GX, cy + sy * 0.08, z + 0.50), face, 'sofa')
+            seat(name, 'Sit in the armchair', (GX, cy - sy * 0.85, z), (GX, cy - sy * 0.04, z + 0.525), face, 'sofa')
         # The coffee table: a walnut top on black legs, long side to the sofa.
         TX = GX - 0.1
         box('coffee_top', (0.6, 1.1, 0.04), (TX, GY, z + 0.4), M['walnut'], bevel=0.008)
@@ -104,8 +104,7 @@ def build(M, E, G):
         sphere('beanbag', 0.42, (BX, GY, z + 0.2), M['beanbag'], sub=3, scale=(1, 1.05, 0.5))
         sphere('beanbag_dent', 0.28, (BX + 0.05, GY, z + 0.36), M['beanbag'], sub=3, scale=(1, 1, 0.35))
         collider('beanbag', (BX - 0.42, GY - 0.44, z - 1), (BX + 0.42, GY + 0.44, z + 0.4))
-        seat('beanbag', 'Sit on the bean bag', (BX, GY - 0.9, z), (BX + 0.15, GY, z + 0.28), 180, 'low')
-        interact('tv', 'Watch the match', (BX, GY + 0.9, z), r=0.5)
+        seat('beanbag', 'Sit on the bean bag', (BX, GY - 0.9, z), (BX + 0.08, GY, z + 0.32), 180, 'low')
         # Holochess in the pit's north-east corner, with a pouf either side.
         HX, HY = 8.1, 12.65
         cyl('holo_table_base', 0.2, 0.42, (HX, HY, z + 0.21), M['black'], seg=32)
@@ -149,6 +148,8 @@ def build(M, E, G):
         plane('screen_tv', 2.0, 1.125, (0.502, TVY, 1.8), E['screen'], '+X')
         screen('tv', (0.502, TVY, 1.8), 2.0, 1.125, normal='+X')
         wallspot('tv', 'chimney', TVY - 1.03, TVY + 1.03, 1.2, 2.4)
+        # E anywhere in front of it: on the hearth, the floor before it, or the lounge's near edge.
+        interact('tv', 'Watch the match', (1.75, TVY, 0), r=1.25)
         # Tall speakers stand on the ends of the hearth, either side of the fire.
         for i, sy in enumerate((TVY - 0.95, TVY + 0.95)):
             box(f'tower_speaker{i}', (0.24, 0.24, 1.05), (0.62, sy, 0.08 + 0.525), M['speaker'], bevel=0.01)
@@ -170,7 +171,6 @@ def build(M, E, G):
         box('vr_lens', (0.012, 0.16, 0.07), (0.716, CS + 0.2, 1.12), M['black'], bevel=0.02)
         tube('vr_strap', [(0.56, CS + 0.1, 1.12), (0.5, CS + 0.2, 1.16), (0.56, CS + 0.3, 1.12)], 0.012, M['black'])
         collider('console_shelf', (0.42, CS - 0.46, -1), (0.78, CS + 0.46, 1.1))
-        interact('console', 'Play the console', (1.5, CS - 0.3, 0), r=0.55)
 
         # The aquarium wall on the entry hall's north side.
         AX0, AX1, AY = 2.6, 4.6, 4.5
@@ -228,7 +228,7 @@ def build(M, E, G):
         tube('egg_chain', [(EG.x, EG.y, EG.z + 0.62), (EG.x, EG.y, 2.03)], 0.01, M['steel'])
         cyl('egg_stand_base', 0.4, 0.04, (EG.x, EG.y - 0.75, 0.02), M['black'], seg=32)
         collider('egg_chair', (EG.x - 0.48, EG.y - 1.15, -1), (EG.x + 0.48, EG.y + 0.42, 1.65))
-        seat('egg_chair', 'Sit in the egg chair', (EG.x + 1.0, EG.y - 0.1, 0), (EG.x, EG.y - 0.07, 0.87), 90, 'egg')
+        seat('egg_chair', 'Sit in the egg chair', (EG.x + 1.0, EG.y - 0.1, 0), (EG.x, EG.y + 0.05, 0.87), 90, 'egg')
         # Jessi's bed by the radiator, east of the sliding door.
         box('radiator', (1.2, 0.08, 0.6), (13.6, D - 0.14, 0.4), M['white'])
         for i in range(11):

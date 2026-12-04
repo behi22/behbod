@@ -92,17 +92,24 @@ async function chrome() {
     const f2 = await p.evaluate(() => __loft.renderer.info.render.frame);
     await p.waitForTimeout(500);
     check(`${tag}: the room draws again once it closes`, await p.evaluate(f => __loft.renderer.info.render.frame > f, f2));
-    // The TV's menu has the story; it plays, and skipping it leaves you where you were.
+    // The TV's menu no longer offers the story (it has its own places); played over the room, skipping it leaves you
+    // where you were.
     await p.evaluate(() => __loft.act('tv'));
-    await p.locator('.g-card', { hasText: 'Watch my story' }).waitFor({ timeout: 10000 });
-    await p.locator('.g-card', { hasText: 'Watch my story' }).locator('button').click();
+    await p.waitForSelector('.g-menu');
+    const tvCards = await p.evaluate(() => [...document.querySelectorAll('.g-card h2')].map(e => e.textContent));
+    check(`${tag}: the TV menu does not offer the story`, tvCards.length === 3 && !tvCards.some(t => /story|video/i.test(t)), tvCards.join(', '));
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(500);
+    // Started by a real click, as the places that offer it are (a film with sound needs one to play).
+    await p.evaluate(() => { const b = document.createElement('button'); b.id = 'test-film'; b.textContent = 'film'; Object.assign(b.style, { position: 'fixed', left: '8px', top: '8px', zIndex: 99 }); b.onclick = () => { b.remove(); __loft.playFilm(); }; document.body.append(b); });
+    await p.click('#test-film');
     const tvPlayed = await playing(p);
     s = await state(p);
-    check(`${tag}: plays from the TV, house silent, no loading line`, tvPlayed && s && s.gain === 0 && !s.loadShown, s && `gain ${s.gain}`);
+    check(`${tag}: plays over the room, house silent, no loading line`, tvPlayed && s && s.gain === 0 && !s.loadShown, s && `gain ${s.gain}`);
     await holdFinger(p);
     await p.waitForTimeout(1200);
     const after = await p.evaluate(() => ({ film: !!document.querySelector('.video.film'), gain: __loft.houseGain, mode: __loft.mode, games: !!document.querySelector('.g-overlay') }));
-    check(`${tag}: skipping it from the TV leaves the room as it was`, !after.film && !after.games && after.gain > 0.8 && after.mode === 'walk', JSON.stringify(after));
+    check(`${tag}: skipping it leaves the room as it was`, !after.film && !after.games && after.gain > 0.8 && after.mode === 'walk', JSON.stringify(after));
     // With the house's sound off, it starts muted.
     await p.click('#snd');
     await p.evaluate(() => { __loft.playFilm(); });

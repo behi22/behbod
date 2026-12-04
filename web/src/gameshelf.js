@@ -23,8 +23,8 @@ export function makeGameShelf(scene, { adopt = () => {}, renderer = null } = {})
   // first shows it.
   const g = canvas.getContext('2d', { willReadFrequently: true });
   let mesh = null, material = null, painted = 0, started = false, coversAsked = false, dayK = -1;
-  // Up close to the cases: the console's own spot is a step behind, the egg chair just north.
-  const spot = { id: 'game_shelf', label: 'Look at my games', at: [1.08, 12.5, 0], r: 0.36 };
+  // Anywhere in front of the console table (it offers only this now); the prompt points at the cases on its top shelf.
+  const spot = { id: 'game_shelf', label: 'Look at my games', at: [1.45, 12.55, 0], r: 0.6, tip: [-0.85, -0.1, 1.2] };
   Object.assign(spot, { x: spot.at[0], y: spot.at[2], z: -spot.at[1] });
 
   // Each case's top in its own colour, darker, with the plastic edges showing either side, so the row reads as cases.
