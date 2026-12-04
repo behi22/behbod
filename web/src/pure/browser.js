@@ -16,10 +16,9 @@ export const SITES = [
   { id: 'voice-microsite', title: 'Voice microsite', url: 'https://aic-voice-microsite.vercel.app/', voice: true },
 ];
 const BY = Object.fromEntries(SITES.map(s => [s.id, s]));
-// Every origin a frame on the page may show: the browser's sites, and the player the videos use.
+// Every origin a frame on the page may show: the browser's sites.
 export const SITE_ORIGINS = [...new Set(SITES.map(s => new URL(s.url).origin))];
-export const VIDEO_ORIGIN = 'https://www.youtube-nocookie.com';
-export const CSP = `frame-src ${[...SITE_ORIGINS, VIDEO_ORIGIN].join(' ')}`;
+export const CSP = `frame-src ${SITE_ORIGINS.join(' ')}`;
 // What the frame's page may do: run its own scripts and be itself (keep its own storage). Nothing else is granted:
 // no allow-popups, allow-top-navigation, allow-forms, allow-downloads, allow-modals, allow-pointer-lock.
 export const SANDBOX = 'allow-scripts allow-same-origin';

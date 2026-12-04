@@ -212,24 +212,6 @@ export function makePanels(surface, ctx) {
   add('claude', 600, 860, drawClaude);
   add('girih', 640, 640, () => drawGirih(S.girih));
 
-  // YouTube's thumbnails (served with open CORS, so the canvas stays usable as a texture), redrawn when they arrive.
-  const thumbs = {};
-  const thumb = (id, redraw) => {
-    if (!thumbs[id]) {
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => { thumbs[id].ok = true; thumbs[id].waiting.forEach(f => f()); };
-      img.src = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
-      thumbs[id] = { img, ok: false, waiting: [] };
-    }
-    if (!thumbs[id].ok) thumbs[id].waiting.push(redraw);
-    return thumbs[id].ok ? thumbs[id].img : null;
-  };
-  // hqdefault is 4:3 with black bars; draw its 16:9 middle.
-  const drawThumb = (g, img, x, y, w, h) => g.drawImage(img, 0, img.height * 0.125, img.width, img.height * 0.75, x, y, w, h);
-  const play = (g, cx, cy, s) => { g.fillStyle = 'rgba(0,0,0,.45)'; g.beginPath(); g.arc(cx, cy, s, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(cx - s * 0.35, cy - s * 0.5); g.lineTo(cx - s * 0.35, cy + s * 0.5); g.lineTo(cx + s * 0.55, cy); g.fill(); };
-
-  // The lounge TV: a channel of the videos, flipped one at a time with E.
   // The TV: a title card until the live match (src/tvmatch.js) paints over it.
   add('tv', 1280, 720, (g, c) => {
     g.fillStyle = '#0a1120'; g.fillRect(0, 0, c.width, c.height);
@@ -513,18 +495,6 @@ export function makePanels(surface, ctx) {
 
   // The project frames up the stairs.
   (ctx.projects || []).forEach((name, i) => { const [line, kind] = PROJECTS[name] || ['', 'grid']; add(`proj${i}`, 600, 450, () => drawProject(S[`proj${i}`], name, line, kind)); });
-  // The screening wall: the big frame's thumbnail, shown while the live player is not running.
-  for (let i = 0; i < 1; i++) {
-    add(`video${i}`, 800, 450, g => {
-      const v = ctx.videos()[i], img = v && thumb(v.id, () => draws[`video${i}`](Date.now()));
-      g.fillStyle = '#0b0e14'; g.fillRect(0, 0, 800, 450);
-      if (img) drawThumb(g, img, 0, 0, 800, 450);
-      g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, 360, 800, 90);
-      play(g, 400, 190, 56);
-      if (v) text(g, v.title, 24, 400, 26, '#ffffff', 700);
-      if (v?.by) text(g, 'by ' + v.by + ' on YouTube', 24, 432, 18, '#c8d0dc');
-    });
-  }
 
   function redraw(key) { draws[key]?.(Date.now()); }
   return {
