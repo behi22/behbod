@@ -16,7 +16,7 @@ import { makeCmdFill } from './src/cmdfill.js';
 import { forIme } from './src/pure/ime.js';
 import { makeWardrobe } from './src/wardrobe.js';
 import { makeCreatures } from './src/creatures.js';
-import { openGame } from './src/games/index.js';
+import { openGame, isGameOpen } from './src/games/index.js';
 import { makeAudio } from './src/audio/index.js';
 import { makeOutside3d } from './src/outside3d.js';
 import { makeRange } from './src/range/index.js';
@@ -606,10 +606,22 @@ function act(it) {
   if (it.id === 'rg_bench') return enterRange(true);
   { const said = lights.poke(it.id); if (said) return toast(said); }
   { const said = hello.poke(it.id); if (said) return toast(said); }
-  { const read = shah.read(it.id); if (read) return toast(read); }
+  { const read = shah.read(it.id); if (read) return it.id === 'plaque_chess' ? readPlaque(it.id, 'holochess') : toast(read); }
   { const said = range.poke(it.id); if (said) return toast(said); }
   if (spots.act(it.id)) return;
   toast(SAY[it.id] || it.label);
+}
+// The chess plaque read up close on a brass card, its game one press away; the room holds still behind it.
+let plaqueOpen = false;
+function readPlaque(id, game) {
+  if (plaqueOpen) return;
+  keys.clear(); route = null;
+  plaqueOpen = true;
+  restJudge();
+  const it = things.items.find(i => i.id === game);
+  import('./src/plaquecard.js').then(m => {
+    if (!m.openPlaque(id, { label: it?.label, play: it && (() => act(it)), onClose: () => { plaqueOpen = false; restJudge(); } })) plaqueOpen = false;
+  }, () => { plaqueOpen = false; toast(shah.read(id)); });
 }
 // YouTube's own player over the room, so nothing is copied; only real video ids ever reach the address.
 function playVideo(i) {
@@ -966,9 +978,9 @@ const qualityNotice = makeQualityNotice({ seen: () => !!store.get('home.qnote'),
 // The automatic quality moves to another level (the judge in the frame loop calls this).
 function autoTierTo(next) { heldTier = null; qualityNotice.stepped(tierName, next); tierName = next; engine.setTier(next); }
 function step() {
-  // Under my story, the about page or the saber's card the room holds still (a weak phone spends itself on what is in front, and nothing
-  // behind blinks mid-read); the pause must not count as slow frames, or the automatic quality would step down.
-  if (film.playing || panels.variant === 'about' || saber?.still) { clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); requestAnimationFrame(step); return; }
+  // Under my story, the about page, the saber's card, a game or a plaque read up close the room holds still (a weak phone spends itself
+  // on what is in front, and nothing behind blinks mid-read); the pause must not count as slow frames, or the automatic quality would step down.
+  if (film.playing || panels.variant === 'about' || saber?.still || isGameOpen() || plaqueOpen) { clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); requestAnimationFrame(step); return; }
   const dt = Math.min(clock.getDelta(), 1 / 20), now = performance.now(), t = now / 1000;
   renderer.info.reset();
   const hs = mode === 'walk' ? walk(dt, now) : 0;
