@@ -32,8 +32,8 @@ FAMILIES = {
     'low':     dict(seat=0.32, hip_back=0.30, lean=22, feet=(0.36, 0.076), spread=0.15, hands='belly', head=-12, mid='crouch', knees_up=True),
     'cross':   dict(seat=0.14, hip_back=0.10, lean=-4, feet=(0.16, 0.06), spread=-0.10, hands='knees', head=-6, mid='crouch', cross=True),
     'stool':   dict(seat=0.77, hip_back=0.10, lean=-6, feet=(0.10, 0.33), spread=0.10, hands='counter', head=-4, mid=None),
-    # The egg chair: sat near its lip, the legs hanging down over it, the hood under the shell's top and clear of the stand.
-    'egg':     dict(seat=0.87, hip_back=0.12, lean=10, feet=(0.30, 0.55), toes=50, spread=0.12, hands='knees', head=-8, mid=None),
+    # The egg chair: sat low in its bowl near the lip, the legs hanging down over it, the head well under the shell's top.
+    'egg':     dict(seat=0.60, hip_back=0.12, lean=14, feet=(0.28, 0.24), toes=50, spread=0.12, hands='knees', head=-8, mid=None),
     'recline': dict(seat=0.40, hip_back=0.32, lean=38, feet=(0.34, 0.076), spread=0.14, hands='belly', head=-22, mid='chair'),
     'piano':   dict(seat=0.57, hip_back=0.30, lean=-7, feet=(0.12, 0.076), spread=0.13, hands='keys', head=-12, mid='chair'),
     # The window seat: back against the pillows on the glass, knees up, feet on the cushion.

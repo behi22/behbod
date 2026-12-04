@@ -221,14 +221,16 @@ def build(M, E, G):
         bpy.ops.object.modifier_apply(modifier='sol')
         for p in o.data.polygons:
             p.use_smooth = True
-        sphere('egg_cushion', 0.33, EG + Vector((0, 0, -0.3)), M['cushion'], sub=3, scale=(1, 1, 0.36))
-        sphere('egg_pillow', 0.16, EG + Vector((0, -0.18, -0.04)), M['cushion_teal'], sub=3, scale=(0.7, 0.7, 1))
+        # The seat sits low in the shell's bowl, so someone sat in it with their legs over the lip has room for their head
+        # under the top; a pillow behind the small of the back.
+        sphere('egg_cushion', 0.3, EG + Vector((0, 0.02, -0.52)), M['cushion'], sub=3, scale=(1, 0.95, 0.23))
+        sphere('egg_pillow', 0.15, EG + Vector((0, -0.2, -0.26)), M['cushion_teal'], sub=3, scale=(0.75, 0.6, 1))
         arc = [(EG.x, EG.y - 0.75, 0.03)] + [(EG.x, EG.y - 0.75 + 0.75 * (i / 12) ** 2, 0.03 + 2.0 * (i / 12)) for i in range(1, 13)]
         tube('egg_stand', arc, 0.03, M['black'], seg=12)
         tube('egg_chain', [(EG.x, EG.y, EG.z + 0.62), (EG.x, EG.y, 2.03)], 0.01, M['steel'])
         cyl('egg_stand_base', 0.4, 0.04, (EG.x, EG.y - 0.75, 0.02), M['black'], seg=32)
         collider('egg_chair', (EG.x - 0.48, EG.y - 1.15, -1), (EG.x + 0.48, EG.y + 0.42, 1.65))
-        seat('egg_chair', 'Sit in the egg chair', (EG.x + 1.0, EG.y - 0.1, 0), (EG.x, EG.y + 0.11, 0.87), 90, 'egg')
+        seat('egg_chair', 'Sit in the egg chair', (EG.x + 1.0, EG.y - 0.1, 0), (EG.x, EG.y + 0.15, 0.60), 90, 'egg')
         # Jessi's bed by the radiator, east of the sliding door.
         box('radiator', (1.2, 0.08, 0.6), (13.6, D - 0.14, 0.4), M['white'])
         for i in range(11):
