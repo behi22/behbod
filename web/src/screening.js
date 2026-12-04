@@ -9,6 +9,7 @@ const I = {
   pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z" fill="currentColor"/></svg>',
   back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5V1.8L7.6 5.6 12 9.4V6.6a6.4 6.4 0 1 1-6.4 6.4H3.5A8.5 8.5 0 1 0 12 4.5z" fill="currentColor"/><text x="12" y="16.3" font-size="6.6" font-weight="700" text-anchor="middle" fill="currentColor" font-family="JetBrains Mono,monospace">10</text></svg>',
   fwd: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5V1.8l4.4 3.8L12 9.4V6.6A6.4 6.4 0 1 0 18.4 13h2.1A8.5 8.5 0 1 1 12 4.5z" fill="currentColor"/><text x="12" y="16.3" font-size="6.6" font-weight="700" text-anchor="middle" fill="currentColor" font-family="JetBrains Mono,monospace">10</text></svg>',
+  skip: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5v13l9.5-6.5z M16.5 5.5h2.4v13h-2.4z" fill="currentColor"/></svg>',
   cc: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.8" y="5.2" width="18.4" height="13.6" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/><text x="12" y="14.9" font-size="6.4" font-weight="700" text-anchor="middle" fill="currentColor" font-family="JetBrains Mono,monospace">CC</text></svg>',
   sound: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M15.2 8.6a4.6 4.6 0 0 1 0 6.8M17.6 6.2a8 8 0 0 1 0 11.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
   muted: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
@@ -92,7 +93,14 @@ const CSS = `
 .scr-play .track:hover .tip, .scr-play .track.drag .tip { opacity: 1; }
 .scr-play .btns { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; width: 100%; max-width: 1100px; margin: 0 auto; }
 .scr-play .btns .mid { display: flex; align-items: center; gap: 14px; }
-.scr-play .btns .end { justify-self: end; }
+.scr-play .btns .end { justify-self: end; display: flex; align-items: center; gap: 12px; }
+.scr-play .ib { color: rgba(242,247,255,.92); }
+.scr-play .time { color: rgba(242,247,255,.82); }
+.scr-play .skip { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 13px; border-radius: 999px; border: 1px solid rgba(62,230,196,.6);
+  background: rgba(62,230,196,.08); color: #3ee6c4; font: 700 12px/1 'JetBrains Mono', ui-monospace, Consolas, monospace; letter-spacing: .14em; text-transform: uppercase; cursor: pointer; }
+.scr-play .skip svg { width: 16px; height: 16px; }
+.scr-play .skip:hover { background: rgba(62,230,196,.18); }
+.scr-play .skip:focus-visible { outline: 2px solid #3ee6c4; outline-offset: 2px; }
 .scr-play .ib { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; }
 .scr-play .ib svg { width: 26px; height: 26px; }
 .scr-play .ib.big { width: 52px; height: 52px; border: 1px solid rgba(242,247,255,.35); }
@@ -262,11 +270,14 @@ function makePlayer(f, { store, muted }, done) {
   const btn = (cls, svg, label) => { const b = el('button', 'ib ' + cls, svg); b.type = 'button'; b.setAttribute('aria-label', label); return b; };
   const bBack = btn('back', I.back, 'Back 10 seconds'), bPlay = btn('big', I.pause, 'Pause'), bFwd = btn('fwd', I.fwd, 'Forward 10 seconds');
   const bSound = btn('snd', muted ? I.muted : I.sound, muted ? 'Sound on' : 'Sound off'), bCC = btn('cc', I.cc, 'Captions');
+  // Skip: on to the picker with the next film chosen, as when a film ends.
+  const bSkip = el('button', 'skip', I.skip + '<span>Skip</span>'); bSkip.type = 'button'; bSkip.setAttribute('aria-label', 'Skip to the next film');
+  bSkip.addEventListener('click', e => { e.stopPropagation(); shut('next'); });
   bCC.hidden = !f.captions;
   const now = el('span', 'time', '0:00'), end = el('span', 'time', '0:00');
   const line = el('div', 'line'); line.append(now, track, end);
   const mid = el('div', 'mid'); mid.append(bBack, bPlay, bFwd);
-  const endCell = el('div', 'end'); endCell.append(bCC);
+  const endCell = el('div', 'end'); endCell.append(bCC, bSkip);
   const btns = el('div', 'btns'); btns.append(bSound, mid, endCell);
   const bot = el('div', 'bot'); bot.append(line, btns);
   const wait = el('div', 'wait'), bl = el('div', 'bump l'), br = el('div', 'bump r');

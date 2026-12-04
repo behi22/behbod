@@ -103,6 +103,16 @@ async function computer() {
   const paused = (await st(p)).paused;
   await p.keyboard.press(' '); await p.waitForTimeout(600);
   check('Space pauses and plays', paused && !(await st(p)).paused);
+  // Skip: a button on the bar, on to the picker with the next film chosen; then back into the same film for the rest.
+  const was = await p.evaluate(() => __loft.screening.chosen);
+  await p.mouse.move(640, 700); await p.waitForTimeout(200);
+  const skipShown = await p.evaluate(() => { const b = document.querySelector('.scr-play .skip'); if (!b) return null; const r = b.getBoundingClientRect(); return r.width > 40 && r.height > 30 && getComputedStyle(b).visibility !== 'hidden'; });
+  await p.click('.scr-play .skip');
+  const skipped = await until(p, () => __loft.screening.view === 'pick', null, 5000);
+  const after = await p.evaluate(() => __loft.screening.chosen);
+  check('a Skip button on the bar goes on to the next film in the picker', skipShown && skipped && after === (was + 1) % 3, `${was} to ${after}`);
+  await p.click(`.scr-tile[data-i="${was}"]`);
+  await until(p, () => __loft.screening.player?.video.currentTime > 0.5, null, 20000);
 
   await p.keyboard.press('Escape');
   await p.waitForTimeout(800);
