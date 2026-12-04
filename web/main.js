@@ -35,6 +35,7 @@ import { makeShahnameh } from './src/shah/index.js';
 import { makeTvMatch } from './src/tvmatch.js';
 import { makeKeeper } from './src/keeper.js';
 import { makePenalties } from './src/penalties.js';
+import { makeGoalNet } from './src/goalnet.js';
 import { makeDeskBits, FAN_SPOT } from './src/deskbits.js';
 import { makeTreatJar } from './src/treatjar.js';
 import { makeFilm } from './src/film.js';
@@ -284,6 +285,7 @@ function enterRange(bench = false) {
   me.root.visible = false; $('prompt').classList.remove('on');
 }
 // Penalties at the mini goal, BH-22 in goal.
+makeGoalNet(scene, meta);
 const pens = makePenalties(scene, meta, { creatures, sfx: audio.sfx, toast, onGoal: () => { earn('goal'); world.goal(performance.now() / 1000); }, onExit: () => { mode = 'walk'; me.root.visible = true; } });
 function enterPens() {
   if (mode !== 'walk' || !pens) return;

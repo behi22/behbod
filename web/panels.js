@@ -3,6 +3,7 @@ import { drawGirih, drawPoster, drawProject, vanTime, seeded } from './room2.js'
 import { holidayAt, nextHoliday, dayWords } from './src/pure/calendar.js';
 import { BUILDING } from './src/about.js';
 import { drawSheet } from './src/sheetdraw.js';
+import { drawFramedKit } from './src/framedkit.js';
 
 const MONO = "'JetBrains Mono', ui-monospace, Consolas, monospace";
 const PROJECTS = {
@@ -237,16 +238,8 @@ export function makePanels(surface, ctx) {
     text(g, 'BEHI FC  v  BOTS  \u00b7  live', 640, 400, 30, '#3ee6c4', 600, MONO, 'center');
   });
 
-  // The BEHI 22 keeper jersey in its frame (the black kit).
-  add('jersey', 720, 920, g => {
-    g.fillStyle = '#d8d4cc'; g.fillRect(0, 0, 720, 920);
-    g.fillStyle = '#121214'; g.beginPath();
-    g.moveTo(230, 120); g.lineTo(300, 90); g.quadraticCurveTo(360, 140, 420, 90); g.lineTo(490, 120); g.lineTo(640, 260); g.lineTo(570, 340); g.lineTo(520, 300);
-    g.lineTo(520, 800); g.lineTo(200, 800); g.lineTo(200, 300); g.lineTo(150, 340); g.lineTo(80, 260); g.closePath(); g.fill();
-    g.strokeStyle = '#7b2ff7'; g.lineWidth = 10; g.stroke();
-    text(g, 'BEHI', 360, 360, 80, '#e8e3d8', 700, MONO, 'center');
-    text(g, '22', 360, 600, 220, '#e8e3d8', 700, MONO, 'center');
-  });
+  // The keeper kit you unlock, framed (framedkit.js).
+  add('jersey', 720, 920, g => drawFramedKit(g, 720, 920));
 
   // The welcome mat: a line from Mr. Robot, turned to read for a visitor inside, looking back at the door.
   add('doormat', 960, 540, g => {
