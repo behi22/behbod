@@ -45,7 +45,7 @@ export const MAPS = {
     };
   })() },
   // Fine plaster: a soft cloud and long, low trowel sweeps.
-  plaster: { T: [2, 2], px: [512, 512], shade: (u, v) => 1 + 0.06 * (fbm(u, v, 2, 2, 2, 31) - 0.5) * 2 + 0.015 * Math.sin((u * 0.8 + fbm(u, v, 2, 2, 1, 37) * 2.5) * 3 * Math.PI) + 0.025 * (fbm(u, v, 2, 2, 24, 41, 2) - 0.5) * 2 },
+  plaster: { T: [2, 2], px: [512, 512], shade: (u, v) => 1 + 0.06 * (fbm(u, v, 2, 2, 2, 31) - 0.5) * 2 + 0.015 * Math.sin((u / 1.5 + fbm(u, v, 2, 2, 1, 37) * 2.5) * 3 * Math.PI) + 0.025 * (fbm(u, v, 2, 2, 24, 41, 2) - 0.5) * 2 },
   // Brick in running bond: 21.5 by 6.5 cm, 1 cm joints, every brick its own shade, the mortar lighter. Nine bricks across
   // and an even 28 courses up, so the bond still alternates where one copy meets the next.
   brick: { T: [2.025, 2.1], px: [1024, 1024], o: [0.056, 0.041], shade: (u, v) => {

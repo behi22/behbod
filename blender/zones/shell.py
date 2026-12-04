@@ -21,23 +21,25 @@ def disc_floors(cx, cy, r, z, bands=14):
 PLATE = 0.03
 
 
-def plate(name, xs, ys, holes, z, t, mat):
+def plate(name, xs, ys, holes, z, t, mat, wall=False):
     # A floor as one piece over a grid of cells (the cells in `holes` left open), its top welded so the bake lays it
     # out as one patch with no join to show, and its open edges turned down `t` to cover the slabs it sits on.
+    # With wall=True it stands on the plane north = z instead (xs east, ys up), its edges turned back south.
     bm = bmesh.new()
     vs = {}
 
     def v(i, j):
         if (i, j) not in vs:
-            vs[(i, j)] = bm.verts.new(P((xs[i], ys[j], z)))
+            vs[(i, j)] = bm.verts.new(P((xs[i], z, ys[j]) if wall else (xs[i], ys[j], z)))
         return vs[(i, j)]
     for i in range(len(xs) - 1):
         for j in range(len(ys) - 1):
             if (i, j) not in holes:
-                bm.faces.new((v(i, j), v(i + 1, j), v(i + 1, j + 1), v(i, j + 1)))
+                quad = (v(i, j), v(i + 1, j), v(i + 1, j + 1), v(i, j + 1))
+                bm.faces.new(quad[::-1] if wall else quad)
     rim = [e for e in bm.edges if len(e.link_faces) == 1]
     down = [g for g in bmesh.ops.extrude_edge_only(bm, edges=rim)['geom'] if isinstance(g, bmesh.types.BMVert)]
-    bmesh.ops.translate(bm, vec=(0, 0, -t), verts=down)
+    bmesh.ops.translate(bm, vec=(0, -t, 0) if wall else (0, 0, -t), verts=down)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     return link(name, bm, mat)
 
@@ -97,13 +99,17 @@ def build(M, E, G):
         collider('studio_riser_e', (qc, d, -1), (c, d + 0.05, STUDIO_Z), structure=True)
         collider('studio_riser_west', (a - 0.05, MEZZ[3], -1), (a, d, STUDIO_Z), structure=True)
 
-        # Outer walls: south (front door and the secret door in the bookshelf), west, east (brick).
+        # Outer walls: south (front door and the secret door in the bookshelf), west, east (brick). The south wall's
+        # blocks stop short of the room, under one welded face with the two doorways cut, so it bakes with no joins;
+        # the strip behind the mezzanine's edge is left open.
         fa, fb = FRONT_DOOR
         sa, sb = SECRET_DOOR
         for name, (u0, u1) in {'s1': (-WALL, fa), 's2': (fb, sa), 's3': (sb, W + WALL)}.items():
-            box(f'wall_{name}', (u1 - u0, WALL, H), ((u0 + u1) / 2, -WALL / 2, H / 2), M['wall'])
-        box('wall_s_door_head', (fb - fa, WALL, H - 2.2), ((fa + fb) / 2, -WALL / 2, 2.2 + (H - 2.2) / 2), M['wall'])
-        box('wall_s_secret_head', (sb - sa, WALL, H - 2.1), ((sa + sb) / 2, -WALL / 2, 2.1 + (H - 2.1) / 2), M['wall'])
+            box(f'wall_{name}', (u1 - u0, WALL - PLATE, H), ((u0 + u1) / 2, -(WALL + PLATE) / 2, H / 2), M['wall'])
+        box('wall_s_door_head', (fb - fa, WALL - PLATE, H - 2.2), ((fa + fb) / 2, -(WALL + PLATE) / 2, 2.2 + (H - 2.2) / 2), M['wall'])
+        box('wall_s_secret_head', (sb - sa, WALL - PLATE, H - 2.1), ((sa + sb) / 2, -(WALL + PLATE) / 2, 2.1 + (H - 2.1) / 2), M['wall'])
+        plate('wall_s_face', (0, fa, fb, sa, sb, MEZZ[2], W), (0, 2.1, 2.2, MEZZ_UNDER, MEZZ_Z, H),
+              {(1, 0), (1, 1), (3, 0)} | {(i, 3) for i in range(5)}, 0.0, PLATE, M['wall'], wall=True)
         box('wall_w', (WALL, D, H), (-WALL / 2, D / 2, H / 2), M['wall'])
         box('wall_e', (WALL, D, H), (W + WALL / 2, D / 2, H / 2), M['brick'])
         # The front door's opening is solid behind the door (the frame and the leaf are in the entry zone), so no
