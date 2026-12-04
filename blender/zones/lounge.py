@@ -228,7 +228,7 @@ def build(M, E, G):
         tube('egg_chain', [(EG.x, EG.y, EG.z + 0.62), (EG.x, EG.y, 2.03)], 0.01, M['steel'])
         cyl('egg_stand_base', 0.4, 0.04, (EG.x, EG.y - 0.75, 0.02), M['black'], seg=32)
         collider('egg_chair', (EG.x - 0.48, EG.y - 1.15, -1), (EG.x + 0.48, EG.y + 0.42, 1.65))
-        seat('egg_chair', 'Sit in the egg chair', (EG.x + 1.0, EG.y - 0.1, 0), (EG.x, EG.y + 0.05, 0.87), 90, 'egg')
+        seat('egg_chair', 'Sit in the egg chair', (EG.x + 1.0, EG.y - 0.1, 0), (EG.x, EG.y + 0.11, 0.87), 90, 'egg')
         # Jessi's bed by the radiator, east of the sliding door.
         box('radiator', (1.2, 0.08, 0.6), (13.6, D - 0.14, 0.4), M['white'])
         for i in range(11):

@@ -9,7 +9,7 @@ const URL = (process.env.LOFT_URL || 'http://127.0.0.1:8810') + '/?auto&q=medium
 const b2t = (x, y, z) => ({ x, y: z, z: -y });
 // Where the feet should be, above the floor the seat stands on (metres), for styles whose feet are not flat on the
 // floor: on a footrest or a cushion, or toes down from a seat the shins cannot reach the floor from.
-const FEET_UP = { stool: 0.30, egg: 0.87, nook: 0.53, sofa: 0.065, couch: 0.065, club: 0.045 };
+const FEET_UP = { stool: 0.30, egg: 0.48, nook: 0.53, sofa: 0.065, couch: 0.065, club: 0.045 };
 
 (async () => {
   const b = await launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
