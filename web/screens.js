@@ -367,7 +367,7 @@ export function makeCanvases(meta, opts = {}) {
     t.needsUpdate = true;
   })();
 
-  const panels = makePanels(surface, { weather: () => outside.weather || 'clear', holiday, force: opts.holiday || null, videos: opts.videos || (() => []), projects: meta.projects || [], awake: opts.awake || (() => true) });
+  const panels = makePanels(surface, { weather: () => outside.weather || 'clear', holiday, force: opts.holiday || null, projects: meta.projects || [], awake: opts.awake || (() => true) });
   Object.assign(S, panels.S);
   for (const [k, v] of Object.entries(S)) T[k] = v.t;
   let acc = 0, slow = 0, sec = -1, backdrop = true;
