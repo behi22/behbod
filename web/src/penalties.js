@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { b2t } from './engine.js';
 import { penaltyResult, keeperGuess, landing } from './pure/penalties.js';
 import { makeConfetti } from './confetti.js';
+import { makeBallModel } from './ballmodel.js';
 
 // Penalties at the mini goal in the keeper's corner, with BH-22 in goal. Five kicks: aim with the pointer or the
 // arrows, shoot with a click, a tap or Space. BH-22 guesses a side and hops for it; the net or the droid gets the ball.
@@ -12,17 +13,13 @@ export function makePenalties(scene, meta, { creatures, sfx, toast, onGoal, onDo
   if (!P.pen_spot || !P.pen_line || !meta.penalty) return null;
   const { width: GW, height: GH } = meta.penalty;
   const lineT = b2t(...P.pen_line), spotT = b2t(...P.pen_spot);
-  // The ball: white with a few dark patches, resting on the spot until someone takes a kick.
-  const ball = new THREE.Group();
-  ball.add(new THREE.Mesh(new THREE.SphereGeometry(0.075, 20, 14), new THREE.MeshBasicMaterial({ color: 0xeeeeea, fog: true })));
-  const patch = new THREE.MeshBasicMaterial({ color: 0x1d1f24, fog: true });
-  for (const [x, y, z] of [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]) {
-    const d = new THREE.Mesh(new THREE.CircleGeometry(0.026, 5), patch);
-    d.position.set(x * 0.0752, y * 0.0752, z * 0.0752); d.lookAt(x * 2, y * 2, z * 2); ball.add(d);
-  }
-  const rest = () => ball.position.copy(spotT).add(new THREE.Vector3(0, 0.075, 0));
+  // The ball: a proper football, a size smaller than a match ball, resting on the spot until someone takes a kick.
+  const R = 0.075, model = makeBallModel(R), ball = model.root;
+  ball.name = 'penalty_ball';
+  const floorY = spotT.y;
+  const rest = () => { ball.position.copy(spotT).add(new THREE.Vector3(0, R, 0)); model.cast(floorY); };
   rest();
-  scene.add(ball);
+  scene.add(ball, model.shadow);
   // The aim: a ring on the goal mouth.
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.035, 0.05, 28), new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.95, depthTest: false }));
   ring.renderOrder = 5; ring.visible = false;
@@ -137,15 +134,17 @@ export function makePenalties(scene, meta, { creatures, sfx, toast, onGoal, onDo
       // Saved: it meets the droid short of the line and drops back toward the spot.
       const end = r === 'saved' ? 0.82 : 1;
       ball.position.lerpVectors(flight.from, flight.to, Math.min(t, end)).add(new THREE.Vector3(0, Math.sin(Math.PI * Math.min(t, end)) * 0.06, 0));
-      ball.rotation.x += dt * 22;
+      model.turn.rotation.x += dt * 22;
+      model.cast(floorY);
       if (t >= 1) {
         kicks.push(r === 'goal' ? 'goal' : r);
         // BH-22 is pleased with a save or a miss, and sees stars when one goes past it.
         creatures.feel(r === 'goal' ? 'dizzy' : 'happy');
         if (r === 'goal') { onGoal?.(); toast('GOAL!'); sfx?.goalHorn?.(lineT); burst(); }
         else toast(r === 'saved' ? 'Saved by BH-22!' : r === 'wide' ? 'Wide of the post.' : 'Over the bar.');
-        if (r === 'goal') ball.position.copy(flight.to).addScaledVector(mouth.normal, -0.25).setY(lineT.y + 0.075);
-        else if (r === 'saved') ball.position.copy(flight.from).lerp(flight.to, 0.55).setY(lineT.y + 0.075);
+        if (r === 'goal') ball.position.copy(flight.to).addScaledVector(mouth.normal, -0.25).setY(lineT.y + R);
+        else if (r === 'saved') ball.position.copy(flight.from).lerp(flight.to, 0.55).setY(lineT.y + R);
+        model.cast(floorY);
         flight = null; state = 'result'; wait = 1.3;
         showHud(r === 'goal' ? 'GOAL!' : r === 'saved' ? 'SAVED!' : 'MISSED!');
       }

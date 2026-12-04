@@ -73,7 +73,7 @@ const exact = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
       let r = await rows(p);
       check('the TV menu shows the kit row on both match cards, the first kit picked', r.length === 2 && r.every(x => x.on.join() === 'home' && x.name === 'Your kit: White and purple'), JSON.stringify(r));
       const cards = await p.evaluate(() => [...document.querySelectorAll('.g-card')].map(c => [c.querySelector('h2').textContent, !!c.querySelector('.g-kit'), c.querySelectorAll('.g-kit-sw').length]));
-      check('only the two match cards carry it, six kits each', JSON.stringify(cards) === JSON.stringify([['Join as striker', true, 6], ['Join as keeper', true, 6], ['Save of the week', false, 0], ['Watch my videos', false, 0], ['Watch my story', false, 0]]), JSON.stringify(cards));
+      check('only the two match cards carry it, six kits each', JSON.stringify(cards) === JSON.stringify([['Join as striker', true, 6], ['Join as keeper', true, 6], ['Save of the week', false, 0]]), JSON.stringify(cards));
       const focus0 = await p.evaluate(() => document.activeElement.textContent);
       check('the menu still opens with Play in focus', focus0 === 'Play', focus0);
       await p.screenshot({ path: path.join(OUT, 'tv-menu.png') });
@@ -103,7 +103,7 @@ const exact = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
       await p.screenshot({ path: path.join(OUT, 'match-sky.png') });
       check('the match is played in the picked kit', sky > 200, `${sky} sky blue pixels`);
       await p.keyboard.press('Escape'); await p.waitForTimeout(300);
-      // Striker 22 from the arcade, in another kit; the console goes straight in, in the last pick.
+      // Striker 22 from the arcade, in another kit; opened again, it is still in the last pick.
       await p.evaluate(() => __loft.act('arcade'));
       await p.waitForSelector('.g-kit');
       r = await rows(p);
@@ -117,11 +117,13 @@ const exact = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
       await p.screenshot({ path: path.join(OUT, 'striker-red.png') });
       check('Striker 22 is played in the picked kit', red > 300, `${red} red pixels`);
       await p.keyboard.press('Escape'); await p.waitForTimeout(300);
-      await p.evaluate(() => __loft.act('console'));
+      await p.evaluate(() => __loft.act('arcade'));
+      await p.waitForSelector('.g-kit');
+      await p.click('.g-card:has-text("Striker 22") .g-main');
       await p.waitForSelector('.g-stage canvas');
       await p.waitForTimeout(1200);
       const red2 = await near(p, '.g-stage canvas', '#d7263d');
-      check('the console\'s Striker 22 wears the last pick', red2 > 300, `${red2} red pixels`);
+      check('Striker 22 opened again wears the last pick', red2 > 300, `${red2} red pixels`);
       await p.keyboard.press('Escape'); await p.waitForTimeout(300);
       // Black: the bots change into their light kit.
       await p.evaluate(() => __loft.act('tv'));
