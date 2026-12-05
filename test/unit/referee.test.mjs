@@ -196,14 +196,14 @@ test("advantage: a late foul after a pass lets play go on; the free kick is give
   assert.ok(spot && Math.hypot(spot.x - f.x, spot.y - f.y) < 1e-9);
 });
 
-test('a red card: the player walks off to the far touchline and stays there; his side plays on with four', () => {
+test('a red card: once the referee has shown it, the player walks off to the far touchline and stays there; his side plays on with four', () => {
   const m = scene((m, ps) => {
     const a = ps[3], s = ps[7];
     Object.assign(a, { x: 2, y: 4, face: 0 }); m.owner = a; m.last = a; Object.assign(m.ball, { x: 2.5, y: 4 });
     Object.assign(s, { x: -0.2, y: 4, face: 0, act: { kind: 'slide', t: 0.05, ...ACTS.slide } });
   });
   const s = m.squad[7], partner = m.squad.find(p => p.team === 1 && p.role === s.role && p !== s);
-  const ev = play(m, 8);
+  const ev = play(m, 16);
   const f = ev.find(e => e.kind === 'foul');
   assert.equal(f.card, 'red');
   assert.ok(ev.some(e => e.kind === 'off' && e.who === s));
@@ -231,8 +231,11 @@ test('with the 22 sent off a forward kicks off; three reds on one side and the m
     return play(m, 3);
   };
   assert.ok(redFor(22).some(e => e.kind === 'off' && e.who.num === 22));
+  // The kickoff once the referee has shown the 22 his card.
   Object.assign(m, { phase: 'goal', wait: DT / 2, kickoff: 0 });
-  assert.ok(play(m, DT).some(e => e.kind === 'kickoff'));
+  let ko = false;
+  for (let t = 0; t < 12 && !ko; t += DT) ko = stepMatch(m, seeded(5)).some(e => e.kind === 'kickoff');
+  assert.ok(ko && !m.toShow.length);
   assert.ok(m.owner.team === 0 && m.owner.role === 'fwd' && m.owner.num !== 22);
   redFor(10);
   assert.notEqual(m.phase, 'over');

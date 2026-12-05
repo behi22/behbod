@@ -1,0 +1,141 @@
+// The referee and his assistants in the 3D match: off the pitch along the touchlines, the flag for offside, the
+// whistle, advantage, and each card shown to the player before play goes on.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { newMatch, stepMatch, minApart, ACTS, DT, HALF, WIDE } from '../../web/src/games/pure/football.js';
+import { offsideLine, AREA } from '../../web/src/games/pure/rules.js';
+import { R, GOAL_W } from '../../web/src/games/pure/ball.js';
+
+const seeded = s => () => ((s = (s * 16807) % 2147483647) / 2147483647);
+// A match with the keepers in goal and everyone else far away standing still, and `set` placing who matters.
+function scene(set) {
+  const m = newMatch();
+  m.players.forEach((p, i) => { if (p.role !== 'keeper') Object.assign(p, { x: -HALF + 4 + i, y: p.team ? -WIDE + 1 : -WIDE + 3 }); Object.assign(p, { vx: 0, vy: 0, act: null, think: 10 }); });
+  Object.assign(m, { owner: null, last: null, pass: null, shot: null });
+  set(m, m.squad);
+  for (const p of m.players) Object.assign(p, { tx: p.x, ty: p.y, want: 0 });
+  return m;
+}
+const play = (m, secs, each, ctl = null) => { const ev = []; for (let t = 0; t < secs; t += DT) { const e = stepMatch(m, seeded(5), ctl); ev.push(...e); each?.(m, e); } return ev; };
+// One of theirs (8) going into our 22 on the ball from behind: a tackle at `pace`, or a slide.
+const fromBehind = (pace, slide = false, extra) => scene((m, ps) => {
+  const a = ps[3], t = ps[8];
+  Object.assign(a, { x: 2, y: 4, face: 0 }); m.owner = a; m.last = a; Object.assign(m.ball, { x: 2.5, y: 4.05, z: R });
+  if (slide) Object.assign(t, { x: -0.2, y: 4, face: 0, vx: pace, act: { kind: 'slide', t: 0.05, ...ACTS.slide } });
+  else Object.assign(t, { x: 1.2, y: 4, face: 0, vx: pace, act: { kind: 'tackle', t: ACTS.tackle.at - DT / 2, ...ACTS.tackle } });
+  extra?.(m, ps);
+});
+// Steps until the referee has shown every card, noting the moment each went up and where everyone was.
+function untilShown(m, secs = 12, each) {
+  const shows = [], ev = [];
+  play(m, secs, (m, e) => {
+    ev.push(...e); each?.(m);
+    const r = m.officials[0], a = r.act;
+    if (a?.kind === 'card' && !shows.some(s => s.act === a)) shows.push({ act: a, card: a.card, who: a.who, d: Math.hypot(r.x - a.who.x, r.y - a.who.y), phase: m.phase, at: m.clock });
+    for (const s of shows) if (!s.raised && s.act.t >= ACTS.card.at) s.raised = { booked: s.who.act?.kind === 'booked' };
+  });
+  return { shows, ev };
+}
+
+test('a yellow: the referee goes to the player and holds it up to him, he protests, and play restarts only after', () => {
+  const m = fromBehind(3);
+  const { shows, ev } = untilShown(m);
+  const f = ev.find(e => e.kind === 'foul'), t = m.squad[8];
+  assert.equal(f.card, 'yellow');
+  assert.equal(shows.length, 1);
+  const s = shows[0];
+  assert.ok(s.card === 'yellow' && s.who === t && s.d < 1.6, JSON.stringify({ card: s.card, d: s.d }));
+  assert.ok(s.raised.booked, 'he protests as it goes up');
+  const fk = ev.findIndex(e => e.kind === 'freekick'), whistle = ev.findIndex(e => e.kind === 'whistle');
+  assert.ok(whistle >= 0 && fk > whistle, 'the free kick follows');
+  assert.ok(m.toShow.length === 0);
+});
+
+test('the restart waits for the card: nothing is set while the referee is on his way or holding it up', () => {
+  const m = fromBehind(3);
+  let setWhileBusy = false;
+  play(m, 12, (m, e) => { if (e.some(x => x.kind === 'freekick') && (m.toShow.length || m.officials[0].act?.kind === 'card')) setWhileBusy = true; });
+  assert.ok(!setWhileBusy);
+});
+
+test('a red: he stands where he is until the referee has shown it to him, then walks off to the far touchline', () => {
+  const m = fromBehind(5.5, true), s = m.squad[8];
+  let at = null, moved = 0;
+  const { shows, ev } = untilShown(m, 12, m => { if (s.off && m.toShow.length) { at ||= { x: s.x, y: s.y }; moved = Math.max(moved, Math.hypot(s.x - at.x, s.y - at.y)); } });
+  assert.ok(ev.some(e => e.kind === 'foul' && e.card === 'red'));
+  assert.ok(at && moved < 0.3, `moved ${moved.toFixed(2)} m before the card`);
+  assert.ok(shows.length === 1 && shows[0].card === 'red' && shows[0].who === s && shows[0].d < 1.6 && shows[0].raised.booked);
+  play(m, 14);
+  assert.ok(Math.abs(s.y - (WIDE + 1.45)) < 0.05, 'by the far touchline');
+});
+
+test('a second yellow: the yellow, then the red, then he walks', () => {
+  const m = fromBehind(3, false, m => { m.booked[m.squad[8].id] = true; });
+  const { shows, ev } = untilShown(m);
+  assert.ok(ev.some(e => e.kind === 'foul' && e.card === 'red' && e.second));
+  assert.deepEqual(shows.map(s => s.card), ['yellow', 'red']);
+  assert.ok(m.squad[8].walk && m.toShow.length === 0);
+});
+
+test('advantage: the referee signals play on; an offside: the assistant in that half flags it and the referee whistles', () => {
+  const m = scene((m, ps) => {
+    const a = ps[3], b = ps[4], t = ps[8];
+    Object.assign(a, { x: 2, y: 4, face: 0 }); Object.assign(b, { x: 9, y: 4 });
+    Object.assign(m.ball, { x: 3.2, y: 4, vx: 9, vy: 0 }); m.last = a; m.pass = { from: a, to: b, x: 9, y: 4 };
+    Object.assign(t, { x: 1.2, y: 4, face: 0, act: { kind: 'tackle', t: ACTS.tackle.at - DT / 2, ...ACTS.tackle } });
+  });
+  let sig = null;
+  play(m, 0.2, (m, e) => { if (e.some(x => x.kind === 'foul' && x.advantage)) sig = m.officials[0].act?.kind; });
+  assert.equal(sig, 'advantage');
+  // Our 22 passes to our 10 past their two backs; a person plays our 22, as a bot never passes to one offside.
+  const o = scene((m, ps) => {
+    const a = ps[3], b = ps[4];
+    Object.assign(ps[6], { x: 6, y: -4 }); Object.assign(ps[7], { x: 6, y: -1 });
+    Object.assign(a, { x: 2, y: 0, face: Math.atan2(5, 8), act: { kind: 'pass', t: ACTS.pass.at - DT / 2, ...ACTS.pass, ax: 0, ay: 0 } });
+    Object.assign(b, { x: 10, y: 5, think: 0 });
+    m.owner = a; m.last = a; Object.assign(m.ball, { x: 2.5, y: 0, z: R });
+  });
+  let call = null;
+  play(o, 4, (m, e) => { if (!call && e.some(x => x.kind === 'offside')) call = m.officials.map(q => q.act?.kind || null); }, { player: o.squad[3], mx: 0, my: 0 });
+  // Ours offside in the bots' half: the near assistant (in that half) flags it, not the far one.
+  assert.deepEqual(call, ['whistle', 'flag', null]);
+});
+
+test('at a penalty the assistant in that half is on the goal line by the area when it is taken', () => {
+  const m = scene((m, ps) => {
+    const a = ps[3], t = ps[8];
+    Object.assign(a, { x: HALF - 4, y: 1, face: 0 }); m.owner = a; m.last = a; Object.assign(m.ball, { x: HALF - 3.5, y: 1, z: R });
+    Object.assign(t, { x: HALF - 4.8, y: 1, face: 0, act: { kind: 'tackle', t: ACTS.tackle.at - DT / 2, ...ACTS.tackle } });
+  });
+  let at = null, set = false;
+  play(m, 9, (m, e) => { set ||= e.some(x => x.kind === 'penalty'); if (set && !at && m.phase === 'play') at = { x: m.officials[1].x, y: m.officials[1].y }; });
+  assert.ok(at && Math.abs(at.x - HALF) < 0.3 && Math.abs(at.y + GOAL_W / 2 + AREA) < 0.3, JSON.stringify(at));
+});
+
+test('ten bot matches: the officials off the pitch in play (but the referee on his way back from a card), level with the ball and the offside lines, and nobody inside one', () => {
+  const gaps = { ref: [], line: [] };
+  let onPitch = 0, inside = 0, steps = 0, card = -9, out = 0;
+  for (let i = 0; i < 10; i++) {
+    const m = newMatch({ level: [0.72, 1, 1.32][i % 3] }), rand = seeded(900 + i * 17);
+    for (let t = 0; t < 180 && m.phase !== 'over'; t += DT) {
+      stepMatch(m, rand);
+      const [ref, ...lines] = m.officials;
+      if (ref.act?.kind === 'card') card = m.clock;
+      out = Math.max(out, ...m.officials.map(o => Math.abs(o.y)));
+      for (const o of m.officials) for (const q of [...m.squad, ...m.officials]) if (q !== o && Math.hypot(o.x - q.x, o.y - q.y) < minApart(o, q) - 1e-6) inside++;
+      if (m.phase !== 'play') continue;
+      steps++;
+      if ((ref.y < WIDE && m.clock - card > 4) || lines.some(a => Math.abs(a.y) < WIDE)) onPitch++;
+      gaps.ref.push(Math.abs(ref.x - Math.max(-HALF + 1, Math.min(HALF - 1, m.ball.x))));
+      for (const a of lines) gaps.line.push(Math.abs(a.x - a.half * Math.min(HALF, offsideLine(m.players, a.half > 0 ? 0 : 1, m.ball.x))));
+    }
+  }
+  const pct = (xs, q) => xs.slice().sort((a, b) => a - b)[Math.floor(xs.length * q)];
+  assert.equal(inside, 0, 'nobody inside an official');
+  // The boards stand 1.8 m off the touchlines: an official stays clear of them.
+  assert.ok(out < WIDE + 1.4, `${out.toFixed(2)} m out`);
+  assert.equal(onPitch, 0, `on the pitch in ${onPitch} of ${steps} steps`);
+  // They run, so they lag a sprint or a long ball: level most of the time.
+  assert.ok(pct(gaps.ref, 0.75) < 2, `referee ${pct(gaps.ref, 0.5).toFixed(2)} m off the ball half the time, ${pct(gaps.ref, 0.75).toFixed(2)} three quarters`);
+  assert.ok(pct(gaps.line, 0.75) < 1, `assistants ${pct(gaps.line, 0.5).toFixed(2)} m off the line half the time, ${pct(gaps.line, 0.75).toFixed(2)} three quarters`);
+});

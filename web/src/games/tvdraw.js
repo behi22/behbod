@@ -4,6 +4,7 @@
 // visors, mine), their shadows from the floodlights, the ball and its shadow, and the score bug, the clock and LIVE.
 import { HALF, WIDE } from './pure/football.js';
 import { GOAL_W, GOAL_H, NET_D } from './pure/ball.js';
+import { officialKit } from './pure/kits.js';
 
 const MONO = "'JetBrains Mono', ui-monospace, Consolas, monospace", VIEW = 24;
 const ACCENT = '#3ee6c4', PURPLE = '#b49cff';
@@ -77,10 +78,11 @@ function ground(w, h, kits) {
   return out;
 }
 
-// A player: a shadow per floodlight, boots, socks, legs, shorts, shirt with its trim, arms, and the head they wear.
+// A player or an official: a shadow per floodlight, boots, socks, legs, shorts, shirt with its trim, arms, the head
+// they wear, and an assistant's flag or the referee's card in the hand.
 function player(g, at, p, kit, head, t, you) {
   const s = at.s * 0.92, x = at.x, y = at.y, a = p.act, run = Math.hypot(p.vx, p.vy);
-  const face = Math.cos(p.face), away = Math.sin(p.face), stride = Math.sin(t * (6 + run * 1.6) + p.num) * Math.min(1, run / 3);
+  const face = Math.cos(p.face), away = Math.sin(p.face), stride = Math.sin(t * (6 + run * 1.6) + (p.num || p.half || 0)) * Math.min(1, run / 3);
   g.save();
   // Shadows: two soft ovals cast away from the floodlights.
   g.fillStyle = 'rgba(0,0,0,.28)';
@@ -114,12 +116,18 @@ function player(g, at, p, kit, head, t, you) {
   g.fillStyle = kit.shorts; g.fillRect(x - 0.21 * s, base - 0.9 * s, 0.42 * s, 0.26 * s);
   g.fillStyle = kit.shirt; g.beginPath(); g.roundRect(x - 0.24 * s, base - 1.42 * s, 0.48 * s, 0.56 * s, 0.08 * s); g.fill();
   g.fillStyle = kit.trim; g.fillRect(x - 0.24 * s, base - 0.92 * s, 0.48 * s, 0.05 * s); g.fillRect(x - 0.08 * s, base - 1.43 * s, 0.16 * s, 0.04 * s);
-  const arm = a && a.kind === 'throw' ? -0.5 : stride * 0.15;
+  const up = a && ['throw', 'flag', 'card'].includes(a.kind), arm = up ? -0.5 : stride * 0.15;
   g.strokeStyle = kit.shirt; g.lineWidth = 0.1 * s;
-  for (const side of [-1, 1]) { g.beginPath(); g.moveTo(x + side * 0.24 * s, base - 1.36 * s); g.lineTo(x + (side * 0.33 - side * arm * 0.4) * s, base - (1.0 + (side > 0 && a?.kind === 'throw' ? 0.6 : 0)) * s); g.stroke(); }
+  for (const side of [-1, 1]) { g.beginPath(); g.moveTo(x + side * 0.24 * s, base - 1.36 * s); g.lineTo(x + (side * 0.33 - side * arm * 0.4) * s, base - (1.0 + (side > 0 && up ? 0.6 : 0)) * s); g.stroke(); }
+  const hx = x + (0.33 - arm * 0.4) * s, hy = base - (1.0 + (up ? 0.6 : 0)) * s;
+  if (p.job === 'line') {
+    const fy = up ? hy - 0.3 * s : hy + 0.05 * s, q = 0.1 * s;
+    g.fillStyle = '#ffd400'; g.fillRect(hx, fy, 2 * q, 1.6 * q); g.fillStyle = '#e0182d'; g.fillRect(hx, fy, q, 0.8 * q); g.fillRect(hx + q, fy + 0.8 * q, q, 0.8 * q);
+  }
+  if (a?.kind === 'card' && a.t > 0.12) { g.fillStyle = a.card === 'red' ? '#ff3b4d' : '#ffd34d'; g.fillRect(hx - 0.06 * s, hy - 0.2 * s, 0.12 * s, 0.17 * s); }
   if (p.role === 'keeper') { g.fillStyle = '#e9ecf2'; for (const side of [-1, 1]) g.fillRect(x + side * 0.34 * s - 0.05 * s, base - 1.02 * s, 0.1 * s, 0.1 * s); }
   // The number on the back when they face away, up the pitch.
-  if (away > 0.6 && s > 14) { g.fillStyle = kit.ink; g.font = `800 ${Math.round(0.26 * s)}px ${MONO}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(p.num), x, base - 1.15 * s); }
+  if (p.num && away > 0.6 && s > 14) { g.fillStyle = kit.ink; g.font = `800 ${Math.round(0.26 * s)}px ${MONO}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(p.num), x, base - 1.15 * s); }
   drawHead(g, x, base - 1.62 * s, s, head, kit);
   g.restore();
 }
@@ -207,6 +215,8 @@ export function drawTvMatch(g, w, h, m, cam, { kits, heads = [], minute = 0, ban
     const worn = keeper ? { shirt: kit.keeper, trim: kit.keeperTrim, shorts: '#15161b', socks: kit.keeper, boots: kit.boots, ink: kit.keeperTrim } : kit;
     player(g, P(p.x, p.y), p, { ...worn, skin: '#d4d1c9', face: p.team ? '#ff9a52' : ACCENT }, heads[i] || (p.team ? 'tv' : 'visor'), t, p === you);
   } }));
+  const ofk = { ...officialKit(kits), skin: '#d4d1c9' };
+  for (const o of m.officials) items.push({ y: o.y, draw: () => player(g, P(o.x, o.y), o, ofk, 'emoji', t, false) });
   const b = m.ball;
   items.push({ y: b.y, draw: () => {
     const sh = P(b.x, b.y, 0), at = P(b.x, b.y, b.z), r = Math.max(2, 0.13 * at.s);

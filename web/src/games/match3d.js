@@ -3,8 +3,8 @@
 // draws it (stadium.js, footballers.js), reads the keys and the touch pad, and runs the score bug, the controls card,
 // the end card and the replay's controls.
 import * as THREE from 'three';
-import { newMatch, stepMatch, HALF, WIDE, DT } from './pure/football.js';
-import { pairKits } from './pure/kits.js';
+import { newMatch, stepMatch, officiate, HALF, WIDE, DT } from './pure/football.js';
+import { pairKits, officialKit } from './pure/kits.js';
 import { homeKitId, awayKitId, levelId } from './kit.js';
 import { sanitizeLook } from '../pure/look.js';
 import { makeStadium } from './stadium.js';
@@ -139,13 +139,24 @@ async function makeArena(stage, canvas, { phone, kits, progress, keeper = false 
     blobs.push(stadium.blob(1.1));
     if (players.length % 3 === 0) { progress(0.55 + players.length * 0.035); await nextFrame(); }
   }
+  // The referee and his assistants in the officials' kit with the emoji head, the card or the flag in the right hand.
+  const ofKit = { ...officialKit(kits), skin: '#d4d1c9' }, officials = [], officialBlobs = [];
+  for (const o of template.officials) {
+    officials.push(makeFootballer(squad, ofKit, { team: 0, keeper: false, num: 0, head: 'emoji', prop: o.job === 'ref' ? 'card' : 'flag' }));
+    scene.add(officials.at(-1).root); officialBlobs.push(stadium.blob(1.1));
+  }
+  progress(0.95); await nextFrame();
   // The ring under whoever you are.
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.56, 40), new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false }));
   ring.rotation.x = -Math.PI / 2; ring.renderOrder = 3; scene.add(ring);
+  // An offside call on the grass: the line the ball was played on, the gap he stood past it shaded, a ring on him.
+  const flat = (geo, colour) => { const o = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0, depthWrite: false, toneMapped: false })); o.rotation.x = -Math.PI / 2; o.position.y = 0.016; o.renderOrder = 2; o.visible = false; scene.add(o); return o; };
+  const callLine = flat(new THREE.PlaneGeometry(0.08, WIDE * 2), '#f4f6fb'), callGap = flat(new THREE.PlaneGeometry(1, WIDE * 2), '#ff8a3d'), callRing = flat(new THREE.RingGeometry(0.46, 0.58, 40), '#ff8a3d');
+  let callShown = 0;
   const layout = () => { const r = stage.getBoundingClientRect(); renderer.setSize(r.width, r.height, false); camera.aspect = r.width / Math.max(1, r.height); camera.updateProjectionMatrix(); };
   layout();
   return {
-    renderer, scene, camera, stadium, players, squad, ring, layout,
+    renderer, scene, camera, stadium, players, officials, squad, ring, layout,
     // Player `i` dressed again with my head or without it (my own save replayed: my head on our keeper, not our 22).
     rehead(i, mine) {
       const p = template.players[i], f = makeFootballer(squad, kitFor(kits, p.team, p.role === 'keeper'), { team: p.team, keeper: p.role === 'keeper', num: p.num, head: mine ? look.head : undefined, visor: mine ? look.visor : 'teal' });
@@ -160,17 +171,34 @@ async function makeArena(stage, canvas, { phone, kits, progress, keeper = false 
         f.update(p, dt, { celebrate: celebrate === p });
         blobs[i].position.set(p.x, 0.012, -p.y);
       }
+      sim.officials.forEach((o, i) => {
+        const f = officials[i];
+        f.root.position.x = o.x; f.root.position.z = -o.y; f.root.rotation.y = o.face + Math.PI / 2;
+        f.update(o, dt);
+        officialBlobs[i].position.set(o.x, 0.012, -o.y);
+      });
       ring.visible = !!you;
       if (you) ring.position.set(you.x, 0.02, -you.y);
       squad.faces.tick(performance.now());
       stadium.update(performance.now() / 1000, dt, sim.ball);
+    },
+    // The offside call (`call`: { x, was, by } in metres along the pitch, or null), faded in and out.
+    drawCall(call, dt) {
+      callShown = Math.max(0, Math.min(1, callShown + (call ? dt : -dt) * 4));
+      for (const o of [callLine, callGap, callRing]) { o.visible = callShown > 0; o.material.opacity = callShown * (o === callGap ? 0.32 : 0.95); }
+      if (!call) return;
+      callLine.position.x = call.x;
+      callGap.position.x = (call.x + call.was) / 2; callGap.scale.x = Math.max(0.05, Math.abs(call.was - call.x));
+      callRing.position.set(call.by.x, 0.018, -call.by.y);
     },
     destroy() { scene.traverse(o => { o.geometry?.dispose?.(); }); renderer.dispose(); renderer.forceContextLoss(); },
   };
 }
 
 // The cameras. Low broadcast: near the touchline and low, following the ball along and across. Behind: you, looking up
-// the pitch. Goal: behind BEHI FC's goal, for the save of the week. Wide: the high broadcast.
+// the pitch. Goal: behind BEHI FC's goal, for the save of the week. Wide: the high broadcast. Line: high over the near
+// touchline square to an offside line, the whole width in view. Card: close and low, side on to a card being shown (from
+// `ball.nx, ny`, the near side of the referee and the player). `ball`: the ball, or what the camera is turned to.
 function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
   const k = snap ? 1 : 1 - Math.exp(-dt * 3), tmp = new THREE.Vector3();
   if (mode === 'close') {
@@ -190,6 +218,14 @@ function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
     state.pos.lerp(tmp.set(-HALF - 1.75, 2.5, -ball.y * 0.25), k);
     state.look.lerp(tmp.set(ball.x * 0.5 - 7, 0.9, -ball.y * 0.6), k);
     camera.fov = 52;
+  } else if (mode === 'card') {
+    state.pos.lerp(tmp.set(ball.x + ball.nx * 7.5, 3.4, -(ball.y + ball.ny * 7.5)), k);
+    state.look.lerp(tmp.set(ball.x, 1, -ball.y), k);
+    camera.fov = phone ? 52 : 34;
+  } else if (mode === 'line') {
+    state.pos.lerp(tmp.set(ball.x, 12, 24), k);
+    state.look.lerp(tmp.set(ball.x, 0, 0), k);
+    camera.fov = phone ? 48 : 44;
   } else if (mode === 'behind' && you) {
     const d = you.team ? -1 : 1;
     state.pos.lerp(tmp.set(you.x - d * 9, 4.6, -you.y * 0.85), k);
@@ -217,7 +253,7 @@ export function mount(body, api, mode = 'team') {
   const progress = v => { bar.style.width = `${Math.round(v * 100)}%`; };
 
   let arena = null, m = null, you = null, ready = false, raf = 0, last = performance.now(), acc = 0, left = TIME, over = false, destroyed = false, paused = false, auto = false;
-  let rec = null, kept = 0, camMode = 'close', flashT = 0, fadeT = 0, celebrate = 0, scorer = null, stats = null, card = null, ctlOpen = true, moved = 0, switchCool = 0;
+  let rec = null, kept = 0, camMode = 'close', flashT = 0, fadeT = 0, celebrate = 0, scorer = null, stats = null, card = null, ctlOpen = true, moved = 0, switchCool = 0, offsideCall = null;
   const cam = { pos: new THREE.Vector3(0, 9, 20), look: new THREE.Vector3(), keeper: mode === 'keeper' };
   const keys = new Set(), pulses = new Set(), held = { pass: false, shoot: false, cross: false, save: false }, stick = { x: 0, y: 0 };
 
@@ -319,7 +355,7 @@ export function mount(body, api, mode = 'team') {
   function start() {
     card?.remove(); card = null;
     if (m.clock > 0) { Object.assign(m, newMatch({ kickoff: keeper ? 1 : 0 })); m.level = level; you = keeper ? m.players.find(p => p.team === 0 && p.role === 'keeper') : m.players.find(p => p.team === 0 && p.num === 22); }
-    left = TIME; over = false; stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
+    left = TIME; over = false; offsideCall = null; stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
     for (const c of cardsEl) c.replaceChildren();
     // In goal, each save is filmed and offered as my save of the week (kept only when it is my best this week).
     rec = keeper ? makeRecorder({ length: TIME }) : null; kept = 0;
@@ -368,7 +404,7 @@ export function mount(body, api, mode = 'team') {
       // The referee's calls: advantage played on, the whistle for a free kick or a penalty, a card, a sending off.
       if (e.kind === 'foul' && e.advantage) say('ADVANTAGE');
       if (e.kind === 'whistle') say(e.for === 'penalty' ? 'PENALTY' : 'FOUL', e.team !== 0);
-      if (e.kind === 'offside') say('OFFSIDE', e.by.team === 0);
+      if (e.kind === 'offside') { say('OFFSIDE', e.by.team === 0); const d = e.by.team ? -1 : 1; offsideCall = { x: e.line * d, was: e.was * d, by: e.by }; }
       if (e.kind === 'foul' && e.card) {
         cardsEl[e.by.team].append(h('i', { class: e.card === 'red' ? 'red' : '' }));
         if (e.card === 'red' && e.second) cardsEl[e.by.team].querySelectorAll('i:not(.red)')[0]?.remove();
@@ -395,12 +431,28 @@ export function mount(body, api, mode = 'team') {
     }
   }
 
-  const aim = (dt, snap = false) => aimCamera(arena.camera, camMode, replay ? ractors.ball : m.ball, you, cam, dt, snap, phone);
+  // While play is stopped the camera turns to the call: square to the offside line, close on a card being shown, then
+  // with a player sent off as he walks off.
+  function view() {
+    if (replay) return { mode: camMode, at: ractors.ball };
+    if (offsideCall && m.phase === 'stop') return { mode: 'line', at: { x: offsideCall.x, y: 0 } };
+    const job = m.phase !== 'play' && m.toShow[0], r = m.officials[0];
+    if (job) {
+      const p = job.who, d = Math.hypot(r.x - p.x, r.y - p.y) || 1, s = r.x > p.x ? 1 : -1;
+      return { mode: 'card', at: { x: (r.x + p.x) / 2, y: (r.y + p.y) / 2, nx: s * (r.y - p.y) / d, ny: -s * (r.x - p.x) / d } };
+    }
+    const going = m.phase !== 'play' && m.squad.find(p => p.off && p.walk && Math.abs(p.y) < WIDE);
+    if (going) return { mode: 'card', at: { x: going.x, y: going.y, nx: 0, ny: -1 } };
+    return { mode: camMode, at: m.ball };
+  }
+  const aim = (dt, snap = false) => { const v = view(); aimCamera(arena.camera, v.mode, v.at, you, cam, dt, snap, phone); };
 
   // ---------- the replay ----------
   function setupReplay() {
     rtag.lastChild.textContent = clip?.who === 'you' ? `${clip.week} · your save, the best this week` : `${clip?.week || weekKey()} · the house's keeper`;
-    ractors = { squad: m.squad.map(p => ({ team: p.team, role: p.role, num: p.num, x: p.x, y: p.y, face: p.face, vx: 0, vy: 0, act: null })), ball: { x: 0, y: 0, z: 0.11, q: [0, 0, 0, 1], inNet: false } };
+    const squad = m.squad.map(p => ({ team: p.team, role: p.role, num: p.num, x: p.x, y: p.y, face: p.face, vx: 0, vy: 0, act: null }));
+    // The officials are not filmed: they follow the replayed play as they follow a match.
+    ractors = { squad, players: squad, officials: m.officials.map(o => ({ ...o })), phase: 'play', set: null, toShow: [], ball: { x: 0, y: 0, z: 0.11, q: [0, 0, 0, 1], inNet: false } };
     if (!clip) { rinfo.textContent = 'No save yet this week.'; return; }
     const dl = h('dl', {}, h('dt', { text: 'Shot from' }), h('dd', { text: `${clip.distance.toFixed(1)} m` }), h('dt', { text: 'Keeper went' }), h('dd', { text: `${clip.moved.toFixed(1)} m` }),
       h('dt', { text: 'Dive' }), h('dd', { text: clip.dived ? 'Yes' : 'No' }), h('dt', { text: 'Ball' }), h('dd', { text: clip.held ? 'Held' : 'Pushed away' }), h('dt', { text: 'Minute' }), h('dd', { text: `${clip.minute}'` }));
@@ -432,6 +484,7 @@ export function mount(body, api, mode = 'team') {
     let step = 0;
     if (rplaying) { step = dt * HZ * speed; rt = Math.min(n, rt + step); if (rt >= n) { rplaying = false; playIcon(); } }
     showFrame(rt);
+    officiate(ractors, [], step / HZ);
     rline.querySelector('i').style.width = `${(rt / n) * 100}%`; rline.querySelector('b').style.left = `${(rt / n) * 100}%`;
     arena.sync(ractors, step / HZ, null);
     aim(dt);
@@ -463,7 +516,9 @@ export function mount(body, api, mode = 'team') {
     const minute = Math.min(90, Math.floor(((TIME - left) / TIME) * 90));
     { const t = m.owner === you ? (keeper ? 'THROW' : 'PASS') : (keeper ? 'CALL' : 'SWITCH'); if (passBtn.textContent !== t) passBtn.textContent = t; }
     scoreEl.textContent = `${m.score[0]} : ${m.score[1]}`; clockEl.textContent = `${minute}'`; timeBar.style.width = `${((TIME - left) / TIME) * 100}%`;
+    if (m.phase === 'play') offsideCall = null;
     arena.sync(m, dt, over ? null : you, m.phase === 'goal' ? scorer : null);
+    arena.drawCall(offsideCall, dt);
     aim(dt, fadeT > 0.2);
   }
   // The bots playing for the tests (auto) make no saves of mine.
@@ -495,7 +550,7 @@ export function mount(body, api, mode = 'team') {
     frame(dt = 1 / 30) { tick(dt); arena.renderer.render(arena.scene, arena.camera); },
     still(type = 'image/jpeg', q = 0.9) { arena.renderer.render(arena.scene, arena.camera); return canvas.toDataURL(type, q); },
     hideHud(v = true) { for (const e of stage.querySelectorAll('.m3-bug,.m3-ctl,.m3-pill,.m3-pad,.m3-flash,.m3-rtag,.m3-rlive,.m3-rinfo,.m3-rbar')) e.style.visibility = v ? 'hidden' : ''; },
-    players: () => arena.players, stadium: () => arena.stadium,
+    players: () => arena.players, officials: () => arena.officials, stadium: () => arena.stadium,
   };
   return {
     key(e) {

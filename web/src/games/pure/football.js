@@ -3,10 +3,11 @@
 // keep a shape, make runs, press, pass, cross, shoot, tackle and slide; keepers set themselves, dive, catch and parry.
 // A foot or a slide that meets a player's legs before the ball is a foul (./rules.js): a free kick, or a penalty in the area.
 // Offside is watched from every touch and called when a player offside at his side's last touch plays it.
+// A referee and two assistants run the touchlines: they whistle, flag offside and show the cards.
 // One player can be driven by a person through `control`. Plain numbers only: tested and replayed headless.
 // `m.squad` is all ten, always in the same order (drawn and filmed by place); `m.players` those still on the pitch.
 import { R, GOAL_W, GOAL_H, makeBall, stepBall, goalFrames, predict, passSpeed, launch } from './ball.js';
-import { judgeTackle, judgeSlide, foresee, inArea, cardFor, book, offsideLine, offsideTouch, SPOT, LEVEL } from './rules.js';
+import { judgeTackle, judgeSlide, foresee, inArea, cardFor, book, offsideLine, offsideTouch, SPOT, AREA, LEVEL } from './rules.js';
 
 export const HALF = 20, WIDE = 12, DT = 1 / 120;
 const RUN = 6.4, JOG = 4.2, DRIBBLE = 5.4, ACC = 13, KEEP_RUN = 5.2, BODY = 0.3, REACH = 0.62;
@@ -24,6 +25,9 @@ export const ACTS = {
   pass: { dur: 0.42, at: 0.17 }, cross: { dur: 0.6, at: 0.27 }, shoot: { dur: 0.62, at: 0.3 }, header: { dur: 0.5, at: 0.16 },
   tackle: { dur: 0.48, at: 0.2 }, slide: { dur: 1.25, at: 0.25 }, dive: { dur: 1.5, at: 0.12 }, throw: { dur: 0.9, at: 0.45 }, punt: { dur: 0.8, at: 0.4 },
   fall: { dur: 1.2, at: Infinity },
+  // The booked player's protest, and the officials': the whistle, advantage, the card held up (the player reacts as it
+  // goes up) and the assistant's flag raised for offside.
+  booked: { dur: 1.3, at: Infinity }, whistle: { dur: 0.9, at: Infinity }, advantage: { dur: 1.1, at: Infinity }, card: { dur: 1.8, at: 0.45 }, flag: { dur: 2.6, at: Infinity },
 };
 // A slide's pace through it: fast off the mark, slowing, then sitting on the grass.
 export const slideSpeed = t => (t < 0.6 ? 7 * (1 - t / 0.9) : 0.5);
@@ -36,7 +40,7 @@ export function newMatch({ kickoff = 0, level = 1 } = {}) {
       hx: fx * HALF * s, hy: fy * WIDE * s, act: null, down: 0, cool: 0, think: 0, plan: null, tx: 0, ty: 0, want: 0 });
   });
   const m = { players, squad: players, ball: makeBall(), owner: null, hands: false, last: null, score: [0, 0], clock: 0, phase: 'play', wait: 0, level, set: null,
-    shot: null, callFor: null, pass: null, kickoff, next: null, adv: null, booked: {}, watch: null, evs: [] };
+    shot: null, callFor: null, pass: null, kickoff, next: null, adv: null, booked: {}, toShow: [], officials: newOfficials(), watch: null, evs: [] };
   kickOff(m, kickoff);
   return m;
 }
@@ -469,8 +473,13 @@ function diveGap(k, b) {
 
 // One step of DT. `control`: { player, mx, my, pass, cross, shoot, save } (presses are one-step pulses).
 export function stepMatch(m, rand, control = null) {
+  if (m.phase === 'over') return [];
+  const ev = play(m, rand, control);
+  officiate(m, ev);
+  return ev;
+}
+function play(m, rand, control) {
   const dt = DT, ev = [], b = m.ball, you = control?.player || null;
-  if (m.phase === 'over') return ev;
   m.clock += dt;
   for (const p of m.squad) if (p.off) walkOff(m, p, dt);
   m.controlled = you;
@@ -484,7 +493,9 @@ export function stepMatch(m, rand, control = null) {
     }
     separate(m);
     stepBall(b, dt, HALF);
-    if (m.wait <= 0) {
+    // Rolling on after the whistle, the ball comes off an official in its way.
+    for (const o of m.officials) hitBody(b, o);
+    if (m.wait <= 0 && !m.toShow.length) {
       if (m.phase === 'goal') { kickOff(m, m.kickoff); ev.push({ kind: 'kickoff' }); } else { const n = m.next; m.next = null; setPiece(m, n.kind, n.team, n.x, n.y, ev, n.indirect); }
     }
     return ev;
@@ -647,10 +658,12 @@ export function stepMatch(m, rand, control = null) {
   for (const k of ps) if (k.role === 'keeper') { const g = ownGoal(k.team), line = g - Math.sign(g) * 0.35; k.x = clamp(k.x, Math.min(line, g * 0.62), Math.max(line, g * 0.62)); }
   separate(m);
   // A loose ball never goes through a body: it comes off a chest, a head or a diving keeper (not off whoever has just
-  // struck it, unless he is diving), and a hard one counts as a touch. Knocked into the goal frame, the frame wins.
+  // struck it, unless he is diving), and a hard one counts as a touch; off an official (just over a line) it only
+  // bounces. Knocked into the goal frame, the frame wins.
   if (!m.owner) {
     let off = false;
     for (const p of ps) if (!(m.last === p && p.cool > 0.1 && !(p.act && p.act.kind === 'dive')) && hitBody(b, p)) { off = true; if (Math.hypot(b.vx, b.vy, b.vz) > 2 && !touch(m, p, ev, { deliberate: false })) return ev; }
+    for (const o of m.officials) if (hitBody(b, o)) off = true;
     if (off) for (const e of goalFrames(b, HALF)) ev.push({ kind: e });
   }
   for (const p of ps) { p.x = clamp(p.x, -HALF - 1.5, HALF + 1.5); p.y = clamp(p.y, -WIDE - 1, WIDE + 1); }
@@ -726,10 +739,12 @@ function whistle(m, kick, ev) {
   ev.push({ kind: 'whistle', for: kick.kind, team: kick.team });
 }
 // Offside: an indirect free kick to the other side where he played it. `line` and `was`: the line, and how far toward
-// their goal he stood, when his side last played it (depths toward the goal they attack).
+// their goal he stood, when his side last played it (depths toward the goal they attack). The stop is longer, for the
+// flag to go up and then out level.
 function offside(m, p, ev) {
   const w = m.watch;
   whistle(m, { kind: 'freekick', team: 1 - p.team, x: clamp(p.x, -HALF + 0.5, HALF - 0.5), y: clamp(p.y, -WIDE + 0.5, WIDE - 0.5), indirect: true }, ev);
+  m.wait = ACTS.flag.dur;
   ev.push({ kind: 'offside', by: p, x: p.x, y: p.y, line: w.line, was: w.was[p.id] });
 }
 
@@ -737,21 +752,85 @@ function offside(m, p, ev) {
 // Fewer than three left on a side and the match is abandoned, as in futsal.
 function sendOff(m, p, ev) {
   m.players = m.players.filter(q => q !== p);
-  Object.assign(p, { off: true, act: null, down: 0, offX: (p.team ? 2 : -2) + (p.id % 5) * 0.8 * (p.team ? 1 : -1), offY: WIDE + 1.45 });
+  Object.assign(p, { off: true, walk: false, act: null, down: 0, offX: (p.team ? 2 : -2) + (p.id % 5) * 0.8 * (p.team ? 1 : -1), offY: WIDE + 1.45 });
   if (m.owner === p) m.owner = null;
   for (const q of m.players) if (q.team === p.team && q.role === p.role) q.hy = 0;
   ev.push({ kind: 'off', who: p });
   if (m.players.filter(q => q.team === p.team).length < 3) { m.phase = 'over'; ev.push({ kind: 'abandoned', team: p.team }); }
 }
-// Walking off at a walk, round anyone in the way, then facing the pitch.
+// Once the referee has shown him the card, walking off at a walk, round anyone in the way, then facing the pitch.
 function walkOff(m, p, dt) {
-  const dx = p.offX - p.x, dy = p.offY - p.y, d = Math.hypot(dx, dy), v = Math.min(1.6, d * 3);
-  if (d > 0.02) { p.vx = (dx / d) * v; p.vy = (dy / d) * v; p.face += clamp(angDiff(Math.atan2(dy, dx), p.face), -6 * dt, 6 * dt); }
+  if (p.act) { p.act.t += dt; if (p.act.t >= p.act.dur) p.act = null; }
+  const dx = p.offX - p.x, dy = p.offY - p.y, d = Math.hypot(dx, dy), v = Math.min(1.6, d * 3), ref = m.officials[0];
+  if (!p.walk) { p.vx = p.vy = 0; p.face += clamp(angDiff(Math.atan2(ref.y - p.y, ref.x - p.x), p.face), -6 * dt, 6 * dt); }
+  else if (d > 0.02) { p.vx = (dx / d) * v; p.vy = (dy / d) * v; p.face += clamp(angDiff(Math.atan2(dy, dx), p.face), -6 * dt, 6 * dt); }
   else { p.vx = p.vy = 0; p.face += clamp(angDiff(-Math.PI / 2, p.face), -6 * dt, 6 * dt); }
   p.x += p.vx * dt; p.y += p.vy * dt;
   for (const q of m.players) {
     const ex = p.x - q.x, ey = p.y - q.y, e = Math.hypot(ex, ey), min = minApart(p, q);
     if (e > 1e-6 && e < min) { p.x = q.x + (ex / e) * min; p.y = q.y + (ey / e) * min; }
+  }
+}
+
+// The officials, off the pitch as in futsal: the referee along the far touchline level with the ball, an assistant on
+// each touchline level with the offside line in his own half (the near one in the half the bots defend). The referee
+// whistles, signals advantage and shows each card to the player where he is, and play restarts only once he has; the
+// assistant in whose half a player was offside raises his flag; at a penalty he stands on the goal line by the area.
+const REF_Y = WIDE + 0.95, LINE_Y = WIDE + 0.55, REF_RUN = 6.4, CARD_GAP = 1.3;
+function newOfficials() {
+  const o = (job, half, x, y) => ({ job, half, x, y, vx: 0, vy: 0, face: -Math.sign(y) * Math.PI / 2, act: null, role: 'official' });
+  return [o('ref', 0, 0, REF_Y), o('line', 1, 2, -LINE_Y), o('line', -1, -2, LINE_Y)];
+}
+// A step of the officials after the match's, reacting to its events. Also run on a replay's frames (`m` then needs
+// only players, squad, ball, phase, set, toShow and officials).
+export function officiate(m, ev, dt = DT) {
+  const [ref, ...lines] = m.officials, b = m.ball, follow = m.phase === 'play' || m.phase === 'set';
+  const pen = m.set?.kind === 'penalty' ? b.x : m.phase === 'stop' && m.next?.kind === 'penalty' ? m.next.x : null;
+  for (const e of ev) {
+    if (e.kind === 'whistle') start(ref, 'whistle');
+    else if (e.kind === 'foul' && e.advantage) start(ref, 'advantage');
+    if (e.kind === 'offside') start(lines.find(o => o.half === dirOf(e.by.team)), 'flag');
+    if (e.kind === 'foul' && e.card) m.toShow.push(...(e.second ? ['yellow', 'red'] : [e.card]).map(card => ({ who: e.by, card })));
+  }
+  const job = m.phase === 'play' ? null : m.toShow[0];
+  for (const o of m.officials) {
+    let tx = o.x, ty = o.y, look = b;
+    if (o === ref && job) {
+      // To the player, stopping a little short, then the card held up to him.
+      const p = job.who, d = Math.hypot(o.x - p.x, o.y - p.y) || 1;
+      look = p;
+      if (o.act?.kind !== 'card') {
+        tx = p.x + ((o.x - p.x) / d) * CARD_GAP; ty = p.y + ((o.y - p.y) / d) * CARD_GAP;
+        if (Math.hypot(tx - o.x, ty - o.y) < 0.3 && Math.hypot(o.vx, o.vy) < 1) start(o, 'card', { card: job.card, who: p });
+      }
+    } else if (o === ref && follow) {
+      tx = clamp(b.x, -HALF + 1, HALF - 1); ty = REF_Y;
+      const far = lines.find(a => Math.sign(a.y) > 0);
+      if (Math.abs(tx - far.x) < 1.5) tx = far.x - far.half * 1.5;
+    } else if (o !== ref && pen !== null && Math.sign(pen) === o.half) {
+      tx = o.half * HALF; ty = Math.sign(o.y) * (GOAL_W / 2 + AREA);
+    } else if (o !== ref && follow) {
+      tx = o.half * clamp(offsideLine(m.players, o.half > 0 ? 0 : 1, b.x), 0, HALF); ty = Math.sign(o.y) * LINE_Y;
+    }
+    o.tx = tx; o.ty = ty;
+    const dx = tx - o.x, dy = ty - o.y, d = Math.hypot(dx, dy), v = Math.min(REF_RUN * (o.act ? 0.25 : 1), d * 5);
+    const wx = d > 0.02 ? (dx / d) * v : 0, wy = d > 0.02 ? (dy / d) * v : 0, ex = wx - o.vx, ey = wy - o.vy, e = Math.hypot(ex, ey), lim = ACC * dt;
+    if (e > lim) { o.vx += (ex / e) * lim; o.vy += (ey / e) * lim; } else { o.vx = wx; o.vy = wy; }
+    o.x += o.vx * dt; o.y += o.vy * dt;
+    const goal = Math.hypot(o.vx, o.vy) > 0.6 ? Math.atan2(o.vy, o.vx) : Math.atan2(look.y - o.y, look.x - o.x);
+    o.face += clamp(angDiff(goal, o.face), -8 * dt, 8 * dt);
+    const a = o.act;
+    if (!a) continue;
+    const before = a.t;
+    a.t += dt;
+    // The card goes up: a protest from him; once it is down a red walks off.
+    if (a.kind === 'card' && before < a.at && a.t >= a.at && !a.who.act) start(a.who, 'booked');
+    if (a.t >= a.dur) { o.act = null; if (a.kind === 'card') { m.toShow.shift(); if (a.card === 'red') a.who.walk = true; } }
+  }
+  // The officials give way: never inside a player (on the pitch or sent off) or each other.
+  for (const o of m.officials) for (const q of [...m.squad, ...m.officials]) {
+    const ex = o.x - q.x, ey = o.y - q.y, e = Math.hypot(ex, ey), min = q === o ? 0 : minApart(o, q);
+    if (e > 1e-6 && e < min) { o.x = q.x + (ex / e) * min; o.y = q.y + (ey / e) * min; }
   }
 }
 
@@ -803,13 +882,15 @@ function stepSet(m, rand, control, ev) {
   }
   separate(m);
   // A penalty waits for their keeper on his line and everyone else out of the area and back from the spot; a free kick
-  // for the other side's outfield players to be back from the ball (a few seconds at most).
+  // for the other side's outfield players to be back from the ball (a few seconds at most). A penalty also waits for the
+  // officials in their places.
   const ready = p => {
     if (p === t) return true;
     if (s.kind === 'penalty') return p.role === 'keeper' ? p.team === s.team || Math.hypot(p.x - p.tx, p.y - p.ty) < 0.2 : !inArea(p.x, p.y, goalX(s.team)) && Math.hypot(p.x - b.x, p.y - b.y) > 3.5;
     return s.kind !== 'freekick' || p.team === s.team || p.role === 'keeper' || Math.hypot(p.x - b.x, p.y - b.y) > 4.7;
   };
-  const clear = s.age > 6 || m.players.every(ready);
+  const placed = s.kind !== 'penalty' || m.officials.every(o => Math.hypot(o.x - o.tx, o.y - o.ty) < 0.5);
+  const clear = !m.toShow.length && (s.age > 6 || (placed && m.players.every(ready)));
   if (Math.hypot(t.x - bx, t.y - by) < 0.25 && clear) {
     t.face += clamp(angDiff(a, t.face), -8 * dt, 8 * dt);
     s.wait -= dt;

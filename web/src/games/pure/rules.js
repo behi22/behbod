@@ -3,7 +3,7 @@
 import { R, GOAL_W } from './ball.js';
 
 // The area: 6 m out from the goal line between the posts and 6 m round each post. The penalty spot is 6 m out.
-const AREA = 6;
+export const AREA = 6;
 export const SPOT = 6;
 export function inArea(x, y, gx) {
   const out = Math.sign(gx) * (gx - x);

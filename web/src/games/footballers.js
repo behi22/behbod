@@ -310,6 +310,42 @@ const MOVES = {
     { t: 1.8, b: {} },
   ],
   Ready: [{ t: 0, b: READY, hips: READY.hips }, { t: 1, b: { ...READY, spine_01: [20] }, hips: [0, -0.14, 0] }, { t: 2, b: READY, hips: READY.hips }],
+  // Booked: arms out, palms up, the protest.
+  Booked: [
+    { t: 0, b: {} },
+    { t: 0.25, b: { upperarm_l: [-40, 0, 50], upperarm_r: [-40, 0, -50], lowerarm_l: [-45], lowerarm_r: [-45], spine_01: [-6], neck_01: [-8] } },
+    { t: 0.9, b: { upperarm_l: [-46, 0, 44], upperarm_r: [-46, 0, -44], lowerarm_l: [-55], lowerarm_r: [-55], spine_01: [-4], neck_01: [-4] } },
+    { t: 1.3, b: {} },
+  ],
+  // The referee: the whistle to his mouth; advantage, both arms swept forward; the card held up high to the player.
+  Whistle: [
+    { t: 0, b: {} },
+    { t: 0.15, b: { upperarm_r: [-100, 0, 12], lowerarm_r: [-62, 0, -85], neck_01: [6] } },
+    { t: 0.6, b: { upperarm_r: [-100, 0, 12], lowerarm_r: [-62, 0, -85], neck_01: [6] } },
+    { t: 0.9, b: {} },
+  ],
+  Advantage: [
+    { t: 0, b: {} },
+    { t: 0.25, b: { upperarm_l: [-108, 0, 2], upperarm_r: [-108, 0, -2], lowerarm_l: [8], lowerarm_r: [8], spine_01: [4] } },
+    { t: 0.8, b: { upperarm_l: [-104, 0, 6], upperarm_r: [-104, 0, -6], lowerarm_l: [8], lowerarm_r: [8], spine_01: [4] } },
+    { t: 1.1, b: {} },
+  ],
+  Card: [
+    { t: 0, b: {} },
+    { t: 0.2, b: { upperarm_r: [-60, 0, -40], lowerarm_r: [-30] } },
+    { t: 0.45, b: { upperarm_r: [-20, 0, -165], lowerarm_r: [-5], upperarm_l: [-10, 0, 12], spine_01: [-4] } },
+    { t: 1.35, b: { upperarm_r: [-20, 0, -165], lowerarm_r: [-5], upperarm_l: [-10, 0, 12], spine_01: [-4] } },
+    { t: 1.8, b: {} },
+  ],
+  // The assistant: the flag straight up, held, then out level across the pitch, then down.
+  Flag: [
+    { t: 0, b: {} },
+    { t: 0.2, b: { upperarm_r: [-10, 0, -172], lowerarm_r: [0] } },
+    { t: 1.3, b: { upperarm_r: [-10, 0, -172], lowerarm_r: [0] } },
+    { t: 1.6, b: { upperarm_r: [-88, 0, -6], lowerarm_r: [0] } },
+    { t: 2.3, b: { upperarm_r: [-88, 0, -6], lowerarm_r: [0] } },
+    { t: 2.6, b: {} },
+  ],
 };
 // The dive to the keeper's left (z+): pushed off, stretched out with the hands to the ball (the top arm swung forward
 // and up past the face, never through the head or across the chest), down on the side, then up again. `lift` is how
@@ -459,12 +495,60 @@ export function makeSquadKit(src, { heads = { 0: 'visor', 1: 'tv' }, cut = 'shor
   return { body, material, clips, gltf, heads, numberAt, faces };
 }
 
-const ONCE = new Set(['Cheer', 'Throw', 'Pass', 'Shoot', 'Cross', 'Tackle', 'Header', 'Slide_Start', 'Fall', ...DIVE_LIFTS.flatMap(l => [`Dive${l}_L`, `Dive${l}_R`])]);
+const ONCE = new Set(['Cheer', 'Throw', 'Pass', 'Shoot', 'Cross', 'Tackle', 'Header', 'Slide_Start', 'Fall', 'Booked', 'Whistle', 'Advantage', 'Card', 'Flag', ...DIVE_LIFTS.flatMap(l => [`Dive${l}_L`, `Dive${l}_R`])]);
 // The sim's actions and the clip each plays (the slide is the library's own, start then out).
-const ACT_CLIP = { pass: 'Pass', shoot: 'Shoot', cross: 'Cross', tackle: 'Tackle', header: 'Header', throw: 'Throw', punt: 'Shoot', slide: 'Slide_Start', fall: 'Fall' };
+const ACT_CLIP = { pass: 'Pass', shoot: 'Shoot', cross: 'Cross', tackle: 'Tackle', header: 'Header', throw: 'Throw', punt: 'Shoot', slide: 'Slide_Start', fall: 'Fall',
+  booked: 'Booked', whistle: 'Whistle', advantage: 'Advantage', card: 'Card', flag: 'Flag' };
+
+// What an official holds in his right hand: the assistant's flag (red and yellow quarters on a pole along the forearm)
+// or the referee's card (shown only while he holds it up, yellow or red). Placed on the hand as it sits in the model's
+// own pose, so it follows the hand; the flag's cloth is hung each frame (hangCloth).
+let flagTex = null;
+function propFor(kind, skel) {
+  const at = bindPoints(skel), hand = at.hand_r, along = hand.clone().sub(at.lowerarm_r).normalize();
+  const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), along), g = new THREE.Group();
+  if (kind === 'flag') {
+    if (!flagTex) {
+      const c = document.createElement('canvas'); c.width = c.height = 64;
+      const x = c.getContext('2d'); x.fillStyle = '#ffd400'; x.fillRect(0, 0, 64, 64); x.fillStyle = '#e0182d'; x.fillRect(0, 0, 32, 32); x.fillRect(32, 32, 32, 32);
+      flagTex = new THREE.CanvasTexture(c); flagTex.colorSpace = THREE.SRGBColorSpace;
+    }
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.56, 8), new THREE.MeshStandardMaterial({ color: '#1a1a1e', roughness: 0.5 }));
+    pole.position.y = 0.23;
+    const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.26), new THREE.MeshStandardMaterial({ map: flagTex, side: THREE.DoubleSide, roughness: 0.8 }));
+    cloth.name = 'cloth';
+    g.add(pole, cloth);
+  } else {
+    const card = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.005), new THREE.MeshStandardMaterial({ color: '#ffd34d', emissive: '#ffd34d', emissiveIntensity: 0.35, roughness: 0.4 }));
+    card.position.y = 0.1; card.name = 'card';
+    g.add(card);
+  }
+  for (const o of g.children) o.castShadow = true;
+  g.position.copy(hand).addScaledVector(along, 0.05); g.quaternion.copy(turn);
+  g.updateMatrix();
+  const i = skel.bones.findIndex(b => b.name === 'hand_r');
+  g.matrix.premultiply(new THREE.Matrix4().copy(skel.boneInverses[i])); g.matrixAutoUpdate = false;
+  return g;
+}
+
+const _pole = new THREE.Vector3(), _out = new THREE.Vector3(), _n = new THREE.Vector3(), _pq = new THREE.Quaternion(), _basis = new THREE.Matrix4();
+// The flag's cloth hangs off the pole to his right, so it shows from in front and behind (the broadcast's views) with
+// the pole down by his side, straight up or held out level.
+function hangCloth(cloth, root) {
+  cloth.parent.getWorldQuaternion(_pq);
+  _pole.set(0, 1, 0).applyQuaternion(_pq);
+  _out.set(-1, 0, 0).transformDirection(root.matrixWorld);
+  _out.addScaledVector(_pole, -_out.dot(_pole));
+  if (_out.lengthSq() < 1e-6) _out.set(0, 0, 1).transformDirection(root.matrixWorld);
+  _out.normalize();
+  _basis.makeBasis(_out, _pole, _n.crossVectors(_out, _pole));
+  cloth.quaternion.setFromRotationMatrix(_basis).premultiply(_pq.invert());
+  cloth.position.set(0, 0.36, 0).addScaledVector(_out.applyQuaternion(_pq), 0.15);
+}
 
 // One player on the pitch: their body, head screen, number, and the moves blended from what the sim says they do.
-export function makeFootballer(squad, kit, { team, keeper, num, head = squad.heads[team], visor = 'teal' }) {
+// `prop`: what an official holds ('flag' or 'card').
+export function makeFootballer(squad, kit, { team, keeper, num, head = squad.heads[team], visor = 'teal', prop = null }) {
   const { gltf } = squad, root = SkeletonUtils.clone(gltf.scene);
   const bones = {};
   root.traverse(o => { if (o.isBone) bones[o.name] = o; });
@@ -490,8 +574,8 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
   host.add(mesh);
   mesh.bind(skeleton, keep[0].bindMatrix);
   root.scale.setScalar(HEIGHT);
-  // The number on the back, on the upper spine.
-  if (num !== 22) {
+  // The number on the back, on the upper spine (officials wear none).
+  if (num && num !== 22) {
     const [u, v] = numberSlot(num, kit.ink, kit.trim), pg = new THREE.PlaneGeometry(0.2, 0.2), uv = pg.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, u + uv.getX(i) / 8, v + uv.getY(i) / 2);
     const plate = new THREE.Mesh(pg, numberMaterial());
@@ -501,6 +585,8 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
     plate.matrixAutoUpdate = false; plate.matrix.multiplyMatrices(inv, at);
     spine.add(plate);
   }
+  const held = prop && propFor(prop, skel), card = held?.getObjectByName('card'), cloth = held?.getObjectByName('cloth');
+  if (held) bones.hand_r.add(held);
   const mixer = new THREE.AnimationMixer(root), acts = {};
   for (const c of squad.clips) { const a = mixer.clipAction(c); acts[c.name] = a; a.play(); a.setEffectiveWeight(0); if (ONCE.has(c.name)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } }
   for (const [n] of LOCO) acts[n].timeScale = 0;
@@ -536,6 +622,7 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
       if (hold && oneShot && oneShot.time >= hold) oneShot.paused = true;
       if (!act && lastAct) { if (hold && oneShot) exiting = true; hold = 0; lastAct = null; }
       if (ctx.celebrate && !oneShot) play('Cheer');
+      if (card) { card.visible = act?.kind === 'card' && act.t > 0.12 && act.t < act.dur - 0.3; card.material.color.set(act?.card === 'red' ? '#ff3b4d' : '#ffd34d'); card.material.emissive.copy(card.material.color); }
       shotLeft -= dt;
       if (oneShot && !exiting && !hold && shotLeft <= 0) oneShot = null;
       layer += ((!oneShot || exiting ? 1 : 0) - layer) * Math.min(1, dt * (exiting ? 3.2 : 14));
@@ -561,6 +648,7 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
       // On the grass: the lowest point of the body as posed now is put on the ground (lifted out of it or brought down
       // to it), except while a jump or a dive is in the air, when it may only be lifted out.
       root.position.y = 0; root.updateMatrixWorld(true); skeleton.update();
+      if (cloth) hangCloth(cloth, root);
       const low = lowestPoint(contact);
       const goal = p.act ? (airborne(p.act) ? 0 : 1) : 1 - THREE.MathUtils.smoothstep(Math.hypot(p.vx, p.vy), 1.8, 3);
       gw += Math.sign(goal - gw) * Math.min(Math.abs(goal - gw), dt * 8);

@@ -8,7 +8,8 @@
 // does nothing, the phone's button says which; my head is on our keeper in goal and on our 22 on the whole team; and in
 // goal the low broadcast camera keeps me in view, on a computer and on a phone. And bodies: nothing goes through
 // anything (hands, heads, chests and the loose ball), and a diving keeper's body for the ball is the one drawn. And the
-// crowd: on the GPU, every fan posed as pure/crowd.js says (a goal, a wave).
+// crowd: on the GPU, every fan posed as pure/crowd.js says (a goal, a wave). The referee and his assistants are held to
+// the same: their moves (the whistle, advantage, the card, the flag) on the grass and clear of their own heads.
 //   LOFT_URL=http://127.0.0.1:8852 node test/match.js [parts]   parts: moves, matches, controls, bodies, crowd (all by default)
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
@@ -33,17 +34,17 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     // Every move from its start to its end and a little after, a sixtieth of a second at a time, for each kind of player.
     const r = await page.evaluate(async () => {
       const { airborne } = await import('/src/games/footballers.js');
-      const M = __m3d, fs = M.players(), out = [];
-      const moves = [['pass', 0.42], ['shoot', 0.62], ['cross', 0.6], ['tackle', 0.48], ['header', 0.5], ['slide', 1.25], ['throw', 0.9], ['punt', 0.8], ['fall', 1.2],
-        ...[0, 0.5, 1].flatMap(lift => [['dive', 1.5, 1, lift], ['dive', 1.5, -1, lift]])];
-      for (const who of [3, 0, 8, 5]) {
-        const f = fs[who], keeperP = who === 0 || who === 5;
+      const M = __m3d, fs = [...M.players(), ...M.officials()], out = [];
+      const moves = [['pass', 0.42], ['shoot', 0.62], ['cross', 0.6], ['tackle', 0.48], ['header', 0.5], ['slide', 1.25], ['throw', 0.9], ['punt', 0.8], ['fall', 1.2], ['booked', 1.3],
+        ...[0, 0.5, 1].flatMap(lift => [['dive', 1.5, 1, lift], ['dive', 1.5, -1, lift]]), ['whistle', 0.9], ['advantage', 1.1], ['card', 1.8], ['flag', 2.6]];
+      for (const who of [3, 0, 8, 5, 10, 11]) {
+        const f = fs[who], keeperP = who === 0 || who === 5, officialP = who >= 10;
         for (const [kind, dur, side, lift] of moves) {
-          const keeperMove = ['dive', 'throw', 'punt'].includes(kind), outfieldMove = ['cross', 'tackle', 'header', 'slide'].includes(kind);
-          if ((keeperP && outfieldMove) || (!keeperP && keeperMove)) continue;
+          const keeperMove = ['dive', 'throw', 'punt'].includes(kind), outfieldMove = ['cross', 'tackle', 'header', 'slide', 'booked'].includes(kind), officialMove = ['whistle', 'advantage', 'card', 'flag'].includes(kind);
+          if (officialP !== officialMove || (keeperP && outfieldMove) || (!keeperP && keeperMove)) continue;
           const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, team: who < 5 ? 0 : 1, role: keeperP ? 'keeper' : 'fwd', act: null };
           for (let i = 0; i < 20; i++) f.update(p, 1 / 60);
-          p.act = { kind, t: 0, dur, side: side || 1, lift: lift || 0 };
+          p.act = { kind, t: 0, dur, side: side || 1, lift: lift || 0, card: 'yellow' };
           let worstSink = 0, worstFloat = 0, pop = 0, prev = f.lift, maxAir = 0, lyingHips = 0, wasAir = false;
           for (let t = 0; t <= dur + 0.5; t += 1 / 60) {
             if (p.act) p.act.t = t;
@@ -82,7 +83,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     // Whole matches between the bots, every fourth frame read for all ten players.
     const r = await page.evaluate(async () => {
       const { airborne } = await import('/src/games/footballers.js');
-      const M = __m3d, fs = M.players();
+      const M = __m3d, fs = [...M.players(), ...M.officials()];
       let seed = 77; Math.random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
       const res = { frames: 0, reads: 0, sink: 0, float: 0, pop: 0, popAt: '', worst: '', moves: {} };
       for (let game = 0; game < 2; game++) {
@@ -90,7 +91,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
         const prev = fs.map(f => f.lift), wasAir = fs.map(() => false);
         for (let i = 0; i < 180 * 30; i++) {
           M.frame(1 / 30); res.frames++;
-          const ps = M.m.players;
+          const ps = [...M.m.squad, ...M.m.officials];
           fs.forEach((f, j) => { const d = Math.abs(f.lift - prev[j]), air = airborne(ps[j].act); if (d > res.pop && M.m.phase === 'play' && !air && !wasAir[j]) { res.pop = d; res.popAt = `player ${j} ${ps[j].act ? `${ps[j].act.kind} t=${ps[j].act.t.toFixed(3)}` : 'no move'} at ${Math.hypot(ps[j].vx, ps[j].vy).toFixed(1)} m/s`; } prev[j] = f.lift; wasAir[j] = air; });
           if (i % 4) continue;
           fs.forEach((f, j) => {
@@ -115,7 +116,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     await page.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
     const r = await page.evaluate(async () => {
       const THREE = await import('three'), M = __m3d; M.pause();
-      const fs = M.players(), v = new THREE.Vector3();
+      const fs = [...M.players(), ...M.officials()], v = new THREE.Vector3();
       const BONE = { head: 'Head', hand_l: 'hand_l', hand_r: 'hand_r', arm_l: 'lowerarm_l', arm_r: 'lowerarm_r' };
       // Where a part sits on its bone, from the vertices that hang mostly on it, worked out once in the idle pose.
       const parts = fs.map(f => {
@@ -161,22 +162,23 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
         }
       };
       // Every move, frame by frame, on an outfield player and a keeper.
-      const moves = [['pass', 0.42], ['shoot', 0.62], ['cross', 0.6], ['tackle', 0.48], ['header', 0.5], ['slide', 1.25], ['throw', 0.9], ['punt', 0.8], ['fall', 1.2], ...[0, 0.5, 1].flatMap(lift => [['dive', 1.5, 1, lift], ['dive', 1.5, -1, lift]])];
-      for (const who of [3, 0]) {
-        const f = fs[who], keeperP = who === 0;
+      const moves = [['pass', 0.42], ['shoot', 0.62], ['cross', 0.6], ['tackle', 0.48], ['header', 0.5], ['slide', 1.25], ['throw', 0.9], ['punt', 0.8], ['fall', 1.2], ['booked', 1.3], ...[0, 0.5, 1].flatMap(lift => [['dive', 1.5, 1, lift], ['dive', 1.5, -1, lift]]),
+        ['whistle', 0.9], ['advantage', 1.1], ['card', 1.8], ['flag', 2.6]];
+      for (const who of [3, 0, 10, 11]) {
+        const f = fs[who], keeperP = who === 0, officialP = who >= 10;
         for (const [kind, dur, side, lift] of moves) {
-          const keeperMove = ['dive', 'throw', 'punt'].includes(kind), outfieldMove = ['cross', 'tackle', 'header', 'slide'].includes(kind);
-          if ((keeperP && outfieldMove) || (!keeperP && keeperMove)) continue;
+          const keeperMove = ['dive', 'throw', 'punt'].includes(kind), outfieldMove = ['cross', 'tackle', 'header', 'slide', 'booked'].includes(kind), officialMove = ['whistle', 'advantage', 'card', 'flag'].includes(kind);
+          if (officialP !== officialMove || (keeperP && outfieldMove) || (!keeperP && keeperMove)) continue;
           const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, team: 0, role: keeperP ? 'keeper' : 'fwd', act: null };
           for (let i = 0; i < 20; i++) f.update(p, 1 / 60);
-          p.act = { kind, t: 0, dur, side: side || 1, lift: lift || 0 };
+          p.act = { kind, t: 0, dur, side: side || 1, lift: lift || 0, card: 'yellow' };
           for (let t = 0; t <= dur + 0.3; t += 1 / 60) {
             if (p.act) p.act.t = t; if (t > dur) p.act = null; f.update(p, 1 / 60);
-            self(f, who, `${keeperP ? 'keeper' : 'player'} ${kind}${kind === 'dive' ? ` lift ${lift}` + (side > 0 ? ' left' : ' right') : ''} t=${t.toFixed(2)}`);
+            self(f, who, `${officialP ? 'official' : keeperP ? 'keeper' : 'player'} ${kind}${kind === 'dive' ? ` lift ${lift}` + (side > 0 ? ' left' : ' right') : ''} t=${t.toFixed(2)}`);
           }
         }
         const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, team: 0, role: keeperP ? 'keeper' : 'fwd', act: null };
-        for (let t = 0; t < 3; t += 1 / 60) { p.vx = 1.5 * Math.sin(t * 2); f.update(p, 1 / 60); self(f, who, `${keeperP ? 'keeper' : 'player'} standing t=${t.toFixed(2)}`); }
+        for (let t = 0; t < 3; t += 1 / 60) { p.vx = 1.5 * Math.sin(t * 2); f.update(p, 1 / 60); self(f, who, `${officialP ? 'official' : keeperP ? 'keeper' : 'player'} standing t=${t.toFixed(2)}`); }
       }
       // The sim's diving body (what the ball meets and what saves) against the drawn dive, frame by frame, for each
       // keeper, height and side: the drawn head and chest inside it all through (within 2 cm: one table serves both
@@ -217,10 +219,10 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
           M.frame(1 / 30);
           if (i % 4 || M.m.phase !== 'play') continue;
           reads++;
-          const ps = M.m.players, b = M.m.ball;
+          const ps = [...M.m.squad, ...M.m.officials], b = M.m.ball;
           const heads = fs.map((f, j) => where(f, 'head', parts[j])), chests = fs.map(chest);
           fs.forEach((f, j) => { const a = ps[j].act; self(f, j, `match ${ps[j].role} ${a ? `${a.kind}${a.kind === 'dive' ? ` lift ${a.lift}` + (a.side > 0 ? ' +' : ' -') + ` team ${ps[j].team}` : ''} t=${a.t.toFixed(2)}` : 'running'} at ${Math.hypot(ps[j].vx, ps[j].vy).toFixed(1)} m/s`); });
-          for (let a = 0; a < 10; a++) for (let c = a + 1; c < 10; c++) {
+          for (let a = 0; a < fs.length; a++) for (let c = a + 1; c < fs.length; c++) {
             if (Math.hypot(ps[a].x - ps[c].x, ps[a].y - ps[c].y) > 2.5) continue;
             const ra = parts[a].head.r, rc = parts[c].head.r, tag = `(${ps[a].act?.kind || "-"} / ${ps[c].act?.kind || "-"}, ${Math.hypot(ps[a].x - ps[c].x, ps[a].y - ps[c].y).toFixed(2)} m apart on the pitch, roots ${f2(fs[a].root.position, fs[c].root.position)})`;
             note('pair', heads[a].distanceTo(heads[c]) - ra - rc, `heads of ${a} and ${c} ${tag}`);
@@ -232,7 +234,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
           if (!M.m.hands) {
             const bp = new THREE.Vector3(b.x, b.z, -b.y);
             fs.forEach((f, j) => {
-              if (M.m.owner === ps[j]) return;
+              if (M.m.owner === ps[j] || j >= 10) return;
               note('ball', bp.distanceTo(heads[j]) - parts[j].head.r - 0.11, `ball into ${j}'s head (${ps[j].act?.kind || '-'})`);
               note('ball', segDist(bp, ...chests[j]) - CHEST - 0.11, `ball into ${j}'s chest (${ps[j].act?.kind || '-'})`);
             });
