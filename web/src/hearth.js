@@ -41,8 +41,9 @@ export function makeHearth(scene, fire) {
     flames.push(m);
   }
   // A warm glow in the opening, facing the room.
-  const mouth = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.05, (fire.top - fire.at[2]) * 1.2).rotateY(Math.PI / 2), mouthMat);
-  mouth.position.set(d / 2 + 0.03, (fire.top - fire.at[2]) * 0.45, 0);
+  // Kept inside the opening, or its glow would lie on the stone around it.
+  const mouth = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.05, (fire.top - fire.at[2]) * 0.95).rotateY(Math.PI / 2), mouthMat);
+  mouth.position.set(d / 2 + 0.03, (fire.top - fire.at[2]) * 0.5, 0);
   group.add(mouth);
   for (const o of group.children) o.renderOrder = 3;
   scene.add(group);
