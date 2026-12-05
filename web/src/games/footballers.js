@@ -288,6 +288,17 @@ const MOVES = {
     { t: 0.65, b: { upperarm_r: [-80, 0, -10], lowerarm_r: [-10], upperarm_l: [-10, 0, 30], thigh_l: [-20], calf_l: [20], thigh_r: [10], calf_r: [40], spine_01: [26, -14] }, hips: [0, -0.08, 0.04] },
     { t: 0.9, b: {} },
   ],
+  // Fouled: a stumble forward, down on the knees with the hands out to the grass, a moment there, then up again.
+  Fall: [
+    { t: 0, b: {} },
+    { t: 0.18, b: { spine_01: [22], spine_02: [8], thigh_l: [-34], calf_l: [40], thigh_r: [18], calf_r: [34], upperarm_l: [-60, 0, 36], upperarm_r: [-60, 0, -36], lowerarm_l: [-20], lowerarm_r: [-20] }, hips: [0, -0.08, 0.06] },
+    { t: 0.38, stand: false, b: { spine_01: [32], spine_02: [12], neck_01: [-12], thigh_l: [-22], thigh_r: [-12], calf_l: [76], calf_r: [72], foot_l: [16], foot_r: [16], upperarm_l: [-70, 0, 26], upperarm_r: [-70, 0, -26], lowerarm_l: [-14], lowerarm_r: [-14] }, hips: [0, -0.085, 0.08] },
+    { t: 0.58, stand: false, b: { spine_01: [40], spine_02: [14], neck_01: [-20], thigh_l: [-6], thigh_r: [-6], calf_l: [104], calf_r: [104], foot_l: [30], foot_r: [30], upperarm_l: [-74, 0, 18], upperarm_r: [-74, 0, -18], lowerarm_l: [-8], lowerarm_r: [-8] }, hips: [0, -0.4, 0.08] },
+    { t: 0.82, stand: false, b: { spine_01: [36], spine_02: [12], neck_01: [-14], thigh_l: [-8], thigh_r: [-8], calf_l: [104], calf_r: [104], foot_l: [30], foot_r: [30], upperarm_l: [-70, 0, 18], upperarm_r: [-70, 0, -18], lowerarm_l: [-10], lowerarm_r: [-10] }, hips: [0, -0.39, 0.06] },
+    { t: 0.94, stand: false, b: { spine_01: [30], spine_02: [8], thigh_l: [-40], calf_l: [90], thigh_r: [-4], calf_r: [100], foot_r: [26], upperarm_l: [-40, 0, 20], upperarm_r: [-40, 0, -20] }, hips: [0, -0.21, 0.05] },
+    { t: 1.06, b: { spine_01: [26], thigh_l: [-50], calf_l: [70], thigh_r: [10], calf_r: [40], upperarm_l: [-30, 0, 20], upperarm_r: [-30, 0, -20] }, hips: [0, -0.18, 0.04] },
+    { t: 1.2, b: {} },
+  ],
   // The scorer's celebration: arms thrown up, a bounce in the knees, the fists pumped, on the grass throughout.
   Cheer: [
     { t: 0, b: {} },
@@ -448,9 +459,9 @@ export function makeSquadKit(src, { heads = { 0: 'visor', 1: 'tv' }, cut = 'shor
   return { body, material, clips, gltf, heads, numberAt, faces };
 }
 
-const ONCE = new Set(['Cheer', 'Throw', 'Pass', 'Shoot', 'Cross', 'Tackle', 'Header', 'Slide_Start', ...DIVE_LIFTS.flatMap(l => [`Dive${l}_L`, `Dive${l}_R`])]);
+const ONCE = new Set(['Cheer', 'Throw', 'Pass', 'Shoot', 'Cross', 'Tackle', 'Header', 'Slide_Start', 'Fall', ...DIVE_LIFTS.flatMap(l => [`Dive${l}_L`, `Dive${l}_R`])]);
 // The sim's actions and the clip each plays (the slide is the library's own, start then out).
-const ACT_CLIP = { pass: 'Pass', shoot: 'Shoot', cross: 'Cross', tackle: 'Tackle', header: 'Header', throw: 'Throw', punt: 'Shoot', slide: 'Slide_Start' };
+const ACT_CLIP = { pass: 'Pass', shoot: 'Shoot', cross: 'Cross', tackle: 'Tackle', header: 'Header', throw: 'Throw', punt: 'Shoot', slide: 'Slide_Start', fall: 'Fall' };
 
 // One player on the pitch: their body, head screen, number, and the moves blended from what the sim says they do.
 export function makeFootballer(squad, kit, { team, keeper, num, head = squad.heads[team], visor = 'teal' }) {

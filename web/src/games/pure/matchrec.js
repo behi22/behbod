@@ -6,7 +6,7 @@
 import { newMatch, stepMatch, DT, HALF, WIDE, DIVE_LIFTS } from './football.js';
 
 export const HZ = 30, BEFORE = 2.6, AFTER = 1.4, KEY = 'loft.save';
-export const KINDS = ['', 'pass', 'cross', 'shoot', 'header', 'tackle', 'slide', 'dive', 'throw', 'punt'];
+export const KINDS = ['', 'pass', 'cross', 'shoot', 'header', 'tackle', 'slide', 'dive', 'throw', 'punt', 'fall'];
 const r3 = v => Math.round(v * 1000) / 1000 || 0;
 
 // ---------- the week ----------
@@ -32,7 +32,7 @@ export function snapshot(m) {
   const b = m.ball;
   return {
     b: [r3(b.x), r3(b.y), r3(b.z), ...b.q.map(r3)],
-    p: m.players.map(p => [r3(p.x), r3(p.y), r3(p.face), r3(p.vx), r3(p.vy), p.act ? KINDS.indexOf(p.act.kind) : 0, p.act ? r3(p.act.t) : 0, p.act?.side || 0, p.act?.lift || 0]),
+    p: m.squad.map(p => [r3(p.x), r3(p.y), r3(p.face), r3(p.vx), r3(p.vy), p.act ? KINDS.indexOf(p.act.kind) : 0, p.act ? r3(p.act.t) : 0, p.act?.side || 0, p.act?.lift || 0]),
   };
 }
 
@@ -129,7 +129,7 @@ export function makeWeekSearch(week, { maxClock = 360, maxSaves = 4 } = {}) {
         return this.done;
       });
     },
-    get done() { return m.clock >= maxClock || rec.clips.length >= maxSaves; },
+    get done() { return m.clock >= maxClock || m.phase === 'over' || rec.clips.length >= maxSaves; },
     get best() { const c = rec.clips.reduce((a, c) => (!a || c.points > a.points ? c : a), null); return c && { ...c, week, who: 'house' }; },
     get clock() { return m.clock; },
   };

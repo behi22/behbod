@@ -202,7 +202,7 @@ export function drawTvMatch(g, w, h, m, cam, { kits, heads = [], minute = 0, ban
   };
   // Everything on the pitch, far to near.
   const items = [];
-  m.players.forEach((p, i) => items.push({ y: p.y, draw: () => {
+  m.squad.forEach((p, i) => items.push({ y: p.y, draw: () => {
     const kit = (p.team ? kits.away : kits.home), keeper = p.role === 'keeper';
     const worn = keeper ? { shirt: kit.keeper, trim: kit.keeperTrim, shorts: '#15161b', socks: kit.keeper, boots: kit.boots, ink: kit.keeperTrim } : kit;
     player(g, P(p.x, p.y), p, { ...worn, skin: '#d4d1c9', face: p.team ? '#ff9a52' : ACCENT }, heads[i] || (p.team ? 'tv' : 'visor'), t, p === you);

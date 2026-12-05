@@ -22,6 +22,8 @@ const STYLE = { id: 'match3d', css: `
 .m3-bug .kit { width: 14px; height: 14px; border-radius: 4px; flex: none; background: linear-gradient(135deg, var(--a) 0 58%, var(--b) 58% 100%); box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
 .m3-bug .s { padding: 5px 13px; border-radius: 999px; background: rgba(62,230,196,.13); color: ${ACCENT}; font-size: 15px; letter-spacing: .14em; }
 .m3-bug .ck { margin-left: 4px; padding: 0 12px; height: 100%; display: flex; align-items: center; border-left: 1px solid rgba(255,255,255,.1); color: #cfd6e2; font-weight: 500; min-width: 54px; justify-content: center; }
+.m3-bug .cards { display: inline-flex; gap: 3px; margin: 0 2px; } .m3-bug .cards:empty { display: none; }
+.m3-bug .cards i { width: 7px; height: 10px; border-radius: 1.5px; background: #ffd34d; box-shadow: 0 0 0 1px rgba(0,0,0,.4); } .m3-bug .cards i.red { background: #ff4d5e; }
 .m3-bug .bar { margin: 5px 18px 0; height: 3px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; }
 .m3-bug .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, ${ACCENT}, ${PURPLE}); }
 .m3-flash { position: absolute; left: 50%; top: 24%; transform: translate(-50%, -50%) scale(.9); font: 800 44px ${MONO}; letter-spacing: .24em; color: ${ACCENT};
@@ -149,10 +151,10 @@ async function makeArena(stage, canvas, { phone, kits, progress, keeper = false 
       const p = template.players[i], f = makeFootballer(squad, kitFor(kits, p.team, p.role === 'keeper'), { team: p.team, keeper: p.role === 'keeper', num: p.num, head: mine ? look.head : undefined, visor: mine ? look.visor : 'teal' });
       scene.remove(players[i].root); scene.add(f.root); players[i] = f;
     },
-    // Players and ball from the match (or a replay's frame), `you` ringed.
+    // Players and ball from the match (or a replay's frame), `you` ringed; a player sent off stands by the far touchline.
     sync(sim, dt, you, celebrate = null) {
       for (let i = 0; i < players.length; i++) {
-        const p = sim.players[i], f = players[i];
+        const p = sim.squad[i], f = players[i];
         f.root.position.x = p.x; f.root.position.z = -p.y;
         f.root.rotation.y = p.face + Math.PI / 2;
         f.update(p, dt, { celebrate: celebrate === p });
@@ -222,8 +224,10 @@ export function mount(body, api, mode = 'team') {
   // ---------- the match's screen: score bug, controls card, touch pad ----------
   const chip = kt => h('span', { class: 'kit', style: `--a:${kt.shirt};--b:${kt.trim}` });
   const scoreEl = h('span', { class: 's', text: '0 : 0' }), clockEl = h('span', { class: 'ck', text: "0'" }), timeBar = h('i');
+  // Each side's cards beside its name: a yellow for each booking, a red for each sending off.
+  const cardsEl = [h('span', { class: 'cards', 'aria-label': `${NAMES[0]} cards` }), h('span', { class: 'cards', 'aria-label': `${NAMES[1]} cards` })];
   const bug = h('div', { class: 'm3-bug', role: 'status', 'aria-live': 'polite' },
-    h('div', { class: 'row' }, h('span', { class: 't' }, chip(kits.home), NAMES[0]), scoreEl, h('span', { class: 't' }, NAMES[1], chip(kits.away)), clockEl),
+    h('div', { class: 'row' }, h('span', { class: 't' }, chip(kits.home), NAMES[0], cardsEl[0]), scoreEl, h('span', { class: 't' }, cardsEl[1], NAMES[1], chip(kits.away)), clockEl),
     h('div', { class: 'bar' }, timeBar));
   const k = (t, c = '') => h('kbd', { class: c, text: t }), s = t => h('span', { text: t });
   const ctl = h('div', { class: 'm3-ctl', role: 'note', 'aria-label': 'Controls' },
@@ -299,7 +303,7 @@ export function mount(body, api, mode = 'team') {
     if (destroyed) { arena?.destroy(); return; }
     m = newMatch({ kickoff: keeper ? 1 : 0 }); m.level = level;
     you = keeper ? m.players.find(p => p.team === 0 && p.role === 'keeper') : replay ? null : m.players.find(p => p.team === 0 && p.num === 22);
-    if (replay && clip?.who === 'you') { arena.rehead(m.players.findIndex(p => p.team === 0 && p.role === 'keeper'), true); arena.rehead(m.players.findIndex(p => p.team === 0 && p.num === 22), false); }
+    if (replay && clip?.who === 'you') { arena.rehead(m.squad.findIndex(p => p.team === 0 && p.role === 'keeper'), true); arena.rehead(m.squad.findIndex(p => p.team === 0 && p.num === 22), false); }
     if (replay) setupReplay();
     arena.sync(replay ? ractors : m, 0, you);
     aim(0, true);
@@ -316,6 +320,7 @@ export function mount(body, api, mode = 'team') {
     card?.remove(); card = null;
     if (m.clock > 0) { Object.assign(m, newMatch({ kickoff: keeper ? 1 : 0 })); m.level = level; you = keeper ? m.players.find(p => p.team === 0 && p.role === 'keeper') : m.players.find(p => p.team === 0 && p.num === 22); }
     left = TIME; over = false; stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
+    for (const c of cardsEl) c.replaceChildren();
     // In goal, each save is filmed and offered as my save of the week (kept only when it is my best this week).
     rec = keeper ? makeRecorder({ length: TIME }) : null; kept = 0;
     showCtl(true);
@@ -332,6 +337,7 @@ export function mount(body, api, mode = 'team') {
   function follow(dt) {
     if (keeper || replay) return;
     switchCool = Math.max(0, switchCool - dt);
+    if (you.off) { you = nearestMate(); switchCool = 0.6; return; }
     if (m.pass?.to && m.pass.from === you && m.pass.to.team === 0 && m.pass.to.role !== 'keeper') { you = m.pass.to; switchCool = 0.8; return; }
     if (m.owner && m.owner.team === 0 && m.owner.role !== 'keeper') { you = m.owner; return; }
     if (switchCool > 0 || m.owner === you) return;
@@ -359,6 +365,15 @@ export function mount(body, api, mode = 'team') {
 
   function onEvents(evs) {
     for (const e of evs) {
+      // The referee's calls: advantage played on, the whistle for a free kick or a penalty, a card, a sending off.
+      if (e.kind === 'foul' && e.advantage) say('ADVANTAGE');
+      if (e.kind === 'whistle') say(e.for === 'penalty' ? 'PENALTY' : 'FOUL', e.team !== 0);
+      if (e.kind === 'foul' && e.card) {
+        cardsEl[e.by.team].append(h('i', { class: e.card === 'red' ? 'red' : '' }));
+        if (e.card === 'red' && e.second) cardsEl[e.by.team].querySelectorAll('i:not(.red)')[0]?.remove();
+        say((e.card === 'red' ? (e.second ? 'SECOND YELLOW · RED' : 'RED CARD') : 'YELLOW CARD') + (e.penalty && !e.advantage ? ' · PENALTY' : ''), e.by.team === 0);
+      }
+      if (e.kind === 'abandoned') { say('ABANDONED', e.team === 0); finish(e.team); }
       if (e.kind === 'goal' || e.kind === 'shot' || e.kind === 'save') arena.stadium.sees(e.kind, e.kind === 'goal' ? e.team : e.by.team);
       if (e.kind === 'goal') {
         const ours = e.team === 0;
@@ -375,7 +390,7 @@ export function mount(body, api, mode = 'team') {
         if (e.kind === 'tackle' && e.won) stats.tackles++;
         if (e.kind === 'throw' || e.kind === 'punt') stats.throws++;
       }
-      if (['kickoff', 'kickin', 'goalkick', 'corner'].includes(e.kind)) fadeT = 0.5;
+      if (['kickoff', 'kickin', 'goalkick', 'corner', 'freekick', 'penalty'].includes(e.kind)) fadeT = 0.5;
     }
   }
 
@@ -384,7 +399,7 @@ export function mount(body, api, mode = 'team') {
   // ---------- the replay ----------
   function setupReplay() {
     rtag.lastChild.textContent = clip?.who === 'you' ? `${clip.week} · your save, the best this week` : `${clip?.week || weekKey()} · the house's keeper`;
-    ractors = { players: m.players.map(p => ({ team: p.team, role: p.role, num: p.num, x: p.x, y: p.y, face: p.face, vx: 0, vy: 0, act: null })), ball: { x: 0, y: 0, z: 0.11, q: [0, 0, 0, 1], inNet: false } };
+    ractors = { squad: m.squad.map(p => ({ team: p.team, role: p.role, num: p.num, x: p.x, y: p.y, face: p.face, vx: 0, vy: 0, act: null })), ball: { x: 0, y: 0, z: 0.11, q: [0, 0, 0, 1], inNet: false } };
     if (!clip) { rinfo.textContent = 'No save yet this week.'; return; }
     const dl = h('dl', {}, h('dt', { text: 'Shot from' }), h('dd', { text: `${clip.distance.toFixed(1)} m` }), h('dt', { text: 'Keeper went' }), h('dd', { text: `${clip.moved.toFixed(1)} m` }),
       h('dt', { text: 'Dive' }), h('dd', { text: clip.dived ? 'Yes' : 'No' }), h('dt', { text: 'Ball' }), h('dd', { text: clip.held ? 'Held' : 'Pushed away' }), h('dt', { text: 'Minute' }), h('dd', { text: `${clip.minute}'` }));
@@ -397,7 +412,7 @@ export function mount(body, api, mode = 'team') {
     const f = clip.frames, i = Math.min(f.length - 2, Math.floor(t)), u = Math.min(1, t - i), a = f[i], b = f[i + 1];
     const L = (x, y) => x + (y - x) * u;
     Object.assign(ractors.ball, { x: L(a.b[0], b.b[0]), y: L(a.b[1], b.b[1]), z: L(a.b[2], b.b[2]), q: a.b.slice(3, 7) });
-    ractors.players.forEach((p, j) => {
+    ractors.squad.forEach((p, j) => {
       const pa = a.p[j], pb = b.p[j];
       let turn = pb[2] - pa[2]; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
       Object.assign(p, { x: L(pa[0], pb[0]), y: L(pa[1], pb[1]), face: pa[2] + turn * u, vx: pa[3], vy: pa[4] });
@@ -452,15 +467,17 @@ export function mount(body, api, mode = 'team') {
   }
   // The bots playing for the tests (auto) make no saves of mine.
   function offerSaves() { if (!rec) return; while (kept < rec.clips.length) { const c = rec.clips[kept++]; if (!auto) weekSave.offer(c); } }
-  function finish() {
+  // Full time, or the match abandoned when a side is down to two (`short`: that side, who lose it).
+  function finish(short = null) {
+    if (over) return;
     over = true;
     rec?.flush(); offerSaves();
-    const [a, b] = m.score, won = a > b;
+    const [a, b] = m.score, won = short === null ? a > b : short === 1;
     if (won) api.emit('win', { mode });
     const cell = (v, t) => h('div', {}, h('b', { text: String(v) }), h('span', { text: t }));
     const st = keeper ? [cell(stats.saves, 'SAVES'), cell(stats.conceded, 'LET IN'), cell(stats.catches, 'CATCHES'), cell(stats.throws, 'THROWS')] : [cell(stats.goals, 'GOALS'), cell(stats.shots, 'SHOTS'), cell(stats.passes, 'PASSES'), cell(stats.tackles, 'TACKLES')];
     card = h('div', { class: 'm3-end' }, h('div', { class: 'card', role: 'alertdialog', 'aria-label': 'Full time' },
-      h('h4', { text: won ? 'FULL TIME · WON' : a === b ? 'FULL TIME · DRAWN' : 'FULL TIME' }),
+      h('h4', { text: short !== null ? `ABANDONED · ${won ? 'WON' : 'LOST'}` : won ? 'FULL TIME · WON' : a === b ? 'FULL TIME · DRAWN' : 'FULL TIME' }),
       h('div', { class: 'score' }, String(a), h('em', { text: 'BEHI · BOTS' }), String(b)),
       h('div', { class: 'stats' }, st),
       h('div', { class: 'g-row' }, h('button', { class: 'g-btn g-main', type: 'button', text: 'Play again', onclick: start }), h('button', { class: 'g-btn', type: 'button', text: 'Close', onclick: api.close }))));

@@ -34,7 +34,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     const r = await page.evaluate(async () => {
       const { airborne } = await import('/src/games/footballers.js');
       const M = __m3d, fs = M.players(), out = [];
-      const moves = [['pass', 0.42], ['shoot', 0.62], ['cross', 0.6], ['tackle', 0.48], ['header', 0.5], ['slide', 1.25], ['throw', 0.9], ['punt', 0.8],
+      const moves = [['pass', 0.42], ['shoot', 0.62], ['cross', 0.6], ['tackle', 0.48], ['header', 0.5], ['slide', 1.25], ['throw', 0.9], ['punt', 0.8], ['fall', 1.2],
         ...[0, 0.5, 1].flatMap(lift => [['dive', 1.5, 1, lift], ['dive', 1.5, -1, lift]])];
       for (const who of [3, 0, 8, 5]) {
         const f = fs[who], keeperP = who === 0 || who === 5;
@@ -161,7 +161,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
         }
       };
       // Every move, frame by frame, on an outfield player and a keeper.
-      const moves = [['pass', 0.42], ['shoot', 0.62], ['cross', 0.6], ['tackle', 0.48], ['header', 0.5], ['slide', 1.25], ['throw', 0.9], ['punt', 0.8], ...[0, 0.5, 1].flatMap(lift => [['dive', 1.5, 1, lift], ['dive', 1.5, -1, lift]])];
+      const moves = [['pass', 0.42], ['shoot', 0.62], ['cross', 0.6], ['tackle', 0.48], ['header', 0.5], ['slide', 1.25], ['throw', 0.9], ['punt', 0.8], ['fall', 1.2], ...[0, 0.5, 1].flatMap(lift => [['dive', 1.5, 1, lift], ['dive', 1.5, -1, lift]])];
       for (const who of [3, 0]) {
         const f = fs[who], keeperP = who === 0;
         for (const [kind, dur, side, lift] of moves) {

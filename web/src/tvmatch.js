@@ -33,7 +33,7 @@ export function makeTvMatch({ texture, at, normal, fps = () => 10, head = () => 
       acc = Math.min(acc + dt, 0.25);
       while (acc >= DT) { step(); acc -= DT; }
       bannerLeft = Math.max(0, bannerLeft - dt);
-      if (m.clock > MATCH && m.phase === 'play') { m = fresh(); bannerLeft = 0; }
+      if ((m.clock > MATCH && m.phase === 'play') || m.phase === 'over') { m = fresh(); bannerLeft = 0; }
       followTv(cam, m, dt);
       to.copy(camera.position).sub(here);
       if (to.lengthSq() > NEAR * NEAR || to.dot(facing) <= 0) return;
