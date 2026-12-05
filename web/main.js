@@ -966,9 +966,9 @@ const qualityNotice = makeQualityNotice({ seen: () => !!store.get('home.qnote'),
 // The automatic quality moves to another level (the judge in the frame loop calls this).
 function autoTierTo(next) { heldTier = null; qualityNotice.stepped(tierName, next); tierName = next; engine.setTier(next); }
 function step() {
-  // Under my story, the about page or the saber's card the room holds still (a weak phone spends itself on what is in front, and nothing
-  // behind blinks mid-read); the pause must not count as slow frames, or the automatic quality would step down.
-  if (film.playing || panels.variant === 'about' || saber?.still) { clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); requestAnimationFrame(step); return; }
+  // Under my story, the about page, my games or the saber's card the room holds still (a weak phone spends itself on what is in front, and
+  // nothing behind blinks mid-read); the pause must not count as slow frames, or the automatic quality would step down.
+  if (film.playing || panels.variant === 'about' || panels.variant === 'games' || saber?.still) { clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); requestAnimationFrame(step); return; }
   const dt = Math.min(clock.getDelta(), 1 / 20), now = performance.now(), t = now / 1000;
   renderer.info.reset();
   const hs = mode === 'walk' ? walk(dt, now) : 0;
