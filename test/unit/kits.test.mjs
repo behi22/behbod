@@ -1,12 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { KITS, BOTS, PITCHES, kitById, deltaE, lab, teams, matchKits, strikerKits } from '../../web/src/games/pure/kits.js';
+import { KITS, BOTS, PITCHES, kitById, deltaE, lab, teams, strikerKits, MATCH_KITS, matchKitById, clashes, pairKits, CLOSE } from '../../web/src/games/pure/kits.js';
 
-// The kits as the two games drew them before there was a choice.
-const OLD_MATCH = [
-  { name: 'BEHI FC', short: 'BEHI', shirt: '#f3f4f8', trim: '#7d4fe0', shorts: '#e3e4ec', keeper: '#7d4fe0', keeperTrim: '#f3f4f8', ink: '#2b2140' },
-  { name: 'BOTS', short: 'BOTS', shirt: '#1f2533', trim: '#ff8a3d', shorts: '#161b26', keeper: '#ff8a3d', keeperTrim: '#1b1f29', ink: '#ffd7bd' },
-];
+// The kits as Striker 22 drew them before there was a choice.
 const OLD_STRIKER = {
   you: { shirt: '#f3f4f8', shade: '#c9cbd6', trim: '#7d4fe0', shorts: '#f3f4f8', socks: '#f3f4f8', band: '#7d4fe0', gloves: '#7d4fe0', name: 'BEHI', num: '22' },
   them: { shirt: '#1f2533', shade: '#141923', trim: '#ff8a3d', shorts: '#1f2533', socks: '#ff8a3d', band: '#1f2533', gloves: '#ff8a3d', name: 'BOT', num: '9' },
@@ -14,19 +10,13 @@ const OLD_STRIKER = {
 };
 const HEX = /^#[0-9a-f]{6}$/;
 
-test('the first kit is exactly the one both games always had, so nothing changes until a visitor picks', () => {
+test('the first kit is exactly the one Striker 22 always had, so nothing changes until a visitor picks', () => {
   assert.equal(KITS[0].id, 'home');
-  const m = matchKits('home');
-  for (const i of [0, 1]) for (const [k, v] of Object.entries(OLD_MATCH[i])) assert.equal(m[i][k], v, `match side ${i} ${k}`);
-  // The score bug's colour bars were each side's trim.
-  assert.equal(m[0].badge, OLD_MATCH[0].trim);
-  assert.equal(m[1].badge, OLD_MATCH[1].trim);
   assert.deepEqual(strikerKits('home'), OLD_STRIKER);
 });
 
 test('an unknown or missing pick is the first kit', () => {
   for (const id of [null, undefined, '', 'gold', '__proto__', 'constructor']) assert.equal(kitById(id).id, 'home', String(id));
-  assert.deepEqual(matchKits('nope'), matchKits('home'));
   assert.deepEqual(strikerKits(undefined), OLD_STRIKER);
 });
 
@@ -78,4 +68,32 @@ test('Striker 22 dresses you in your kit with your keeper\'s gloves, and the bot
     assert.equal(s.them.shirt, bots.shirt);
     assert.equal(s.themKeeper.shirt, bots.keeper);
   }
+});
+
+test('the 3D match: every pair the menu allows keeps the two shirts and both keepers clearly apart', () => {
+  for (const a of MATCH_KITS) for (const b of MATCH_KITS) {
+    if (clashes(a, b)) continue;
+    const { home, away } = pairKits(a.id, b.id);
+    assert.equal(home.id, a.id); assert.equal(away.id, b.id);
+    assert.ok(deltaE(home.shirt, away.shirt) >= CLOSE, `${a.id} v ${b.id}`);
+    for (const [k, others] of [[home.keeper, [home.shirt, away.shirt, away.keeper]], [away.keeper, [home.shirt, away.shirt]]])
+      for (const o of others) assert.ok(deltaE(k, o) >= CLOSE, `${a.id} v ${b.id}: keeper ${k} against ${o}`);
+  }
+});
+
+test('the 3D match: a side can never take the kit the other wears, and each pick leaves the other side at least six', () => {
+  for (const a of MATCH_KITS) {
+    assert.ok(clashes(a, a));
+    assert.ok(MATCH_KITS.filter(b => !clashes(a, b)).length >= 6, a.id);
+  }
+  assert.equal(matchKitById('nope'), undefined);
+});
+
+test('the 3D match: a stored pair that clashes, or ids that are not kits, still gives two kits told apart', () => {
+  for (const [h, w] of [['home', 'home'], ['teal', 'teal'], ['nope', 'nope'], [null, undefined], ['home', 'snow']]) {
+    const { home, away } = pairKits(h, w);
+    assert.ok(MATCH_KITS.some(k => k.id === home.id) && MATCH_KITS.some(k => k.id === away.id), `${h}/${w}`);
+    assert.ok(!clashes(home, away), `${h}/${w}: ${home.id} v ${away.id}`);
+  }
+  assert.equal(pairKits('nope', 'nope').home.id, 'home');
 });
