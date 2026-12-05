@@ -402,7 +402,7 @@ export function mount(body, api, mode = 'team') {
       Object.assign(p, { x: L(pa[0], pb[0]), y: L(pa[1], pb[1]), face: pa[2] + turn * u, vx: pa[3], vy: pa[4] });
       const kind = KINDS[pa[5]];
       if (!kind) p.act = null;
-      else if (!p.act || p.act.kind !== kind || p.act.t > pa[6] + 0.05) p.act = { kind, t: pa[6], side: pa[7], high: !!pa[8] };
+      else if (!p.act || p.act.kind !== kind || p.act.t > pa[6] + 0.05) p.act = { kind, t: pa[6], side: pa[7], lift: pa[8] };
       else p.act.t = pa[6] + (pb[5] === pa[5] ? (pb[6] - pa[6]) * u : 0);
     });
   }

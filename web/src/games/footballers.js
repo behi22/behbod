@@ -7,6 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LOCO, blendWeights, strideRate } from '../pure/blend.js';
+import { DIVE_LIFTS } from './pure/football.js';
 
 const HEIGHT = 0.9, HEAD_SIZE = 0.9;
 let source = null;
@@ -283,7 +284,7 @@ const MOVES = {
   Throw: [
     { t: 0, b: { upperarm_l: [-50, 0, 10], upperarm_r: [-50, 0, -10], lowerarm_l: [-60], lowerarm_r: [-60] } },
     { t: 0.25, b: { upperarm_r: [30, 0, -70], lowerarm_r: [-70], upperarm_l: [-80, 0, 10], lowerarm_l: [-10], thigh_l: [-28], calf_l: [14], thigh_r: [16], calf_r: [20], spine_01: [-14, 26], pelvis: [0, 20] }, hips: [0, -0.06, 0] },
-    { t: 0.45, b: { upperarm_r: [-150, 0, -14], lowerarm_r: [-12], upperarm_l: [-30, 0, 30], thigh_l: [-30], calf_l: [20], thigh_r: [20], calf_r: [30], spine_01: [18, -10], pelvis: [0, -14] }, hips: [0, -0.1, 0.06] },
+    { t: 0.45, b: { upperarm_r: [-150, 0, -26], lowerarm_r: [-12], upperarm_l: [-30, 0, 30], thigh_l: [-30], calf_l: [20], thigh_r: [20], calf_r: [30], spine_01: [18, -10], pelvis: [0, -14] }, hips: [0, -0.1, 0.06] },
     { t: 0.65, b: { upperarm_r: [-80, 0, -10], lowerarm_r: [-10], upperarm_l: [-10, 0, 30], thigh_l: [-20], calf_l: [20], thigh_r: [10], calf_r: [40], spine_01: [26, -14] }, hips: [0, -0.08, 0.04] },
     { t: 0.9, b: {} },
   ],
@@ -299,17 +300,21 @@ const MOVES = {
   ],
   Ready: [{ t: 0, b: READY, hips: READY.hips }, { t: 1, b: { ...READY, spine_01: [20] }, hips: [0, -0.14, 0] }, { t: 2, b: READY, hips: READY.hips }],
 };
-// The dive to the keeper's left (z+): pushed off, stretched flat out with both hands to the ball, down on the side,
-// then up again. The right side is the same mirrored, its legs lying 12 degrees flatter: my idle stands a little off
-// square, and mirrored as they are the legs prop the hips up off the grass.
-function diveKeys(high, right = false) {
-  const lift = high ? 0.55 : 0.2, arm = high ? 182 : 172, legs = right ? -12 : 0;
+// The dive to the keeper's left (z+): pushed off, stretched out with the hands to the ball (the top arm swung forward
+// and up past the face, never through the head or across the chest), down on the side, then up again. `lift` is how
+// high it flies (DIVE_LIFTS): 0 skims the grass, 0.5 flies flat at the waist, 1 flies slanted up at the top corner.
+// The right side is the same mirrored, its legs lying 12 degrees flatter and its leading arm raised 10 degrees more and
+// turned 22 forward: my idle stands a little off square, and mirrored as it is the legs prop the hips up off the grass
+// and the arm lies back by the head.
+function diveKeys(lift, right = false) {
+  const legs = right ? -12 : 0, lead = right ? 10 : 0, turn = right ? -22 : 0, mix = (a, b) => a + (b - a) * lift;
+  const fly = { t: mix(0.28, 0.36), roll: mix(-88, -42), spine: mix(-4, -10), hips: [0.38, mix(-0.52, 0.46), 0], lead: [-36, 0, mix(166, 186)], fore: [-6, 0, mix(-16, 0)] };
   return [
     { t: 0, b: READY, hips: READY.hips },
     { t: 0.12, stand: false, b: { ...READY, pelvis: [0, 0, -18], thigh_r: [-10, 0, 10], calf_r: [40], spine_01: [10, 0, -8] }, hips: [0.08, -0.2, 0] },
-    { t: 0.38, stand: false, b: { pelvis: [0, 0, -78], spine_01: [0, 0, -6], thigh_l: [-6, 0, 4], thigh_r: [-4, 0, -6], calf_l: [8], calf_r: [24], upperarm_l: [-8, 0, arm], upperarm_r: [-14, 0, arm - 10], lowerarm_l: [-6], lowerarm_r: [-10], neck_01: [0, 0, -10] }, hips: [0.35, lift - 0.3, 0] },
-    { t: 0.62, stand: false, b: { pelvis: [0, 0, -90], spine_01: [0, 0, -4], thigh_l: [-14, 0, legs], thigh_r: [-24, 0, legs], calf_l: [20], calf_r: [40], foot_l: [-30], foot_r: [-30], upperarm_l: [-10, 0, 186], upperarm_r: [-24, 0, 176], lowerarm_l: [-12], lowerarm_r: [-30] }, hips: [0.4, -0.7, 0] },
-    { t: 0.95, stand: false, b: { pelvis: [0, 0, -86], spine_01: [0, 0, -4], thigh_l: [-30, 0, legs], thigh_r: [-40, 0, legs], calf_l: [50], calf_r: [70], foot_l: [-26], foot_r: [-26], upperarm_l: [-24, 0, 178], upperarm_r: [-50, 0, 60], lowerarm_r: [-60] }, hips: [0.4, -0.72, 0] },
+    { t: fly.t, stand: false, b: { pelvis: [0, 0, fly.roll], spine_01: [0, 0, fly.spine], thigh_l: [-6, 0, 4], thigh_r: [-4, 0, -6], calf_l: [8], calf_r: [24], upperarm_l: fly.lead, upperarm_r: [-150, 0, 25], lowerarm_l: fly.fore, lowerarm_r: [-10], neck_01: [0, 0, -10] }, hips: fly.hips },
+    { t: 0.62, stand: false, b: { pelvis: [0, 0, -90], spine_01: [0, 0, -4], thigh_l: [-14, 0, legs], thigh_r: [-24, 0, legs], calf_l: [20], calf_r: [40], foot_l: [-30], foot_r: [-30], upperarm_l: [-48, turn, 174 + lead], upperarm_r: [-168, 0, 35], lowerarm_l: [-12, 0, -12], lowerarm_r: [-15] }, hips: [0.4, -0.7, 0] },
+    { t: 0.95, stand: false, b: { pelvis: [0, 0, -86], spine_01: [0, 0, -4], thigh_l: [-30, 0, legs], thigh_r: [-40, 0, legs], calf_l: [50], calf_r: [70], foot_l: [-26], foot_r: [-26], upperarm_l: [-42, turn, 172 + lead], upperarm_r: [-70, 0, 25], lowerarm_l: [-12, 0, -12], lowerarm_r: [-30] }, hips: [0.4, -0.72, 0] },
     { t: 1.08, stand: false, b: { pelvis: [0, 0, -62], spine_01: [10, 0, -6], thigh_l: [-50, 0, legs], thigh_r: [-30, 0, legs], calf_l: [90], calf_r: [100], upperarm_l: [-40, 0, 70], upperarm_r: [-60, 0, 10], lowerarm_r: [-50] }, hips: [0.3, -0.62, 0] },
     { t: 1.2, stand: false, b: { pelvis: [0, 0, -30], thigh_l: [-70, 0, legs / 2], thigh_r: [10, 0, legs / 2], calf_l: [100], calf_r: [110], spine_01: [30], upperarm_l: [-30, 0, 40], upperarm_r: [-30, 0, -20] }, hips: [0.2, -0.5, 0] },
     { t: 1.5, b: READY, hips: READY.hips },
@@ -435,8 +440,7 @@ export function makeSquadKit(src, { heads = { 0: 'visor', 1: 'tv' }, cut = 'shor
   const R = { bones, order, root: rig };
   const clips = [...gltf.animations.filter(c => c.name !== 'SitPoses'), ...extra];
   for (const [n, keys] of Object.entries(MOVES)) clips.push(poseClip(n, R, base, keys.map(k => ({ ...k, hips: k.hips || k.b.hips }))));
-  clips.push(poseClip('Dive_L', R, base, diveKeys(false)), poseClip('Dive_R', R, base, mirror(diveKeys(false, true))));
-  clips.push(poseClip('DiveHigh_L', R, base, diveKeys(true)), poseClip('DiveHigh_R', R, base, mirror(diveKeys(true, true))));
+  for (const lift of DIVE_LIFTS) clips.push(poseClip(`Dive${lift}_L`, R, base, diveKeys(lift)), poseClip(`Dive${lift}_R`, R, base, mirror(diveKeys(lift, true))));
   const faces = makeFaces();
   // Where my 22 sits on my back, for the others' numbers.
   let numberAt = null;
@@ -444,7 +448,7 @@ export function makeSquadKit(src, { heads = { 0: 'visor', 1: 'tv' }, cut = 'shor
   return { body, material, clips, gltf, heads, numberAt, faces };
 }
 
-const ONCE = new Set(['Cheer', 'Throw', 'Pass', 'Shoot', 'Cross', 'Tackle', 'Header', 'Dive_L', 'Dive_R', 'DiveHigh_L', 'DiveHigh_R', 'Slide_Start']);
+const ONCE = new Set(['Cheer', 'Throw', 'Pass', 'Shoot', 'Cross', 'Tackle', 'Header', 'Slide_Start', ...DIVE_LIFTS.flatMap(l => [`Dive${l}_L`, `Dive${l}_R`])]);
 // The sim's actions and the clip each plays (the slide is the library's own, start then out).
 const ACT_CLIP = { pass: 'Pass', shoot: 'Shoot', cross: 'Cross', tackle: 'Tackle', header: 'Header', throw: 'Throw', punt: 'Shoot', slide: 'Slide_Start' };
 
@@ -507,7 +511,7 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
       const s = Math.hypot(p.vx, p.vy), act = p.act;
       if (act && act !== lastAct) {
         lastAct = act;
-        if (act.kind === 'dive') play((act.high ? 'DiveHigh_' : 'Dive_') + ((act.side > 0) === (p.team === 0) ? 'L' : 'R'));
+        if (act.kind === 'dive') play(`Dive${act.lift}_${(act.side > 0) === (p.team === 0) ? 'L' : 'R'}`);
         else if (ACT_CLIP[act.kind]) {
           const clip = acts[ACT_CLIP[act.kind]].getClip();
           // The library's throw is slower than the sim's: played faster to match.

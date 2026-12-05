@@ -134,8 +134,14 @@ export function stepBall(b, dt, half) {
     rollSpin(b);
     b.wz *= 1 - 2 * dt;
   }
-  // The frames at each end: two posts and the bar, then the net behind them.
-  const hw = GOAL_W / 2;
+  ev.push(...goalFrames(b, half));
+  turn(b, dt);
+  return ev;
+}
+
+// The frames at each end: two posts and the bar, then the net behind them. What the ball met, for its sounds.
+export function goalFrames(b, half) {
+  const hw = GOAL_W / 2, ev = [];
   for (const side of [1, -1]) {
     const gx = side * half;
     if (Math.abs(b.x - gx) > 1.6) continue;
@@ -143,7 +149,6 @@ export function stepBall(b, dt, half) {
     if (bar(b, gx, -hw, GOAL_H, gx, hw, GOAL_H, 0.6)) ev.push('bar');
     if (net(b, side, half)) ev.push('net');
   }
-  turn(b, dt);
   return ev;
 }
 

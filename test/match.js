@@ -6,12 +6,13 @@
 // a jump or a dive (no pops); landings are the body meeting the grass and are left to stop it.
 // Then the controls: on the whole team J switches player when we do not have the ball (and passes when I do), Space
 // does nothing, the phone's button says which; my head is on our keeper in goal and on our 22 on the whole team; and in
-// goal the low broadcast camera keeps me in view, on a computer and on a phone.
-//   LOFT_URL=http://127.0.0.1:8852 node test/match.js [parts]   parts: moves, matches, controls (all by default)
+// goal the low broadcast camera keeps me in view, on a computer and on a phone. And bodies: nothing goes through
+// anything (hands, heads, chests and the loose ball), and a diving keeper's body for the ball is the one drawn.
+//   LOFT_URL=http://127.0.0.1:8852 node test/match.js [parts]   parts: moves, matches, controls, bodies (all by default)
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
-const ONLY = process.argv[2] || 'moves,matches,controls';
+const ONLY = process.argv[2] || 'moves,matches,controls,bodies';
 const want = part => ONLY.split(',').includes(part);
 const SINK = 0.003, FLOAT = 0.003, POP = 0.04;
 let fails = 0;
@@ -33,15 +34,15 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       const { airborne } = await import('/src/games/footballers.js');
       const M = __m3d, fs = M.players(), out = [];
       const moves = [['pass', 0.42], ['shoot', 0.62], ['cross', 0.6], ['tackle', 0.48], ['header', 0.5], ['slide', 1.25], ['throw', 0.9], ['punt', 0.8],
-        ['dive', 1.5, 1, false], ['dive', 1.5, -1, false], ['dive', 1.5, 1, true], ['dive', 1.5, -1, true]];
+        ...[0, 0.5, 1].flatMap(lift => [['dive', 1.5, 1, lift], ['dive', 1.5, -1, lift]])];
       for (const who of [3, 0, 8, 5]) {
         const f = fs[who], keeperP = who === 0 || who === 5;
-        for (const [kind, dur, side, high] of moves) {
+        for (const [kind, dur, side, lift] of moves) {
           const keeperMove = ['dive', 'throw', 'punt'].includes(kind), outfieldMove = ['cross', 'tackle', 'header', 'slide'].includes(kind);
           if ((keeperP && outfieldMove) || (!keeperP && keeperMove)) continue;
           const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, team: who < 5 ? 0 : 1, role: keeperP ? 'keeper' : 'fwd', act: null };
           for (let i = 0; i < 20; i++) f.update(p, 1 / 60);
-          p.act = { kind, t: 0, dur, side: side || 1, high: !!high };
+          p.act = { kind, t: 0, dur, side: side || 1, lift: lift || 0 };
           let worstSink = 0, worstFloat = 0, pop = 0, prev = f.lift, maxAir = 0, lyingHips = 0, wasAir = false;
           for (let t = 0; t <= dur + 0.5; t += 1 / 60) {
             if (p.act) p.act.t = t;
@@ -55,7 +56,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
             // Landed from a dive, the keeper lies on the grass: hips low, not propped up on an arm.
             if (kind === 'dive' && t > 0.66 && t < 0.95) lyingHips = Math.max(lyingHips, f.hipHeight());
           }
-          out.push({ who, kind: kind + (kind === 'dive' ? (high ? ' high' : ' low') + (side > 0 ? ' left' : ' right') : ''), sink: worstSink, float: worstFloat, pop, maxAir, lyingHips });
+          out.push({ who, kind: kind + (kind === 'dive' ? ` lift ${lift}` + (side > 0 ? ' left' : ' right') : ''), sink: worstSink, float: worstFloat, pop, maxAir, lyingHips });
         }
         // Running, from standing to a sprint and back.
         const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, team: who < 5 ? 0 : 1, role: keeperP ? 'keeper' : 'fwd', act: null };
@@ -103,6 +104,149 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     });
     check(`two whole matches (${r.frames} frames, ${r.reads} reads; moves seen ${JSON.stringify(r.moves)})`, r.sink >= -SINK && r.float <= FLOAT, `lowest ${(r.sink * 1000).toFixed(1)} mm, highest while grounded ${(r.float * 1000).toFixed(1)} mm ${r.worst}`);
     check('no pops in play (the correction at most 8 cm in a thirtieth of a second)', r.pop <= POP * 2, `biggest step ${(r.pop * 100).toFixed(1)} cm, ${r.popAt}`);
+  }
+  if (want('bodies')) {
+    // Nothing passes through anything: each body's hands and forearms stay out of its own head and chest; no two players'
+    // heads or chests go into each other; a loose ball never sits inside a head or a chest. Each part is measured from its
+    // own vertices as drawn (the head and hands as spheres round their middles, the chest as a capsule up the spine),
+    // through every move and two whole matches.
+    await page.goto(`${BASE}/dev/match3d.html?g=match-team`, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
+    const r = await page.evaluate(async () => {
+      const THREE = await import('three'), M = __m3d; M.pause();
+      const fs = M.players(), v = new THREE.Vector3();
+      const BONE = { head: 'Head', hand_l: 'hand_l', hand_r: 'hand_r', arm_l: 'lowerarm_l', arm_r: 'lowerarm_r' };
+      // Where a part sits on its bone, from the vertices that hang mostly on it, worked out once in the idle pose.
+      const parts = fs.map(f => {
+        const out = {}, meshes = [f.mesh, ...f.heads];
+        f.root.updateMatrixWorld(true);
+        for (const [name, bn] of Object.entries(BONE)) {
+          const bone = f.bones[bn], inv = bone.matrixWorld.clone().invert(), pts = [];
+          for (const mesh of meshes) {
+            const g = mesh.geometry, pos = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+            mesh.skeleton.update();
+            for (let i = 0; i < pos.count; i += 2) {
+              let best = -1, bw = 0;
+              for (let c = 0; c < 4; c++) { const w = sw.getComponent(i, c); if (w > bw) { bw = w; best = si.getComponent(i, c); } }
+              if (mesh.skeleton.bones[best] !== bone) continue;
+              v.fromBufferAttribute(pos, i); mesh.applyBoneTransform(i, v); v.applyMatrix4(mesh.matrixWorld); pts.push(v.clone());
+            }
+          }
+          const c = pts.reduce((a, q) => a.add(q), new THREE.Vector3()).divideScalar(Math.max(1, pts.length));
+          const dists = pts.map(q => q.distanceTo(c)).sort((a, b) => a - b);
+          // The part's sphere: inside most of its surface (a TV head is a box, so not its corners).
+          out[name] = { at: c.clone().applyMatrix4(inv), r: dists[Math.floor(dists.length * 0.25)] || 0.05 };
+        }
+        return out;
+      });
+      const where = (f, part, P) => P[part].at.clone().applyMatrix4(f.bones[BONE[part]].matrixWorld);
+      const segDist = (q, a, b) => { const ab = b.clone().sub(a), t = Math.max(0, Math.min(1, q.clone().sub(a).dot(ab) / (ab.lengthSq() || 1))); return q.distanceTo(a.clone().addScaledVector(ab, t)); };
+      const chest = f => [f.bones.pelvis.getWorldPosition(new THREE.Vector3()), f.bones.spine_03.getWorldPosition(new THREE.Vector3())];
+      const CHEST = 0.1, f2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z).toFixed(2);
+      const worst = { self: { d: 9 }, pair: { d: 9 }, ball: { d: 9 } }, each = {};
+      // Each kind of overlap's worst, by what it was (moves and player numbers left out), to list what still goes in.
+      const note = (k, d, what) => {
+        if (d < worst[k].d) worst[k] = { d: +d.toFixed(3), what };
+        const kind = `${k}: ${what.replace(/ t=[\d.]+/, '').replace(/, [\d.]+ m apart.*\)/, ')').replace(/\d+/g, '#')}`;
+        if (d < -0.01 && (!(kind in each) || d < each[kind])) each[kind] = +d.toFixed(3);
+      };
+      const self = (f, i, tag) => {
+        f.root.updateMatrixWorld(true);
+        const P = parts[i], head = where(f, 'head', P), [c0, c1] = chest(f);
+        for (const h of ['hand_l', 'hand_r', 'arm_l', 'arm_r']) {
+          const at = where(f, h, P);
+          note('self', at.distanceTo(head) - P.head.r - P[h].r, `${tag} ${h} into the head`);
+          if (h.startsWith('hand')) note('self', segDist(at, c0, c1) - CHEST - P[h].r, `${tag} ${h} into the chest`);
+        }
+      };
+      // Every move, frame by frame, on an outfield player and a keeper.
+      const moves = [['pass', 0.42], ['shoot', 0.62], ['cross', 0.6], ['tackle', 0.48], ['header', 0.5], ['slide', 1.25], ['throw', 0.9], ['punt', 0.8], ...[0, 0.5, 1].flatMap(lift => [['dive', 1.5, 1, lift], ['dive', 1.5, -1, lift]])];
+      for (const who of [3, 0]) {
+        const f = fs[who], keeperP = who === 0;
+        for (const [kind, dur, side, lift] of moves) {
+          const keeperMove = ['dive', 'throw', 'punt'].includes(kind), outfieldMove = ['cross', 'tackle', 'header', 'slide'].includes(kind);
+          if ((keeperP && outfieldMove) || (!keeperP && keeperMove)) continue;
+          const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, team: 0, role: keeperP ? 'keeper' : 'fwd', act: null };
+          for (let i = 0; i < 20; i++) f.update(p, 1 / 60);
+          p.act = { kind, t: 0, dur, side: side || 1, lift: lift || 0 };
+          for (let t = 0; t <= dur + 0.3; t += 1 / 60) {
+            if (p.act) p.act.t = t; if (t > dur) p.act = null; f.update(p, 1 / 60);
+            self(f, who, `${keeperP ? 'keeper' : 'player'} ${kind}${kind === 'dive' ? ` lift ${lift}` + (side > 0 ? ' left' : ' right') : ''} t=${t.toFixed(2)}`);
+          }
+        }
+        const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, team: 0, role: keeperP ? 'keeper' : 'fwd', act: null };
+        for (let t = 0; t < 3; t += 1 / 60) { p.vx = 1.5 * Math.sin(t * 2); f.update(p, 1 / 60); self(f, who, `${keeperP ? 'keeper' : 'player'} standing t=${t.toFixed(2)}`); }
+      }
+      // The sim's diving body (what the ball meets and what saves) against the drawn dive, frame by frame, for each
+      // keeper, height and side: the drawn head and chest inside it all through (within 2 cm: one table serves both
+      // keepers' heads and both sides, which differ by up to 8 cm); until he gets up (0.95 s), each drawn glove touching
+      // its arm and its hands within 12 cm of the drawn ones (getting up, they push off the grass).
+      const { diveBody, DIVE_LIFTS } = await import('/src/games/pure/football.js');
+      const dive = { body: { d: -9 }, hands: { d: -9 }, reach: { d: -9 } };
+      const worse = (k, d, what) => { if (d > dive[k].d) dive[k] = { d: +d.toFixed(3), what }; };
+      for (const who of [0, 5]) {
+        const f = fs[who], team = who < 5 ? 0 : 1, P = parts[who];
+        for (const lift of DIVE_LIFTS) for (const side of [1, -1]) {
+          const p = { x: 0, y: 0, vx: 0, vy: 0, face: team ? Math.PI : 0, team, role: 'keeper', act: null };
+          f.root.position.set(0, 0, 0); f.root.rotation.y = p.face + Math.PI / 2;
+          for (let i = 0; i < 30; i++) f.update(p, 1 / 60);
+          p.act = { kind: 'dive', t: 0, dur: 1.5, side, lift };
+          const lead = (side > 0) === (team === 0) ? ['hand_l', 'hand_r'] : ['hand_r', 'hand_l'];
+          for (let i = 0; i <= 90; i++) {
+            p.act.t = i / 60; f.update(p, 1 / 60); f.root.updateMatrixWorld(true);
+            const pieces = diveBody(p).map(([a, b, r]) => [new THREE.Vector3(a.x, a.z, -a.y), new THREE.Vector3(b.x, b.z, -b.y), r]);
+            const out = (q, r, list = pieces) => Math.min(...list.map(([a, b, R]) => segDist(q, a, b) + r - R));
+            const tag = `keeper ${who} lift ${lift} ${side > 0 ? '+' : '-'} t=${p.act.t.toFixed(2)}`, [c0, c1] = chest(f);
+            worse('body', out(where(f, 'head', P), P.head.r), `${tag} head`);
+            for (const u of [0, 0.5, 1]) worse('body', out(c0.clone().lerp(c1, u), CHEST), `${tag} chest`);
+            if (p.act.t <= 0.95) lead.forEach((h, j) => {
+              const at = where(f, h, P), arm = pieces[2 + j];
+              worse('hands', out(at, P[h].r, [arm]), `${tag} ${h}`);
+              worse('reach', arm[1].distanceTo(at), `${tag} ${h}`);
+            });
+          }
+        }
+      }
+      // Two whole matches, every fourth frame.
+      let seed = 99; Math.random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      let reads = 0;
+      for (let game = 0; game < 2; game++) {
+        M.restart(); M.auto = true; M.left = 9999;
+        for (let i = 0; i < 180 * 30; i++) {
+          M.frame(1 / 30);
+          if (i % 4 || M.m.phase !== 'play') continue;
+          reads++;
+          const ps = M.m.players, b = M.m.ball;
+          const heads = fs.map((f, j) => where(f, 'head', parts[j])), chests = fs.map(chest);
+          fs.forEach((f, j) => { const a = ps[j].act; self(f, j, `match ${ps[j].role} ${a ? `${a.kind}${a.kind === 'dive' ? ` lift ${a.lift}` + (a.side > 0 ? ' +' : ' -') + ` team ${ps[j].team}` : ''} t=${a.t.toFixed(2)}` : 'running'} at ${Math.hypot(ps[j].vx, ps[j].vy).toFixed(1)} m/s`); });
+          for (let a = 0; a < 10; a++) for (let c = a + 1; c < 10; c++) {
+            if (Math.hypot(ps[a].x - ps[c].x, ps[a].y - ps[c].y) > 2.5) continue;
+            const ra = parts[a].head.r, rc = parts[c].head.r, tag = `(${ps[a].act?.kind || "-"} / ${ps[c].act?.kind || "-"}, ${Math.hypot(ps[a].x - ps[c].x, ps[a].y - ps[c].y).toFixed(2)} m apart on the pitch, roots ${f2(fs[a].root.position, fs[c].root.position)})`;
+            note('pair', heads[a].distanceTo(heads[c]) - ra - rc, `heads of ${a} and ${c} ${tag}`);
+            note('pair', segDist(heads[a], ...chests[c]) - ra - CHEST, `head of ${a} into ${c}'s chest ${tag}`);
+            note('pair', segDist(heads[c], ...chests[a]) - rc - CHEST, `head of ${c} into ${a}'s chest ${tag}`);
+            const [a0, a1] = chests[a], [c0, c1] = chests[c];
+            note('pair', Math.min(segDist(a0, c0, c1), segDist(a1, c0, c1), segDist(c0, a0, a1), segDist(c1, a0, a1)) - 2 * CHEST, `chests of ${a} and ${c} ${tag}`);
+          }
+          if (!M.m.hands) {
+            const bp = new THREE.Vector3(b.x, b.z, -b.y);
+            fs.forEach((f, j) => {
+              if (M.m.owner === ps[j]) return;
+              note('ball', bp.distanceTo(heads[j]) - parts[j].head.r - 0.11, `ball into ${j}'s head (${ps[j].act?.kind || '-'})`);
+              note('ball', segDist(bp, ...chests[j]) - CHEST - 0.11, `ball into ${j}'s chest (${ps[j].act?.kind || '-'})`);
+            });
+          }
+        }
+      }
+      return { dive, worst, each: Object.entries(each).sort((a, b) => a[1] - b[1]).slice(0, 14), reads, radii: Object.fromEntries(Object.entries(parts[0]).map(([k, x]) => [k, +x.r.toFixed(3)])) };
+    });
+    const TOL = 0.01;
+    check(`no hand or forearm inside its own head or chest, in any move or match (part sizes ${JSON.stringify(r.radii)})`, r.worst.self.d >= -TOL, JSON.stringify(r.worst.self));
+    check(`no player's head or chest inside another's (${r.reads} readings)`, r.worst.pair.d >= -TOL, JSON.stringify(r.worst.pair));
+    check('a loose ball never inside a head or a chest', r.worst.ball.d >= -TOL, JSON.stringify(r.worst.ball));
+    check("a diving keeper's drawn head and chest inside the body the ball meets", r.dive.body.d <= 0.02, JSON.stringify(r.dive.body));
+    check('its drawn gloves touching its arms, and its hands within 12 cm of the drawn ones, until he gets up', r.dive.hands.d <= 2 * 0.037 && r.dive.reach.d <= 0.12, `${JSON.stringify(r.dive.hands)} ${JSON.stringify(r.dive.reach)}`);
+    if (r.each.length) console.log('still going in: ' + r.each.map(([k, d]) => `${k} ${(d * 100).toFixed(0)} cm`).join(' | '));
   }
   if (want('controls')) {
     const key = (code, p = page) => p.evaluate(c => { dispatchEvent(new KeyboardEvent('keydown', { code: c })); dispatchEvent(new KeyboardEvent('keyup', { code: c })); }, code);

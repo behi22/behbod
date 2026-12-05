@@ -3,7 +3,7 @@
 // clip, with points for how hard it was. Plain numbers only, so a clip packs into storage and plays back anywhere.
 // The week runs Monday to Sunday by the calendar in Vancouver (an ISO week, "2026-W47"); the house's save of the week
 // comes from a match it plays for that week, and a visitor's own save as keeper takes its place once it is better.
-import { newMatch, stepMatch, DT, HALF, WIDE } from './football.js';
+import { newMatch, stepMatch, DT, HALF, WIDE, DIVE_LIFTS } from './football.js';
 
 export const HZ = 30, BEFORE = 2.6, AFTER = 1.4, KEY = 'loft.save';
 export const KINDS = ['', 'pass', 'cross', 'shoot', 'header', 'tackle', 'slide', 'dive', 'throw', 'punt'];
@@ -27,12 +27,12 @@ export function weekKey(date = new Date(), timeZone = 'America/Vancouver') {
 }
 
 // ---------- filming saves ----------
-// One frame: [ball x, y, z, q0..q3], then per player [x, y, face, vx, vy, move, move time, dive side, high dive].
+// One frame: [ball x, y, z, q0..q3], then per player [x, y, face, vx, vy, move, move time, dive side, dive lift].
 export function snapshot(m) {
   const b = m.ball;
   return {
     b: [r3(b.x), r3(b.y), r3(b.z), ...b.q.map(r3)],
-    p: m.players.map(p => [r3(p.x), r3(p.y), r3(p.face), r3(p.vx), r3(p.vy), p.act ? KINDS.indexOf(p.act.kind) : 0, p.act ? r3(p.act.t) : 0, p.act?.side || 0, p.act?.high ? 1 : 0]),
+    p: m.players.map(p => [r3(p.x), r3(p.y), r3(p.face), r3(p.vx), r3(p.vy), p.act ? KINDS.indexOf(p.act.kind) : 0, p.act ? r3(p.act.t) : 0, p.act?.side || 0, p.act?.lift || 0]),
   };
 }
 
@@ -145,7 +145,7 @@ function frameOk(f) {
   const [x, y, z, ...q] = f.b;
   if (!isNum(x, -FAR, FAR) || !isNum(y, -WIDE_OUT, WIDE_OUT) || !isNum(z, 0, 30) || !q.every(v => isNum(v, -1.01, 1.01))) return false;
   return f.p.every(p => Array.isArray(p) && p.length === 9 && isNum(p[0], -FAR, FAR) && isNum(p[1], -WIDE_OUT, WIDE_OUT) && isNum(p[2], -1000, 1000) && isNum(p[3], -20, 20) && isNum(p[4], -20, 20)
-    && Number.isInteger(p[5]) && p[5] >= 0 && p[5] < KINDS.length && isNum(p[6], 0, 5) && [-1, 0, 1].includes(p[7]) && (p[8] === 0 || p[8] === 1));
+    && Number.isInteger(p[5]) && p[5] >= 0 && p[5] < KINDS.length && isNum(p[6], 0, 5) && [-1, 0, 1].includes(p[7]) && DIVE_LIFTS.includes(p[8]));
 }
 // A kept save, checked all through (it comes back from the visitor's own storage), or null if it is not this week's.
 export function unpack(text, week) {

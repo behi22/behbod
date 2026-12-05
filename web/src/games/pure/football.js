@@ -2,7 +2,7 @@
 // (BEHI FC, team 0, attacks +x), y across. Players run with weight (they speed up, slow down and turn, never jump),
 // keep a shape, make runs, press, pass, cross, shoot, tackle and slide; keepers set themselves, dive, catch and parry.
 // One player can be driven by a person through `control`. Plain numbers only: tested and replayed headless.
-import { R, GOAL_W, GOAL_H, makeBall, stepBall, predict, passSpeed, launch } from './ball.js';
+import { R, GOAL_W, GOAL_H, makeBall, stepBall, goalFrames, predict, passSpeed, launch } from './ball.js';
 
 export const HALF = 20, WIDE = 12, DT = 1 / 120;
 const RUN = 6.4, JOG = 4.2, DRIBBLE = 5.4, ACC = 13, KEEP_RUN = 5.2, BODY = 0.3, REACH = 0.62;
@@ -84,12 +84,13 @@ function kickPass(m, p, to) {
   Object.assign(b, { vx: ((tx - b.x) / d) * v, vy: ((ty - b.y) / d) * v, vz: 0, z: R });
   m.pass = { to, from: p, x: tx, y: ty };
 }
-function kickCross(m, p, tx, ty) {
+// A cross: lofted high (it comes down at head height where it was aimed), whipped in with a little curl away from the
+// keeper, and for the teammate it was aimed at, who runs to meet it.
+function kickCross(m, p, tx, ty, to) {
   const b = m.ball, d = Math.hypot(tx - b.x, ty - b.y), t = 0.75 + d / 24;
   Object.assign(b, launch(b, tx, ty, 1.5, t, HALF));
-  // Whipped in: a little curl away from the keeper.
   b.wz = -Math.sign(ty - b.y || 1) * dirOf(p.team) * 4;
-  m.pass = { to: null, from: p, x: tx, y: ty, cross: true };
+  m.pass = { to, from: p, x: tx, y: ty, cross: true };
 }
 function kickShot(m, p, aimY, aimZ, pace, rand) {
   const b = m.ball, gx = goalX(p.team), d = Math.abs(gx - b.x);
@@ -160,14 +161,14 @@ function strike(m, p, rand, ev) {
       const inBox = m.players.filter(q => q.team === p.team && q !== p && q.role !== 'keeper' && Math.abs(gx - q.x) < 9).sort((u, v) => Math.abs(u.y) - Math.abs(v.y))[0];
       const far = -(Math.sign(p.y) || 1);
       const tx = inBox ? inBox.x + d * 0.6 : gx - d * 4, ty = inBox ? inBox.y : far * 1.2;
-      kickCross(m, p, tx, ty); ev.push({ kind: 'cross', by: p });
+      kickCross(m, p, tx, ty, inBox || null); ev.push({ kind: 'cross', by: p });
     } else {
       const aim = aimFor(m, p, a.ay || 0, rand), d = Math.abs(goalX(p.team) - b.x);
       kickShot(m, p, aim.y, aim.z, d > 14 ? 25 : 21, rand); ev.push({ kind: 'shot', by: p });
     }
   } else if (a.kind === 'header') {
     if (Math.hypot(b.x - p.x, b.y - p.y) > 1.3 || b.z < 0.3 || b.z > 2.4) return;
-    m.owner = null; touch(m, p);
+    m.owner = null; touch(m, p); p.cool = 0.3;
     const aim = aimFor(m, p, 0, rand);
     kickShot(m, p, aim.y, Math.min(aim.z, 0.9), b.z > 1.2 ? 13 : 19, rand); ev.push({ kind: 'shot', by: p, header: b.z > 1.2 });
   } else if (a.kind === 'tackle') {
@@ -297,6 +298,45 @@ function defend(m, p, rand, dt) {
   else if (d > 2 && d < 3.6 && facing > 0.8 && Math.abs(o.x - ownGoal(p.team)) < 16 && rand() < dt * 0.35 * levelOf(m, p)) start(p, 'slide');
 }
 
+// The body the ball meets: a column to the shoulders, the head above it, and a diving keeper's body as it is drawn.
+const CHEST_R = 0.17, CHEST_TOP = 1.32, HEAD_LOW = 1.3, HEAD_TOP = 1.5, HEAD_R = 0.13;
+function bounceOff(b, nx, ny, nz, e = 0.3) {
+  const vn = b.vx * nx + b.vy * ny + b.vz * nz;
+  if (vn < 0) { b.vx -= (1 + e) * vn * nx; b.vy -= (1 + e) * vn * ny; b.vz -= (1 + e) * vn * nz; }
+}
+export function hitBody(b, p) {
+  if (p.act && p.act.kind === 'dive') {
+    const g = diveGap(p, b);
+    if (g.gap >= R || g.d < 1e-6) return false;
+    const min = g.r + R;
+    let nx = g.ex / g.d, ny = g.ey / g.d, nz = g.ez / g.d;
+    if (g.cz + nz * min < R) {
+      // Under a body low over the grass: out along the grass instead of into it.
+      const h = Math.hypot(g.ex, g.ey), up = (R - g.cz) / min, out = Math.sqrt(Math.max(0, 1 - up * up));
+      const ux = h > 1e-6 ? g.ex / h : -Math.sign(b.vx || 1), uy = h > 1e-6 ? g.ey / h : 0;
+      nx = ux * out; ny = uy * out; nz = up;
+    }
+    b.x = g.cx + nx * min; b.y = g.cy + ny * min; b.z = g.cz + nz * min;
+    bounceOff(b, nx, ny, nz);
+    return true;
+  }
+  // Leaning as it runs or moves (the same lean that keeps bodies apart): the chest tilts and the head goes forward; the
+  // head bobs between HEAD_LOW and HEAD_TOP with the stride.
+  const fx = Math.cos(p.face), fy = Math.sin(p.face), ahead = headAhead(p), lean = ahead - HEAD_OVER;
+  let hit = false;
+  if (b.z < CHEST_TOP + R * 0.5) {
+    const k = Math.max(0, Math.min(1, b.z / CHEST_TOP)) * 0.85, cx = p.x + fx * lean * k, cy = p.y + fy * lean * k, dx = b.x - cx, dy = b.y - cy, h = Math.hypot(dx, dy);
+    if (h < CHEST_R + R && h > 1e-6) { const min = CHEST_R + R; b.x = cx + (dx / h) * min; b.y = cy + (dy / h) * min; bounceOff(b, dx / h, dy / h, 0); hit = true; }
+  }
+  const hx = p.x + fx * ahead, hy = p.y + fy * ahead, hz = clamp(b.z, HEAD_LOW, HEAD_TOP), dz = b.z - hz, d = Math.hypot(b.x - hx, b.y - hy, dz);
+  if (d < HEAD_R + R && d > 1e-6) {
+    const min = HEAD_R + R, nx = (b.x - hx) / d, ny = (b.y - hy) / d, nz = dz / d;
+    b.x = hx + nx * min; b.y = hy + ny * min; b.z = hz + nz * min;
+    bounceOff(b, nx, ny, nz); hit = true;
+  }
+  return hit;
+}
+
 // The keepers' dive: reading the shot, then going for it once their reactions let them.
 function keeperDive(m, k, rand) {
   if (k.act || k.down || m.owner) return;
@@ -305,27 +345,95 @@ function keeperDive(m, k, rand) {
   const r = k.read.r;
   if (!r || !r.onTarget) return;
   const shotAge = m.shot ? m.shot.t : 1;
-  const react = 0.2 / Math.max(0.5, levelOf(m, k));
+  const react = 0.15 / Math.max(0.5, levelOf(m, k));
   if (shotAge < react) return;
   const dy = r.y - k.y;
   if (Math.abs(dy) < 0.55 && r.z < 1.7) { k.tx = k.x; k.ty = r.y; return; }
   diveAt(k, dy, r.z, r.t);
 }
+// How high a dive flies (its drawn heights, footballers.js): along the grass, flat at the waist, or up at the top corner.
+export const DIVE_LIFTS = [0, 0.5, 1];
 function diveAt(k, dy, z, t) {
   const side = Math.sign(dy) || 1, need = Math.max(0, Math.abs(dy) - 0.9);
-  start(k, 'dive', { side, high: z > 1.15, v: clamp(need / Math.max(0.25, t) + 1.2, 2.5, 6.2) });
+  start(k, 'dive', { side, lift: z < 0.5 ? 0 : z < 1.25 ? 0.5 : 1, v: clamp(need / Math.max(0.25, t) + 1.2, 2.5, 6.2) });
 }
 
-// The keeper's body while diving, as the dive is drawn: from the feet, through the hips pushed out to the side, to
-// the hands stretched past the head; low or up toward the top corner.
-function keeperReach(k) {
-  const a = k.act, side = a.side, s = Math.min(1, a.t / 0.38), from = a.high ? 1.6 : 1.0, to = a.high ? 2.05 : 0.35;
-  return { ax: k.x, ay: k.y - side * 0.55 * s, az: 0.15, bx: k.x, by: k.y + side * (0.35 + 1.2 * s), bz: from + (to - from) * s };
+// The dive as it is drawn (footballers.js), measured at times through it from the keeper's spot: the feet, hips,
+// head and both hands, across the dive (toward its side), up and forward (feet and hips across and up only). Between
+// two rows it moves in a straight line. test/match.js checks the drawn body stays on it.
+// [t, feet across, up, hips across, up, head across, up, forward, lead hand across, up, forward, top hand across, up, forward]
+const DIVE_START = [
+  [0, 0, 0.1, 0, 0.72, 0.01, 1.32, 0.33, 0.48, 0.89, 0.23, -0.47, 0.9, 0.23],
+  [0.1, -0.04, 0.11, 0.05, 0.74, 0.24, 1.35, 0.27, 0.53, 0.84, 0.26, -0.39, 1.04, 0.16],
+];
+const DIVE_DOWN = [
+  [0.93, -0.34, 0.32, 0.4, 0.24, 1.12, 0.25, 0.07, 1.34, 0.11, -0.03, 0.4, 0.45, -0.02],
+  [0.97, -0.36, 0.31, 0.37, 0.29, 1.09, 0.36, 0.09, 1.3, 0.08, 0.07, 0.36, 0.55, 0],
+  [1.02, -0.37, 0.35, 0.34, 0.39, 1.03, 0.56, 0.1, 1.15, 0.08, 0.17, 0.28, 0.72, 0.02],
+  [1.07, -0.38, 0.38, 0.3, 0.47, 0.95, 0.74, 0.12, 0.91, 0.13, 0.2, 0.2, 0.85, 0.06],
+  [1.13, -0.29, 0.38, 0.24, 0.55, 0.74, 0.98, 0.24, 0.83, 0.31, 0.13, 0, 0.86, 0.1],
+  [1.18, -0.2, 0.38, 0.2, 0.56, 0.56, 1.05, 0.32, 0.74, 0.4, 0.06, -0.14, 0.78, 0.09],
+  [1.33, -0.14, 0.24, 0.1, 0.68, 0.29, 1.26, 0.32, 0.64, 0.69, 0.16, -0.3, 0.87, 0.18],
+  [1.5, 0, 0.1, 0, 0.72, 0, 1.33, 0.32, 0.48, 0.9, 0.23, -0.48, 0.9, 0.23],
+];
+// Each of DIVE_LIFTS: the start, its own flight and landing, then down on the grass and up again.
+const DIVE = new Map([
+  [0, [...DIVE_START,
+    [0.15, -0.18, 0.2, 0.13, 0.79, 0.52, 1.33, 0.22, 0.76, 0.83, 0.27, -0.21, 1.21, 0.03],
+    [0.18, -0.28, 0.27, 0.19, 0.77, 0.72, 1.21, 0.18, 0.95, 0.74, 0.24, -0.03, 1.2, -0.06],
+    [0.22, -0.36, 0.33, 0.26, 0.69, 0.89, 0.98, 0.15, 1.12, 0.58, 0.18, 0.14, 1.07, -0.11],
+    [0.27, -0.37, 0.39, 0.35, 0.46, 1.07, 0.49, 0.09, 1.29, 0.25, 0.01, 0.34, 0.73, -0.08],
+    [0.4, -0.35, 0.34, 0.38, 0.32, 1.1, 0.29, 0.08, 1.32, 0.1, -0.02, 0.39, 0.58, -0.07],
+    [0.6, -0.33, 0.38, 0.4, 0.28, 1.12, 0.24, 0.07, 1.33, 0.1, -0.02, 0.42, 0.55, -0.07],
+    ...DIVE_DOWN]],
+  [0.5, [...DIVE_START,
+    [0.17, -0.14, 0.19, 0.14, 0.79, 0.51, 1.35, 0.21, 0.82, 0.89, 0.24, -0.22, 1.23, 0.09],
+    [0.23, -0.24, 0.28, 0.25, 0.79, 0.79, 1.22, 0.15, 1.14, 0.9, 0.11, 0.03, 1.3, 0.03],
+    [0.28, -0.28, 0.4, 0.33, 0.77, 0.97, 1.07, 0.11, 1.28, 0.9, -0.08, 0.22, 1.3, 0.01],
+    [0.3, -0.29, 0.46, 0.36, 0.78, 1.02, 1.04, 0.09, 1.3, 0.93, -0.15, 0.29, 1.32, 0.01],
+    [0.52, -0.34, 0.32, 0.39, 0.33, 1.11, 0.37, 0.08, 1.34, 0.24, -0.07, 0.4, 0.69, -0.06],
+    [0.58, -0.34, 0.34, 0.4, 0.27, 1.12, 0.25, 0.07, 1.33, 0.11, -0.03, 0.42, 0.56, -0.07],
+    [0.63, -0.33, 0.38, 0.4, 0.28, 1.12, 0.24, 0.07, 1.33, 0.11, -0.02, 0.42, 0.55, -0.06],
+    ...DIVE_DOWN]],
+  [1, [...DIVE_START,
+    [0.17, -0.07, 0.16, 0.13, 0.79, 0.43, 1.38, 0.22, 0.79, 0.94, 0.22, -0.26, 1.21, 0.17],
+    [0.22, -0.09, 0.29, 0.2, 0.9, 0.58, 1.46, 0.18, 1, 1.13, 0.13, -0.13, 1.42, 0.17],
+    [0.27, -0.11, 0.46, 0.26, 1.04, 0.73, 1.57, 0.14, 1.13, 1.39, -0.03, 0.02, 1.67, 0.16],
+    [0.32, -0.11, 0.64, 0.33, 1.19, 0.86, 1.66, 0.1, 1.14, 1.63, -0.21, 0.19, 1.9, 0.11],
+    [0.33, -0.12, 0.71, 0.35, 1.23, 0.9, 1.69, 0.09, 1.12, 1.7, -0.26, 0.25, 1.97, 0.09],
+    [0.35, -0.13, 0.73, 0.37, 1.24, 0.94, 1.67, 0.08, 1.11, 1.7, -0.29, 0.29, 1.98, 0.07],
+    [0.47, -0.29, 0.47, 0.39, 0.73, 1.07, 0.95, 0.08, 1.29, 0.92, -0.18, 0.37, 1.29, -0.01],
+    [0.57, -0.34, 0.31, 0.4, 0.31, 1.12, 0.34, 0.07, 1.34, 0.23, -0.07, 0.41, 0.67, -0.06],
+    [0.6, -0.33, 0.37, 0.4, 0.28, 1.12, 0.24, 0.07, 1.33, 0.11, -0.03, 0.42, 0.56, -0.07],
+    ...DIVE_DOWN]],
+]);
+// How thick each part is: the legs, the body to the head (as wide as the shoulders), the arms with the gloves.
+const LEG_R = 0.1, TRUNK_R = 0.22, ARM_R = 0.09;
+function diveRow(k) {
+  const rows = DIVE.get(k.act.lift), t = clamp(k.act.t, 0, 1.5);
+  let i = 1;
+  while (i < rows.length - 1 && rows[i][0] < t) i++;
+  const a = rows[i - 1], b = rows[i], u = clamp((t - a[0]) / (b[0] - a[0]), 0, 1);
+  return a.map((v, j) => v + (b[j] - v) * u);
 }
-function segDist(px, py, pz, s) {
-  const dx = s.bx - s.ax, dy = s.by - s.ay, dz = s.bz - s.az, L = dx * dx + dy * dy + dz * dz;
-  const t = clamp(((px - s.ax) * dx + (py - s.ay) * dy + (pz - s.az) * dz) / L, 0, 1);
-  return Math.hypot(px - s.ax - dx * t, py - s.ay - dy * t, pz - s.az - dz * t);
+// The diving body as pieces from one point to another, each with its thickness, on the pitch.
+export function diveBody(k) {
+  const v = diveRow(k), s = k.act.side, f = dirOf(k.team);
+  const at = (across, up, fwd = 0) => ({ x: k.x + f * fwd, y: k.y + s * across, z: up });
+  const feet = at(v[1], v[2]), hips = at(v[3], v[4]), head = at(v[5], v[6], v[7]);
+  const shoulders = { x: hips.x + (head.x - hips.x) * 0.65, y: hips.y + (head.y - hips.y) * 0.65, z: hips.z + (head.z - hips.z) * 0.65 };
+  return [[feet, hips, LEG_R], [hips, head, TRUNK_R], [shoulders, at(v[8], v[9], v[10]), ARM_R], [shoulders, at(v[11], v[12], v[13]), ARM_R]];
+}
+// How far the ball's middle is outside the diving body (`gap`), from which point of it, and that piece's thickness.
+function diveGap(k, b) {
+  let best = null;
+  for (const [p, q, r] of diveBody(k)) {
+    const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, L = dx * dx + dy * dy + dz * dz || 1;
+    const t = clamp(((b.x - p.x) * dx + (b.y - p.y) * dy + (b.z - p.z) * dz) / L, 0, 1), cx = p.x + dx * t, cy = p.y + dy * t, cz = p.z + dz * t;
+    const ex = b.x - cx, ey = b.y - cy, ez = b.z - cz, d = Math.hypot(ex, ey, ez);
+    if (!best || d - r < best.gap) best = { gap: d - r, d, r, cx, cy, cz, ex, ey, ez };
+  }
+  return best;
 }
 
 // One step of DT. `control`: { player, mx, my, pass, cross, shoot, save } (presses are one-step pulses).
@@ -337,6 +445,7 @@ export function stepMatch(m, rand, control = null) {
   if (m.phase === 'goal') {
     m.wait -= dt;
     for (const p of m.players) { p.vx *= 0.97; p.vy *= 0.97; p.x += p.vx * dt; p.y += p.vy * dt; if (p.act) { p.act.t += dt; if (p.act.t > p.act.dur) p.act = null; } }
+    separate(m);
     stepBall(b, dt, HALF);
     if (m.wait <= 0) { kickOff(m, m.kickoff); ev.push({ kind: 'kickoff' }); }
     return ev;
@@ -433,7 +542,8 @@ export function stepMatch(m, rand, control = null) {
     if (!inArea) continue;
     const fast = Math.hypot(b.vx, b.vy, b.vz);
     let hit = false;
-    if (k.act && k.act.kind === 'dive' && k.act.t < 0.75) hit = segDist(b.x, b.y, b.z, keeperReach(k)) < 0.36;
+    // Diving, the ball meeting the body as it is drawn is a save.
+    if (k.act && k.act.kind === 'dive' && k.act.t < 0.75) hit = diveGap(k, b).gap < R;
     else if (!k.down) hit = Math.hypot(b.x - k.x, b.y - k.y) < 0.55 && b.z < 2.05;
     if (!hit || (m.last === k && k.cool)) continue;
     const toward = Math.sign(b.vx) === Math.sign(ownGoal(k.team));
@@ -483,22 +593,19 @@ export function stepMatch(m, rand, control = null) {
     }
   }
 
-  // Bodies never pass through each other: a gentle push apart.
+  // Keepers stay near their goal, a little off the line (the ball held up for a throw clears the bar); then bodies are
+  // kept apart.
   const ps = m.players;
-  for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
-    const p = ps[i], q = ps[j], dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy), min = BODY * 2;
-    if (d >= min || d < 1e-6) continue;
-    const push = (min - d) / 2, ux = dx / d, uy = dy / d;
-    p.x -= ux * push; p.y -= uy * push; q.x += ux * push; q.y += uy * push;
-  }
-  // The ball never sits inside a body either (a loose one is nudged out).
-  if (!m.owner) for (const p of ps) {
-    const dx = b.x - p.x, dy = b.y - p.y, d = Math.hypot(dx, dy), min = BODY * 0.7 + R;
-    if (d < min && d > 1e-6 && b.z < 1.6 && !(p.act && p.act.kind === 'dive')) { b.x = p.x + (dx / d) * min; b.y = p.y + (dy / d) * min; }
+  for (const k of ps) if (k.role === 'keeper') { const g = ownGoal(k.team), line = g - Math.sign(g) * 0.35; k.x = clamp(k.x, Math.min(line, g * 0.62), Math.max(line, g * 0.62)); }
+  separate(m);
+  // A loose ball never goes through a body: it comes off a chest, a head or a diving keeper (not off whoever has just
+  // struck it, unless he is diving), and a hard one counts as a touch. Knocked into the goal frame, the frame wins.
+  if (!m.owner) {
+    let off = false;
+    for (const p of ps) if (!(m.last === p && p.cool > 0.1 && !(p.act && p.act.kind === 'dive')) && hitBody(b, p)) { off = true; if (Math.hypot(b.vx, b.vy, b.vz) > 2) touch(m, p); }
+    if (off) for (const e of goalFrames(b, HALF)) ev.push({ kind: e });
   }
   for (const p of ps) { p.x = clamp(p.x, -HALF - 1.5, HALF + 1.5); p.y = clamp(p.y, -WIDE - 1, WIDE + 1); }
-  // Keepers stay near their goal.
-  for (const k of ps) if (k.role === 'keeper') { const g = ownGoal(k.team); k.x = clamp(k.x, Math.min(g, g * 0.62), Math.max(g, g * 0.62)); }
 
   // Out of play.
   if (!m.owner && m.phase === 'play') {
@@ -512,6 +619,38 @@ export function stepMatch(m, rand, control = null) {
   }
   if (b.inNet && Math.abs(b.x) < HALF) b.inNet = false;
   return ev;
+}
+
+// How far a body's head is out over its feet toward where it faces, as drawn: 7 cm standing, 6.5 cm more a metre a
+// second running (up to 30 cm more), 20 cm more in a move (a kick, a tackle, a slide, a header); a keeper set for a
+// shot crouches it 31 cm out.
+const HEAD_OVER = 0.07, LEAN = new Set(['pass', 'cross', 'shoot', 'tackle', 'slide', 'header', 'punt', 'throw']);
+function headAhead(p) {
+  const s = Math.hypot(p.vx, p.vy);
+  if (p.role === 'keeper' && !p.act && !p.down && s < 1.5) return 0.31;
+  return HEAD_OVER + Math.min(0.3, s * 0.065) + (p.act && LEAN.has(p.act.kind) ? 0.2 : 0);
+}
+// How far a body leans out toward a direction: its head past where it stands; a diving keeper's head along his dive.
+const leanToward = (p, ux, uy) => (p.act && p.act.kind === 'dive'
+  ? Math.max(0, uy * p.act.side) * diveRow(p)[5]
+  : Math.max(0, Math.cos(p.face) * ux + Math.sin(p.face) * uy) * (headAhead(p) - HEAD_OVER));
+// Bodies never pass through each other: their feet kept this far apart, more where they lean toward each other (at
+// most a dive's 1.12 m and a move's 0.5 m), pushed apart gently.
+const MOST_APART = BODY * 2 + 1.12 + 0.5;
+export function minApart(p, q) {
+  const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1;
+  return BODY * 2 + leanToward(p, dx / d, dy / d) + leanToward(q, -dx / d, -dy / d);
+}
+function separate(m) {
+  const ps = m.players;
+  for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
+    const p = ps[i], q = ps[j], dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
+    if (d < 1e-6 || d >= MOST_APART) continue;
+    const ux = dx / d, uy = dy / d, min = minApart(p, q);
+    if (d >= min) continue;
+    const push = (min - d) / 2;
+    p.x -= ux * push; p.y -= uy * push; q.x += ux * push; q.y += uy * push;
+  }
 }
 
 // A set piece: the ball goes on its spot, the taker walks to it and plays it on; everyone else takes up a shape.
@@ -545,6 +684,7 @@ function stepSet(m, rand, control, ev) {
     if (Math.hypot(p.vx, p.vy) > 0.5) p.face += clamp(angDiff(Math.atan2(p.vy, p.vx), p.face), -8 * dt, 8 * dt);
     if (p.act) { p.act.t += dt; if (p.act.t > p.act.dur) p.act = null; }
   }
+  separate(m);
   if (Math.hypot(t.x - bx, t.y - by) < 0.25) {
     t.face += clamp(angDiff(a, t.face), -8 * dt, 8 * dt);
     s.wait -= dt;
