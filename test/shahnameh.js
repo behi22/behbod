@@ -82,17 +82,48 @@ const termLines = p => p.evaluate(() => __loft.screens.desktop.term.lines.slice(
 
   if (want('plaques')) {
     const { ctx, p } = await open(b, DESK, 'plaques');
-    for (const [id, spot, title, game] of [['plaque_chess', [8.8, 12.05, -0.45], 'The riddle of chess', 'Play holochess'], ['plaque_nard', [15.6, 15.75, 0], "Bozorgmehr's answer", 'Play backgammon']]) {
+    // Each plaque's reading spot as the house has it, wherever it stands.
+    for (const [id, title, game] of [['plaque_chess', 'The riddle of chess', 'Play holochess'], ['plaque_nard', "Bozorgmehr's answer", 'Play backgammon']]) {
+      const spot = await p.evaluate(i => __loft.things.find(t => t.id === i).at, id);
       await p.evaluate(([x, y, z]) => { __loft.pos.set(x, z + 0.05, -y); }, spot);
       await p.waitForTimeout(1500);
       const label = await p.evaluate(() => [document.getElementById('prompt').classList.contains('on'), document.getElementById('prompt').lastChild.nodeValue]);
       check(`${id}: E reads the plaque here`, label[0] && label[1] === 'Read the plaque', label.join(' '));
-      await p.keyboard.press('KeyE'); await p.waitForTimeout(250);
-      const said = await toast(p);
-      check(`${id}: it tells the story`, said.startsWith(title + '. ') && said.length > 150, said.slice(0, 80));
       const at = await onScreen(p, id);
       check(`${id}: the plaque is in view from there`, at && at.z < 1 && at.x > 0 && at.x < 1280 && at.y > 0 && at.y < 800, JSON.stringify(at));
       await p.screenshot({ path: `${OUT}/${id}.png` });
+      await p.keyboard.press('KeyE'); await p.waitForTimeout(400);
+      if (id === 'plaque_chess') {
+        // The chess plaque opens up close on a brass card in the middle, with its game one press away.
+        const card = await p.evaluate(async () => {
+          const c = document.querySelector('.plq'), { PLAQUES } = await import('./src/pure/shahnameh.js');
+          if (!c) return null;
+          const r = c.getBoundingClientRect();
+          return { title: c.querySelector('h2').textContent, fa: c.querySelector('.plq-fa').textContent, text: c.querySelector('p').textContent === PLAQUES.plaque_chess.text,
+            buttons: [...c.querySelectorAll('button')].map(b => b.textContent), mid: Math.abs((r.left + r.right) / 2 - innerWidth / 2) < 2 && Math.abs((r.top + r.bottom) / 2 - innerHeight / 2) < 2,
+            focused: document.activeElement?.textContent };
+        });
+        check(`${id}: E opens the brass card in the middle with the whole story`, card && card.title === title.toUpperCase() && card.fa === 'شطرنج' && card.text && card.mid, JSON.stringify(card));
+        check(`${id}: Play holochess or Close, Play first`, card && card.buttons.join() === 'Play holochess,Close' && card.focused === 'Play holochess', card && card.buttons.join());
+        const f1 = await p.evaluate(() => __loft.renderer.info.render.frame); await p.waitForTimeout(500);
+        check(`${id}: the room holds still behind it`, (await p.evaluate(() => __loft.renderer.info.render.frame)) === f1);
+        await p.screenshot({ path: `${OUT}/${id}-card.png` });
+        const p0 = await p.evaluate(() => __loft.pos.toArray());
+        await p.keyboard.down('KeyW'); await p.waitForTimeout(400); await p.keyboard.up('KeyW');
+        await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+        const f2 = await p.evaluate(() => __loft.renderer.info.render.frame); await p.waitForTimeout(400);
+        const p1 = await p.evaluate(() => __loft.pos.toArray());
+        check(`${id}: keys stay with the card, so W held over it walks nowhere`, Math.hypot(p1[0] - p0[0], p1[2] - p0[2]) < 0.01, `${p0.map(v => v.toFixed(2))} to ${p1.map(v => v.toFixed(2))}`);
+        check(`${id}: Esc closes it and the room moves again`, !(await p.evaluate(() => document.querySelector('.plq'))) && (await p.evaluate(() => __loft.renderer.info.render.frame)) > f2);
+        await p.keyboard.press('KeyE'); await p.waitForTimeout(400);
+        await p.click('.plq button:text("Play holochess")');
+        await p.waitForSelector('.g-overlay .g-ch-pick', { timeout: 20000 }).catch(() => {});
+        check(`${id}: Play holochess opens the game at its levels`, await p.evaluate(() => !document.querySelector('.plq') && !!document.querySelector('.g-overlay .g-ch-pick')));
+        await p.keyboard.press('Escape'); await p.waitForTimeout(400);
+      } else {
+        const said = await toast(p);
+        check(`${id}: it tells the story`, said.startsWith(title + '. ') && said.length > 150, said.slice(0, 80));
+      }
       // A step to the game's own spot, and the game is still the one offered there.
       const g = await p.evaluate(gl => { const it = __loft.meta.interact.find(i => i.label === gl); __loft.pos.set(it.at[0], it.at[2] + 0.05, -it.at[1]); return it.id; }, game);
       await p.waitForTimeout(900);
