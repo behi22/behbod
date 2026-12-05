@@ -40,8 +40,9 @@ FAMILIES = {
     'nook':    dict(seat=0.53, hip_back=0.14, lean=14, feet=(0.06, 0.60), spread=0.10, hands='knees', head=-8, mid='chair', knees_up=True),
     # The lounge's deep three-seater: as 'sofa', leaning further back toward its cushions.
     'couch':   dict(seat=0.525, hip_back=0.40, lean=25, feet=(0.09, 0.135), toes=45, spread=0.12, hands='lap', head=-10, mid='chair'),
-    # The video corner's chairs: a firm seat 0.40 m high, the hips 4.5 cm up so the thighs rest on it, toes down.
-    'club':    dict(seat=0.445, hip_back=0.28, lean=20, feet=(0.16, 0.115), toes=40, spread=0.12, hands='lap', head=-8, mid='chair'),
+    # The video corner's club chairs: a seat 0.45 m high and 0.515 deep, the hips 4 cm up and forward enough that the knees
+    # clear its piped edge, the toes down.
+    'club':    dict(seat=0.49, hip_back=0.40, lean=16, feet=(0.15, 0.14), toes=40, spread=0.12, hands='lap', head=-8, mid='chair'),
 }
 
 

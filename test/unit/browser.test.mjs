@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { SITES, SITE_ORIGINS, VIDEO_ORIGIN, CSP, SANDBOX, REFUSED, ALLOW, allowed, siteById, newBrowser, go, browserLayout } from '../../web/src/pure/browser.js';
+import { SITES, SITE_ORIGINS, CSP, SANDBOX, REFUSED, ALLOW, allowed, siteById, newBrowser, go, browserLayout } from '../../web/src/pure/browser.js';
 
 test('every site on the list is https, plain, and passes its own check', () => {
   assert.ok(SITES.length >= 4);
@@ -27,7 +27,7 @@ test('addresses off the list are refused, however they are dressed up', () => {
     'ftp://en.wikipedia.org/', 'ws://en.wikipedia.org/', 'wss://en.wikipedia.org/', 'view-source:https://en.wikipedia.org/',
     '//en.wikipedia.org/wiki/X', '/wiki/X', 'en.wikipedia.org/wiki/X', '', ' ', 'https://', 'https:// en.wikipedia.org/',
     'https://en.wikipedia.org\\@evil.example/', 'https://en.wikipedia.org/wiki/A B', 'https://en.wikipedia.org/\nx',
-    'https://www.youtube-nocookie.com/embed/abc',             // the videos' player is not a site to browse
+    'https://www.youtube-nocookie.com/embed/abc',             // a video player is not a site to browse
     'https://xn--en-wikipedia-org.example/',
   ];
   for (const url of no) assert.equal(allowed(url), null, JSON.stringify(url));
@@ -58,8 +58,8 @@ test('the frame is granted two things and refused the rest', () => {
 });
 
 test('the page\'s security rule names exactly the browser\'s origins and the video player', () => {
-  assert.equal(CSP, `frame-src ${[...SITE_ORIGINS, VIDEO_ORIGIN].join(' ')}`);
-  for (const o of [...SITE_ORIGINS, VIDEO_ORIGIN]) assert.ok(/^https:\/\/[a-z0-9.-]+$/.test(o), o);
+  assert.equal(CSP, `frame-src ${SITE_ORIGINS.join(' ')}`);
+  for (const o of SITE_ORIGINS) assert.ok(/^https:\/\/[a-z0-9.-]+$/.test(o), o);
   assert.ok(!/\*|'self'|'unsafe|http:|data:|blob:/.test(CSP), 'no wildcards and no loose schemes');
   // The rule in index.html is this one, word for word: the two cannot drift apart.
   const html = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');

@@ -107,20 +107,14 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     check('and it holds the same bytes as when sent whole (bytes that differ, full size/half size)', / 0\/0$/.test(banded[0]), banded[0]);
     const same = await compare(['tv', 'code'], true);
     check('the TV and a desk screen hold the same bytes as when sent the old way (bytes that differ, full size/half size)', same.every(s => / 0\/0$/.test(s)), same.join(', '));
-    // Facing the screening wall from close by, its live video plays and the screen becomes a see-through hole: that
-    // look's shader is built while the house loads, so no frame waits for it here.
+    // Facing the screening wall from close by, its loops play on the screen; that screen's look is built while the
+    // house loads, so no frame waits for a shader here.
     const shaders = await p.evaluate(() => __loft.renderer.info.programs.length);
     await p.evaluate(v => { __loft.pos.set(v.x, v.y + 0.05, v.z); __loft.yaw = -Math.PI / 2; }, b2t(19.0, 7.65, 0));
-    const live = await p.waitForFunction(() => __loft.liveVideo.live, null, { timeout: 15000 }).then(() => true, () => false);
+    const live = await p.waitForFunction(() => __loft.wall.live && __loft.wall.time > 0.5, null, { timeout: 15000 }).then(() => true, () => false);
     await p.waitForTimeout(2500);
-    const wall = await p.evaluate(async () => {
-      const THREE = await import('three');
-      const cam = __loft.camera, screen = __loft.scene.getObjectByName('screen_video0');
-      const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
-      return { hole: screen.material.opacity === 0 && view.intersectsObject(screen), built: __loft.renderer.info.programs.length };
-    });
-    const built = wall.built - shaders;
-    check('facing the screening wall, its live video plays through the hole and no shader is built for it (shaders built)', live && wall.hole && built === 0, !live ? 'the video did not start' : !wall.hole ? 'the hole was not in sight' : `${built}`);
+    const built = await p.evaluate(() => __loft.renderer.info.programs.length) - shaders;
+    check('facing the screening wall, its loops play and no shader is built for them (shaders built)', live && built === 0, !live ? 'the loops did not start' : `${built}`);
     check('no error', errs.length === 0, errs.slice(0, 3).join(' | '));
     const before = errs.length;
     // A lost graphics context comes back with every screen on it, the ones painted only once too.

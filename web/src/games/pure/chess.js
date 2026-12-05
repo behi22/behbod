@@ -1,8 +1,7 @@
-// Chess rules and a small bot. Squares are 0..63 with a1 = 0 and h8 = 63; white pieces are positive, black negative.
+// Chess rules: moves, check, the ways a game ends and move notation. Squares are 0..63 with a1 = 0 and h8 = 63; white pieces are positive, black negative.
 export const P = 1, N = 2, B = 3, R = 4, Q = 5, K = 6;
 export const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const LETTERS = ' pnbrqk';
-const VALUE = [0, 100, 320, 330, 500, 900, 0];
 
 export const fileOf = sq => sq & 7;
 export const rankOf = sq => sq >> 3;
@@ -92,7 +91,7 @@ export function attacked(b, sq, by) {
 export const inCheck = s => attacked(s.b, kingSq(s, s.turn), -s.turn);
 
 // Moves that follow the piece rules but may leave the mover's own king in check.
-function pseudoMoves(s, capturesOnly = false) {
+export function pseudoMoves(s, capturesOnly = false) {
   const { b, turn } = s, out = [];
   const add = (from, to, piece, flag = 0) => {
     const cap = flag === 2 ? -turn * P : b[to];
@@ -229,113 +228,3 @@ export function toSAN(s, m, moves = legalMoves(s)) {
   if (inCheck(n)) san += legalMoves(n).length ? '+' : '#';
   return san;
 }
-
-// Piece square tables from white's side, a8 first, so a white piece on square sq reads index (7 - rank) * 8 + file.
-const PST = {
-  [P]: [0, 0, 0, 0, 0, 0, 0, 0, 50, 50, 50, 50, 50, 50, 50, 50, 10, 10, 20, 30, 30, 20, 10, 10, 5, 5, 10, 25, 25, 10, 5, 5,
-    0, 0, 0, 20, 20, 0, 0, 0, 5, -5, -10, 0, 0, -10, -5, 5, 5, 10, 10, -20, -20, 10, 10, 5, 0, 0, 0, 0, 0, 0, 0, 0],
-  [N]: [-50, -40, -30, -30, -30, -30, -40, -50, -40, -20, 0, 0, 0, 0, -20, -40, -30, 0, 10, 15, 15, 10, 0, -30, -30, 5, 15, 20, 20, 15, 5, -30,
-    -30, 0, 15, 20, 20, 15, 0, -30, -30, 5, 10, 15, 15, 10, 5, -30, -40, -20, 0, 5, 5, 0, -20, -40, -50, -40, -30, -30, -30, -30, -40, -50],
-  [B]: [-20, -10, -10, -10, -10, -10, -10, -20, -10, 0, 0, 0, 0, 0, 0, -10, -10, 0, 5, 10, 10, 5, 0, -10, -10, 5, 5, 10, 10, 5, 5, -10,
-    -10, 0, 10, 10, 10, 10, 0, -10, -10, 10, 10, 10, 10, 10, 10, -10, -10, 5, 0, 0, 0, 0, 5, -10, -20, -10, -10, -10, -10, -10, -10, -20],
-  [R]: [0, 0, 0, 0, 0, 0, 0, 0, 5, 10, 10, 10, 10, 10, 10, 5, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5,
-    -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, 0, 0, 0, 5, 5, 0, 0, 0],
-  [Q]: [-20, -10, -10, -5, -5, -10, -10, -20, -10, 0, 0, 0, 0, 0, 0, -10, -10, 0, 5, 5, 5, 5, 0, -10, -5, 0, 5, 5, 5, 5, 0, -5,
-    0, 0, 5, 5, 5, 5, 0, -5, -10, 5, 5, 5, 5, 5, 0, -10, -10, 0, 5, 0, 0, 0, 0, -10, -20, -10, -10, -5, -5, -10, -10, -20],
-  [K]: [-30, -40, -40, -50, -50, -40, -40, -30, -30, -40, -40, -50, -50, -40, -40, -30, -30, -40, -40, -50, -50, -40, -40, -30, -30, -40, -40, -50, -50, -40, -40, -30,
-    -20, -30, -30, -40, -40, -30, -30, -20, -10, -20, -20, -20, -20, -20, -20, -10, 20, 20, 0, 0, 0, 0, 20, 20, 20, 30, 10, 0, 0, 10, 30, 20],
-};
-const KING_END = [-50, -40, -30, -20, -20, -30, -40, -50, -30, -20, -10, 0, 0, -10, -20, -30, -30, -10, 20, 30, 30, 20, -10, -30, -30, -10, 30, 40, 40, 30, -10, -30,
-  -30, -10, 30, 40, 40, 30, -10, -30, -30, -10, 20, 30, 30, 20, -10, -30, -30, -30, 0, 0, 0, 0, -30, -30, -50, -30, -30, -30, -30, -30, -30, -50];
-
-// Score in centipawns from white's side.
-export function evaluate(s) {
-  const b = s.b;
-  let score = 0, heavy = 0;
-  for (let sq = 0; sq < 64; sq++) { const t = Math.abs(b[sq]); if (t > P && t < K) heavy += VALUE[t]; }
-  const endgame = heavy <= 1300;
-  for (let sq = 0; sq < 64; sq++) {
-    const p = b[sq];
-    if (!p) continue;
-    const t = Math.abs(p), f = fileOf(sq), r = rankOf(sq);
-    const idx = p > 0 ? (7 - r) * 8 + f : r * 8 + f;
-    const v = VALUE[t] + (t === K && endgame ? KING_END[idx] : PST[t][idx]);
-    score += p > 0 ? v : -v;
-  }
-  return score;
-}
-
-const MATE = 100000;
-const order = moves => moves.sort((a, b) => (b.cap ? 10 * VALUE[Math.abs(b.cap)] - VALUE[Math.abs(b.piece)] + 10000 : 0) + b.promo * 1000
-  - ((a.cap ? 10 * VALUE[Math.abs(a.cap)] - VALUE[Math.abs(a.piece)] + 10000 : 0) + a.promo * 1000));
-
-class OutOfTime extends Error {}
-
-// A small alpha-beta search: a few plies, then captures only until things are quiet.
-export function bestMove(s, { depth = 3, timeMs = 800, rng = Math.random, jitter = 12, now = () => Date.now() } = {}) {
-  // Under-promotions only ever tie with a queen at this depth, and a bot that picks a rook looks broken.
-  const root = order(legalMoves(s).filter(m => !m.promo || m.promo === Q));
-  if (!root.length) return null;
-  if (root.length === 1) return root[0];
-  const deadline = now() + timeMs;
-  let nodes = 0;
-  const tick = () => { if ((++nodes & 1023) === 0 && now() > deadline) throw new OutOfTime(); };
-
-  function quiesce(st, alpha, beta, qd) {
-    tick();
-    const stand = evaluate(st) * st.turn;
-    if (stand >= beta) return stand;
-    if (stand > alpha) alpha = stand;
-    if (qd <= 0) return alpha;
-    for (const m of order(legalCaptures(st))) {
-      const v = -quiesce(makeMove(st, m), -beta, -alpha, qd - 1);
-      if (v >= beta) return v;
-      if (v > alpha) alpha = v;
-    }
-    return alpha;
-  }
-  function search(st, d, alpha, beta, ply) {
-    tick();
-    if (d <= 0) return quiesce(st, alpha, beta, 4);
-    const moves = legalMoves(st);
-    if (!moves.length) return inCheck(st) ? -MATE + ply : 0;
-    if (st.half >= 100) return 0;
-    let best = -Infinity;
-    for (const m of order(moves)) {
-      const v = -search(makeMove(st, m), d - 1, -beta, -alpha, ply + 1);
-      if (v > best) best = v;
-      if (v > alpha) alpha = v;
-      if (alpha >= beta) break;
-    }
-    return best;
-  }
-
-  let picked = root[0], scored = null;
-  for (let d = 1; d <= depth; d++) {
-    try {
-      const results = [];
-      let best = -Infinity;
-      for (const m of root) {
-        const floor = best === -Infinity ? -Infinity : best - jitter - 1;
-        const v = -search(makeMove(s, m), d - 1, -Infinity, -floor, 1);
-        if (v > floor) results.push({ m, v });
-        if (v > best) best = v;
-      }
-      scored = results.filter(r => r.v >= best - (Math.abs(best) > MATE / 2 ? 0 : jitter));
-      // Searching the best moves first next time makes the cut-offs bite sooner.
-      root.sort((a, b) => (results.find(r => r.m === b)?.v ?? -Infinity) - (results.find(r => r.m === a)?.v ?? -Infinity));
-      if (best > MATE / 2) break;
-    } catch (e) {
-      if (!(e instanceof OutOfTime)) throw e;
-      break;
-    }
-  }
-  if (scored && scored.length) {
-    // A gain that looks just as good later is taken now, or the bot keeps putting it off past its horizon.
-    const loud = scored.filter(r => r.m.cap || r.m.promo).sort((a, b) => b.v - a.v);
-    picked = loud.length ? loud[0].m : scored[Math.floor(rng() * scored.length)].m;
-  }
-  return picked;
-}
-
-export const pieceValue = t => VALUE[t];

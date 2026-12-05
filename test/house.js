@@ -137,7 +137,7 @@ async function hiddenRun(b, opts, label) {
 
 // ---------- the wardrobe ----------
 const wd = p => p.evaluate(() => !!document.querySelector('.wd'));
-const toWalk = p => p.waitForFunction(() => __loft.mode === 'walk' && !__loft.filmPlaying && !document.querySelector('.g-overlay, .video'), null, { timeout: 10000 }).then(() => true, () => false);
+const toWalk = p => p.waitForFunction(() => __loft.mode === 'walk' && !__loft.filmPlaying && !document.querySelector('.g-overlay, .video, .scr'), null, { timeout: 10000 }).then(() => true, () => false);
 async function wardrobe(b) {
   const { ctx, p, errs } = await open(b, DESK);
   const esc = () => p.keyboard.press('Escape');
@@ -148,7 +148,7 @@ async function wardrobe(b) {
     ['the TV menu', () => p.evaluate(() => __loft.act('tv')), esc],
     ['a game', () => p.evaluate(() => __loft.act('arcade')), esc],
     ['the film', () => p.evaluate(() => { __loft.playFilm(); }), esc],
-    ['a video', () => p.evaluate(() => __loft.act('video0')), esc],
+    ['the films', () => p.evaluate(() => __loft.act('video0')), esc],
     ['the desk', () => p.evaluate(() => __loft.useDesk()), () => p.evaluate(() => __loft.leaveDesk())],
     ['the range', async () => { await toLine(p); }, () => p.evaluate(() => __loft.range.exit())],
   ];
