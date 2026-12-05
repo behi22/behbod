@@ -63,6 +63,7 @@ import { makePrompt } from './src/prompt.js';
 import { makeControls } from './src/controls.js';
 import { makeShellFinish } from './src/shellfinish.js';
 import { makeLantern } from './src/lantern.js';
+import { makeHearth } from './src/hearth.js';
 import { tierStep, ease, makeQualityNotice, refreshFrom } from './src/pure/tier.js';
 import { dayCard } from './src/pure/calendar.js';
 import { lastMoved, waits } from './src/pure/still.js';
@@ -263,7 +264,7 @@ const aria = makeAria(scene, meta);
 const shah = makeShahnameh(scene, meta);
 const hello = makeHello(scene, { day: () => out3d?.light.dayK ?? 0 }); window.__hello = hello;
 world.retireFighters();
-const tvMatch = meta.screens.tv ? makeTvMatch({ texture: screens.textures.tv, at: b2t(...meta.screens.tv.center).toArray(), normal: [1, 0, 0], fps: () => (tierName === 'low' ? 5 : 10) }) : null;
+const tvMatch = meta.screens.tv ? makeTvMatch({ texture: screens.textures.tv, at: b2t(...meta.screens.tv.center).toArray(), normal: [1, 0, 0], fps: () => (tierName === 'low' ? 5 : 10), head: () => me.head }) : null;
 // The range is fetched behind the scenes, with no click: as soon as I head for the library, where its door is, or
 // (on a computer) once the house has been open for a quiet while. A phone only fetches it on the way there.
 let rangeAsked = false, rangeTries = 0, rangeRetryAt = 0;
@@ -416,6 +417,7 @@ phys?.place(pos);
 const deskBits = makeDeskBits({ scene, meta, world, screens, creatures, onDeploy: () => { audio.sfx.deploy(); earn('deploy'); } });
 const jar = makeTreatJar(scene, { creatures, sfx: audio.sfx });
 const lantern = makeLantern(scene, { force: params.get('holiday') }); window.__lantern = lantern;
+const hearth = makeHearth(scene, meta.fire); window.__hearth = hearth;
 things.items.push(deskBits.spot, jar.spot); window.__desk = deskBits; window.__jar = jar;
 
 const followPose = makeFollowCam(col, meta.regions);
@@ -959,9 +961,10 @@ const qualityNotice = makeQualityNotice({ seen: () => !!store.get('home.qnote'),
 // The automatic quality moves to another level (the judge in the frame loop calls this).
 function autoTierTo(next) { heldTier = null; qualityNotice.stepped(tierName, next); tierName = next; engine.setTier(next); }
 function step() {
-  // Under my story, the films' corner, the about page, the saber's card, a game or a plaque read up close the room holds still (a weak
-  // phone spends itself on what is in front, and nothing behind blinks mid-read); the pause must not count as slow frames, or the automatic quality would step down.
-  if (film.playing || screening.isOpen || panels.variant === 'about' || saber?.still || isGameOpen() || plaqueOpen) { clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); requestAnimationFrame(step); return; }
+  // Under my story, the films' corner, the about page, my games, the saber's card, a game or a plaque read up close the room
+  // holds still (a weak phone spends itself on what is in front, and nothing behind blinks mid-read); the pause must not
+  // count as slow frames, or the automatic quality would step down.
+  if (film.playing || screening.isOpen || panels.variant === 'about' || panels.variant === 'games' || saber?.still || isGameOpen() || plaqueOpen) { clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); requestAnimationFrame(step); return; }
   const dt = Math.min(clock.getDelta(), 1 / 20), now = performance.now(), t = now / 1000;
   renderer.info.reset();
   const hs = mode === 'walk' ? walk(dt, now) : 0;
@@ -1032,7 +1035,7 @@ function step() {
   deskView.tick(mode === 'desk' && !desk.gliding);
   deskHands.tick(dt, mode === 'desk' || mode === 'leaving', me.root.visible);
   world.tick(dt, t, mode === 'desk', camera.position, pos, creatures.positions);
-  deskBits.tick(dt, t, cctx); jar.tick(t); lantern.tick(dt);
+  deskBits.tick(dt, t, cctx); jar.tick(t); lantern.tick(dt); hearth.tick(dt);
   cctx.mode = mode; cctx.facing = facing; cctx.stand = seat ? seat.at : null;
   // The page knows the mode, so the walking controls strip can step aside while a game or the desk has the screen.
   if (document.body.dataset.mode !== mode) document.body.dataset.mode = mode;

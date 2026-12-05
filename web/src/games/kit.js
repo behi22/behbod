@@ -46,3 +46,18 @@ export function kitRow() {
   show(row);
   return row;
 }
+
+// The 3D match's picks: the bots' kit and the difficulty, beside BEHI FC's kit above.
+const AWAY = 'loft.kitAway', LEVEL = 'loft.level';
+const read = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
+const write = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* kept for this visit only */ } };
+let away = null, level = null;
+export const awayKitId = () => (away ||= read(AWAY, 'night'));
+export const setAwayKit = id => { away = id; write(AWAY, id); return id; };
+export const LEVELS = ['easy', 'normal', 'hard'];
+export const levelId = () => (level ||= LEVELS.includes(read(LEVEL, 'normal')) ? read(LEVEL, 'normal') : 'normal');
+export const setLevel = id => { level = LEVELS.includes(id) ? id : 'normal'; write(LEVEL, level); return level; };
+// BEHI FC's kit for the 3D match: the same pick as the games' (any of the eight; Striker 22 reads the first six).
+let home = null;
+export const homeKitId = () => (home ||= read(KEY, 'home'));
+export const setHomeKit = id => { home = id; current = null; write(KEY, id); return id; };

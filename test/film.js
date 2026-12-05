@@ -95,8 +95,8 @@ async function chrome() {
     // The TV's menu no longer offers the story (it has its own places); played over the room, skipping it leaves you
     // where you were.
     await p.evaluate(() => __loft.act('tv'));
-    await p.waitForSelector('.g-menu');
-    const tvCards = await p.evaluate(() => [...document.querySelectorAll('.g-card h2')].map(e => e.textContent));
+    await p.waitForSelector('.tv-menu');
+    const tvCards = await p.evaluate(() => [...document.querySelectorAll('.tv-mode h2')].map(e => e.textContent));
     check(`${tag}: the TV menu does not offer the story`, tvCards.length === 3 && !tvCards.some(t => /story|video/i.test(t)), tvCards.join(', '));
     await p.keyboard.press('Escape');
     await p.waitForTimeout(500);

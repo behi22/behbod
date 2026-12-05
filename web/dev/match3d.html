@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Match night</title>
+<base href="../">
+<link rel="icon" href="data:,">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>html, body { margin: 0; height: 100%; background: #05070b; }</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head><body>
+<!-- A test page for the TV's match: ?g= tv (the menu), match-team, match-keeper or replay. -->
+<script type="module">
+import { openGame } from './src/games/index.js';
+const q = new URLSearchParams(location.search);
+window.__open = openGame(q.get('g') || 'match-team', {});
+</script>
+</body></html>

@@ -61,9 +61,10 @@ export const PLAQUES = {
   plaque_nard: { title: "Bozorgmehr's answer", fa: 'نرد', text: 'Then Bozorgmehr invents a game of his own, nard, played with two dice, and it goes to India as a riddle in return. Its sages cannot work it out, and India pays the tribute. Nard is the backgammon on this table.' },
 };
 
-// Corners top left, top right, bottom left, bottom right as read; placed from blender/zones/lounge.py and balcony.py.
+// Corners top left, top right, bottom left, bottom right as read; placed from blender/zones/lounge_props.py (the chess
+// plaque on its stand by the pit's steps) and balcony.py.
 export const PLAQUE_AT = {
-  plaque_chess: { corners: [[7.86, 13.595, -0.06], [8.34, 13.595, -0.06], [7.86, 13.595, -0.36], [8.34, 13.595, -0.36]], size: [1024, 640], spot: [8.8, 12.05, -0.45] },
+  plaque_chess: { corners: [[9.2108, 12.2668, 0.427], [9.7106, 12.0141, 0.427], [9.0922, 12.0321, 0.196], [9.5919, 11.7795, 0.196]], size: [1024, 640], spot: [9.08, 11.39, -0.45] },
   plaque_nard: { corners: [[14.89, 16.316, 0.8235], [15.11, 16.316, 0.8235], [14.89, 16.27, 0.758], [15.11, 16.27, 0.758]], size: [1024, 372], spot: [15.6, 15.75, 0], short: true },
 };
 
