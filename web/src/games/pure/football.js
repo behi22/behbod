@@ -767,7 +767,7 @@ function setPiece(m, kind, team, x, y, ev, indirect = false) {
 }
 
 // Where everyone waits at a set piece. Penalty: the keeper on his line, the rest outside the area behind the spot. Free
-// kick: the other side 4 m from the ball, those near it in a wall between it and their goal. Otherwise they keep back.
+// kick: the other side 5 m from the ball, those near it in a wall between it and their goal. Otherwise 4 m back.
 function setPlace(m, s, p, d) {
   const b = m.ball, pen = s.kind === 'penalty';
   if (p.role === 'keeper') {
@@ -779,10 +779,11 @@ function setPlace(m, s, p, d) {
   if (pen) { p.tx = b.x - d * (4.5 + (p.id % 5) * 0.4); p.ty = clamp(p.hy, -7, 7) * (p.team === s.team ? 0.9 : 0.7); return; }
   const at = s.team === p.team ? 1 : -1;
   p.tx = clamp(p.hx + b.x * 0.5 + at * d * 2, -HALF + 2, HALF - 2); p.ty = p.hy * 0.8;
-  if (p.team === s.team || Math.hypot(p.tx - b.x, p.ty - b.y) >= 4) return;
+  const back = s.kind === 'freekick' ? 5 : 4;
+  if (p.team === s.team || Math.hypot(p.tx - b.x, p.ty - b.y) >= back) return;
   if (s.kind === 'freekick') {
     const gx = ownGoal(p.team), ux = gx - b.x, uy = -b.y, u = Math.hypot(ux, uy) || 1, side = p.id % 2 ? 0.35 : -0.35;
-    p.tx = clamp(b.x + (ux / u) * 4 - (uy / u) * side, -HALF + 0.6, HALF - 0.6); p.ty = clamp(b.y + (uy / u) * 4 + (ux / u) * side, -WIDE + 0.6, WIDE - 0.6);
+    p.tx = clamp(b.x + (ux / u) * back - (uy / u) * side, -HALF + 0.6, HALF - 0.6); p.ty = clamp(b.y + (uy / u) * back + (ux / u) * side, -WIDE + 0.6, WIDE - 0.6);
   } else p.tx = b.x - d * 4;
 }
 
@@ -801,10 +802,14 @@ function stepSet(m, rand, control, ev) {
     if (p.act) { p.act.t += dt; if (p.act.t > p.act.dur) p.act = null; }
   }
   separate(m);
-  // A penalty waits for their keeper on his line and everyone else out of the area and back from the spot (a few
-  // seconds at most).
-  const clear = s.kind !== 'penalty' || s.age > 6 || m.players.every(p => p === t || (p.role === 'keeper'
-    ? p.team === s.team || Math.hypot(p.x - p.tx, p.y - p.ty) < 0.2 : !inArea(p.x, p.y, goalX(s.team)) && Math.hypot(p.x - b.x, p.y - b.y) > 3.5));
+  // A penalty waits for their keeper on his line and everyone else out of the area and back from the spot; a free kick
+  // for the other side's outfield players to be back from the ball (a few seconds at most).
+  const ready = p => {
+    if (p === t) return true;
+    if (s.kind === 'penalty') return p.role === 'keeper' ? p.team === s.team || Math.hypot(p.x - p.tx, p.y - p.ty) < 0.2 : !inArea(p.x, p.y, goalX(s.team)) && Math.hypot(p.x - b.x, p.y - b.y) > 3.5;
+    return s.kind !== 'freekick' || p.team === s.team || p.role === 'keeper' || Math.hypot(p.x - b.x, p.y - b.y) > 4.7;
+  };
+  const clear = s.age > 6 || m.players.every(ready);
   if (Math.hypot(t.x - bx, t.y - by) < 0.25 && clear) {
     t.face += clamp(angDiff(a, t.face), -8 * dt, 8 * dt);
     s.wait -= dt;

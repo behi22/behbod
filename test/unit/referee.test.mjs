@@ -138,14 +138,18 @@ test('a foul from behind on the player on the ball: he goes down, the whistle, a
     Object.assign(a, { x: 2, y: 4, face: 0 }); m.owner = a; m.last = a; Object.assign(m.ball, { x: 2.5, y: 4.05 });
     Object.assign(t, { x: 1.2, y: 4 }); tackleNow(t, 0);
   });
-  let spot = null;
-  const a = m.players[3], ev = play(m, 3, (m, e) => { if (e.some(x => x.kind === 'freekick')) spot = { x: m.ball.x, y: m.ball.y }; });
+  let spot = null, wall = null;
+  const a = m.players[3], ev = play(m, 6, (m, e) => {
+    if (e.some(x => x.kind === 'freekick')) spot = { x: m.ball.x, y: m.ball.y };
+    if (!wall && spot && e.some(x => x.kind === 'pass' || x.kind === 'shot')) wall = m.players.filter(p => p.team === 1).map(p => +Math.hypot(p.x - spot.x, p.y - spot.y).toFixed(2));
+  });
   const f = ev.find(e => e.kind === 'foul');
   assert.ok(f && f.on === a && f.by === m.players[8] && !f.penalty && !f.advantage);
   assert.ok(ev.some(e => e.kind === 'whistle' && e.for === 'freekick'));
   const fk = ev.find(e => e.kind === 'freekick');
   assert.ok(fk && fk.team === 0);
   assert.ok(spot && Math.abs(spot.x - f.x) < 1e-9 && Math.abs(spot.y - f.y) < 1e-9, 'the ball on the spot');
+  assert.ok(wall && wall.every(d => d > 4.7), `theirs 5 m back when it is taken: ${wall}`);
 });
 
 test('a foul in the area is a penalty from the spot, taken with the others outside the area and the keeper on his line', () => {
