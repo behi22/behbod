@@ -2,14 +2,25 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GAMES, SHELF, shelfSlots, thickness, titleLines } from '../../web/src/pure/shelf.js';
 
-test('his twenty games, in the order he listed them, Spider-Man once', () => {
+test('his twenty games, A to Z (his pick), Spider-Man once, the two series named as he asked', () => {
   assert.deepEqual(GAMES.map(g => g.title), [
-    'Warzone', 'Escape from Tarkov', 'Battlefield', 'Call of Duty', 'Counter-Strike 1.6', 'CS:GO', 'Hunt: Showdown',
-    'FIFA', 'GTA', 'Detroit: Become Human', 'Elden Ring', 'Spider-Man', 'Dark Souls', 'Mafia', "Assassin's Creed",
-    'Max Payne', 'Rainbow Six Siege', 'Watch Dogs', 'Fallout', 'Batman',
+    "Assassin's Creed", 'Batman: Arkham series', 'Battlefield', 'Call of Duty', 'Counter-Strike 1.6', 'CS:GO', 'Dark Souls',
+    'Detroit: Become Human', 'Elden Ring', 'Escape from Tarkov', 'Fallout', 'FIFA', 'GTA', 'Hunt: Showdown', 'Mafia series',
+    'Max Payne', 'Rainbow Six Siege', 'Spider-Man', 'Warzone', 'Watch Dogs',
   ]);
+  const az = GAMES.map(g => g.title).sort((x, y) => x.localeCompare(y, 'en', { sensitivity: 'base' }));
+  assert.deepEqual(GAMES.map(g => g.title), az);
   assert.equal(new Set(GAMES.map(g => g.id)).size, 20);
   assert.equal(GAMES.filter(g => /spider/i.test(g.title)).length, 1);
+});
+
+test('each game has its own short line for the panel, in plain words with no dashes', () => {
+  for (const g of GAMES) {
+    assert.ok(g.line.length >= 20 && g.line.length <= 80, `${g.id}: ${g.line.length} letters`);
+    assert.ok(!/[–—]| - /.test(g.line), g.id);
+    assert.ok(!/favourite|colour|cancelled|realise/i.test(g.line), g.id);
+  }
+  assert.equal(new Set(GAMES.map(g => g.line)).size, 20);
 });
 
 test('each case has its colours, a scene and a sign, and a plain description of its cover for screen readers', () => {

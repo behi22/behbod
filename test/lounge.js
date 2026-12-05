@@ -312,10 +312,10 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
         const before = await p.evaluate(() => __loft.pos.toArray());
         await p.keyboard.press('KeyE'); await p.waitForTimeout(300);
         const pn = await panel(p);
-        check('E opens my games', pn?.title === 'MY GAMES', JSON.stringify(pn));
+        check('E opens my games', pn?.title === 'My favorite games', JSON.stringify(pn));
         await p.waitForTimeout(1200);
-        const covers = await p.evaluate(() => [...document.querySelectorAll('.pn .lp-cover')].map(card => { const c = card.querySelector('canvas'); if (!c) return { label: card.getAttribute('aria-label'), lit: 0, w: 0 }; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let lit = 0; for (let i = 0; i < d.length; i += 16) if (d[i] + d[i + 1] + d[i + 2] > 90) lit++; return { label: card.getAttribute('aria-label'), lit, w: c.width, shown: card.getBoundingClientRect().width }; }));
-        check('twenty covers, each painted and named for a screen reader', covers.length === 20 && covers.every(c => c.lit > 100 && c.w === 160 && c.shown > 100 && / /.test(c.label)), covers.map(c => c.lit).join(' '));
+        const covers = await p.evaluate(() => [...document.querySelectorAll('.pn .gf-item')].map(card => { const c = card.querySelector('canvas'); if (!c) return { label: card.getAttribute('aria-label'), lit: 0, w: 0 }; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let lit = 0; for (let i = 0; i < d.length; i += 16) if (d[i] + d[i + 1] + d[i + 2] > 90) lit++; return { label: card.getAttribute('aria-label'), lit, w: c.width, shown: card.getBoundingClientRect().width }; }));
+        check('twenty covers, each painted and named for a screen reader', covers.length === 20 && covers.every(c => c.lit > 100 && c.w === 256 && c.shown > 100 && / /.test(c.label)), covers.map(c => c.lit).join(' '));
         await p.screenshot({ path: path.join(OUT, 'games-panel.png') });
         await p.keyboard.press('Escape'); await p.waitForTimeout(300);
         const after = await p.evaluate(() => [__loft.pos.toArray(), __loft.mode, !!document.querySelector('.pn')]);
@@ -323,7 +323,7 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
         check('the prompt comes back', (await promptIs(p, 'Look at my games')) === 'Look at my games');
         // Reopening costs nothing: the covers are kept.
         await p.keyboard.press('KeyE'); await p.waitForTimeout(150);
-        const kept = await p.evaluate(() => [...document.querySelectorAll('.pn .lp-cover')].filter(c => c.querySelector('canvas')).length);
+        const kept = await p.evaluate(() => [...document.querySelectorAll('.pn .gf-item')].filter(c => c.querySelector('canvas')).length);
         check('opened again, the covers are already painted', kept === 20, `${kept} of 20`);
         await p.keyboard.press('Escape'); await p.waitForTimeout(200);
         // A click on the cases from across the room walks over and opens them.
@@ -331,8 +331,8 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
         await p.waitForTimeout(1200);
         const at = await onScreen(p, [0.69, 12.47, 1.18]);
         await p.mouse.click(at.x, at.y);
-        await p.waitForFunction(() => document.querySelector('.pn h2')?.firstChild?.nodeValue === 'MY GAMES', null, { timeout: 15000 }).catch(() => {});
-        check('a click on the cases walks me over and opens them', (await panel(p))?.title === 'MY GAMES', JSON.stringify(at));
+        await p.waitForFunction(() => document.querySelector('.pn h2')?.firstChild?.nodeValue === 'My favorite games', null, { timeout: 15000 }).catch(() => {});
+        check('a click on the cases walks me over and opens them', (await panel(p))?.title === 'My favorite games', JSON.stringify(at));
         await p.keyboard.press('Escape'); await p.waitForTimeout(200);
         await shot(p, 'shelf-close', [1.25, 12.47, 1.3], [0.6, 12.47, 1.18], 960, 600, 45);
         await shot(p, 'shelf-angle', [1.3, 12.95, 1.45], [0.6, 12.45, 1.17], 960, 600, 45);
@@ -445,13 +445,13 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       for (const [name, opts] of [['upright', UPRIGHT], ['sideways', SIDEWAYS]]) {
         const { p, errs } = await open(b, opts);
         const use = async () => { const r = await p.evaluate(() => { const e = document.getElementById('use').getBoundingClientRect(); return [e.x + e.width / 2, e.y + e.height / 2]; }); await p.touchscreen.tap(...r); await p.waitForTimeout(500); };
-        for (const [spot, title] of [[BOOK.spot, 'SHAHNAMEH'], [[0.75, 6.42, 1.5], 'PROJECTS'], [SHELF.spot, 'MY GAMES']]) {
+        for (const [spot, title] of [[BOOK.spot, 'SHAHNAMEH'], [[0.75, 6.42, 1.5], 'PROJECTS'], [SHELF.spot, 'My favorite games']]) {
           await standAt(p, spot);
           await use();
           await p.waitForTimeout(900);
           const pn = await panel(p);
           check(`${name}: Use opens ${title}, inside the screen, nothing sideways`, pn?.title === title && pn.box[0] >= 0 && pn.box[2] <= pn.w + 0.5 && pn.box[3] <= pn.h + 0.5 && !pn.sideways, JSON.stringify(pn));
-          await p.screenshot({ path: path.join(OUT, `phone-${name}-${title.toLowerCase().replace(' ', '-')}.png`) });
+          await p.screenshot({ path: path.join(OUT, `phone-${name}-${title.toLowerCase().replace(/ /g, '-')}.png`) });
           const close = await p.evaluate(() => { const e = document.querySelector('.pn h2 button').getBoundingClientRect(); return [e.x + e.width / 2, e.y + e.height / 2, e.height]; });
           await p.touchscreen.tap(close[0], close[1]); await p.waitForTimeout(300);
           check(`${name}: Close is big enough to tap and closes ${title}`, !(await panel(p)) && close[2] >= 24, `${close[2]} px tall`);
