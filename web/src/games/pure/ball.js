@@ -39,27 +39,62 @@ function bar(ball, ax, ay, az, bx, by, bz, e) {
   return true;
 }
 
-// The net: soft walls behind each goal line that take the pace out of the ball. A ball in the goal stays in it (it
-// drops and does not roll back out of the mouth); the outside of the side netting and the roof turn a ball away.
+// The net hangs from the stays: each runs from the crossbar's corner back and down to the floor frame, a curve given by
+// its depth behind the line and its height (STAY, Bezier points). The netting over the top and down the back follows it.
+export const STAY = [[0.03, GOAL_H - 0.04], [0.55, GOAL_H - 0.08], [NET_D, 0.9], [NET_D, 0.03]];
+export const stayAt = t => [0, 1].map(i => (1 - t) ** 3 * STAY[0][i] + 3 * (1 - t) ** 2 * t * STAY[1][i] + 3 * (1 - t) * t * t * STAY[2][i] + t ** 3 * STAY[3][i]);
+const PROFILE = Array.from({ length: 33 }, (_, k) => stayAt(k / 32));
+// How deep the net is at height z (the curve falls all the way, so each height has one depth).
+export function netDepth(z) {
+  if (z >= PROFILE[0][1]) return PROFILE[0][0];
+  for (let k = 1; k < PROFILE.length; k++) if (z >= PROFILE[k][1]) { const [d0, z0] = PROFILE[k - 1], [d1, z1] = PROFILE[k]; return d1 + (d0 - d1) * ((z - z1) / (z0 - z1 || 1)); }
+  return NET_D;
+}
+// The nearest point of the curve to (depth, height): where it is and how far.
+function nearestNet(d, z) {
+  let best = Infinity, pd = 0, pz = 0;
+  for (let k = 0; k < PROFILE.length - 1; k++) {
+    const [a0, b0] = PROFILE[k], [a1, b1] = PROFILE[k + 1], ex = a1 - a0, ez = b1 - b0, L = ex * ex + ez * ez || 1;
+    const t = Math.max(0, Math.min(1, ((d - a0) * ex + (z - b0) * ez) / L)), qd = a0 + ex * t, qz = b0 + ez * t, q = (d - qd) ** 2 + (z - qz) ** 2;
+    if (q < best) { best = q; pd = qd; pz = qz; }
+  }
+  return { dist: Math.sqrt(best), pd, pz };
+}
+const inside = (d, z) => z < PROFILE[0][1] && d < netDepth(z);
+// Puts the ball `R` off the curve on the side it belongs (in the goal or out of it) and takes the pace out of it
+// toward the net: `keep` of that speed comes back off it, `slide` of the rest carries on.
+function offNet(b, side, line, d, wantIn, keep, slide) {
+  const g = nearestNet(d, b.z), was = inside(d, b.z);
+  if (was === wantIn && g.dist >= R) return false;
+  let nd = (d - g.pd) / (g.dist || 1), nz = (b.z - g.pz) / (g.dist || 1);
+  if (was !== wantIn) { nd = -nd; nz = -nz; }
+  if (!g.dist) { nd = wantIn ? -0.7 : 0.7; nz = wantIn ? -0.7 : 0.7; }
+  b.x = line + side * (g.pd + nd * R); b.z = Math.max(R, g.pz + nz * R);
+  // Toward the net is against (nd, nz) seen from the side the ball belongs on.
+  const vd = b.vx * side, vn = vd * nd + b.vz * nz;
+  if (vn < 0) {
+    const td = vd - vn * nd, tz = b.vz - vn * nz;
+    b.vx = side * (td * slide - vn * keep * nd); b.vz = tz * slide - vn * keep * nz; b.vy *= slide;
+  }
+  return true;
+}
+// A ball in the goal stays in it (it drops and does not roll back out of the mouth); from outside, the netting over the
+// top, down the back and on the sides turns it away.
 function net(b, side, half) {
-  const line = side * half, back = side * (half + NET_D), hw = GOAL_W / 2;
+  const line = side * half, hw = GOAL_W / 2, d = (b.x - line) * side;
   if (b.inNet && Math.sign(b.x) === side) {
     let hit = false;
-    if (side > 0 ? b.x < line + R : b.x > line - R) { b.x = line + side * R; if (b.vx * side < 0) b.vx *= -0.1; }
-    if (side > 0 ? b.x > back - R : b.x < back + R) { b.x = back - side * R; if (b.vx * side > 0) { b.vx *= -0.05; b.vy *= 0.5; b.vz *= 0.5; hit = true; } }
+    if (d < R) { b.x = line + side * R; if (b.vx * side < 0) b.vx *= -0.1; }
+    if (offNet(b, side, line, Math.max(R, d), true, 0.05, 0.55)) hit = true;
     if (Math.abs(b.y) > hw - R) { b.y = Math.sign(b.y) * (hw - R); if (b.vy * Math.sign(b.y) > 0) { b.vy *= -0.1; b.vx *= 0.6; hit = true; } }
-    if (b.z > GOAL_H - R) { b.z = GOAL_H - R; if (b.vz > 0) { b.vz *= -0.1; hit = true; } }
     return hit;
   }
-  const behind = side > 0 ? b.x > line : b.x < line;
-  if (!behind || Math.abs(b.x) > half + NET_D + 0.6) return false;
-  if (Math.abs(b.y) < hw && b.z < GOAL_H) { b.inNet = true; return net(b, side, half); }
-  if (Math.abs(b.x) < half + NET_D + R && Math.abs(b.y) < hw + R && b.z < GOAL_H + R) {
-    if (b.z > GOAL_H) { b.z = GOAL_H + R; if (b.vz < 0) b.vz *= -0.25; } else { b.y = Math.sign(b.y) * (hw + R); b.vy *= -0.25; }
-    b.vx *= 0.7;
-    return true;
-  }
-  return false;
+  if (d <= 0 || d > NET_D + 0.6 || b.z > GOAL_H + 0.6) return false;
+  // Through the mouth, under the bar and inside the posts: in the goal.
+  if (Math.abs(b.y) < hw && inside(d, b.z)) { b.inNet = true; return net(b, side, half); }
+  // Against a side panel from outside: turned away sideways.
+  if (Math.abs(b.y) >= hw && Math.abs(b.y) < hw + R && inside(d, b.z)) { b.y = Math.sign(b.y) * (hw + R); b.vy *= -0.25; b.vx *= 0.7; return true; }
+  return Math.abs(b.y) < hw + R && offNet(b, side, line, d, false, 0.25, 0.7);
 }
 
 // One step of `dt` (keep it at 1/120 s or less). `half` is half the pitch length (the goal lines). Returns what

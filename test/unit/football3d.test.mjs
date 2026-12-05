@@ -1,7 +1,7 @@
 // The 3D match prototype's ball and match: plain numbers, so they are checked here headless.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { R, GOAL_W, GOAL_H, NET_D, makeBall, stepBall, passSpeed, launch } from '../../web/src/games/pure/ball.js';
+import { R, GOAL_W, GOAL_H, NET_D, makeBall, stepBall, passSpeed, launch, netDepth } from '../../web/src/games/pure/ball.js';
 import { newMatch, stepMatch, HALF, WIDE } from '../../web/src/games/pure/football.js';
 
 const DT = 1 / 120;
@@ -86,4 +86,32 @@ test("the difficulty is the bots': BEHI FC's own keeper reacts the same at every
   assert.ok(ours.every(t => t !== null) && theirs.every(t => t !== null), JSON.stringify({ ours, theirs }));
   assert.equal(ours[0], ours[1]); assert.equal(ours[2], ours[1]);
   assert.ok(theirs[0] > theirs[1] && theirs[1] > theirs[2], JSON.stringify(theirs));
+});
+
+// The netted room behind a goal line at x = 20: under the curve of the stays and between the side panels.
+const inGoal = b => { const d = b.x - 20; return d > -1e-9 && d <= netDepth(b.z) + 1e-6 && b.z <= GOAL_H && Math.abs(b.y) <= GOAL_W / 2 + 1e-9; };
+
+test('the net follows the stays: deepest at the floor, shallow under the bar', () => {
+  assert.ok(Math.abs(netDepth(0.05) - NET_D) < 0.02);
+  assert.ok(netDepth(1.9) < 0.6 && netDepth(1.0) > netDepth(1.9) && netDepth(0.4) >= netDepth(1.0));
+});
+
+test('shots into every part of the goal stay inside the net and never pass through it', () => {
+  const r = seeded(17);
+  for (let n = 0; n < 300; n++) {
+    const b = { ...makeBall(), x: 12 + r() * 4, y: (r() - 0.5) * 8, z: R };
+    Object.assign(b, launch(b, 20, (r() - 0.5) * (GOAL_W - 0.4), 0.2 + r() * 1.7, 0.25 + r() * 0.5, 20));
+    for (let t = 0; t < 3; t += DT) {
+      stepBall(b, DT, 20);
+      if (b.inNet) assert.ok(inGoal(b), `shot ${n} left the net at ${b.x.toFixed(3)}, ${b.y.toFixed(3)}, ${b.z.toFixed(3)}`);
+    }
+  }
+});
+
+test('from outside the net turns the ball away: dropped on the roof, rolled at the side or the back, it never gets in', () => {
+  const cases = [{ x: 20.4, y: 0, z: 4 }, { x: 20.9, y: 1, z: 3, vx: -1 }, { x: 20.5, y: GOAL_W / 2 + 1.5, z: R, vy: -6 }, { x: 23, y: 0.5, z: R, vx: -7 }, { x: 22, y: -1, z: 1.2, vx: -6 }];
+  for (const c of cases) {
+    const b = { ...makeBall(), vx: 0, vy: 0, vz: 0, ...c };
+    for (let t = 0; t < 4; t += DT) { stepBall(b, DT, 20); assert.ok(!b.inNet && !inGoal(b), `${JSON.stringify(c)} got in at ${b.x.toFixed(3)}, ${b.y.toFixed(3)}, ${b.z.toFixed(3)}`); }
+  }
 });

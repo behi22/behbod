@@ -3,7 +3,7 @@
 // nets that give when the ball hits them. Three units are metres; three's x is the sim's x, its z the sim's -y.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { GOAL_W, GOAL_H, NET_D, POST, R } from './pure/ball.js';
+import { GOAL_W, GOAL_H, NET_D, POST, R, stayAt, netDepth as netDepthAt } from './pure/ball.js';
 
 const ACCENT = '#3ee6c4', PURPLE = '#b49cff';
 export const toThree = (x, y, z = 0) => new THREE.Vector3(x, z, -y);
@@ -79,29 +79,35 @@ function boardTexture() {
   return c;
 }
 
-// Netting: a fine knotted mesh, see-through between the cords.
+// Netting: a fine knotted square mesh, as the house's mini goal has it (cords with a knot at each crossing).
 function netTexture() {
-  const c = canvas(128, 128), g = c.getContext('2d');
-  g.clearRect(0, 0, 128, 128); g.strokeStyle = 'rgba(240,242,248,1)'; g.lineWidth = 5;
-  g.beginPath(); for (let i = 0; i <= 128; i += 64) { g.moveTo(i, 0); g.lineTo(i, 128); g.moveTo(0, i); g.lineTo(128, i); } g.stroke();
-  g.fillStyle = '#fff'; for (const x of [0, 64, 128]) for (const y of [0, 64, 128]) g.fillRect(x - 4, y - 4, 8, 8);
+  const c = canvas(256, 256), g = c.getContext('2d');
+  g.strokeStyle = g.fillStyle = 'rgba(245,245,240,0.95)'; g.lineWidth = 8; g.lineCap = 'round';
+  for (let i = 0; i <= 256; i += 64) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 256); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(256, i); g.stroke(); }
+  for (let x = 0; x <= 256; x += 64) for (let y = 0; y <= 256; y += 64) { g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill(); }
   return c;
 }
 
-// The ball's cover: white with BEHI's purple and teal panels.
-function ballTexture() {
-  const c = canvas(512, 256), g = c.getContext('2d');
-  g.fillStyle = '#f4f5f8'; g.fillRect(0, 0, 512, 256);
-  for (let k = 0; k < 4; k++) {
-    g.fillStyle = k % 2 ? '#6b45d8' : '#1fb79a';
-    g.beginPath();
-    for (let x = 0; x <= 512; x += 8) { const y = 128 + Math.sin((x / 512) * Math.PI * 4 + k * 1.6) * 70 * (k % 2 ? 1 : -1); x === 0 ? g.moveTo(x, y) : g.lineTo(x, y); }
-    for (let x = 512; x >= 0; x -= 8) { const y = 128 + Math.sin((x / 512) * Math.PI * 4 + k * 1.6) * 70 * (k % 2 ? 1 : -1) + 14; g.lineTo(x, y); }
-    g.fill();
+// A round tube along a path of points, each ring carried on from the last so it never twists round a bend (the mini
+// goal's bent tube in Blender, made here).
+function bentTube(pts, r, seg = 14) {
+  const n = pts.length, tang = pts.map((p, i) => pts[Math.min(i + 1, n - 1)].clone().sub(pts[Math.max(i - 1, 0)]).normalize());
+  const nor = Math.abs(tang[0].y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+  nor.sub(tang[0].clone().multiplyScalar(nor.dot(tang[0]))).normalize();
+  const pos = [], norm = [], idx = [], q = new THREE.Quaternion(), bi = new THREE.Vector3(), dir = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    if (i) { q.setFromUnitVectors(tang[i - 1], tang[i]); nor.applyQuaternion(q).normalize(); }
+    bi.copy(tang[i]).cross(nor);
+    for (let k = 0; k <= seg; k++) {
+      const a = (k / seg) * Math.PI * 2;
+      dir.copy(nor).multiplyScalar(Math.cos(a)).addScaledVector(bi, Math.sin(a));
+      pos.push(pts[i].x + dir.x * r, pts[i].y + dir.y * r, pts[i].z + dir.z * r); norm.push(dir.x, dir.y, dir.z);
+    }
   }
-  g.strokeStyle = 'rgba(30,30,40,.35)'; g.lineWidth = 2;
-  for (let x = 0; x < 512; x += 64) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 32, 256); g.stroke(); }
-  return c;
+  for (let i = 0; i < n - 1; i++) for (let k = 0; k < seg; k++) { const a = i * (seg + 1) + k, b = a + seg + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3)); g.setIndex(idx);
+  return g;
 }
 
 // One seated fan for the crowd: shoulders and body above the seat back, arms, a head; about 70 triangles. The arms
@@ -299,42 +305,67 @@ export function makeStadium(scene, { half, wide, phone = false, kits }) {
     group.add(cone);
   }
 
-  // The goals: white posts and bar, a frame behind, and the net on back, sides and roof.
-  const postMat = new THREE.MeshStandardMaterial({ color: '#f5f6f8', roughness: 0.35, metalness: 0.1 });
-  const frameMat = new THREE.MeshStandardMaterial({ color: '#9aa1ad', roughness: 0.5, metalness: 0.5 });
+  // The goals, built like real ones: one round white tube for the posts and crossbar, bent round at the top corners; a
+  // curved stay from each corner back down to a floor frame with pegs; and a fine knotted net hung from the stays, over
+  // the top and down the back with a little sag, and a panel under each stay. The ball meets the same curve (STAY).
+  const postMat = new THREE.MeshStandardMaterial({ color: '#f5f6f8', roughness: 0.32, metalness: 0.08 });
   const nt = tex(netTexture(), { repeat: [1, 1] });
-  const netMat = new THREE.MeshStandardMaterial({ map: nt, alphaMap: nt, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, roughness: 0.8, color: '#e9ecf2' });
-  const nets = [];
+  const netMat = new THREE.MeshStandardMaterial({ map: nt, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.9, color: '#eceef2' });
+  const nets = [], MESH = 0.12, hw = GOAL_W / 2, RB = 0.16;
+  // Distance along the stay from its top, so the mesh's squares stay square down the curve.
+  const L = [0];
+  for (let k = 1; k <= 40; k++) { const [a0, b0] = stayAt((k - 1) / 40), [a1, b1] = stayAt(k / 40); L.push(L[k - 1] + Math.hypot(a1 - a0, b1 - b0)); }
+  const along = t => { const f = t * 40, k = Math.min(39, Math.floor(f)); return L[k] + (L[k + 1] - L[k]) * (f - k); };
   for (const s of [-1, 1]) {
-    const gx = s * half, goal = new THREE.Group();
-    const post = new THREE.CylinderGeometry(POST, POST, GOAL_H, 12);
-    for (const y of [-GOAL_W / 2, GOAL_W / 2]) { const p = new THREE.Mesh(post, postMat); p.position.copy(toThree(gx, y, GOAL_H / 2)); p.castShadow = true; goal.add(p); }
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(POST, POST, GOAL_W + POST * 2, 12), postMat);
-    bar.rotation.x = Math.PI / 2; bar.position.copy(toThree(gx, 0, GOAL_H)); bar.castShadow = true; goal.add(bar);
-    const bx2 = gx + s * NET_D;
-    for (const y of [-GOAL_W / 2, GOAL_W / 2]) {
-      const f = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, NET_D, 6), frameMat); f.rotation.z = Math.PI / 2; f.position.copy(toThree(gx + s * NET_D / 2, y, 0.02)); goal.add(f);
-      const up = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, GOAL_H * 0.9, 6), frameMat); up.position.copy(toThree(bx2, y, GOAL_H * 0.45)); goal.add(up);
+    const gx = s * half, goal = new THREE.Group(), at = (d, y, z) => toThree(gx + s * d, y, z);
+    // Posts and bar as one bent tube, round at the top corners.
+    const frame = [at(0, -hw, 0), at(0, -hw, GOAL_H - RB)];
+    for (let k = 1; k < 8; k++) { const a = Math.PI - (k / 8) * (Math.PI / 2); frame.push(at(0, -hw + RB + RB * Math.cos(a), GOAL_H - RB + RB * Math.sin(a))); }
+    frame.push(at(0, -hw + RB, GOAL_H), at(0, hw - RB, GOAL_H));
+    for (let k = 1; k < 8; k++) { const a = Math.PI / 2 - (k / 8) * (Math.PI / 2); frame.push(at(0, hw - RB + RB * Math.cos(a), GOAL_H - RB + RB * Math.sin(a))); }
+    frame.push(at(0, hw, GOAL_H - RB), at(0, hw, 0));
+    const fm = new THREE.Mesh(bentTube(frame, POST, 16), postMat); fm.castShadow = true; goal.add(fm);
+    // The stays and the floor frame, thinner, with a peg at each back corner.
+    for (const y of [-hw, hw]) {
+      const st = new THREE.Mesh(bentTube(Array.from({ length: 17 }, (_, k) => { const [d, z] = stayAt(k / 16); return at(d, y, z); }), 0.03, 10), postMat); st.castShadow = true; goal.add(st);
+      goal.add(new THREE.Mesh(bentTube([at(0, y, 0.03), at(NET_D, y, 0.03)], 0.028, 10), postMat));
+      const peg = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 8), postMat); peg.position.copy(at(NET_D, y, 0.04)); goal.add(peg);
     }
-    // The back net is a soft sheet: it bulges where the ball hits and settles back.
-    const backGeo = new THREE.PlaneGeometry(GOAL_W, GOAL_H, 20, 8), backUv = backGeo.attributes.uv;
-    for (let i = 0; i < backUv.count; i++) backUv.setXY(i, backUv.getX(i) * GOAL_W / 0.12, backUv.getY(i) * GOAL_H / 0.12);
-    const back = new THREE.Mesh(backGeo, netMat);
-    back.rotation.y = s > 0 ? -Math.PI / 2 : Math.PI / 2; back.position.copy(toThree(gx + s * NET_D, 0, GOAL_H / 2)); goal.add(back);
-    const rest = backGeo.attributes.position.array.slice();
-    for (const y of [-GOAL_W / 2, GOAL_W / 2]) {
-      const sg = new THREE.PlaneGeometry(NET_D, GOAL_H), su = sg.attributes.uv; for (let i = 0; i < su.count; i++) su.setXY(i, su.getX(i) * NET_D / 0.12, su.getY(i) * GOAL_H / 0.12);
-      const side = new THREE.Mesh(sg, netMat); side.position.copy(toThree(gx + s * NET_D / 2, y, GOAL_H / 2)); goal.add(side);
+    goal.add(new THREE.Mesh(bentTube([at(NET_D, -hw, 0.03), at(NET_D, hw, 0.03)], 0.028, 10), postMat));
+    // The net over the top and down the back: across from stay to stay, down their curve, sagging a little between them.
+    const back = new THREE.PlaneGeometry(1, 1, 30, 18), bp = back.attributes.position, buv = back.attributes.uv, out = [];
+    for (let i = 0; i < bp.count; i++) {
+      const u = buv.getX(i), t = 1 - buv.getY(i), y = -hw + GOAL_W * u, [d, z] = stayAt(t);
+      // Outward along the curve: at right angles to it, back and up.
+      const [d1, z1] = stayAt(Math.min(1, t + 0.01)), [d0, z0] = stayAt(Math.max(0, t - 0.01)), tl = Math.hypot(d1 - d0, z1 - z0) || 1, od = -(z1 - z0) / tl, oz = (d1 - d0) / tl;
+      const sag = 0.07 * Math.sin(Math.PI * u) * Math.sin(Math.PI * Math.min(1, t * 1.1));
+      const v = at(d + Math.abs(od) * sag, y, z - sag * 0.6); bp.setXYZ(i, v.x, v.y, v.z);
+      out.push(s * Math.abs(od), Math.abs(oz));
+      buv.setXY(i, (u * GOAL_W) / MESH, along(t) / MESH);
     }
-    const rg = new THREE.PlaneGeometry(NET_D, GOAL_W), ru = rg.attributes.uv; for (let i = 0; i < ru.count; i++) ru.setXY(i, ru.getX(i) * NET_D / 0.12, ru.getY(i) * GOAL_W / 0.12);
-    const roof = new THREE.Mesh(rg, netMat); roof.rotation.x = -Math.PI / 2; roof.position.copy(toThree(gx + s * NET_D / 2, 0, GOAL_H)); goal.add(roof);
+    back.computeVertexNormals();
+    const backMesh = new THREE.Mesh(back, netMat); goal.add(backMesh);
+    // Each side: the area under its stay, from the post back to the floor frame.
+    for (const y of [-hw, hw]) {
+      const V = [], U = [], N = 12, tri = (...q) => { for (const [d, z] of q) { const v = at(d, y, z); V.push(v.x, v.y, v.z); U.push(d / MESH, z / MESH); } };
+      for (let k = 0; k < N; k++) { const [d0, z0] = stayAt(k / N), [d1, z1] = stayAt((k + 1) / N); tri([d0, 0.03], [d1, 0.03], [d1, z1]); tri([d0, 0.03], [d1, z1], [d0, z0]); }
+      const [sd, sz] = stayAt(0);
+      tri([0, 0.03], [sd, 0.03], [sd, sz]); tri([0, 0.03], [sd, sz], [0, GOAL_H - 0.04]);
+      const side = new THREE.BufferGeometry();
+      side.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); side.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); side.computeVertexNormals();
+      goal.add(new THREE.Mesh(side, netMat));
+    }
     group.add(goal);
-    nets.push({ s, gx, back, rest, bulge: 0, at: [0, 1] });
+    nets.push({ s, gx, back: backMesh, rest: bp.array.slice(), out, bulge: 0, at: [0, 1] });
   }
 
   // The ball.
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(R, 32, 20), new THREE.MeshStandardMaterial({ map: tex(ballTexture()), roughness: 0.42 }));
-  ball.castShadow = true; group.add(ball);
+  // The ball: the star ball from the penalty spot (eight large stars edged in silver, navy and green; its map drawn once
+  // as assets/ball-stars.webp), lit by the floodlights here. Its turn comes from the match; the stars sit as on the spot.
+  const starTex = new THREE.TextureLoader().load('assets/ball-stars.webp');
+  starTex.colorSpace = THREE.SRGBColorSpace; starTex.anisotropy = 4;
+  const ball = new THREE.Group(), ballMesh = new THREE.Mesh(new THREE.SphereGeometry(R, 40, 28), new THREE.MeshStandardMaterial({ map: starTex, roughness: 0.38 }));
+  ballMesh.rotation.set(0.4, 0.6, 0.1); ballMesh.castShadow = true; ball.add(ballMesh); group.add(ball);
   // Soft contact shadows: dark ovals under each player and the ball, so they sit on the grass even where the floodlight
   // shadow is faint.
   const blobC = canvas(64, 64), bgc = blobC.getContext('2d'), bgr = bgc.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -440,18 +471,20 @@ export function makeStadium(scene, { half, wide, phone = false, kits }) {
       const h = Math.max(0, b.z - R), k = 1 / (1 + h * 0.8);
       ballBlob.scale.setScalar(0.55 + h * 0.25); ballBlob.material.opacity = k;
       for (const n of nets) {
-        // The back net pushed out round the point the ball hit, springing back.
-        const inside = Math.sign(b.x) === n.s && Math.abs(b.x) > Math.abs(n.gx) && b.inNet;
-        if (inside) { const push = Math.max(0, Math.abs(b.x) + R + 0.05 - Math.abs(n.gx) - NET_D); if (push > 0) { n.bulge = Math.max(n.bulge, Math.min(1, push * 3)); n.at = [b.y, b.z]; } }
-        n.bulge *= Math.exp(-dt * 2.2);
-        const p = n.back.geometry.attributes.position, wob = Math.sin(t * 18) * 0.1 + 0.9;
-        for (let i = 0; i < p.count; i++) {
-          const lx = n.rest[i * 3], ly = n.rest[i * 3 + 1];
-          // Plane x runs across the goal (the sim's y, flipped on one end), y up from its middle.
-          const gy = n.s > 0 ? -lx : lx, d2 = (gy - n.at[0]) ** 2 + (ly + GOAL_H / 2 - n.at[1]) ** 2;
-          p.setZ(i, -n.bulge * wob * 0.45 * Math.exp(-d2 / 0.8));
+        // The net pushed out round the point the ball meets it from inside, springing back.
+        const d = (b.x - n.gx) * n.s;
+        if (b.inNet && Math.sign(b.x) === n.s && d > 0) {
+          const push = Math.max(0, d + R + 0.05 - netDepthAt(b.z));
+          if (push > 0) { n.bulge = Math.max(n.bulge, Math.min(1, push * 3 + Math.min(0.6, Math.hypot(b.vx, b.vz) * 0.05))); n.at = [b.y, b.z]; }
         }
-        p.needsUpdate = true;
+        if (n.bulge < 0.002 && !n.moved) continue;
+        n.bulge *= Math.exp(-dt * 2.2);
+        const p = n.back.geometry.attributes.position, wob = Math.sin(t * 18) * 0.1 + 0.9, r = n.rest;
+        for (let i = 0; i < p.count; i++) {
+          const k = i * 3, ty = r[k + 2] * -1, d2 = (ty - n.at[0]) ** 2 + (r[k + 1] - n.at[1]) ** 2, f = n.bulge * wob * 0.4 * Math.exp(-d2 / 0.8);
+          p.setXYZ(i, r[k] + n.out[i * 2] * f, r[k + 1] + n.out[i * 2 + 1] * f, r[k + 2]);
+        }
+        p.needsUpdate = true; n.moved = n.bulge >= 0.002;
       }
     },
   };
