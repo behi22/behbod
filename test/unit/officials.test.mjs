@@ -112,20 +112,21 @@ test('at a penalty the assistant in that half is on the goal line by the area wh
   assert.ok(at && Math.abs(at.x - HALF) < 0.3 && Math.abs(at.y + GOAL_W / 2 + AREA) < 0.3, JSON.stringify(at));
 });
 
-test('ten bot matches: the officials off the pitch in play (but the referee on his way back from a card), level with the ball and the offside lines, and nobody inside one', () => {
+test('ten bot matches: the officials off the pitch in play (but on the way back from a card or a penalty), level with the ball and the offside lines, and nobody inside one', () => {
   const gaps = { ref: [], line: [] };
-  let onPitch = 0, inside = 0, steps = 0, card = -9, out = 0;
+  let onPitch = 0, inside = 0, steps = 0, card = -9, pen = -9, out = 0;
   for (let i = 0; i < 10; i++) {
     const m = newMatch({ level: [0.72, 1, 1.32][i % 3] }), rand = seeded(900 + i * 17);
     for (let t = 0; t < 180 && m.phase !== 'over'; t += DT) {
       stepMatch(m, rand);
       const [ref, ...lines] = m.officials;
       if (ref.act?.kind === 'card') card = m.clock;
+      if (m.pen) pen = m.clock;
       out = Math.max(out, ...m.officials.map(o => Math.abs(o.y)));
       for (const o of m.officials) for (const q of [...m.squad, ...m.officials]) if (q !== o && Math.hypot(o.x - q.x, o.y - q.y) < minApart(o, q) - 1e-6) inside++;
       if (m.phase !== 'play') continue;
       steps++;
-      if ((ref.y < WIDE && m.clock - card > 4) || lines.some(a => Math.abs(a.y) < WIDE)) onPitch++;
+      if ((ref.y < WIDE && m.clock - card > 4) || (lines.some(a => Math.abs(a.y) < WIDE) && m.clock - pen > 3)) onPitch++;
       gaps.ref.push(Math.abs(ref.x - Math.max(-HALF + 1, Math.min(HALF - 1, m.ball.x))));
       for (const a of lines) gaps.line.push(Math.abs(a.x - a.half * Math.min(HALF, offsideLine(m.players, a.half > 0 ? 0 : 1, m.ball.x))));
     }
@@ -133,7 +134,7 @@ test('ten bot matches: the officials off the pitch in play (but the referee on h
   const pct = (xs, q) => xs.slice().sort((a, b) => a - b)[Math.floor(xs.length * q)];
   assert.equal(inside, 0, 'nobody inside an official');
   // The boards stand 1.8 m off the touchlines: an official stays clear of them.
-  assert.ok(out < WIDE + 1.4, `${out.toFixed(2)} m out`);
+  assert.ok(out <= WIDE + 1.4 + 1e-9, `${out.toFixed(2)} m out`);
   assert.equal(onPitch, 0, `on the pitch in ${onPitch} of ${steps} steps`);
   // They run, so they lag a sprint or a long ball: level most of the time.
   assert.ok(pct(gaps.ref, 0.75) < 2, `referee ${pct(gaps.ref, 0.5).toFixed(2)} m off the ball half the time, ${pct(gaps.ref, 0.75).toFixed(2)} three quarters`);

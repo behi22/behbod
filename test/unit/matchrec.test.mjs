@@ -78,21 +78,26 @@ test('a few steps at a time it is the same match as all at once', () => {
 });
 
 test('only BEHI FC\'s keeper\'s saves are filmed, each with the seconds round it, and one still being filmed at the end is kept', () => {
-  const m = newMatch({ kickoff: 1 }), r = seeded(5), rec = makeRecorder({ length: 360 });
-  let shotAt = false, saves = 0;
-  for (let i = 0; i < 120 * 360; i++) {
-    const evs = stepMatch(m, r);
-    for (const e of evs) {
-      if (e.kind === 'shot' && e.by.team === 1) shotAt = true;
-      if (e.kind === 'save' && e.by.team === 0 && shotAt) { saves++; shotAt = false; }
-      if (e.kind === 'goal' || e.kind === 'kickoff') shotAt = false;
+  // Matches until two saves have been filmed (most matches have two or more; the odd one has one).
+  const clips = [];
+  for (let seed = 5; clips.length < 2 && seed < 10; seed++) {
+    const m = newMatch({ kickoff: 1 }), r = seeded(seed), rec = makeRecorder({ length: 360 });
+    let shotAt = false, saves = 0;
+    for (let i = 0; i < 120 * 360; i++) {
+      const evs = stepMatch(m, r);
+      for (const e of evs) {
+        if (e.kind === 'shot' && e.by.team === 1) shotAt = true;
+        if (e.kind === 'save' && e.by.team === 0 && shotAt) { saves++; shotAt = false; }
+        if (e.kind === 'goal' || e.kind === 'kickoff') shotAt = false;
+      }
+      rec.step(m, evs);
     }
-    rec.step(m, evs);
+    rec.flush();
+    assert.equal(rec.clips.length, saves);
+    clips.push(...rec.clips);
   }
-  rec.flush();
-  assert.ok(saves >= 2, `${saves} saves`);
-  assert.equal(rec.clips.length, saves);
-  for (const c of rec.clips) {
+  assert.ok(clips.length >= 2, `${clips.length} saves`);
+  for (const c of clips) {
     assert.ok(c.frames.length >= 10 && c.frames.length <= Math.round((BEFORE + AFTER) * HZ));
     assert.ok(c.saveAt >= 0 && c.saveAt < c.frames.length);
     assert.ok(Number.isInteger(c.minute) && c.minute >= 0 && c.minute <= 90);

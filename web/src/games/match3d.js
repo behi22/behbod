@@ -1,7 +1,7 @@
 // Match night in 3D, opened from the TV: playing the whole of BEHI FC (you take whoever is nearest the ball), playing
-// in goal, or watching the save of the week again. The match is pure/football.js with its ball in pure/ball.js; this
-// draws it (stadium.js, footballers.js), reads the keys and the touch pad, and runs the score bug, the controls card,
-// the end card and the replay's controls.
+// in goal, or watching the save of the week again. Every penalty is yours in either: you take ours and keep theirs.
+// The match is pure/football.js with its ball in pure/ball.js; this draws it (stadium.js, footballers.js), reads the
+// keys and the touch pad, and runs the score bug, the controls card, the end card and the replay's controls.
 import * as THREE from 'three';
 import { newMatch, stepMatch, officiate, HALF, WIDE, DT } from './pure/football.js';
 import { pairKits, officialKit } from './pure/kits.js';
@@ -43,6 +43,10 @@ const STYLE = { id: 'match3d', css: `
   color: ${INK}; background: rgba(10,13,20,.8); border: 1px solid rgba(255,255,255,.12); cursor: pointer; }
 .m3-pill kbd { font: 700 10px ${MONO}; padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(62,230,196,.5); color: ${ACCENT}; }
 .m3-pill.on { display: flex; }
+.m3-hint { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 2; display: none; padding: 8px 14px; border-radius: 999px; font: 600 12px ${MONO};
+  letter-spacing: .06em; color: ${INK}; background: rgba(10,13,20,.84); border: 1px solid rgba(62,230,196,.4); white-space: nowrap; pointer-events: none; }
+.m3-hint.on { display: block; }
+.m3-hint kbd { font: 700 11px ${MONO}; padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(62,230,196,.5); color: ${ACCENT}; margin: 0 2px; }
 .m3-load { position: absolute; inset: 0; display: grid; place-items: center; color: ${DIM}; font-size: 12px; letter-spacing: .14em; z-index: 4; background: #05070b; transition: opacity .4s; text-align: center; }
 .m3-load b { display: block; width: 180px; height: 2px; margin: 12px auto 0; background: rgba(255,255,255,.08); position: relative; overflow: hidden; }
 .m3-load b i { position: absolute; inset: 0; width: 0; background: ${ACCENT}; transition: width .2s; }
@@ -90,7 +94,7 @@ const STYLE = { id: 'match3d', css: `
 .m3-seg button { font: 600 11px ${MONO}; letter-spacing: .06em; color: ${DIM}; background: none; border: 0; padding: 6px 11px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
 .m3-seg button[aria-pressed="true"] { color: #05070b; background: ${ACCENT}; }
 .m3-seg .lab { align-self: center; font-size: 10px; color: ${DIM}; letter-spacing: .14em; padding: 0 8px 0 6px; }
-@media (pointer: coarse) { .m3-pad { display: block; } .m3-ctl { display: none; } .m3-pill { display: none !important; } }
+@media (pointer: coarse) { .m3-pad { display: block; } .m3-ctl { display: none; } .m3-pill { display: none !important; } .m3-hint { bottom: auto; top: 58px; } }
 @media (max-width: 640px) { .m3-bug { left: 10px; top: 10px; font-size: 12px; } .m3-bug .row { height: 32px; } .m3-bug .t { padding: 0 8px; } .m3-flash { font-size: 30px; }
   .m3-rinfo { display: none; } .m3-rtag { left: 10px; top: 10px; } }
 ` };
@@ -153,6 +157,10 @@ async function makeArena(stage, canvas, { phone, kits, progress, keeper = false 
   const flat = (geo, colour) => { const o = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0, depthWrite: false, toneMapped: false })); o.rotation.x = -Math.PI / 2; o.position.y = 0.016; o.renderOrder = 2; o.visible = false; scene.add(o); return o; };
   const callLine = flat(new THREE.PlaneGeometry(0.08, WIDE * 2), '#f4f6fb'), callGap = flat(new THREE.PlaneGeometry(1, WIDE * 2), '#ff8a3d'), callRing = flat(new THREE.RingGeometry(0.46, 0.58, 40), '#ff8a3d');
   let callShown = 0;
+  // Where a penalty I take is aimed: a ring on the goal mouth, facing me.
+  const aimRing = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.23, 40), new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.95, depthTest: false, toneMapped: false }));
+  aimRing.add(new THREE.Mesh(new THREE.CircleGeometry(0.035, 16), aimRing.material));
+  aimRing.renderOrder = 4; aimRing.visible = false; scene.add(aimRing);
   const layout = () => { const r = stage.getBoundingClientRect(); renderer.setSize(r.width, r.height, false); camera.aspect = r.width / Math.max(1, r.height); camera.updateProjectionMatrix(); };
   layout();
   return {
@@ -191,6 +199,12 @@ async function makeArena(stage, canvas, { phone, kits, progress, keeper = false 
       callGap.position.x = (call.x + call.was) / 2; callGap.scale.x = Math.max(0.05, Math.abs(call.was - call.x));
       callRing.position.set(call.by.x, 0.018, -call.by.y);
     },
+    // The aim ring on the goal mouth at `aim` ({ y, z }) of the goal at `gx`, or hidden.
+    drawAim(aim, gx) {
+      aimRing.visible = !!aim;
+      if (!aim) return;
+      aimRing.position.set(gx - Math.sign(gx) * 0.03, aim.z, -aim.y); aimRing.rotation.y = -Math.sign(gx) * Math.PI / 2;
+    },
     destroy() { scene.traverse(o => { o.geometry?.dispose?.(); }); renderer.dispose(); renderer.forceContextLoss(); },
   };
 }
@@ -198,7 +212,9 @@ async function makeArena(stage, canvas, { phone, kits, progress, keeper = false 
 // The cameras. Low broadcast: near the touchline and low, following the ball along and across. Behind: you, looking up
 // the pitch. Goal: behind BEHI FC's goal, for the save of the week. Wide: the high broadcast. Line: high over the near
 // touchline square to an offside line, the whole width in view. Card: close and low, side on to a card being shown (from
-// `ball.nx, ny`, the near side of the referee and the player). `ball`: the ball, or what the camera is turned to.
+// `ball.nx, ny`, the near side of the referee and the player). Spot: low behind a penalty I take; keep: in my goal under
+// its roof, over my shoulder to the spot, for one I keep (both given the goal as `ball`). `ball`: the ball, or what the
+// camera is turned to.
 function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
   const k = snap ? 1 : 1 - Math.exp(-dt * 3), tmp = new THREE.Vector3();
   if (mode === 'close') {
@@ -222,6 +238,11 @@ function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
     state.pos.lerp(tmp.set(ball.x + ball.nx * 7.5, 3.4, -(ball.y + ball.ny * 7.5)), k);
     state.look.lerp(tmp.set(ball.x, 1, -ball.y), k);
     camera.fov = phone ? 52 : 34;
+  } else if (mode === 'spot' || mode === 'keep') {
+    const s = Math.sign(ball.x), spot = mode === 'spot';
+    state.pos.lerp(tmp.set(ball.x - s * (spot ? 11.2 : -0.6), spot ? 1.9 : 1.65, 0), k);
+    state.look.lerp(tmp.set(ball.x - s * (spot ? 0 : 6), 0.9, 0), k);
+    camera.fov = spot ? (phone ? 62 : 40) : (phone ? 78 : 64);
   } else if (mode === 'line') {
     state.pos.lerp(tmp.set(ball.x, 12, 24), k);
     state.look.lerp(tmp.set(ball.x, 0, 0), k);
@@ -253,7 +274,7 @@ export function mount(body, api, mode = 'team') {
   const progress = v => { bar.style.width = `${Math.round(v * 100)}%`; };
 
   let arena = null, m = null, you = null, ready = false, raf = 0, last = performance.now(), acc = 0, left = TIME, over = false, destroyed = false, paused = false, auto = false;
-  let rec = null, kept = 0, camMode = 'close', flashT = 0, fadeT = 0, celebrate = 0, scorer = null, stats = null, card = null, ctlOpen = true, moved = 0, switchCool = 0, offsideCall = null;
+  let rec = null, kept = 0, camMode = 'close', flashT = 0, fadeT = 0, celebrate = 0, scorer = null, stats = null, card = null, ctlOpen = true, moved = 0, switchCool = 0, offsideCall = null, penOn = false;
   const cam = { pos: new THREE.Vector3(0, 9, 20), look: new THREE.Vector3(), keeper: mode === 'keeper' };
   const keys = new Set(), pulses = new Set(), held = { pass: false, shoot: false, cross: false, save: false }, stick = { x: 0, y: 0 };
 
@@ -282,10 +303,17 @@ export function mount(body, api, mode = 'team') {
   };
   // The pass button says what it does now (phones have no controls card): in goal it throws the ball out or calls for
   // it; on the whole team it passes, or switches player when we do not have the ball.
-  const passBtn = actBtn('pass', keeper ? 'CALL' : 'PASS', 100, 4);
-  const pad = h('div', { class: 'm3-pad' }, joy, h('div', { class: 'm3-acts' },
-    keeper ? [actBtn('save', 'SAVE', 0, 0, true), passBtn, actBtn('cross', 'LONG', 6, 98)] : [actBtn('shoot', 'SHOOT', 0, 0, true), passBtn, actBtn('cross', 'CROSS', 6, 98)]));
-  if (!replay) stage.append(bug, ctl, pill, pad);
+  const passBtn = actBtn('pass', keeper ? 'CALL' : 'PASS', 100, 4), crossBtn = actBtn('cross', keeper ? 'LONG' : 'CROSS', 6, 98);
+  const shootBtn = actBtn('shoot', 'SHOOT', 0, 0, true), saveBtn = actBtn('save', 'SAVE', 0, 0, true);
+  const pad = h('div', { class: 'm3-pad' }, joy, h('div', { class: 'm3-acts' }, keeper ? saveBtn : shootBtn, passBtn, crossBtn, keeper ? shootBtn : saveBtn));
+  // In a penalty the pad has the one button it needs (shoot taking it, save keeping it); otherwise the mode's own.
+  const padFor = role => { for (const [b, on] of [[shootBtn, role ? role === 'take' : !keeper], [saveBtn, role ? role === 'keep' : keeper], [passBtn, !role], [crossBtn, !role]]) b.style.display = on ? '' : 'none'; };
+  padFor(null);
+  // What to press in a penalty, on a computer and on a phone.
+  const hint = h('div', { class: 'm3-hint', role: 'status' });
+  const HINTS = phone ? { take: 'Drag to aim, then SHOOT', keep: 'Drag along your line, SAVE with a way to dive' }
+    : { take: '<kbd>WASD</kbd> aim <kbd>K</kbd> shoot', keep: '<kbd>A</kbd><kbd>D</kbd> along your line <kbd>Space</kbd> and a way to dive' };
+  if (!replay) stage.append(bug, ctl, pill, pad, hint);
   stage.append(load);
   {
     let id = null, cx = 0, cy = 0;
@@ -355,7 +383,7 @@ export function mount(body, api, mode = 'team') {
   function start() {
     card?.remove(); card = null;
     if (m.clock > 0) { Object.assign(m, newMatch({ kickoff: keeper ? 1 : 0 })); m.level = level; you = keeper ? m.players.find(p => p.team === 0 && p.role === 'keeper') : m.players.find(p => p.team === 0 && p.num === 22); }
-    left = TIME; over = false; offsideCall = null; stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
+    left = TIME; over = false; offsideCall = null; penOn = false; stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
     for (const c of cardsEl) c.replaceChildren();
     // In goal, each save is filmed and offered as my save of the week (kept only when it is my best this week).
     rec = keeper ? makeRecorder({ length: TIME }) : null; kept = 0;
@@ -371,9 +399,12 @@ export function mount(body, api, mode = 'team') {
   // The whole team: who you are follows the ball. A pass you make hands you the one it goes to; one of ours on the ball
   // is you; while they have it or it is loose, the one nearest it, changing only when another is clearly nearer.
   function follow(dt) {
-    if (keeper || replay) return;
+    if (replay) return;
+    // A penalty is mine either way: I take ours and keep theirs; after it I am back to my part.
+    if (m.pen) { you = m.pen.team === 0 ? m.pen.taker : m.pen.keeper; return; }
+    if (keeper) { you = m.players.find(p => p.team === 0 && p.role === 'keeper'); return; }
     switchCool = Math.max(0, switchCool - dt);
-    if (you.off) { you = nearestMate(); switchCool = 0.6; return; }
+    if (you.off || you.role === 'keeper') { you = nearestMate(); switchCool = 0.6; return; }
     if (m.pass?.to && m.pass.from === you && m.pass.to.team === 0 && m.pass.to.role !== 'keeper') { you = m.pass.to; switchCool = 0.8; return; }
     if (m.owner && m.owner.team === 0 && m.owner.role !== 'keeper') { you = m.owner; return; }
     if (switchCool > 0 || m.owner === you) return;
@@ -393,8 +424,8 @@ export function mount(body, api, mode = 'team') {
     // On the whole team, Space is the switch: to whoever else is nearest the ball.
     // On the whole team, J without the ball switches to whoever else is nearest it, and keeps me there a moment
     // before I am handed back to the nearest; Space does nothing here.
-    if (!keeper && c.pass && m.owner !== you) { const n = nearestMate(you); if (n) { you = n; c.player = n; switchCool = 2.5; } c.pass = false; }
-    if (!keeper) c.save = false;
+    if (!keeper && !m.pen && c.pass && m.owner !== you) { const n = nearestMate(you); if (n) { you = n; c.player = n; switchCool = 2.5; } c.pass = false; }
+    if (!keeper && !(m.pen && you === m.pen.keeper)) c.save = false;
     if (ml > 0.1) moved++;
     return c;
   }
@@ -436,6 +467,7 @@ export function mount(body, api, mode = 'team') {
   function view() {
     if (replay) return { mode: camMode, at: ractors.ball };
     if (offsideCall && m.phase === 'stop') return { mode: 'line', at: { x: offsideCall.x, y: 0 } };
+    if (m.pen) return { mode: m.pen.team === 0 ? 'spot' : 'keep', at: { x: m.pen.team ? -HALF : HALF, y: 0 } };
     const job = m.phase !== 'play' && m.toShow[0], r = m.officials[0];
     if (job) {
       const p = job.who, d = Math.hypot(r.x - p.x, r.y - p.y) || 1, s = r.x > p.x ? 1 : -1;
@@ -517,6 +549,14 @@ export function mount(body, api, mode = 'team') {
     { const t = m.owner === you ? (keeper ? 'THROW' : 'PASS') : (keeper ? 'CALL' : 'SWITCH'); if (passBtn.textContent !== t) passBtn.textContent = t; }
     scoreEl.textContent = `${m.score[0]} : ${m.score[1]}`; clockEl.textContent = `${minute}'`; timeBar.style.width = `${((TIME - left) / TIME) * 100}%`;
     if (m.phase === 'play') offsideCall = null;
+    // My penalty: taking it, the aim ring and what to press until the kick; keeping it, what to press until the kick.
+    const role = !over && !auto && m.pen ? (m.pen.team === 0 ? 'take' : 'keep') : null, before = m.phase === 'set' && role;
+    if (penOn && !m.pen) fadeT = 0.5;
+    penOn = !!m.pen;
+    arena.drawAim(before === 'take' && !m.pen.go ? m.pen.aim : null, HALF);
+    hint.classList.toggle('on', !!before);
+    if (before && hint.dataset.role !== before) { hint.dataset.role = before; hint.innerHTML = HINTS[before]; }
+    padFor(role);
     arena.sync(m, dt, over ? null : you, m.phase === 'goal' ? scorer : null);
     arena.drawCall(offsideCall, dt);
     aim(dt, fadeT > 0.2);

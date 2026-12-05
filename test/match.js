@@ -9,12 +9,15 @@
 // goal the low broadcast camera keeps me in view, on a computer and on a phone. And bodies: nothing goes through
 // anything (hands, heads, chests and the loose ball), and a diving keeper's body for the ball is the one drawn. And the
 // crowd: on the GPU, every fan posed as pure/crowd.js says (a goal, a wave). The referee and his assistants are held to
-// the same: their moves (the whistle, advantage, the card, the flag) on the grass and clear of their own heads.
-//   LOFT_URL=http://127.0.0.1:8852 node test/match.js [parts]   parts: moves, matches, controls, bodies, crowd (all by default)
+// the same: their moves (the whistle, advantage, the card, the flag) on the grass and clear of their own heads. And
+// penalties: in both modes I take ours (the camera low behind me, the aim ring and the hint, K strikes it where I
+// aimed) and keep theirs (the camera behind my goal, Space with a way dives that way), and on a phone the pad shows
+// only the button the penalty needs.
+//   LOFT_URL=http://127.0.0.1:8852 node test/match.js [parts]   parts: moves, matches, controls, bodies, crowd, penalty (all by default)
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
-const ONLY = process.argv[2] || 'moves,matches,controls,bodies,crowd';
+const ONLY = process.argv[2] || 'moves,matches,controls,bodies,crowd,penalty';
 const want = part => ONLY.split(',').includes(part);
 const SINK = 0.003, FLOAT = 0.003, POP = 0.04;
 let fails = 0;
@@ -332,6 +335,62 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     phone.on('pageerror', e => errs.push(e.message));
     const pxs = await inView(phone);
     check('and on a phone held upright', pxs.every(x => x > -0.97 && x < 0.97), JSON.stringify(pxs));
+    await phone.close();
+  }
+  if (want('penalty')) {
+    const key = (code, down, p) => p.evaluate(([c, d]) => dispatchEvent(new KeyboardEvent(d ? 'keydown' : 'keyup', { code: c })), [code, down]);
+    // A penalty given to `team`, then stepped until `test` holds (at most `max` frames): the frame it held, or -1.
+    const give = (p, team) => p.evaluate(team => { const m = __m3d.m; Object.assign(m, { phase: 'stop', wait: 0.05, next: { kind: 'penalty', team, x: team ? -14 : 14, y: 0 }, owner: null, pass: null, shot: null }); }, team);
+    const until = (p, test, max) => p.evaluate(([test, max]) => { const f = new Function('M', `return ${test}`); for (let i = 0; i < max; i++) { if (f(__m3d)) return i; __m3d.frame(1 / 30); } return -1; }, [test, max]);
+    const state = p => p.evaluate(() => {
+      const M = __m3d, m = M.m, c = M.camera.position, ring = []; M.scene.traverse(o => { if (o.isMesh && o.geometry.type === 'RingGeometry' && o.visible && o.material.depthTest === false) ring.push(o.position.toArray().map(v => +v.toFixed(2))); });
+      const shown = [...document.querySelectorAll('.m3-act')].filter(b => b.style.display !== 'none' && getComputedStyle(b.parentElement.parentElement).display !== 'none').map(b => b.textContent);
+      return { you: M.you === m.pen?.taker ? 'taker' : M.you === m.pen?.keeper ? 'keeper' : M.you?.role, cam: [c.x, c.y, -c.z].map(v => +v.toFixed(1)), ring, aim: m.pen && { ...m.pen.aim }, hint: document.querySelector('.m3-hint.on')?.textContent || '', pad: shown, phase: m.phase };
+    });
+    const open = async (p, mode) => {
+      await p.goto(`${BASE}/dev/match3d.html?g=match-${mode}`, { waitUntil: 'load' });
+      await p.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
+      await p.evaluate(() => { let seed = 11; Math.random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647); __m3d.pause(); });
+    };
+    // Taking ours, playing the whole team on a computer.
+    await open(page, 'team');
+    await give(page, 0);
+    let at = await until(page, 'M.m.phase === "set" && M.m.pen && Math.hypot(M.m.pen.taker.x - 11.8, M.m.pen.taker.y) < 0.3', 400);
+    const ready = await state(page);
+    await key('KeyD', true, page); await key('KeyW', true, page);
+    await page.evaluate(() => { for (let i = 0; i < 20; i++) __m3d.frame(1 / 30); });
+    await key('KeyD', false, page); await key('KeyW', false, page);
+    const aimed = await state(page);
+    await key('KeyK', true, page); await key('KeyK', false, page);
+    const shot = await until(page, 'M.m.pen && M.m.pen.kickAt !== null', 120);
+    const flight = await page.evaluate(() => { const m = __m3d.m, out = []; for (let i = 0; i < 20 && m.ball.x < 19.9; i++) { __m3d.frame(1 / 60); } return { y: m.ball.y, z: m.ball.z, x: m.ball.x }; });
+    const after = await until(page, '!M.m.pen', 200);
+    const back = await state(page);
+    check('taking ours: I am the taker, the camera low behind me, the hint, the aim ring on the goal mouth', at >= 0 && ready.you === 'taker' && Math.abs(ready.cam[0] - 8.8) < 1 && ready.cam[1] < 2.5 && /aim/.test(ready.hint) && ready.ring.length === 1 && Math.abs(ready.ring[0][0] - 19.97) < 0.05, JSON.stringify(ready));
+    check('the aim follows WASD (D right as I see it, W up), and K strikes it there, a little off', aimed.aim.y < -0.8 && aimed.aim.z > 1.4 && Math.abs(aimed.ring[0][2] + aimed.aim.y) < 0.02 && shot >= 0 && Math.abs(flight.y - aimed.aim.y) < 0.6, JSON.stringify({ aim: aimed.aim, ring: aimed.ring, shot, flight }));
+    check('once it is over I am back on the whole team and the camera back to the broadcast', after >= 0 && back.you !== 'taker' && back.you !== 'keeper' && back.cam[1] > 5 && !back.ring.length && !back.hint, JSON.stringify(back));
+    // Keeping theirs, playing the whole team: behind my goal; A with Space dives to my left as I face out.
+    await give(page, 1);
+    at = await until(page, 'M.m.phase === "set" && M.m.pen && !M.m.pen.go && Math.hypot(M.m.pen.taker.x + 11.8, M.m.pen.taker.y) < 0.3', 400);
+    const keep = await state(page);
+    await until(page, 'M.m.pen && M.m.pen.go', 200);
+    await key('KeyA', true, page); await key('Space', true, page); await key('Space', false, page);
+    await page.evaluate(() => __m3d.frame(1 / 30));
+    await key('KeyA', false, page);
+    const dive = await page.evaluate(() => { const k = __m3d.m.squad[0]; return k.act && { kind: k.act.kind, side: k.act.side, lift: k.act.lift }; });
+    check('keeping theirs: I am our keeper, the camera in my goal over my shoulder, the hint, and A with Space dives to my left', at >= 0 && keep.you === 'keeper' && keep.cam[0] < -20 && /dive/.test(keep.hint) && dive?.kind === 'dive' && dive.side === 1, JSON.stringify({ keep, dive }));
+    // On a phone, playing in goal: the pad has SHOOT alone for ours and SAVE alone for theirs.
+    const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    phone.on('pageerror', e => errs.push(e.message));
+    await open(phone, 'keeper');
+    const normal = await state(phone);
+    await give(phone, 0);
+    await until(phone, 'M.m.phase === "set" && M.m.pen', 400);
+    const take = await state(phone);
+    await give(phone, 1);
+    await until(phone, 'M.m.phase === "set" && M.m.pen', 400);
+    const save = await state(phone);
+    check('on a phone in goal: the pad is SAVE, CALL and LONG; SHOOT alone to take ours; SAVE alone to keep theirs', normal.pad.join() === 'SAVE,CALL,LONG' && take.pad.join() === 'SHOOT' && save.pad.join() === 'SAVE' && take.you === 'taker' && save.you === 'keeper', JSON.stringify({ normal: normal.pad, take: take.pad, save: save.pad, hint: take.hint }));
     await phone.close();
   }
   check('no errors in the page', !errs.length, errs.slice(0, 3).join(' | '));

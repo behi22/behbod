@@ -4,10 +4,13 @@
 // A foot or a slide that meets a player's legs before the ball is a foul (./rules.js): a free kick, or a penalty in the area.
 // Offside is watched from every touch and called when a player offside at his side's last touch plays it.
 // A referee and two assistants run the touchlines: they whistle, flag offside and show the cards.
+// A penalty is a game of its own (as Striker 22's, ./striker.js): with a person playing, he takes ours (aiming on the
+// goal mouth) and keeps theirs (on his line, diving his way); a bot keeper reads or guesses, a bot taker picks a corner.
 // One player can be driven by a person through `control`. Plain numbers only: tested and replayed headless.
 // `m.squad` is all ten, always in the same order (drawn and filmed by place); `m.players` those still on the pitch.
 import { R, GOAL_W, GOAL_H, makeBall, stepBall, goalFrames, predict, passSpeed, launch } from './ball.js';
 import { judgeTackle, judgeSlide, foresee, inArea, cardFor, book, offsideLine, offsideTouch, SPOT, AREA, LEVEL } from './rules.js';
+import { keeperPlan, botAim, HALF as BIG_W, GOAL_H as BIG_H } from './striker.js';
 
 export const HALF = 20, WIDE = 12, DT = 1 / 120;
 const RUN = 6.4, JOG = 4.2, DRIBBLE = 5.4, ACC = 13, KEEP_RUN = 5.2, BODY = 0.3, REACH = 0.62;
@@ -40,7 +43,7 @@ export function newMatch({ kickoff = 0, level = 1 } = {}) {
       hx: fx * HALF * s, hy: fy * WIDE * s, act: null, down: 0, cool: 0, think: 0, plan: null, tx: 0, ty: 0, want: 0 });
   });
   const m = { players, squad: players, ball: makeBall(), owner: null, hands: false, last: null, score: [0, 0], clock: 0, phase: 'play', wait: 0, level, set: null,
-    shot: null, callFor: null, pass: null, kickoff, next: null, adv: null, booked: {}, toShow: [], officials: newOfficials(), watch: null, evs: [] };
+    shot: null, callFor: null, pass: null, kickoff, next: null, adv: null, booked: {}, toShow: [], officials: newOfficials(), pen: null, penAims: [], watch: null, evs: [] };
   kickOff(m, kickoff);
   return m;
 }
@@ -56,7 +59,7 @@ export function kickOff(m, team) {
   const out = m.players.filter(p => p.team === team && p.role !== 'keeper');
   const f = out.find(p => p.num === (team ? 9 : 22)) || out.find(p => p.role === 'fwd') || out[0];
   f.x = -dirOf(team) * 0.5; f.y = 0; f.face = team ? Math.PI : 0;
-  m.owner = f; m.hands = false; m.last = f; m.phase = 'play'; m.shot = null; m.pass = null; m.set = null; m.adv = null; m.watch = null;
+  m.owner = f; m.hands = false; m.last = f; m.phase = 'play'; m.shot = null; m.pass = null; m.set = null; m.adv = null; m.watch = null; m.pen = null;
 }
 
 // Where the dribbler keeps the ball: just ahead of the stronger foot, further ahead the faster they run.
@@ -133,6 +136,8 @@ function touch(m, p, ev, how) {
   m.watch = o.watch;
   if (m.last && m.last.team !== p.team) m.shot = null;
   m.last = p;
+  // A penalty is over once anyone but its taker touches the ball.
+  if (m.pen && p !== m.pen.taker) m.pen = null;
   return true;
 }
 
@@ -374,7 +379,7 @@ export function hitBody(b, p) {
 
 // The keepers' dive: reading the shot, then going for it once their reactions let them.
 function keeperDive(m, k, rand) {
-  if (k.act || k.down || m.owner) return;
+  if (k.act || k.down || m.owner || m.pen?.plan) return;
   // Read again every twentieth of a second, not every step.
   if (!k.read || m.clock - k.read.at > 0.05) k.read = { at: m.clock, r: readShot(m, k) };
   const r = k.read.r;
@@ -388,6 +393,15 @@ function keeperDive(m, k, rand) {
 }
 // How high a dive flies (its drawn heights, footballers.js): along the grass, flat at the waist, or up at the top corner.
 export const DIVE_LIFTS = [0, 0.5, 1];
+// Across the goal in a dive: at full pace off the mark, then slowing onto the grass.
+const diveSpeed = a => (a.t < 0.45 ? a.v : a.v * Math.max(0, 1 - (a.t - 0.45) * 5));
+// A person's dive: the way held across the goal, else toward the shot; as high as the shot, or before one is read high
+// when held toward the play, low when held back toward the goal, at the waist otherwise.
+function saveDive(m, you, control, ev) {
+  const r = readShot(m, you), toward = control.mx * dirOf(you.team), dy = Math.abs(control.my) > 0.2 ? control.my * 2.2 : r ? r.y - you.y : 0;
+  diveAt(you, dy, r ? r.z : toward > 0.3 ? 1.6 : toward < -0.3 ? 0.3 : 0.9, r ? r.t : 0.6);
+  ev.push({ kind: 'dive', by: you });
+}
 function diveAt(k, dy, z, t) {
   const side = Math.sign(dy) || 1, need = Math.max(0, Math.abs(dy) - 0.9);
   start(k, 'dive', { side, lift: z < 0.5 ? 0 : z < 1.25 ? 0.5 : 1, v: clamp(need / Math.max(0.25, t) + 1.2, 2.5, 6.2) });
@@ -459,6 +473,33 @@ export function diveBody(k) {
   const shoulders = { x: hips.x + (head.x - hips.x) * 0.65, y: hips.y + (head.y - hips.y) * 0.65, z: hips.z + (head.z - hips.z) * 0.65 };
   return [[feet, hips, LEG_R], [hips, head, TRUNK_R], [shoulders, at(v[8], v[9], v[10]), ARM_R], [shoulders, at(v[11], v[12], v[13]), ARM_R]];
 }
+// Keepers save what reaches them: diving, the whole body to the fingertips; standing, the body and the arms. Each is
+// looked at where he is `u` of the way through the step (from `was`, where he started it). A clean one is held; a hard
+// one away from the body is pushed round the post. True when one does.
+function keepersSave(m, was, u, rand, ev) {
+  const b = m.ball;
+  for (const k of m.players) {
+    if (k.role !== 'keeper' || k.cool || Math.abs(b.x - ownGoal(k.team)) >= 7 || Math.abs(b.y) >= 7.5) continue;
+    const w = was.get(k), kx = w.x + (k.x - w.x) * u, ky = w.y + (k.y - w.y) * u;
+    const hit = k.act?.kind === 'dive' ? diveGap({ ...k, x: kx, y: ky, act: { ...k.act, t: w.t + (k.act.t - w.t) * u } }, b).gap < R && w.t + (k.act.t - w.t) * u < 0.75
+      : !k.down && Math.hypot(b.x - kx, b.y - ky) < 0.55 && b.z < 2.05;
+    if (!hit) continue;
+    const fast = Math.hypot(b.vx, b.vy, b.vz);
+    if (Math.sign(b.vx) !== Math.sign(ownGoal(k.team)) && fast > 4) continue;
+    const shot = m.shot && m.shot.team !== k.team;
+    if (fast < 15 || (!k.act && fast < 22)) {
+      m.owner = k; m.hands = true; touch(m, k, ev, { deliberate: false }); k.heldFor = 0;
+      ev.push({ kind: shot ? 'save' : 'claim', by: k, held: true });
+    } else {
+      const side = Math.sign(b.y - k.y) || 1;
+      b.vx = -b.vx * 0.3; b.vy = side * (3 + rand() * 3); b.vz = 2 + rand() * 2; touch(m, k, ev, { deliberate: false }); k.cool = 0.4;
+      ev.push({ kind: 'save', by: k, held: false });
+    }
+    m.shot = null;
+    return true;
+  }
+  return false;
+}
 // How far the ball's middle is outside the diving body (`gap`), from which point of it, and that piece's thickness.
 function diveGap(k, b) {
   let best = null;
@@ -504,6 +545,9 @@ function play(m, rand, control) {
   for (const p of m.players) { p.cool = Math.max(0, p.cool - dt); p.down = Math.max(0, p.down - dt); p.think -= dt; }
 
   // Decide.
+  penaltyKeeper(m);
+  // A penalty is over a moment after the kick, whatever has become of the ball.
+  if (m.pen?.kickAt != null && m.clock - m.pen.kickAt > 1.5) m.pen = null;
   for (const p of m.players) {
     if (p === you) continue;
     if (p.think <= 0) { think(m, p, rand); p.think = 0.12 + rand() * 0.08; }
@@ -519,14 +563,11 @@ function play(m, rand, control) {
     const mag = Math.min(1, Math.hypot(control.mx, control.my));
     you.tx = you.x + control.mx * 3; you.ty = you.y + control.my * 3; you.want = mag * run;
     for (const kind of ['pass', 'cross', 'shoot']) if (control[kind]) useBall(m, you, kind, control.mx, control.my, rand);
-    if (control.save && you.role === 'keeper' && !you.act && !you.down && !(m.owner === you && m.hands)) {
-      // Dive the way you hold, or toward the shot when nothing is held.
-      const r = readShot(m, you), dy = Math.abs(control.my) > 0.2 ? control.my * 2.2 : r ? r.y - you.y : 0;
-      diveAt(you, dy, r ? r.z : control.mx * dirOf(you.team) > 0.3 ? 1.6 : 0.6, r ? r.t : 0.6);
-      ev.push({ kind: 'dive', by: you });
-    }
+    if (control.save && you.role === 'keeper' && !you.act && !you.down && !(m.owner === you && m.hands)) saveDive(m, you, control, ev);
   }
 
+  // Where the keepers are as the step starts, for sweeping the ball's path against them.
+  const was = new Map(m.players.filter(k => k.role === 'keeper').map(k => [k, { x: k.x, y: k.y, t: k.act?.kind === 'dive' ? k.act.t : 0 }]));
   // Move: each runs toward where they want to be with weight, slower while kicking, flying while sliding or diving.
   for (const p of m.players) {
     const a = p.act;
@@ -536,8 +577,7 @@ function play(m, rand, control) {
       const s = slideSpeed(a.t);
       p.vx = Math.cos(p.face) * s; p.vy = Math.sin(p.face) * s;
     } else if (a && a.kind === 'dive') {
-      const s = a.t < 0.45 ? a.v : a.v * Math.max(0, 1 - (a.t - 0.45) * 5);
-      p.vx = 0; p.vy = a.side * s;
+      p.vx = 0; p.vy = a.side * diveSpeed(a);
     } else {
       const dx = p.tx - p.x, dy = p.ty - p.y, d = Math.hypot(dx, dy);
       let want = p.want * (a ? (a.kind === 'throw' || a.kind === 'punt' ? 0 : 0.45) : 1);
@@ -578,8 +618,14 @@ function play(m, rand, control) {
     stepBall(b, dt, HALF);
   } else {
     const before = Math.abs(b.x) < HALF + R;
-    for (const e of stepBall(b, dt, HALF)) ev.push({ kind: e });
-    if (before && Math.abs(b.x) >= HALF + R && Math.abs(b.y) < GOAL_W / 2 && b.z < GOAL_H) {
+    // Near a goal it goes a centimetre at a time, each look against the keepers where they are in the step: a fast shot
+    // never slips between two looks at an arm, nor past one off the woodwork, nor over the line before he meets it.
+    const n = Math.abs(b.x) > HALF - 8 ? Math.max(1, Math.ceil((Math.hypot(b.vx, b.vy, b.vz) * dt) / 0.01)) : 1;
+    for (let i = 1; i <= n; i++) {
+      for (const e of stepBall(b, dt / n, HALF)) ev.push({ kind: e });
+      if (keepersSave(m, was, i / n, rand, ev)) break;
+    }
+    if (!m.owner && before && Math.abs(b.x) >= HALF + R && Math.abs(b.y) < GOAL_W / 2 && b.z < GOAL_H) {
       const team = b.x > 0 ? 0 : 1;
       m.score[team]++; m.phase = 'goal'; m.wait = 3.2; m.kickoff = 1 - team; m.adv = null;
       ev.push({ kind: 'goal', team, by: m.last });
@@ -587,31 +633,6 @@ function play(m, rand, control) {
     }
   }
 
-  // Keepers save what reaches them: diving, the whole body to the fingertips; standing, the body and the arms.
-  if (!m.owner) for (const k of m.players.filter(p => p.role === 'keeper' && !p.cool)) {
-    const handy = Math.abs(b.x - ownGoal(k.team)) < 7 && Math.abs(b.y) < 7.5;
-    if (!handy) continue;
-    const fast = Math.hypot(b.vx, b.vy, b.vz);
-    let hit = false;
-    // Diving, the ball meeting the body as it is drawn is a save.
-    if (k.act && k.act.kind === 'dive' && k.act.t < 0.75) hit = diveGap(k, b).gap < R;
-    else if (!k.down) hit = Math.hypot(b.x - k.x, b.y - k.y) < 0.55 && b.z < 2.05;
-    if (!hit || (m.last === k && k.cool)) continue;
-    const toward = Math.sign(b.vx) === Math.sign(ownGoal(k.team));
-    if (!toward && fast > 4) continue;
-    const shot = m.shot && m.shot.team !== k.team;
-    // A clean one is held; a hard one away from the body is pushed round the post.
-    if (fast < 15 || (!k.act && fast < 22)) {
-      m.owner = k; m.hands = true; touch(m, k, ev, { deliberate: false }); k.heldFor = 0;
-      ev.push({ kind: shot ? 'save' : 'claim', by: k, held: true });
-    } else {
-      const side = Math.sign(b.y - k.y) || 1;
-      b.vx = -b.vx * 0.3; b.vy = side * (3 + rand() * 3); b.vz = 2 + rand() * 2; touch(m, k, ev, { deliberate: false }); k.cool = 0.4;
-      ev.push({ kind: 'save', by: k, held: false });
-    }
-    m.shot = null;
-    break;
-  }
 
   // Winning a loose ball: whoever gets to it first and can bring it down. A ball too fast to take hits the body.
   if (!m.owner) {
@@ -735,7 +756,7 @@ function foul(m, by, on, ev, slide) {
   if (card === 'red') sendOff(m, by, ev);
 }
 function whistle(m, kick, ev) {
-  m.phase = 'stop'; m.wait = 1.6; m.owner = null; m.hands = false; m.shot = null; m.pass = null; m.callFor = null; m.adv = null; m.next = kick;
+  m.phase = 'stop'; m.wait = 1.6; m.owner = null; m.hands = false; m.shot = null; m.pass = null; m.callFor = null; m.adv = null; m.next = kick; m.pen = null;
   ev.push({ kind: 'whistle', for: kick.kind, team: kick.team });
 }
 // Offside: an indirect free kick to the other side where he played it. `line` and `was`: the line, and how far toward
@@ -775,8 +796,9 @@ function walkOff(m, p, dt) {
 // The officials, off the pitch as in futsal: the referee along the far touchline level with the ball, an assistant on
 // each touchline level with the offside line in his own half (the near one in the half the bots defend). The referee
 // whistles, signals advantage and shows each card to the player where he is, and play restarts only once he has; the
-// assistant in whose half a player was offside raises his flag; at a penalty he stands on the goal line by the area.
-const REF_Y = WIDE + 0.95, LINE_Y = WIDE + 0.55, REF_RUN = 6.4, CARD_GAP = 1.3;
+// assistant in whose half a player was offside raises his flag; at a penalty he stands on the goal line by the area
+// until it is over.
+const REF_Y = WIDE + 0.95, LINE_Y = WIDE + 0.55, OFF_MOST = WIDE + 1.4, REF_RUN = 6.4, CARD_GAP = 1.3;
 function newOfficials() {
   const o = (job, half, x, y) => ({ job, half, x, y, vx: 0, vy: 0, face: -Math.sign(y) * Math.PI / 2, act: null, role: 'official' });
   return [o('ref', 0, 0, REF_Y), o('line', 1, 2, -LINE_Y), o('line', -1, -2, LINE_Y)];
@@ -785,7 +807,7 @@ function newOfficials() {
 // only players, squad, ball, phase, set, toShow and officials).
 export function officiate(m, ev, dt = DT) {
   const [ref, ...lines] = m.officials, b = m.ball, follow = m.phase === 'play' || m.phase === 'set';
-  const pen = m.set?.kind === 'penalty' ? b.x : m.phase === 'stop' && m.next?.kind === 'penalty' ? m.next.x : null;
+  const pen = m.pen ? goalX(m.pen.team) : m.phase === 'stop' && m.next?.kind === 'penalty' ? m.next.x : null;
   for (const e of ev) {
     if (e.kind === 'whistle') start(ref, 'whistle');
     else if (e.kind === 'foul' && e.advantage) start(ref, 'advantage');
@@ -816,7 +838,7 @@ export function officiate(m, ev, dt = DT) {
     const dx = tx - o.x, dy = ty - o.y, d = Math.hypot(dx, dy), v = Math.min(REF_RUN * (o.act ? 0.25 : 1), d * 5);
     const wx = d > 0.02 ? (dx / d) * v : 0, wy = d > 0.02 ? (dy / d) * v : 0, ex = wx - o.vx, ey = wy - o.vy, e = Math.hypot(ex, ey), lim = ACC * dt;
     if (e > lim) { o.vx += (ex / e) * lim; o.vy += (ey / e) * lim; } else { o.vx = wx; o.vy = wy; }
-    o.x += o.vx * dt; o.y += o.vy * dt;
+    o.x += o.vx * dt; o.y = clamp(o.y + o.vy * dt, -OFF_MOST, OFF_MOST);
     const goal = Math.hypot(o.vx, o.vy) > 0.6 ? Math.atan2(o.vy, o.vx) : Math.atan2(look.y - o.y, look.x - o.x);
     o.face += clamp(angDiff(goal, o.face), -8 * dt, 8 * dt);
     const a = o.act;
@@ -827,10 +849,13 @@ export function officiate(m, ev, dt = DT) {
     if (a.kind === 'card' && before < a.at && a.t >= a.at && !a.who.act) start(a.who, 'booked');
     if (a.t >= a.dur) { o.act = null; if (a.kind === 'card') { m.toShow.shift(); if (a.card === 'red') a.who.walk = true; } }
   }
-  // The officials give way: never inside a player (on the pitch or sent off) or each other.
+  // The officials give way: never inside a player (on the pitch or sent off) or each other, nor back into the boards
+  // (along the touchline instead).
   for (const o of m.officials) for (const q of [...m.squad, ...m.officials]) {
     const ex = o.x - q.x, ey = o.y - q.y, e = Math.hypot(ex, ey), min = q === o ? 0 : minApart(o, q);
-    if (e > 1e-6 && e < min) { o.x = q.x + (ex / e) * min; o.y = q.y + (ey / e) * min; }
+    if (e < 1e-6 || e >= min) continue;
+    o.x = q.x + (ex / e) * min; o.y = q.y + (ey / e) * min;
+    if (Math.abs(o.y) > OFF_MOST) { o.y = Math.sign(o.y) * OFF_MOST; o.x = q.x + (Math.sign(ex) || 1) * Math.sqrt(Math.max(0, min * min - (o.y - q.y) ** 2)); }
   }
 }
 
@@ -841,6 +866,7 @@ function setPiece(m, kind, team, x, y, ev, indirect = false) {
   const takers = m.players.filter(p => p.team === team && (kind === 'goalkick' ? p.role === 'keeper' : p.role !== 'keeper'));
   const taker = takers.sort((u, v) => Math.hypot(u.x - x, u.y - y) - Math.hypot(v.x - x, v.y - y))[0];
   m.phase = 'set'; m.set = { kind, team, taker, wait: kind === 'penalty' ? 1 : 0.5, age: 0, indirect }; m.owner = null; m.hands = false; m.shot = null; m.pass = null; m.adv = null; m.watch = null;
+  m.pen = kind === 'penalty' ? { team, taker, keeper: m.players.find(p => p.team !== team && p.role === 'keeper'), aim: { y: 0, z: GOAL_H / 2 }, ask: false, go: false, shot: null, plan: null, kickAt: null } : null;
   for (const p of m.players) p.act = null;
   ev.push({ kind, team });
 }
@@ -866,21 +892,40 @@ function setPlace(m, s, p, d) {
   } else p.tx = b.x - d * 4;
 }
 
+const RUN_UP = 2.2;
 function stepSet(m, rand, control, ev) {
-  const dt = DT, s = m.set, b = m.ball, t = s.taker, d = dirOf(s.team);
+  const dt = DT, s = m.set, b = m.ball, t = s.taker, d = dirOf(s.team), pen = m.pen, you = control?.player || null;
   const a = Math.atan2(-b.y * 0.8, d * 6 + (s.kind === 'corner' ? -Math.sign(b.x) * 6 : 0));
   s.age += dt;
-  // The taker comes round behind the ball; the rest take their places and wait.
-  const bx = b.x - Math.cos(a) * 0.6, by = b.y - Math.sin(a) * 0.6;
+  // The taker comes round behind the ball (for a penalty, a run-up back from it, then in to strike it); the rest take
+  // their places and wait. A person in goal for a penalty moves along his line, and may dive.
+  const back = pen ? RUN_UP : 0.6, bx = b.x - Math.cos(a) * back, by = b.y - Math.sin(a) * back;
   for (const p of m.players) {
-    if (p === t) { p.tx = bx; p.ty = by; p.want = JOG; } else setPlace(m, s, p, d);
-    const dx = p.tx - p.x, dy = p.ty - p.y, dd = Math.hypot(dx, dy), v = Math.min(p.want, dd * 2.5);
-    if (dd > 0.02) { p.vx += ((dx / dd) * v - p.vx) * Math.min(1, dt * 6); p.vy += ((dy / dd) * v - p.vy) * Math.min(1, dt * 6); } else { p.vx *= 0.9; p.vy *= 0.9; }
+    if (p === t && pen?.go) { p.tx = b.x - Math.cos(a) * 0.45; p.ty = b.y - Math.sin(a) * 0.45; p.want = 5; }
+    else if (p === t) { p.tx = bx; p.ty = by; p.want = JOG; }
+    else if (pen && p === you && p === pen.keeper) { const g = ownGoal(p.team); p.tx = g - Math.sign(g) * 0.35; p.ty = clamp(p.y + control.my * 2, -GOAL_W / 2 + 0.4, GOAL_W / 2 - 0.4); p.want = KEEP_RUN; }
+    else setPlace(m, s, p, d);
+    if (p.act?.kind === 'dive') { p.vx = 0; p.vy = p.act.side * diveSpeed(p.act); }
+    else {
+      const dx = p.tx - p.x, dy = p.ty - p.y, dd = Math.hypot(dx, dy), v = Math.min(p.want, dd * 2.5);
+      if (dd > 0.02) { p.vx += ((dx / dd) * v - p.vx) * Math.min(1, dt * 6); p.vy += ((dy / dd) * v - p.vy) * Math.min(1, dt * 6); } else { p.vx *= 0.9; p.vy *= 0.9; }
+    }
     p.x += p.vx * dt; p.y += p.vy * dt;
-    if (Math.hypot(p.vx, p.vy) > 0.5) p.face += clamp(angDiff(Math.atan2(p.vy, p.vx), p.face), -8 * dt, 8 * dt);
-    if (p.act) { p.act.t += dt; if (p.act.t > p.act.dur) p.act = null; }
+    if (Math.hypot(p.vx, p.vy) > 0.5 && p.act?.kind !== 'dive') p.face += clamp(angDiff(Math.atan2(p.vy, p.vx), p.face), -8 * dt, 8 * dt);
+    if (p.act) {
+      const before = p.act.t;
+      p.act.t += dt;
+      // The penalty taker's foot meets the ball.
+      if (pen && p === t && before < p.act.at && p.act.t >= p.act.at) penaltyKick(m, ev);
+      if (p.act.t > p.act.dur) p.act = null;
+    }
   }
   separate(m);
+  if (m.phase !== 'set') return ev;
+  if (pen) {
+    penaltyKeeper(m);
+    if (you === pen.keeper && control.save && !you.act && !you.down) saveDive(m, you, control, ev);
+  }
   // A penalty waits for their keeper on his line and everyone else out of the area and back from the spot; a free kick
   // for the other side's outfield players to be back from the ball (a few seconds at most). A penalty also waits for the
   // officials in their places.
@@ -890,16 +935,69 @@ function stepSet(m, rand, control, ev) {
     return s.kind !== 'freekick' || p.team === s.team || p.role === 'keeper' || Math.hypot(p.x - b.x, p.y - b.y) > 4.7;
   };
   const placed = s.kind !== 'penalty' || m.officials.every(o => Math.hypot(o.x - o.tx, o.y - o.ty) < 0.5);
-  const clear = !m.toShow.length && (s.age > 6 || (placed && m.players.every(ready)));
-  if (Math.hypot(t.x - bx, t.y - by) < 0.25 && clear) {
+  const clear = !m.toShow.length && (s.age > 6 || (placed && m.players.every(ready))), inPlace = Math.hypot(t.x - bx, t.y - by) < 0.25 && clear;
+  if (pen) {
+    // A person taking it aims on the goal mouth (across, and up toward the play) and sets off with shoot once he is
+    // in place; a bot sets off a moment after. The shot is struck as the foot gets to the ball.
+    if (you === t && !pen.go) {
+      pen.aim.y = clamp(pen.aim.y + control.my * 2.6 * dt, -GOAL_W / 2 - 0.4, GOAL_W / 2 + 0.4);
+      pen.aim.z = clamp(pen.aim.z + control.mx * d * 1.8 * dt, 0.15, GOAL_H + 0.3);
+    }
+    // A person's shoot pressed on his way to the ball counts once he is there.
+    if (you === t && control.shoot) pen.ask = true;
+    if (!pen.go && inPlace) { t.face += clamp(angDiff(a, t.face), -8 * dt, 8 * dt); if (you === t ? pen.ask : (s.wait -= dt) <= 0) pen.go = true; }
+    if (pen.go && !t.act && Math.hypot(t.x - b.x + Math.cos(a) * 0.45, t.y - b.y + Math.sin(a) * 0.45) <= Math.max(0.25, Math.hypot(t.vx, t.vy) * ACTS.shoot.at)) { start(t, 'shoot'); penaltyAim(m, rand, you); }
+    return ev;
+  }
+  if (inPlace) {
     t.face += clamp(angDiff(a, t.face), -8 * dt, 8 * dt);
     s.wait -= dt;
     if (s.wait <= 0) {
       m.phase = 'play'; m.owner = t; m.hands = false; m.last = t; m.set = null; t.think = 0;
       // An indirect free kick is passed; no offside straight from a kick-in, a goal kick or a corner.
-      const dg = Math.abs(goalX(s.team) - b.x), shot = s.kind === 'penalty' || (s.kind === 'freekick' && !s.indirect && dg < 13 && Math.abs(b.y) < 7);
+      const dg = Math.abs(goalX(s.team) - b.x), shot = s.kind === 'freekick' && !s.indirect && dg < 13 && Math.abs(b.y) < 7;
       start(t, s.kind === 'corner' ? 'cross' : shot ? 'shoot' : 'pass', { ax: Math.cos(a), ay: Math.sin(a), restart: ['kickin', 'goalkick', 'corner'].includes(s.kind) });
     }
   }
   return ev;
+}
+
+// The penalty's shot, decided as the taker's kick starts. A person's goes where he aimed, a little off; a bot picks a
+// corner as Striker 22's taker does (rolling it the other way, mostly, from a keeper who has gone early). A bot keeper
+// then reads it or guesses as Striker 22's keeper does, leaning toward where the person has put his penalties. Its
+// numbers are for the full-size goal, so they are scaled to this one: `across` from the taker's point of view, right
+// positive, and up.
+function penaltyAim(m, rand, you) {
+  const pen = m.pen, t = pen.taker, k = pen.keeper, d = dirOf(pen.team), w = GOAL_W / 2 / BIG_W, h = GOAL_H / BIG_H;
+  let y, z, pace;
+  if (you === t) {
+    y = pen.aim.y + (rand() - 0.5) * 0.36; z = clamp(pen.aim.z + (rand() - 0.5) * 0.24, R, GOAL_H + 0.6); pace = 22;
+    m.penAims.push(-y * d / w);
+  } else {
+    const early = k.act?.kind === 'dive' ? { x: -k.act.side * d * 2 } : null, shot = botAim(rand, early);
+    y = -shot.aim.x * d * w; z = shot.aim.y * h; pace = 17 + shot.power * 8;
+  }
+  pen.shot = { y, z, pace };
+  if (k === you) return;
+  const flight = Math.abs(goalX(pen.team) - m.ball.x) / pace, plan = keeperPlan({ x: -y * d / w, y: z / h, flight }, m.penAims, rand);
+  pen.plan = { at: m.clock + ACTS.shoot.at + plan.start, y: -plan.x * d * w, z: plan.y * h, t: flight - plan.start, done: false };
+}
+// The kick: from the spot, at the shot decided; play goes on from here (a save, a rebound, the net).
+function penaltyKick(m, ev) {
+  const pen = m.pen, t = pen.taker, b = m.ball, gx = goalX(pen.team);
+  m.phase = 'play'; m.set = null; m.owner = null; m.hands = false;
+  touch(m, t, ev, { restart: true });
+  Object.assign(b, launch(b, gx, pen.shot.y, pen.shot.z, Math.abs(gx - b.x) / pen.shot.pace, HALF));
+  b.wx = 0; b.wy = 0; b.wz = 0;
+  m.shot = { team: pen.team, by: t, t: 0 }; m.pass = null; pen.kickAt = m.clock; t.cool = 0.3;
+  ev.push({ kind: 'shot', by: t, penalty: true });
+}
+// A bot keeper's guess, played when its moment comes: a dive to where he guessed, or up for it where he stands.
+function penaltyKeeper(m) {
+  const p = m.pen?.plan;
+  if (!p || p.done || m.clock < p.at) return;
+  p.done = true;
+  const k = m.pen.keeper, dy = p.y - k.y;
+  if (k.act || k.down) return;
+  if (Math.abs(dy) < 0.6) k.ty = p.y; else diveAt(k, dy, p.z, Math.max(0.15, p.t));
 }
