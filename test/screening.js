@@ -77,9 +77,9 @@ async function computer() {
   check('the title at the very top, its kind and length in teal', top.h === 'Meet Bex' && /Voice AI demo/.test(top.k) && /7 min/.test(top.k) && top.colour === 'rgb(62, 230, 196)', JSON.stringify(top));
   const layout = await p.evaluate(() => {
     const r = s => document.querySelector(s).getBoundingClientRect(), mid = r('.scr-play .btns .mid'), line = r('.scr-play .line'), v = r('.scr-play > video'), top = r('.scr-play .top'), bot = r('.scr-play .bot');
-    return { mid: (mid.left + mid.right) / 2 - innerWidth / 2, line: [line.left, innerWidth - line.right], clear: v.top >= top.bottom - 1 && v.bottom <= bot.top + 1, skip: !!document.querySelector('.scr-play .i-skip') };
+    return { mid: (mid.left + mid.right) / 2 - innerWidth / 2, line: [line.left, innerWidth - line.right], clear: v.top >= top.bottom - 1 && v.bottom <= bot.top + 1, skip: [...document.querySelectorAll('.scr-play *')].some(e => /skip/i.test((e.getAttribute('aria-label') || '') + ' ' + e.className + ' ' + (e.children.length ? '' : e.textContent))) };
   });
-  check('the controls sit in the middle with even margins, and nothing covers the picture', Math.abs(layout.mid) < 2 && Math.abs(layout.line[0] - layout.line[1]) < 2 && layout.clear && !layout.skip, JSON.stringify(layout));
+  check('the controls sit in the middle with even margins, no Skip anywhere, and nothing covers the picture', Math.abs(layout.mid) < 2 && Math.abs(layout.line[0] - layout.line[1]) < 2 && layout.clear && !layout.skip, JSON.stringify(layout));
   for (let i = 0; i < 3; i++) await p.keyboard.press('ArrowRight');
   await p.waitForTimeout(400);
   const s1 = await st(p);
@@ -90,11 +90,13 @@ async function computer() {
   check('Right jumps 10 s three times, and a click on the line goes there', s1.t - s0.t >= 28 && Math.abs(s2.t - s2.d / 2) < 3, `${s0.t.toFixed(1)} -> ${s1.t.toFixed(1)} s, line ${s2.t.toFixed(1)} of ${s2.d.toFixed(1)}`);
   await p.waitForTimeout(2500);
   const off = await st(p);
+  await p.mouse.move(at.x, at.y - 200);
+  await p.waitForTimeout(400);
+  await shot(p, 'corner-player-computer');
   await p.keyboard.press('c');
   const on = await until(p, () => __loft.screening.player.state().cap.length > 0, null, 12000);
   const withCap = await st(p);
-  await p.mouse.move(at.x, at.y - 200);
-  await shot(p, 'corner-player-computer');
+  await shot(p, 'corner-player-captions');
   await p.keyboard.press('c');
   await p.waitForTimeout(300);
   const offAgain = await st(p);
@@ -103,17 +105,6 @@ async function computer() {
   const paused = (await st(p)).paused;
   await p.keyboard.press(' '); await p.waitForTimeout(600);
   check('Space pauses and plays', paused && !(await st(p)).paused);
-  // Skip: a button on the bar, on to the picker with the next film chosen; then back into the same film for the rest.
-  const was = await p.evaluate(() => __loft.screening.chosen);
-  await p.mouse.move(640, 700); await p.waitForTimeout(200);
-  const skipShown = await p.evaluate(() => { const b = document.querySelector('.scr-play .skip'); if (!b) return null; const r = b.getBoundingClientRect(); return r.width > 40 && r.height > 30 && getComputedStyle(b).visibility !== 'hidden'; });
-  await p.click('.scr-play .skip');
-  const skipped = await until(p, () => __loft.screening.view === 'pick', null, 5000);
-  const after = await p.evaluate(() => __loft.screening.chosen);
-  check('a Skip button on the bar goes on to the next film in the picker', skipShown && skipped && after === (was + 1) % 3, `${was} to ${after}`);
-  await p.click(`.scr-tile[data-i="${was}"]`);
-  await until(p, () => __loft.screening.player?.video.currentTime > 0.5, null, 20000);
-
   await p.keyboard.press('Escape');
   await p.waitForTimeout(800);
   const back = await view(p), gain = await p.evaluate(() => __loft.houseGain), still = await frames(p);
@@ -159,7 +150,8 @@ async function phone() {
   await p.evaluate(() => __loft.act('video0'));
   await until(p, () => [...document.querySelectorAll('.scr-tile video')].every(v => !v.paused && v.currentTime > 0.3), null, 15000);
   const t0 = await tiles(p), wide = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
-  check('phone: the picker fits, three squares playing with no sound', t0.length === 3 && t0.every(t => t.muted && t.playing) && wide, JSON.stringify(t0.map(t => t.playing)));
+  const sub = await p.evaluate(() => { const e = document.querySelector('.scr-head .sub'), r = e.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth && e.textContent; });
+  check('phone: the picker fits, its line shows under Watch, three squares playing with no sound', t0.length === 3 && t0.every(t => t.muted && t.playing) && wide && sub === 'Pick one to watch from the start', JSON.stringify([t0.map(t => t.playing), sub]));
   await shot(p, 'corner-picker-phone');
   await p.tap('.scr-tile[data-i="0"]');
   const played = await until(p, () => __loft.screening.player?.video.currentTime > 1, null, 20000);
