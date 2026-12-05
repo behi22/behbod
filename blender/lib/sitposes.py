@@ -38,8 +38,9 @@ FAMILIES = {
     'piano':   dict(seat=0.57, hip_back=0.30, lean=-7, feet=(0.12, 0.076), spread=0.13, hands='keys', head=-12, mid='chair'),
     # The window seat: back against the pillows on the glass, knees up, feet on the cushion.
     'nook':    dict(seat=0.53, hip_back=0.14, lean=14, feet=(0.06, 0.60), spread=0.10, hands='knees', head=-8, mid='chair', knees_up=True),
-    # The lounge's deep three-seater: as 'sofa', leaning further back toward its cushions.
-    'couch':   dict(seat=0.525, hip_back=0.40, lean=25, feet=(0.09, 0.135), toes=45, spread=0.12, hands='lap', head=-10, mid='chair'),
+    # The lounge's sofa and armchairs, sized to the character: a cushion 0.45 m high and 0.47 m deep to the back cushions,
+    # the hips 3 cm over it and back against them, the knees just past the front edge, the feet flat on the rug.
+    'couch':   dict(seat=0.48, hip_back=0.28, lean=18, feet=(0.16, 0.076), spread=0.12, hands='lap', head=-8, mid='chair'),
     # The video corner's club chairs: a seat 0.45 m high and 0.515 deep, the hips 4 cm up and forward enough that the knees
     # clear its piped edge, the toes down.
     'club':    dict(seat=0.49, hip_back=0.40, lean=16, feet=(0.15, 0.14), toes=40, spread=0.12, hands='lap', head=-8, mid='chair'),

@@ -82,7 +82,7 @@ const termLines = p => p.evaluate(() => __loft.screens.desktop.term.lines.slice(
 
   if (want('plaques')) {
     const { ctx, p } = await open(b, DESK, 'plaques');
-    for (const [id, spot, title, game] of [['plaque_chess', [8.8, 12.05, -0.45], 'The riddle of chess', 'Play holochess'], ['plaque_nard', [15.6, 15.75, 0], "Bozorgmehr's answer", 'Play backgammon']]) {
+    for (const [id, spot, title, game] of [['plaque_chess', [9.08, 11.39, -0.45], 'The riddle of chess', 'Play holochess'], ['plaque_nard', [15.6, 15.75, 0], "Bozorgmehr's answer", 'Play backgammon']]) {
       await p.evaluate(([x, y, z]) => { __loft.pos.set(x, z + 0.05, -y); }, spot);
       await p.waitForTimeout(1500);
       const label = await p.evaluate(() => [document.getElementById('prompt').classList.contains('on'), document.getElementById('prompt').lastChild.nodeValue]);

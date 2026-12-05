@@ -1,6 +1,6 @@
 // Every seat in the house: sit down, and check the hips land on the seat's spot and the feet rest where the style puts
 // them (on the floor for most; the stool's footrest, the window seat's cushion, hanging over the egg chair's lip, the
-// toes down from the sofas). Then stand back up. A screenshot of each seat goes to the out folder.
+// toes down from the studio's sofa). Then stand back up. A screenshot of each seat goes to the out folder.
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const OUT = process.argv[2] || 'test-output';
@@ -9,7 +9,7 @@ const URL = (process.env.LOFT_URL || 'http://127.0.0.1:8810') + '/?auto&q=medium
 const b2t = (x, y, z) => ({ x, y: z, z: -y });
 // Where the feet should be, above the floor the seat stands on (metres), for styles whose feet are not flat on the
 // floor: on a footrest or a cushion, or toes down from a seat the shins cannot reach the floor from.
-const FEET_UP = { stool: 0.30, egg: 0.17, nook: 0.53, sofa: 0.065, couch: 0.065, club: 0.07 };
+const FEET_UP = { stool: 0.30, egg: 0.17, nook: 0.53, sofa: 0.065, club: 0.07 };
 
 (async () => {
   const b = await launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
