@@ -15,8 +15,10 @@ const TOKEN = /('(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`|\\.)|\
 const plain = Object.fromEntries(CODE.map(f => [f, text[f].replace(TOKEN, (m, s) => s ?? '')]));
 
 // The web modules a file names in a string: './x.js', '../web/src/x.js', '/src/x.js' (the served root) or `${BASE}/src/x.js`.
+// A browser test's './src/x.js' runs in the page, so it is from the served root too.
 const loads = f => [...text[f].matchAll(/['"`]([^'"`\s]+?\.js)(?=[?#'"`])/g)].map(([, p]) => p.replace(/^.*\}/, ''))
-  .map(p => posix.normalize(p.startsWith('/') ? 'web' + p : posix.join(posix.dirname(f), p))).filter(m => m !== f && m in text);
+  .flatMap(p => (p.startsWith('/') ? ['web' + p] : [posix.join(posix.dirname(f), p), posix.join('web', p)])).map(posix.normalize)
+  .filter(m => m !== f && m in text);
 const LOADS = Object.fromEntries(CODE.map(f => [f, new Set(loads(f))]));
 
 // Every name a module exports. Strings and comments go first, then every bracketed part, so the top level is plain.
