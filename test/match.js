@@ -7,12 +7,13 @@
 // Then the controls: on the whole team J switches player when we do not have the ball (and passes when I do), Space
 // does nothing, the phone's button says which; my head is on our keeper in goal and on our 22 on the whole team; and in
 // goal the low broadcast camera keeps me in view, on a computer and on a phone. And bodies: nothing goes through
-// anything (hands, heads, chests and the loose ball), and a diving keeper's body for the ball is the one drawn.
-//   LOFT_URL=http://127.0.0.1:8852 node test/match.js [parts]   parts: moves, matches, controls, bodies (all by default)
+// anything (hands, heads, chests and the loose ball), and a diving keeper's body for the ball is the one drawn. And the
+// crowd: on the GPU, every fan posed as pure/crowd.js says (a goal, a wave).
+//   LOFT_URL=http://127.0.0.1:8852 node test/match.js [parts]   parts: moves, matches, controls, bodies, crowd (all by default)
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
-const ONLY = process.argv[2] || 'moves,matches,controls,bodies';
+const ONLY = process.argv[2] || 'moves,matches,controls,bodies,crowd';
 const want = part => ONLY.split(',').includes(part);
 const SINK = 0.003, FLOAT = 0.003, POP = 0.04;
 let fails = 0;
@@ -247,6 +248,35 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     check("a diving keeper's drawn head and chest inside the body the ball meets", r.dive.body.d <= 0.02, JSON.stringify(r.dive.body));
     check('its drawn gloves touching its arms, and its hands within 12 cm of the drawn ones, until he gets up', r.dive.hands.d <= 2 * 0.037 && r.dive.reach.d <= 0.12, `${JSON.stringify(r.dive.hands)} ${JSON.stringify(r.dive.reach)}`);
     if (r.each.length) console.log('still going in: ' + r.each.map(([k, d]) => `${k} ${(d * 100).toFixed(0)} cm`).join(' | '));
+  }
+  if (want('crowd')) {
+    // The crowd as drawn: each fan's pose numbers on the mesh follow the match. A goal stands its scorers' fans up and
+    // leaves the others sitting; a wave stands up the fans it has reached and nobody else.
+    await page.goto(`${BASE}/dev/match3d.html?g=match-team`, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
+    const r = await page.evaluate(() => {
+      const M = __m3d, S = M.stadium(), c = S.crowd; M.pause();
+      let mesh = null; M.scene.traverse(o => { if (o.isInstancedMesh && o.geometry.attributes.aBody) mesh = o; });
+      const g = mesh.geometry, fan = g.attributes.aFan.array, body = g.attributes.aBody.array, n = mesh.count;
+      const standing = side => { let up = 0, all = 0; for (let i = 0; i < n; i++) if (fan[i * 4] === side) { all++; if (body[i * 4] > 0.9) up++; } return up / all; };
+      S.sees('goal', 0);
+      for (let i = 0; i < 15; i++) S.update(i / 30, 1 / 30, M.m.ball);
+      const goal = { home: standing(0), away: standing(1) };
+      c.joy = [0, 0]; c.wave = { from: 0.1, at: 0.35 };
+      S.update(1, 1 / 30, M.m.ball);
+      // Each fan's place round the ground from where it sits; the front has just passed those a little behind it.
+      let near = 0, band = 0, far = 0;
+      const m4 = mesh.matrix.clone();
+      for (let i = 0; i < n; i++) {
+        mesh.getMatrixAt(i, m4);
+        const e = m4.elements, behind = c.wave.at - (Math.atan2(-e[14], e[12]) / (Math.PI * 2) + 1) % 1;
+        if (behind > 0.02 && behind < 0.05) { band++; if (body[i * 4] > 0.5) near++; }
+        if ((behind < -0.02 || behind > 0.12) && body[i * 4] > 0.01) far++;
+      }
+      return { fans: n, goal, near, band, far };
+    });
+    check(`a goal: the scorers' fans up, the others sitting (${r.fans} fans)`, r.goal.home === 1 && r.goal.away === 0, JSON.stringify(r.goal));
+    check('a wave: the fans it has just reached up, nobody away from it', r.band > 10 && r.near === r.band && r.far === 0, JSON.stringify(r));
   }
   if (want('controls')) {
     const key = (code, p = page) => p.evaluate(c => { dispatchEvent(new KeyboardEvent('keydown', { code: c })); dispatchEvent(new KeyboardEvent('keyup', { code: c })); }, code);

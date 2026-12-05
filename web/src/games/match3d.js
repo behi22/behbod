@@ -359,6 +359,7 @@ export function mount(body, api, mode = 'team') {
 
   function onEvents(evs) {
     for (const e of evs) {
+      if (e.kind === 'goal' || e.kind === 'shot' || e.kind === 'save') arena.stadium.sees(e.kind, e.kind === 'goal' ? e.team : e.by.team);
       if (e.kind === 'goal') {
         const ours = e.team === 0;
         if (ours && e.by && e.by.team === 0 && !keeper) { stats.goals++; api.emit('goal', { by: 'you' }); }

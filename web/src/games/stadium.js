@@ -1,9 +1,11 @@
 // The ground for the match: a floodlit five-a-side stadium at night. The pitch is painted once into a texture, the
-// stands are a few merged pieces, the crowd one instanced mesh that sways in its shader, the goals real posts with
-// nets that give when the ball hits them. Three units are metres; three's x is the sim's x, its z the sim's -y.
+// stands are a few merged pieces, the crowd one instanced mesh posed in its shader (pure/crowd.js says what each fan
+// is doing), the goals real posts with nets that give when the ball hits them. Three units are metres; three's x is
+// the sim's x, its z the sim's -y.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GOAL_W, GOAL_H, NET_D, POST, R, stayAt, netDepth as netDepthAt } from './pure/ball.js';
+import { FAN, makeCrowd, crowdSees, stepCrowd, fanPose } from './pure/crowd.js';
 
 const ACCENT = '#3ee6c4', PURPLE = '#b49cff';
 export const toThree = (x, y, z = 0) => new THREE.Vector3(x, z, -y);
@@ -110,16 +112,58 @@ function bentTube(pts, r, seg = 14) {
   return g;
 }
 
-// One seated fan for the crowd: shoulders and body above the seat back, arms, a head; about 70 triangles. The arms
-// are the parts above the shoulders' width (|x| > 0.19), which the shader lifts when the crowd stands up to cheer.
+// One fan for the crowd, seated, built to FAN (pure/crowd.js): hips, a shirt with its shoulders, a neck and a scarf
+// round it, a head with hair, arms in two parts with hands, legs down over the step. Each vertex says which part it is
+// (`aPart`: 0 the body, 1 and 2 the left upper arm and forearm, 3 and 4 the right, 5 the legs, 6 the head, 7 the scarf
+// held up), what it is made of (`aKind`: 0 shirt, 1 skin, 2 hair, 3 trousers, 4 scarf, 5 shoes), where it is when the
+// fan stands (`aStand` and `aStandN`, the legs), and where along the scarf it is (`aStrip`).
 function fanGeometry() {
-  const parts = [];
-  const body = new THREE.CylinderGeometry(0.2, 0.17, 0.5, 8); body.translate(0, 0.62, 0); parts.push(body);
-  const shoulders = new THREE.SphereGeometry(0.2, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2); shoulders.scale(1, 0.45, 0.8); shoulders.translate(0, 0.86, 0); parts.push(shoulders);
-  const neck = new THREE.CylinderGeometry(0.05, 0.05, 0.1, 5); neck.translate(0, 0.95, 0); parts.push(neck);
-  const head = new THREE.IcosahedronGeometry(0.105, 1); head.translate(0, 1.07, 0.01); parts.push(head);
-  for (const s of [-1, 1]) { const a = new THREE.CylinderGeometry(0.045, 0.04, 0.48, 5); a.translate(s * 0.23, 0.64, 0.03); parts.push(a); }
-  return mergeGeometries(parts.map(p => (p.index ? p.toNonIndexed() : p)));
+  const parts = [], { shoulder: SX, shoulderY: SY, upper: U, fore: F, hand: HR, head: HD, headR, rise } = FAN;
+  const add = (g, part, kind, stand = null, strip = null) => {
+    const n = g.attributes.position.count, st = stand || g.clone().translate(...rise);
+    g.setAttribute('aPart', new THREE.Float32BufferAttribute(new Float32Array(n).fill(part), 1));
+    g.setAttribute('aKind', new THREE.Float32BufferAttribute(new Float32Array(n).fill(kind), 1));
+    g.setAttribute('aStand', st.attributes.position.clone()); g.setAttribute('aStandN', st.attributes.normal.clone());
+    g.setAttribute('aStrip', new THREE.Float32BufferAttribute(strip || new Float32Array(n * 2), 2));
+    g.deleteAttribute('uv'); parts.push(g);
+  };
+  // A limb from a to b, its thickness from ra to rb: the same tube seated and standing.
+  const limb = (a, b, ra, rb, sides) => {
+    const g = new THREE.CylinderGeometry(rb, ra, 1, sides, 1, true), d = b.clone().sub(a), l = d.length();
+    g.scale(1, l, 1); g.translate(0, l / 2, 0);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); g.translate(a.x, a.y, a.z);
+    return g;
+  };
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  add(new THREE.CylinderGeometry(0.15, 0.16, 0.2, 8, 1, true).scale(1, 1, 0.8).translate(0, 0.23, 0.02), 0, 3);
+  add(new THREE.CylinderGeometry(0.185, 0.15, 0.38, 10, 1, true).scale(1, 1, 0.65).translate(0, 0.51, 0), 0, 0);
+  add(new THREE.SphereGeometry(0.19, 10, 3, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.42, 0.65).translate(0, SY, 0), 0, 0);
+  add(new THREE.CylinderGeometry(0.045, 0.05, 0.12, 6, 1, true).translate(0, SY + 0.07, 0.01), 0, 1);
+  // The scarf round the neck: its stripes run round it.
+  const ring = new THREE.TorusGeometry(0.075, 0.032, 3, 10).rotateX(Math.PI / 2).translate(0, SY + 0.04, 0.01), rs = new Float32Array(ring.attributes.position.count * 2);
+  for (let i = 0; i < ring.attributes.position.count; i++) rs[i * 2] = (Math.atan2(ring.attributes.position.getZ(i), ring.attributes.position.getX(i)) / Math.PI + 1) / 2;
+  add(ring, 0, 4, null, rs);
+  add(new THREE.SphereGeometry(headR, 9, 7).scale(0.92, 1.06, 1).translate(...HD), 6, 1);
+  add(new THREE.SphereGeometry(headR * 1.06, 9, 3, 0, Math.PI * 2, 0, Math.PI * 0.42).scale(0.94, 1.02, 1.02).translate(HD[0], HD[1] + 0.008, HD[2] - 0.01), 6, 2);
+  add(new THREE.SphereGeometry(0.018, 4, 3).scale(1, 1.3, 1).translate(HD[0], HD[1] - 0.01, HD[2] + headR * 0.98), 6, 1);
+  for (const s of [1, -1]) {
+    const S = V(s * SX, SY, 0), E = V(s * SX, SY - U, 0), H = V(s * SX, SY - U - F, 0);
+    add(limb(S, E, 0.052, 0.046, 6), s > 0 ? 1 : 3, 0);
+    add(limb(E, H, 0.043, 0.036, 6), s > 0 ? 2 : 4, 0);
+    add(new THREE.BoxGeometry(0.06, 0.09, 0.035).translate(H.x, H.y - HR, 0), s > 0 ? 2 : 4, 1);
+    // Legs: seated, the thighs along the seat and the shins down over the step's edge; standing, straight under the body.
+    const hip = V(s * 0.09, 0.22, 0.02), knee = V(s * 0.1, 0.27, 0.52), ankle = V(s * 0.1, -0.3, 0.6);
+    const hipU = hip.clone().add(V(...rise)), kneeU = V(s * 0.1, 0.56, 0.4), ankleU = V(s * 0.1, 0.13, 0.42);
+    add(limb(hip, knee, 0.075, 0.06, 6), 5, 3, limb(hipU, kneeU, 0.075, 0.06, 6));
+    add(limb(knee, ankle, 0.055, 0.045, 6), 5, 3, limb(kneeU, ankleU, 0.055, 0.045, 6));
+    const shoe = (a, toes) => new THREE.BoxGeometry(0.09, 0.07, 0.15).translate(a.x, a.y - 0.04, a.z + toes);
+    add(shoe(ankle, 0.04), 5, 5, shoe(ankleU, 0.05));
+  }
+  // The scarf held up between the hands: a strip, gathered at the neck until it is held up.
+  const strip = new THREE.PlaneGeometry(1, 1, 8, 1), sp = strip.attributes.position, su = new Float32Array(sp.count * 2);
+  for (let i = 0; i < sp.count; i++) { su[i * 2] = sp.getX(i) + 0.5; su[i * 2 + 1] = 0.5 - sp.getY(i); sp.setXYZ(i, 0, SY + 0.04, 0.05); }
+  add(strip, 7, 4, null, su);
+  return mergeGeometries(parts);
 }
 
 // The grass's grain in the light: a tiled normal map of short blades, drawn once.
@@ -204,13 +248,15 @@ export function makeStadium(scene, { half, wide, phone = false, kits }) {
       const col = new THREE.Color(band ? '#1b8f7b' : r % 2 ? '#3a2a78' : '#33256a'), n = seat.toNonIndexed();
       const cs = new Float32Array(n.attributes.position.count * 3); for (let i = 0; i < cs.length; i += 3) { cs[i] = col.r; cs[i + 1] = col.g; cs[i + 2] = col.b; }
       n.setAttribute('color', new THREE.BufferAttribute(cs, 3)); n.deleteAttribute('uv'); seatParts.push(n);
-      // People along the row, most seats taken, a few gaps.
+      // People along the row, most seats taken, a few gaps, never closer than FAN.apart.
       const per = Math.floor(s.len / 0.62);
       for (let i = 0; i < per; i++) {
         if (rnd() < (phone ? 0.45 : 0.22)) continue;
-        const x = -s.len / 2 + 0.31 + i * 0.62 + (rnd() - 0.5) * 0.12, z = -(s.at + r * deep + 0.5), y = rise * (r + 1) - 0.05;
+        const x = -s.len / 2 + 0.31 + i * 0.62 + (rnd() - 0.5) * (0.62 - FAN.apart), z = -(s.at + r * deep + 0.5), y = rise * (r + 1) - 0.05;
         const v = new THREE.Vector3(x, y, z).applyAxisAngle(new THREE.Vector3(0, 1, 0), s.ry);
-        fans.push({ v, ry: s.ry, home: s.ry !== Math.PI / 2 || rnd() < 0.3, shade: 1 - (r / rows) * 0.55 });
+        const home = s.ry !== Math.PI / 2 || rnd() < 0.3;
+        // `round`: where round the ground, the way a wave goes.
+        fans.push({ v, ry: s.ry, home, side: home ? 0 : 1, round: (Math.atan2(-v.z, v.x) / (Math.PI * 2) + 1) % 1, seed: rnd(), skin: rnd(), shade: 1 - (r / rows) * 0.55 });
       }
     }
     if (s.low) continue;
@@ -245,22 +291,58 @@ export function makeStadium(scene, { half, wide, phone = false, kits }) {
   for (const t of trussParts) t.deleteAttribute('uv');
   group.add(new THREE.Mesh(mergeGeometries(trussParts), steel));
 
-  // The crowd: one instanced mesh, each fan a shirt colour from the side they support, swaying in the shader.
+  // The crowd: one instanced mesh, every fan posed in the shader from what pure/crowd.js says they are doing.
   const fanMat = new THREE.MeshStandardMaterial({ roughness: 0.85 });
-  const cheer = { value: 0 }, time = { value: 0 };
+  const scarves = kits.map(k => [new THREE.Color(k.shirt), new THREE.Color(k.trim)]);
   fanMat.onBeforeCompile = sh => {
-    sh.uniforms.uCheer = cheer; sh.uniforms.uTime = time;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uCheer; uniform float uTime;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-      float ph = fract(sin(float(gl_InstanceID) * 12.9898) * 43758.5453);
-      float bob = sin(uTime * (2.0 + ph * 2.0) + ph * 6.28) * (0.03 + uCheer * 0.22);
-      transformed.y += max(bob, -0.02);
-      // Arms go up on a goal, the more the louder it is.
-      if (abs(position.x) > 0.19 && position.y < 0.92) transformed.y += uCheer * (0.42 + 0.12 * sin(uTime * 8.0 + ph * 9.0)) * step(0.35, ph + uCheer * 0.4);`)
+    Object.assign(sh.uniforms, { uRise: { value: new THREE.Vector3(...FAN.rise) }, uArm: { value: new THREE.Vector4(FAN.shoulder, FAN.shoulderY, FAN.upper, FAN.fore + FAN.hand) },
+      uHead: { value: new THREE.Vector3(...FAN.head) }, uScarf: { value: scarves.flat() } });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+      attribute float aPart; attribute float aKind; attribute vec3 aStand; attribute vec3 aStandN; attribute vec2 aStrip;
+      attribute vec4 aFan; attribute vec4 aBody; attribute vec4 aArm;
+      uniform vec3 uRise; uniform vec4 uArm; uniform vec3 uHead; uniform vec3 uScarf[4];
+      // An arm's turns (pure/crowd.js armJoints): spread out, raised forward, turned in.
+      vec3 armTurn(vec3 v, float side) {
+        float sp = side * aArm.y, r = aArm.x, yw = -side * aArm.w;
+        v = vec3(v.x * cos(sp) - v.y * sin(sp), v.x * sin(sp) + v.y * cos(sp), v.z);
+        v = vec3(v.x, v.y * cos(r) + v.z * sin(r), -v.y * sin(r) + v.z * cos(r));
+        return vec3(v.x * cos(yw) + v.z * sin(yw), v.y, -v.x * sin(yw) + v.z * cos(yw));
+      }
+      vec3 bend(vec3 v) { float b = aArm.z; return vec3(v.x, v.y * cos(b) + v.z * sin(b), -v.y * sin(b) + v.z * cos(b)); }
+      vec3 handAt(float side, vec3 lift) { return vec3(side * uArm.x, uArm.y, 0.) + lift + armTurn(bend(vec3(0., -uArm.w, 0.)) - vec3(0., uArm.z, 0.), side); }`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+      vec3 lift = uRise * aBody.x + vec3(0., aBody.y, 0.), fanPos = mix(position, aStand, aBody.x) + vec3(0., aBody.y * step(4.5, aPart) * aBody.x, 0.);
+      if (aPart < 0.5) fanPos = position + lift;
+      else if (aPart > 4.5 && aPart < 5.5) objectNormal = normalize(mix(objectNormal, aStandN, aBody.x));
+      else if (aPart < 4.5) {
+        float side = aPart < 2.5 ? 1. : -1.;
+        vec3 S = vec3(side * uArm.x, uArm.y, 0.), E = S - vec3(0., uArm.z, 0.);
+        bool fore = mod(aPart, 2.) < 0.5;
+        vec3 v = fore ? bend(position - E) + (E - S) : position - S;
+        fanPos = S + lift + armTurn(v, side);
+        objectNormal = armTurn(fore ? bend(objectNormal) : objectNormal, side);
+      } else if (aPart > 5.5 && aPart < 6.5) {
+        float c = cos(aBody.w), s = sin(aBody.w);
+        vec3 v = position - uHead;
+        fanPos = uHead + lift + vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);
+        objectNormal = vec3(objectNormal.x * c + objectNormal.z * s, objectNormal.y, -objectNormal.x * s + objectNormal.z * c);
+      } else if (aPart > 6.5) {
+        vec3 a = handAt(1., lift), b = handAt(-1., lift), p = mix(a, b, aStrip.x) - vec3(0., 0.04 + aStrip.y * 0.17 + sin(aStrip.x * 3.1416) * 0.035, -0.02);
+        fanPos = mix(position + lift, p, aBody.z);
+      }`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n      transformed = fanPos;')
       .replace('#include <color_vertex>', `#include <color_vertex>
-      // Faces: a range of skin tones; hair darker on top.
-      float ph2 = fract(sin(float(gl_InstanceID) * 78.233) * 43758.5453);
-      if (position.y > 0.99) vColor = mix(vec3(0.33, 0.2, 0.13), vec3(0.93, 0.76, 0.62), ph2) * (position.y > 1.12 ? 0.35 : 1.0);`);
+      // The shirt is the fan's own colour; skin, hair, trousers and shoes from their make-up; the scarf in their side's
+      // two colours, striped (others wear a collar in their shirt); a few wear a beanie in their colours.
+      float shade = aFan.w, seed = aFan.y; int side = int(aFan.x + .5);
+      vec3 team0 = uScarf[side * 2], team1 = uScarf[side * 2 + 1];
+      vec3 skin = mix(vec3(.3, .18, .11), vec3(.92, .74, .6), aFan.z), hair = mix(vec3(.04, .03, .03), vec3(.42, .27, .14), fract(seed * 17.));
+      vec3 stripes = mod(floor(aStrip.x * 7.), 2.) < .5 ? team0 : team1;
+      if (aKind > .5 && aKind < 1.5) vColor = skin * shade;
+      else if (aKind < 2.5 && aKind > 1.5) vColor = (seed > .8 && seed < .9 ? stripes : hair) * shade;
+      else if (aKind < 3.5 && aKind > 2.5) vColor = vec3(.09, .1, .13) * shade;
+      else if (aKind < 4.5 && aKind > 3.5) vColor = seed < .3 ? stripes * shade : vColor;
+      else if (aKind > 4.5) vColor = vec3(.05) * shade;`);
   };
   fanMat.customProgramCacheKey = () => 'crowd';
   const crowd = new THREE.InstancedMesh(fanGeometry(), fanMat, fans.length);
@@ -268,13 +350,30 @@ export function makeStadium(scene, { half, wide, phone = false, kits }) {
   // Most wear the colours, the rest coats and hoodies; the back rows sit in the roof's shade.
   const coats = ['#2b3140', '#3d4456', '#1d2230', '#55505a', '#6b6f7a', '#4a3c2e', '#2e3b33', '#5b2a35'];
   const homeCols = [kits[0].shirt, kits[0].shirt, kits[0].trim, ...coats], awayCols = [kits[1].shirt, kits[1].trim, '#ff8a3d', ...coats];
+  const fanAt = new Float32Array(fans.length * 4), body = new Float32Array(fans.length * 4), arm = new Float32Array(fans.length * 4);
   fans.forEach((f, i) => {
-    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), f.ry + (rnd() - 0.5) * 0.3);
-    const s = 0.9 + rnd() * 0.2;
+    // Square to the pitch and never bigger than FAN, so no two fans' arms meet (pure/crowd.js's test).
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), f.ry);
+    const s = 0.96 + rnd() * 0.04;
     m4.compose(f.v, q, new THREE.Vector3(s, s, s)); crowd.setMatrixAt(i, m4);
     const pal = f.home ? homeCols : awayCols;
     col.set(pal[Math.floor(rnd() * pal.length)]).offsetHSL(0, -0.1, (rnd() - 0.5) * 0.1).multiplyScalar(f.shade * 0.85); crowd.setColorAt(i, col);
+    fanAt.set([f.side, f.seed, f.skin, f.shade * 0.85], i * 4);
   });
+  const geo = crowd.geometry;
+  geo.setAttribute('aFan', new THREE.InstancedBufferAttribute(fanAt, 4));
+  for (const [n, a] of [['aBody', body], ['aArm', arm]]) geo.setAttribute(n, new THREE.InstancedBufferAttribute(a, 4).setUsage(THREE.DynamicDrawUsage));
+  const mood = makeCrowd(), cheer = { value: 0 };
+  let posedAgo = Infinity;
+  // Every fan posed for now: what the crowd is doing, and each head turned to the ball.
+  const poseCrowd = b => {
+    const bx = b.x, bz = -b.y;
+    fans.forEach((f, i) => {
+      const dx = bx - f.v.x, dz = bz - f.v.z, c = Math.cos(f.ry), sn = Math.sin(f.ry);
+      fanPose(mood, f, Math.max(-0.9, Math.min(0.9, Math.atan2(dx * c - dz * sn, dx * sn + dz * c))), body, arm, i * 4);
+    });
+    geo.attributes.aBody.needsUpdate = true; geo.attributes.aArm.needsUpdate = true;
+  };
   group.add(crowd);
 
   // Four floodlight masts at the corners, each a bank of lamps that glows.
@@ -449,9 +548,15 @@ export function makeStadium(scene, { half, wide, phone = false, kits }) {
     // A goal: the net billows where the ball went in and the crowd goes up.
     goal(team, y, z) { const n = nets.find(n => n.s === (team === 0 ? 1 : -1)); n.bulge = 1; n.at = [y, z]; },
     set cheer(v) { cheer.value = v; },
+    // What the crowd sees: a goal, a shot or a save, for `team`'s fans.
+    sees(kind, team) { crowdSees(mood, kind, team); },
+    // For the tests: the crowd's mood.
+    get crowd() { return mood; },
     score(text) { paintScreen(text); },
     update(t, dt, b) {
-      time.value = t;
+      // The crowd posed forty times a second at most (every other frame at sixty).
+      stepCrowd(mood, dt, Math.random); posedAgo += dt;
+      if (posedAgo >= 1 / 40) { posedAgo = 0; poseCrowd(b); }
       // Flags flap: a travelling wave along each cloth, stronger at its free end.
       for (const f of [...flags, ...crowdFlags]) {
         const p = (f.flag || f.m).geometry.attributes.position;
