@@ -63,7 +63,7 @@ def _rr(a, b, rc, ns_x, ns_y, nc):
     return pts
 
 
-def cushion(name, size, centre, mat, basis=None, rc=0.04, re=0.03, crown=0.012, belly=0.004, pinch=0.0, step=0.2, nc=2,
+def cushion(name, size, centre, mat, basis=None, rc=0.04, re=0.03, crown=0.012, belly=0.004, pinch=0.0, step=0.2, nc=6,
             kind='baked', seams=('top',), dome=0.0):
     """A stuffed piece lofted through rounded rectangles: size (x, y, thickness z) in its own axes, rounded corners
     (rc, seen from above) and edges (re), a crowned top (dome rounds its contours, for pillows), pinch draws the corners
@@ -148,10 +148,12 @@ def cord(name, pts, r, mat, seg=4, closed=True, kind='baked', side=None):
 
 
 def pipe_seam(name, loop, r, mat, push=0.0):
-    # A welt along a cushion seam, pushed out from the loop's centre a little so it sits on the cloth.
+    # A welt along a cushion seam, pushed out from the loop's centre by about its own radius so it sits on the cloth;
+    # round (eight sides), so it unwraps as one strip and bakes evenly instead of face by face.
     c = sum(loop, Vector()) / len(loop)
+    push = max(push, r * 0.9)
     pts = [p + (p - c).normalized() * push for p in loop]
-    return cord(name, pts, r, mat)
+    return cord(name, pts, r, mat, seg=8)
 
 
 def rod(name, p0, p1, r0, r1, mat, seg=10, smooth=True, square=False, kind='baked'):

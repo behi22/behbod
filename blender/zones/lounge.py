@@ -51,19 +51,19 @@ def build(M, E, G):
         F.rug_edge(M)
         # The seats are sized to the character: cushion tops 0.45 m up, 0.47 m to the back cushions, so he sits back
         # with his feet flat ('couch' in lib/sitposes.py); the hips rest 3 cm over the cushion (seat() adds the contact).
-        with zone(SOFT, px=2048, samples=2):
+        with zone(SOFT, px=2048, samples=4):
             xf = F.sofa(M)
         seat('couch_east', 'Sit on the couch', (xf - 0.35, GY, z), (xf + 0.34, GY, z + 0.48), 180, 'couch')
         for i, (name, sy, face) in enumerate((('couch_north', 1, 270), ('couch_south', -1, 90))):
             cy = GY + sy * 1.75
             front = cy - sy * 0.425
-            with zone(SOFT, px=2048, samples=2):
+            with zone(SOFT, px=2048, samples=4):
                 F.armchair(i, front, sy, M)
             seat(name, 'Sit in the armchair', (GX, cy - sy * 0.85, z), (GX, front + sy * 0.34, z + 0.48), face, 'couch')
         F.coffee_table(M)
         # The bean bag between the table and the TV.
         BX = 3.05
-        with zone(SOFT, px=2048, samples=2):
+        with zone(SOFT, px=2048, samples=4):
             F.beanbag(BX, M)
         seat('beanbag', 'Sit on the bean bag', (BX, GY - 0.9, z), (BX + 0.06, GY, z + 0.32), 180, 'low')
         # Holochess in the pit's north-east corner, with a pouf either side; its plaque on a stand by the steps.
@@ -74,16 +74,18 @@ def build(M, E, G):
         interact('holochess', 'Play holochess', (HX, HY - 0.85, z), r=0.55)
         F.plaque_stand(M)
         # Behind the sofa, a console table with a lamp, so the sofa's back reads finished from the steps.
-        console_bulb = F.console_table(M, E)
-        # A floor lamp by the sofa's south end for reading, its base clear of the rug's edge.
-        LX, LY = 6.2, 8.45
-        F.floor_lamp(M, E, LX, LY)
+        with zone(SOFT, px=2048, samples=4):
+            console_bulb = F.console_table(M, E)
+        # An arc lamp by the sofa's south end, its base clear of the rug's edge, its shade over the end seat.
+        LX, LY = 6.3, 8.35
+        with zone(SOFT, px=2048, samples=4):
+            lamp_bulb = F.floor_lamp(M, E, LX, LY)
 
         # The fireplace sits north of the lounge's middle so the foot of the stairs has room in front of it.
         TVY = 10.6
         # The TV over the fireplace on a stone chimney breast, tall speakers either side, the console shelf.
         F.chimney(M)
-        with zone(SOFT, px=2048, samples=2):
+        with zone(SOFT, px=2048, samples=4):
             F.fireplace(M)
         collider('chimney', (0.0, TVY - 1.4, -1), (0.45, TVY + 1.4, 6.5), structure=True)
         collider('hearth', (0.45, TVY - 1.1, -1), (1.15, TVY + 1.1, 0.08), structure=True)
@@ -130,13 +132,13 @@ def build(M, E, G):
         lamp('L_vader', 30, (VX, VY, 1.68), (1.0, 0.25, 0.2), soft=0.05)
 
         # The window seat along the glass, with cushions and the bay behind it.
-        with zone(SOFT, px=2048, samples=2):
+        with zone(SOFT, px=2048, samples=4):
             F.window_seat(M)
         seat('window_seat', 'Sit by the window', (5.1, D - 1.3, 0), (5.1, D - 0.18, 0.53), 270, 'nook')
         point('cat_window', (5.4, D - 0.3, 0.53))
         # The egg chair on its C stand in the north-west corner, facing the bay: sat in low, the legs over its lip.
         EG = Vector((1.8, 14.05, 1.05))
-        with zone(SOFT, px=2048, samples=2):
+        with zone(SOFT, px=2048, samples=4):
             F.egg_chair(M, EG)
         seat('egg_chair', 'Sit in the egg chair', (EG.x + 1.0, EG.y - 0.1, 0), (EG.x, EG.y + 0.15, 0.60), 90, 'egg')
         # Jessi's bed by the radiator, east of the sliding door.
@@ -163,7 +165,7 @@ def build(M, E, G):
         # Bake light: the fire, the TV, the floor lamp, warm downlights over the couch.
         lamp('L_fire', 160, (0.85, TVY, 0.45), (1.0, 0.5, 0.2), soft=0.4)
         area('L_tv', 48, (1.95, 1.1), (0.55, TVY, 1.8), (0, math.radians(-90), 0), (0.55, 0.65, 1.0))
-        lamp('L_lounge_lamp', 160, (LX, LY, z + 1.5), (1.0, 0.72, 0.45))
+        lamp('L_lounge_lamp', 100, lamp_bulb, (1.0, 0.72, 0.45))
         lamp('L_console_lamp', 50, console_bulb, (1.0, 0.72, 0.45))
         area('L_lounge_down', 200, (3.0, 3.6), (GX, GY, 4.2), (0, 0, 0), (1.0, 0.8, 0.6))
         char_light('point', '#ffa25e', 2.6, (1.0, TVY, 0.6), 5)

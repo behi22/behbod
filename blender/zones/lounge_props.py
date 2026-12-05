@@ -38,6 +38,10 @@ def materials(M):
         'coal': lambda: node_mat('coal', noisy((0.03, 0.026, 0.024), 40, 0.5, 0.95)),
         'ash': lambda: node_mat('ash', noisy((0.15, 0.145, 0.14), 25, 0.3, 1.0)),
         'foam': lambda: principled('foam', (0.03, 0.03, 0.032), 0.95),
+        # The egg's shell smooth with a faint grain (a fine weave bakes as blotches at its light map's size), its ribs
+        # and rim a darker cane.
+        'egg_shell': lambda: node_mat('egg_shell', noisy((0.4, 0.28, 0.15), 40, 0.06, 0.8)),
+        'egg_cane': lambda: principled('egg_cane', (0.27, 0.18, 0.09), 0.7),
     }
     for k, f in new.items():
         if k not in M:
@@ -143,11 +147,17 @@ def beanbag(BX, M):
         z -= 0.17 * math.exp(-(dx * dx + y * y) / (2 * 0.15 ** 2)) * (s > 0.5) * min(1, (s - 0.5) / 0.15)
         z += 0.004 * math.sin(7 * th + 9 * s) * (0.2 < s < 0.6)
         return c + Vector((x, y, max(0.0, z)))
-    bag('beanbag', f, 32, 14, M['beanbag'])
+    bag('beanbag', f, 48, 20, M['beanbag'])
+
+    def on(p, out=0.0045, up=0.0):
+        # A seam's line set on the cloth rather than half inside it: out from the bag's axis, and up for the top seam.
+        v = Vector((p.x - c.x, p.y - c.y, 0))
+        return p + (v.normalized() * out if v.length > 1e-6 else Vector()) + Vector((0, 0, up))
     for k in range(6):
         th = math.pi / 6 + k * math.pi / 3
-        cord(f'beanbag_seam{k}', [f(th, 0.08 + 0.75 * i / 9) for i in range(10)], 0.005, M['beanbag'], closed=False)
-    cord('beanbag_seam_top', [f(2 * math.pi * i / 32, 0.83) for i in range(32)], 0.0055, M['beanbag'])
+        # Each gore seam stops just under the top seam, so its end tucks beneath it instead of showing.
+        cord(f'beanbag_seam{k}', [on(f(th, 0.08 + 0.735 * i / 23)) for i in range(24)], 0.005, M['beanbag'], seg=8, closed=False)
+    cord('beanbag_seam_top', [on(f(2 * math.pi * i / 48, 0.83), 0.004, 0.003) for i in range(48)], 0.0055, M['beanbag'], seg=8)
     b0 = f(0.0, 0.62)
     cord('beanbag_handle', [b0 + Vector(v) for v in ((0.004, -0.045, 0), (0.03, -0.03, 0.01), (0.04, 0, 0.012), (0.03, 0.03, 0.01), (0.004, 0.045, 0))], 0.008, M['beanbag'], seg=5, closed=False)
     collider('beanbag', (BX - 0.46, GY - 0.48, Z - 1), (BX + 0.47, GY + 0.48, Z + 0.4))
@@ -188,7 +198,7 @@ def coffee_table(M):
 # ---------------------------------------------------------------- behind the sofa: console table, floor lamp
 def console_table(M, E):
     """Behind the sofa: a black steel frame of square tube, a walnut top and shelf with a basket and books; a lamp with a
-    ribbed ceramic column and a pleated shade. Returns where its bulb is (for the lamp's bake light)."""
+    glazed ceramic column and a pleated shade. Returns where its bulb is (for the lamp's bake light)."""
     CX, top = GX + 2.25, Z + 0.74
     cushion('console_table', (0.34, 2.0, 0.035), (CX, GY, top - 0.0175), M['walnut'], rc=0.015, re=0.006, crown=0, belly=0, step=0.25, seams=())
     t = 0.02
@@ -207,8 +217,9 @@ def console_table(M, E):
     for k in range(4):
         rbox(f'console_table_book{k}', (0.2, 0.03, 0.24 - 0.02 * (k % 2)), (CX, GY + 0.3 + 0.034 * k, Z + 0.172 + (0.12 - 0.01 * (k % 2))), M[f'book{k % 4 + 1}'], bevel=0.002)
     b = Vector((CX, GY + 0.6, top))
-    prof = [(0, 0), (0.06, 0)] + [(0.055 + 0.006 * (k % 2), 0.032 * k) for k in range(1, 9)] + [(0.03, 0.27), (0, 0.27)]
-    turned('console_lamp_base', prof, b, M['ceramic'], seg=20)
+    # A clean glazed column: a foot, a gentle swell and a shoulder up to the neck.
+    prof = [(0, 0), (0.06, 0), (0.062, 0.008), (0.058, 0.03), (0.062, 0.1), (0.064, 0.15), (0.058, 0.215), (0.042, 0.25), (0.028, 0.265), (0, 0.27)]
+    turned('console_lamp_base', prof, b, M['ceramic'], seg=48)
     rod('console_lamp_neck', b + Vector((0, 0, 0.27)), b + Vector((0, 0, 0.35)), 0.008, 0.008, M['brass'], seg=10)
     pleated('console_lamp_shade', b + Vector((0, 0, 0.31)), 0.16, 0.11, 0.22, 28, M['lampshade'])
     bulb = b + Vector((0, 0, 0.41))
@@ -218,25 +229,25 @@ def console_table(M, E):
 
 
 def floor_lamp(M, E, LX, LY):
-    """A brass column in two lengths with a collar on a weighted base, a turn switch, a harp, a linen drum with brass
-    trim and a finial."""
-    turned('lounge_lamp_base', [(0, 0), (0.16, 0), (0.165, 0.006), (0.16, 0.018), (0.12, 0.034), (0.03, 0.04), (0.02, 0.05), (0, 0.05)], (LX, LY, Z), M['metal'], seg=28)
-    rod('lounge_lamp_pole', (LX, LY, Z + 0.05), (LX, LY, Z + 0.8), 0.011, 0.011, M['brass'], seg=12)
-    turned('lounge_lamp_collar', [(0, 0), (0.017, 0), (0.019, 0.012), (0.017, 0.025), (0, 0.025)], (LX, LY, Z + 0.79), M['brass'], seg=16)
-    rod('lounge_lamp_pole2', (LX, LY, Z + 0.815), (LX, LY, Z + 1.36), 0.0095, 0.0095, M['brass'], seg=12)
-    turned('lounge_lamp_socket', [(0, 0), (0.02, 0), (0.022, 0.06), (0, 0.06)], (LX, LY, Z + 1.36), M['brass'], seg=16)
-    rod('lounge_lamp_switch', (LX, LY, Z + 1.39), (LX + 0.035, LY, Z + 1.39), 0.004, 0.004, M['brass'], seg=6)
-    sphere('lounge_lamp_knob', 0.008, (LX + 0.038, LY, Z + 1.39), M['brass'], sub=1)
-    sz0, sz1 = 1.4, 1.72
-    turned('lounge_lamp_shade', [(0.21, 0.0), (0.18, sz1 - sz0), (0.176, sz1 - sz0), (0.206, 0.0)], (LX, LY, Z + sz0), M['lampshade'], seg=32)
-    for k, (rr, zz) in enumerate(((0.211, sz0 + 0.004), (0.181, sz1 - 0.004))):
-        cord(f'lounge_lamp_trim{k}', ring_pts((LX, LY), rr, Z + zz, n=32), 0.004, M['brass'])
-    sphere('lounge_lamp_finial', 0.015, (LX, LY, Z + sz1 + 0.014), M['brass'], sub=2)
-    for k in range(2):
-        a = math.pi / 2 + math.pi * k
-        rod(f'lounge_lamp_harp{k}', (LX, LY, Z + 1.42), (LX + 0.17 * math.cos(a), LY + 0.17 * math.sin(a), Z + sz1 - 0.02), 0.003, 0.003, M['brass'], seg=6)
-    sphere('lounge_lamp_bulb', 0.05, (LX, LY, Z + 1.5), E['warm'], sub=2, kind='emit')
-    collider('lounge_lamp', (LX - 0.2, LY - 0.2, Z - 1), (LX + 0.2, LY + 0.2, Z + 1.75))
+    """An arc lamp: a heavy stone disc off the rug with a brass collar in its middle; the pole rises straight out of the
+    collar's centre, then a brass arc carries a black dome shade over the sofa's end seat, its foot 1.75 m over the pit
+    floor, well clear of a head on the sofa. Returns where its bulb is (for the lamp's bake light)."""
+    SX, SY, SZ = 5.85, 9.45, Z + 1.75
+    turned('lounge_lamp_base', [(0, 0), (0.18, 0), (0.185, 0.008), (0.18, 0.05), (0.03, 0.055), (0, 0.055)], (LX, LY, Z), M['stone_slab'], seg=48)
+    turned('lounge_lamp_collar', [(0, 0), (0.024, 0), (0.026, 0.01), (0.02, 0.035), (0.014, 0.04), (0, 0.04)], (LX, LY, Z + 0.055), M['brass'], seg=24)
+    # Straight up out of the collar's centre, then the arc leaves the pole's top along its line, so the two read as one.
+    p0, p1 = Vector((LX, LY, Z + 0.09)), Vector((LX, LY, Z + 1.2))
+    rod('lounge_lamp_pole', p0, p1, 0.012, 0.012, M['brass'], seg=16)
+    P1, P2, P3 = Vector((LX, LY, Z + 1.85)), Vector((LX - 0.05, LY + 0.25, Z + 2.25)), Vector((SX, SY, Z + 2.02))
+    arc = [p1 * (1 - t) ** 3 + P1 * 3 * (1 - t) ** 2 * t + P2 * 3 * (1 - t) * t * t + P3 * t ** 3 for t in (k / 36 for k in range(37))]
+    cord('lounge_lamp_arc', arc, 0.012, M['brass'], seg=16, closed=False)
+    rod('lounge_lamp_drop', P3, Vector((SX, SY, SZ + 0.17)), 0.006, 0.006, M['brass'], seg=12)
+    prof = [(0, 0.17), (0.03, 0.17), (0.1, 0.152), (0.16, 0.105), (0.193, 0.035), (0.2, 0.0), (0.193, 0.0), (0.154, 0.095), (0.095, 0.142), (0.03, 0.16), (0, 0.16)]
+    turned('lounge_lamp_shade', prof, (SX, SY, SZ), M['black'], seg=48)
+    bulb = Vector((SX, SY, SZ + 0.08))
+    sphere('lounge_lamp_bulb', 0.045, bulb, E['warm'], sub=2, kind='emit')
+    collider('lounge_lamp', (LX - 0.19, LY - 0.19, Z - 1), (LX + 0.19, LY + 0.19, Z + 1.2))
+    return bulb
 
 
 # ---------------------------------------------------------------- the TV wall
@@ -544,7 +555,7 @@ def egg_chair(M, EG):
     def keep(p):
         return (p - Vector(EG)).dot(nrm) < off
 
-    nu, nv = 32, 16
+    nu, nv = 64, 32
     bm = bmesh.new()
     bot = bm.verts.new(P(shell_pt(0, 0)))
     top = bm.verts.new(P(shell_pt(0, 1)))
@@ -572,17 +583,17 @@ def egg_chair(M, EG):
         prev, cur = cur, cand[0]
         loop.append(cur)
     rim = [Vector(v.co) for v in loop]
-    o = soft.smooth(link('egg_chair', bm, M['rattan']))
+    o = soft.smooth(link('egg_chair', bm, M['egg_shell']))
     mod = o.modifiers.new('sol', 'SOLIDIFY')
     mod.thickness, mod.offset = 0.025, -1
     bpy.context.view_layer.objects.active = o
     bpy.ops.object.modifier_apply(modifier='sol')
-    cord('egg_rim', rim, 0.02, M['rattan'], seg=8)
+    cord('egg_rim', rim, 0.02, M['egg_cane'], seg=8)
     for k in range(7):
         th = 1.5 * math.pi + (k - 3) * 0.36
         pts = [p for p in (shell_pt(th, 0.06 + 0.09 * t, -0.012) for t in range(11)) if keep(p)]
         if len(pts) > 3:
-            cord(f'egg_rib{k}', pts, 0.008, M['rattan'], closed=False)
+            cord(f'egg_rib{k}', pts, 0.008, M['egg_cane'], seg=8, closed=False)
 
     def inner_r(z):
         ph = math.asin(max(-1.0, min(1.0, (z - cz) / rz)))
@@ -590,8 +601,8 @@ def egg_chair(M, EG):
     ct = 0.12
     rb, rt = inner_r(seat_top - ct) - 0.01, inner_r(seat_top - 0.02) - 0.01
     turned('egg_cushion', [(0, seat_top - ct), (rb - 0.01, seat_top - ct), (rb, seat_top - ct + 0.01), ((rb + rt) / 2, seat_top - ct / 2), (rt, seat_top - 0.025),
-                           (rt - 0.012, seat_top - 0.006), (rt * 0.6, seat_top + 0.002), (0, seat_top + 0.006)], (ex, ey, 0), M['cushion'], seg=24)
-    cord('egg_cushion_welt', ring_pts((ex, ey), rt - 0.006, seat_top - 0.016, n=24), 0.006, M['cushion'])
+                           (rt - 0.012, seat_top - 0.006), (rt * 0.6, seat_top + 0.002), (0, seat_top + 0.006)], (ex, ey, 0), M['cushion'], seg=48)
+    cord('egg_cushion_welt', ring_pts((ex, ey), rt - 0.006, seat_top - 0.016, n=48), 0.006, M['cushion'], seg=8)
     # The back pad: following the shell's back inside, from the cushion up.
     s_seat = (math.asin((seat_top - cz) / rz) + math.pi / 2) / math.pi
     rows = [[tuple(shell_pt(math.pi * 1.5 + (i - 4) * 0.22, s_seat + 0.03 + (0.86 - s_seat - 0.03) * j / 6, 0.078)) for i in range(9)] for j in range(7)]
