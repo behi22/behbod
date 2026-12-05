@@ -115,7 +115,8 @@ export function kitFor(kits, team, keeper) {
 }
 
 // The pitch, the ground and the ten players, built a frame at a time so opening never holds the page.
-async function makeArena(stage, canvas, { phone, kits, progress }) {
+// My head goes on the player I am: our keeper in goal, our 22 when I play the whole team (and in the house's replay).
+async function makeArena(stage, canvas, { phone, kits, progress, keeper = false }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !phone, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, phone ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
@@ -130,7 +131,7 @@ async function makeArena(stage, canvas, { phone, kits, progress }) {
   const squad = makeSquadKit(src, { heads: { 0: 'visor', 1: 'tv' }, cut: 'shorts' });
   const template = newMatch(), players = [], blobs = [];
   for (const p of template.players) {
-    const mine = p.team === 0 && p.num === 22;
+    const mine = p.team === 0 && (keeper ? p.role === 'keeper' : p.num === 22);
     const f = makeFootballer(squad, kitFor(kits, p.team, p.role === 'keeper'), { team: p.team, keeper: p.role === 'keeper', num: p.num, head: mine ? look.head : undefined, visor: mine ? look.visor : 'teal' });
     scene.add(f.root); players.push(f);
     blobs.push(stadium.blob(1.1));
@@ -143,6 +144,11 @@ async function makeArena(stage, canvas, { phone, kits, progress }) {
   layout();
   return {
     renderer, scene, camera, stadium, players, squad, ring, layout,
+    // Player `i` dressed again with my head or without it (my own save replayed: my head on our keeper, not our 22).
+    rehead(i, mine) {
+      const p = template.players[i], f = makeFootballer(squad, kitFor(kits, p.team, p.role === 'keeper'), { team: p.team, keeper: p.role === 'keeper', num: p.num, head: mine ? look.head : undefined, visor: mine ? look.visor : 'teal' });
+      scene.remove(players[i].root); scene.add(f.root); players[i] = f;
+    },
     // Players and ball from the match (or a replay's frame), `you` ringed.
     sync(sim, dt, you, celebrate = null) {
       for (let i = 0; i < players.length; i++) {
@@ -168,7 +174,12 @@ function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
   if (mode === 'close') {
     // In goal, the camera leans toward your goal so you are in the picture while the ball is in your half.
     const lean = state.keeper && you ? THREE.MathUtils.clamp((ball.x - you.x) / 30, 0, 1) * 0.45 : 0;
-    const x = THREE.MathUtils.clamp(ball.x * 0.95 * (1 - lean) + (you ? you.x : 0) * lean, -HALF + 4, HALF - 4);
+    let x = THREE.MathUtils.clamp(ball.x * 0.95 * (1 - lean) + (you ? you.x : 0) * lean, -HALF + 4, HALF - 4);
+    if (state.keeper && you) {
+      // In goal the view slides with the ball but never so far that I leave it: I stay a little inside its edge.
+      const half = Math.tan(THREE.MathUtils.degToRad((phone ? 38 : 30) / 2)) * camera.aspect * (phone ? 21 : 19), edge = Math.max(0, half - (phone ? 1.2 : 2.5));
+      x = you.x < 0 ? Math.min(x, you.x + edge) : Math.max(x, you.x - edge);
+    }
     state.pos.lerp(tmp.set(x, phone ? 9.5 : 8.5, -ball.y * 0.6 + (phone ? 19 : 17)), k);
     state.look.lerp(tmp.set(x, 0.4, -ball.y * 0.9 + 0.5), k);
     camera.fov = phone ? 38 : 30;
@@ -219,8 +230,8 @@ export function mount(body, api, mode = 'team') {
     h('h4', { text: keeper ? 'Controls · in goal' : 'Controls · the whole team' }),
     keeper
       ? h('div', { class: 'grid' }, k('WASD'), s('move'), k('Space', 'k2'), s('save, dive'), k('J'), s('throw it out'), k('L'), s('kick it long'), k('K'), s('kick it'), k('J', 'k2'), s('call for it'), k('C'), s('camera'), k('H'), s('this card'), k('Esc'), s('leave'))
-      : h('div', { class: 'grid' }, k('WASD'), s('move'), k('J'), s('pass'), k('K'), s('shoot'), k('L'), s('cross'), k('K', 'k2'), s('tackle'), k('Space'), s('switch player'), k('C'), s('camera'), k('H'), s('this card'), k('Esc'), s('leave')),
-    h('p', { text: keeper ? 'Hold a way as you dive to pick a side. Without the ball, J calls for it.' : 'You play whoever is nearest the ball; a pass makes you the one it goes to. K tackles when they have it.' }));
+      : h('div', { class: 'grid' }, k('WASD'), s('move'), k('J'), s('pass'), k('K'), s('shoot'), k('L'), s('cross'), k('J', 'k2'), s('switch player'), k('K', 'k2'), s('tackle'), k('C'), s('camera'), k('H'), s('this card'), k('Esc'), s('leave')),
+    h('p', { text: keeper ? 'Hold a way as you dive to pick a side. Without the ball, J calls for it. C changes the view.' : 'You play whoever is nearest the ball. Without the ball, J switches player and K tackles. C changes the view.' }));
   const pill = h('button', { class: 'm3-pill', type: 'button', onclick: () => showCtl(true) }, 'Controls', h('kbd', { text: 'H' }));
   const joy = h('div', { class: 'm3-joy', 'aria-label': 'Move' }, h('i'));
   const actBtn = (key, label, x, y, big = false) => {
@@ -229,10 +240,11 @@ export function mount(body, api, mode = 'team') {
     b.addEventListener('pointerdown', on(true)); for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, on(false));
     return b;
   };
-  // In goal the pass button throws the ball out, or calls for it when a teammate has it (phones have no controls card).
-  const keeperPass = keeper ? actBtn('pass', 'CALL', 100, 4) : null;
+  // The pass button says what it does now (phones have no controls card): in goal it throws the ball out or calls for
+  // it; on the whole team it passes, or switches player when we do not have the ball.
+  const passBtn = actBtn('pass', keeper ? 'CALL' : 'PASS', 100, 4);
   const pad = h('div', { class: 'm3-pad' }, joy, h('div', { class: 'm3-acts' },
-    keeper ? [actBtn('save', 'SAVE', 0, 0, true), keeperPass, actBtn('cross', 'LONG', 6, 98)] : [actBtn('shoot', 'SHOOT', 0, 0, true), actBtn('pass', 'PASS', 100, 4), actBtn('cross', 'CROSS', 6, 98), actBtn('save', 'SWITCH', 104, 92)]));
+    keeper ? [actBtn('save', 'SAVE', 0, 0, true), passBtn, actBtn('cross', 'LONG', 6, 98)] : [actBtn('shoot', 'SHOOT', 0, 0, true), passBtn, actBtn('cross', 'CROSS', 6, 98)]));
   if (!replay) stage.append(bug, ctl, pill, pad);
   stage.append(load);
   {
@@ -282,11 +294,12 @@ export function mount(body, api, mode = 'team') {
       clip = await work;
       progress(1);
     } else {
-      arena = await makeArena(stage, canvas, { phone, kits, progress });
+      arena = await makeArena(stage, canvas, { phone, kits, progress, keeper });
     }
     if (destroyed) { arena?.destroy(); return; }
     m = newMatch({ kickoff: keeper ? 1 : 0 }); m.level = level;
     you = keeper ? m.players.find(p => p.team === 0 && p.role === 'keeper') : replay ? null : m.players.find(p => p.team === 0 && p.num === 22);
+    if (replay && clip?.who === 'you') { arena.rehead(m.players.findIndex(p => p.team === 0 && p.role === 'keeper'), true); arena.rehead(m.players.findIndex(p => p.team === 0 && p.num === 22), false); }
     if (replay) setupReplay();
     arena.sync(replay ? ractors : m, 0, you);
     aim(0, true);
@@ -336,7 +349,10 @@ export function mount(body, api, mode = 'team') {
     for (const a of ['pass', 'shoot', 'cross', 'save']) c[a] = pulses.has(a) || held[a];
     pulses.clear(); for (const a of Object.keys(held)) held[a] = false;
     // On the whole team, Space is the switch: to whoever else is nearest the ball.
-    if (!keeper && c.save) { const n = nearestMate(you); if (n) { you = n; c.player = n; switchCool = 0.6; } c.save = false; }
+    // On the whole team, J without the ball switches to whoever else is nearest it, and keeps me there a moment
+    // before I am handed back to the nearest; Space does nothing here.
+    if (!keeper && c.pass && m.owner !== you) { const n = nearestMate(you); if (n) { you = n; c.player = n; switchCool = 2.5; } c.pass = false; }
+    if (!keeper) c.save = false;
     if (ml > 0.1) moved++;
     return c;
   }
@@ -428,7 +444,7 @@ export function mount(body, api, mode = 'team') {
     fadeT -= dt; fade.classList.toggle('on', fadeT > 0.25);
     if (ctlOpen && moved > 90) showCtl(false);
     const minute = Math.min(90, Math.floor(((TIME - left) / TIME) * 90));
-    if (keeperPass) { const t = m.owner === you ? 'THROW' : 'CALL'; if (keeperPass.textContent !== t) keeperPass.textContent = t; }
+    { const t = m.owner === you ? (keeper ? 'THROW' : 'PASS') : (keeper ? 'CALL' : 'SWITCH'); if (passBtn.textContent !== t) passBtn.textContent = t; }
     scoreEl.textContent = `${m.score[0]} : ${m.score[1]}`; clockEl.textContent = `${minute}'`; timeBar.style.width = `${((TIME - left) / TIME) * 100}%`;
     arena.sync(m, dt, over ? null : you, m.phase === 'goal' ? scorer : null);
     aim(dt, fadeT > 0.2);
@@ -454,7 +470,7 @@ export function mount(body, api, mode = 'team') {
   raf = requestAnimationFrame(frame);
   // For the tests: step the match by hand, steer it, and read the picture back.
   window.__m3d = {
-    get m() { return m; }, get ready() { return ready; }, get arena() { return arena; }, get clip() { return clip; }, get scene() { return arena.scene; }, get camera() { return arena.camera; },
+    get m() { return m; }, get you() { return you; }, get ready() { return ready; }, get arena() { return arena; }, get clip() { return clip; }, get scene() { return arena.scene; }, get camera() { return arena.camera; },
     pause(v = true) { paused = v; }, setCam(v) { camMode = v; aim(0, true); }, set auto(v) { auto = v; }, restart: () => start(), set left(v) { left = v; },
     set rt(v) { rt = v; }, set rplaying(v) { rplaying = v; playIcon(); },
     frame(dt = 1 / 30) { tick(dt); arena.renderer.render(arena.scene, arena.camera); },

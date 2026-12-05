@@ -120,9 +120,9 @@ export function tvMenu({ open }) {
     return c;
   };
   const root = h('div', { class: 'tv-menu' }, setup, h('div', { class: 'tv-modes' },
-    mode('match-team', 'team', 'Play the match', 'The whole team: you play whoever is nearest the ball, and a pass makes you the one it goes to.'),
-    mode('match-keeper', 'keeper', 'Play in goal', 'Our keeper, for three minutes. Dive, catch, throw it out, call for it back.', 'k'),
-    mode('replay', 'replay', 'Save of the week', "This week's best save, yours or the house's keeper's, again in slow motion from three angles.")));
+    mode('match-team', 'team', 'Play the match', 'You play the whole of BEHI FC against the bots.'),
+    mode('match-keeper', 'keeper', 'Play in goal', "You are BEHI FC's keeper.", 'k'),
+    mode('replay', 'replay', 'Save of the week', "This week's best save, in slow motion.")));
   draw();
   return root;
 }
