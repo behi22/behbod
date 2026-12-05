@@ -1,7 +1,7 @@
 // The desk shelf and the keeper's corner in a real Chrome, at a computer and on phones: the three figures in place of
 // the baked pegs, lamps on and off; the penalty ball (the old keepy-up ball's football, made smaller, on the spot, and
-// no juggling left anywhere); and the save of the week on the TV menu (the house's, the visitor's own when better, an
-// old week's ignored, storage blocked).
+// no juggling left anywhere); and the save of the week in 3D on the TV menu (the house's, the visitor's own when better,
+// an old week's ignored, storage blocked, and a save made in goal kept as the visitor's).
 //   LOFT_URL=http://127.0.0.1:8852 node test/keeper.js [outdir] [parts]
 // Parts: shelf, shelfphone, penball, replay, replayown, replayphone, keepersave, and cost (it times frames: run it
 // alone, under `timing`; SMOOTH_CPU=4 slows the processor; against a version without the shelf it prints the house's
@@ -215,56 +215,59 @@ const STUDIO_FLOOR = [19.2, 1.7, 0.45];
     // The house's save for this week, worked out in the page from the same pure code, its points made `points`, kept as
     // the visitor's own for week `week` (default this one). Returns the house's own points.
     const keepOwn = (p, points, week = null) => p.evaluate(async ([points, week]) => {
-      const R = await import('./src/pure/replay.js'), s = R.makeSearch(R.weekKey());
+      const R = await import('./src/games/pure/matchrec.js'), s = R.makeWeekSearch(R.weekKey());
       while (!s.run(500));
       localStorage.setItem(R.KEY, R.pack({ ...s.best, points, week: week || R.weekKey() }));
       return s.best.points;
     }, [points, week]);
     const openReplay = async p => {
       await p.evaluate(() => __loft.act('tv'));
-      await p.waitForSelector('.g-menu');
-      await p.locator('.g-card', { hasText: 'Save of the week' }).locator('button').click();
+      await p.waitForSelector('.tv-menu');
+      await p.locator('.tv-mode', { hasText: 'Save of the week' }).locator('button').click();
       await p.waitForFunction(() => document.querySelector('.g-title')?.textContent === 'SAVE OF THE WEEK', null, { timeout: 10000 });
     };
-    const replayLine = p => p.evaluate(() => document.querySelector('.g-rp-hud')?.textContent || '');
-    const playing = (p, timeout = 30000) => p.waitForFunction(() => (document.querySelector('.g-rp-hud')?.textContent || '').length > 30, null, { timeout });
-    const ended = p => p.waitForSelector('.g-card-wrap button.g-main', { timeout: 30000 });
-    // The pitch's green on the canvas: the replay is drawing.
-    const drawing = p => p.evaluate(() => {
-      const c = document.querySelector('.g-stage canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    const replayLine = p => p.evaluate(() => document.querySelector('.m3-rtag')?.textContent || '');
+    const playing = (p, timeout = 60000) => p.waitForFunction(() => window.__m3d?.ready && document.querySelector('.m3-rbar .play')?.getAttribute('aria-label') === 'Pause', null, { timeout });
+    const ended = (p, timeout = 30000) => p.waitForFunction(() => document.querySelector('.m3-rbar .play')?.getAttribute('aria-label') === 'Play', null, { timeout });
+    // The grass's green in the 3D picture: the replay is drawing.
+    const drawing = p => p.evaluate(async () => {
+      const img = new Image(); img.src = __m3d.still('image/png'); await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
       let n = 0;
-      for (let i = 0; i < d.length; i += 16) if (Math.abs(d[i] - 43) < 14 && Math.abs(d[i + 1] - 122) < 18 && Math.abs(d[i + 2] - 57) < 16) n++;
+      for (let i = 0; i < d.length; i += 16) if (d[i + 1] > 60 && d[i + 1] > d[i] * 1.3 && d[i + 1] > d[i + 2] * 1.3) n++;
       return n;
     });
-    const HOUSE = "BEHI FC's best save this week", MINE = 'Your save is the best this week';
+    const HOUSE = "the house's keeper", MINE = 'your save, the best this week';
 
     if (want('replay')) {
       const { ctx, p, errs } = await open(b, DESK);
       const early = await p.evaluate(() => __keeper.weekSave.stats);
       check("the house's match for the week does not start while the house opens", !early.started && !early.done, JSON.stringify(early));
-      await p.waitForFunction(() => __keeper.weekSave.stats.done, null, { timeout: 90000, polling: 500 });
+      await p.waitForFunction(() => __keeper.weekSave.stats.done, null, { timeout: 120000, polling: 500 });
       const st = await p.evaluate(() => __keeper.weekSave.stats);
       check('later it is played out in spare moments, never more than a few ms at a time', st.done && st.slowest < 6 && st.clock > 0 && /^\d{4}-W\d{2}$/.test(st.week), JSON.stringify(st));
       await p.evaluate(() => __loft.act('tv'));
-      await p.waitForSelector('.g-menu');
-      const cards = await p.evaluate(() => [...document.querySelectorAll('.g-card h2')].map(e => e.textContent));
-      check('the TV menu offers only the two ways to join the match and the save of the week', JSON.stringify(cards) === JSON.stringify(['Join as striker', 'Join as keeper', 'Save of the week']), JSON.stringify(cards));
+      await p.waitForSelector('.tv-menu');
+      const cards = await p.evaluate(() => [...document.querySelectorAll('.tv-mode h2')].map(e => e.textContent));
+      check('the TV menu offers the whole team, in goal and the save of the week', JSON.stringify(cards) === JSON.stringify(['Play the match', 'Play in goal', 'Save of the week']), JSON.stringify(cards));
       await p.screenshot({ path: path.join(OUT, 'replay-menu.png') });
-      await p.locator('.g-card', { hasText: 'Save of the week' }).locator('button').click();
+      await p.locator('.tv-mode', { hasText: 'Save of the week' }).locator('button').click();
       await p.waitForFunction(() => document.querySelector('.g-title')?.textContent === 'SAVE OF THE WEEK', null, { timeout: 10000 });
       await playing(p);
       await p.waitForTimeout(1200);
-      const line = await replayLine(p), green = await drawing(p);
-      check("picked, it plays BEHI FC's best save this week on the broadcast pitch", line.startsWith(HOUSE) && green > 200, `${line} | ${green}`);
+      const line = await replayLine(p), green = await drawing(p), points = await p.evaluate(() => document.querySelector('.m3-rinfo .pts')?.textContent || '');
+      check("picked, it plays the house's best save this week on the 3D pitch, with its points", line.includes(HOUSE) && green > 2000 && /\d/.test(points), `${line} | ${green} | ${points}`);
       await p.screenshot({ path: path.join(OUT, 'replay-playing.png') });
       const t0 = Date.now();
       await ended(p);
       const took = (Date.now() - t0) / 1000;
-      check('slowed down round the save, it ends on a card to watch it again', took > 1.5 && took < 8, `${took.toFixed(1)} s more`);
+      check('slowed down round the save, it stops at the end with Play ready', took > 3 && took < 20, `${took.toFixed(1)} s more`);
       await p.screenshot({ path: path.join(OUT, 'replay-end.png') });
       await p.keyboard.press('Space');
       await p.waitForTimeout(300);
-      check('Space watches it again', await p.evaluate(() => !document.querySelector('.g-card-wrap')));
+      check('Space watches it again', await p.evaluate(() => document.querySelector('.m3-rbar .play').getAttribute('aria-label') === 'Pause'));
       await p.keyboard.press('Escape');
       await p.waitForTimeout(300);
       check('Esc closes it, back in the room', await p.evaluate(() => !document.querySelector('.g-overlay') && __loft.mode === 'walk'));
@@ -278,7 +281,7 @@ const STUDIO_FLOOR = [19.2, 1.7, 0.45];
       const house = await keepOwn(p, 99);
       await openReplay(p);
       await playing(p);
-      check('my own better save this week takes the spot, marked as mine', (await replayLine(p)).startsWith(MINE), await replayLine(p));
+      check('my own better save this week takes the spot, marked as mine', (await replayLine(p)).includes(MINE), await replayLine(p));
       await p.waitForTimeout(1000);
       await p.screenshot({ path: path.join(OUT, 'replay-own.png') });
       await p.keyboard.press('Escape');
@@ -286,38 +289,35 @@ const STUDIO_FLOOR = [19.2, 1.7, 0.45];
       await keepOwn(p, Math.max(0, house - 0.5));
       await openReplay(p);
       await playing(p);
-      check("my save that is not better leaves the house's", (await replayLine(p)).startsWith(HOUSE), await replayLine(p));
+      check("my save that is not better leaves the house's", (await replayLine(p)).includes(HOUSE), await replayLine(p));
       await p.keyboard.press('Escape');
       // Last week's save, however good, is not this week's.
       await keepOwn(p, 99, '2020-W01');
       await openReplay(p);
       await playing(p);
-      check("an older week's save is ignored", (await replayLine(p)).startsWith(HOUSE), await replayLine(p));
+      check("an older week's save is ignored", (await replayLine(p)).includes(HOUSE), await replayLine(p));
       await p.keyboard.press('Escape');
-      // A broken entry in storage is ignored too, and nothing breaks.
-      await p.evaluate(() => localStorage.setItem('loft.save', '{"v":1,"frames":[[1,2]]'));
-      await openReplay(p);
-      await playing(p);
-      check('a broken entry in storage is ignored', (await replayLine(p)).startsWith(HOUSE), await replayLine(p));
-      await p.keyboard.press('Escape');
-      // Saves made as keeper, filmed by the same recorder the match uses, offered in turn: only a better one is kept.
+      // A broken entry in storage, or one from the old flat match, is ignored too, and nothing breaks.
+      for (const text of ['{"v":2,"frames":[[1,2]]', '{"v":1,"week":"x","frames":[]}']) {
+        await p.evaluate(t => localStorage.setItem('loft.save', t), text);
+        await openReplay(p);
+        await playing(p);
+        check(`a broken or old entry in storage is ignored (${text.slice(0, 16)})`, (await replayLine(p)).includes(HOUSE), await replayLine(p));
+        await p.keyboard.press('Escape');
+      }
+      // Saves filmed by the same recorder the match uses, offered in turn: only a better one is kept.
       const r = await p.evaluate(async () => {
-        const R = await import('./src/pure/replay.js'), M = await import('./src/pure/match.js');
-        let s = 2;
-        const rand = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-        const m = M.newMatch({ kickoff: 1 }), rec = R.makeRecorder(), you = m.players.find(q => q.team === 0 && q.role === 'keeper'), clips = [];
-        m.aggro = [0.6, 1.5];
-        for (let t = 0; t < 90; t += 1 / 60) {
-          const b = m.ball, dy = Math.sign(Math.max(-M.GOAL, Math.min(M.GOAL, b.y)) - you.y);
-          const ev = M.stepMatch(m, 1 / 60, rand, { player: you, dx: 0, dy: Math.abs(b.y - you.y) > 0.2 ? dy : 0, dive: b.shot === 1 && Math.hypot(b.x - you.x, b.y - you.y) < 2.5 });
-          const c = rec.step(m, ev, 1 / 60, () => t);
-          if (c) clips.push(c);
-        }
+        const R = await import('./src/games/pure/matchrec.js'), F = await import('./src/games/pure/football.js');
+        let s = 3;
+        const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+        const m = F.newMatch({ kickoff: 1 }), rec = R.makeRecorder({ length: 180 });
+        for (let i = 0; i < 120 * 360; i++) rec.step(m, F.stepMatch(m, rand));
+        rec.flush();
         localStorage.removeItem(R.KEY);
-        const best = clips.reduce((a, c) => (!a || c.points > a.points ? c : a), null);
+        const clips = rec.clips, best = clips.reduce((a, c) => (!a || c.points > a.points ? c : a), null);
         const kept = clips.map(c => __keeper.weekSave.offer(c));
         const chosen = await __keeper.weekSave.get(), stored = R.unpack(localStorage.getItem(R.KEY), R.weekKey());
-        const h = R.makeSearch(R.weekKey());
+        const h = R.makeWeekSearch(R.weekKey());
         while (!h.run(500));
         return { n: clips.length, kept: kept.filter(Boolean).length, best: best?.points, stored: stored?.points, who: chosen?.who, house: h.best.points };
       });
@@ -329,11 +329,11 @@ const STUDIO_FLOOR = [19.2, 1.7, 0.45];
       const init = () => { Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('blocked', 'SecurityError'); } }); };
       const q = await open(b, DESK, { init });
       await openReplay(q.p);
-      await playing(q.p, 60000);
-      check("storage blocked: the house's save plays", (await replayLine(q.p)).startsWith(HOUSE), await replayLine(q.p));
+      await playing(q.p, 120000);
+      check("storage blocked: the house's save plays", (await replayLine(q.p)).includes(HOUSE), await replayLine(q.p));
       await q.p.keyboard.press('Escape');
       const mine = await q.p.evaluate(async () => {
-        const R = await import('./src/pure/replay.js'), s = R.makeSearch(R.weekKey());
+        const R = await import('./src/games/pure/matchrec.js'), s = R.makeWeekSearch(R.weekKey());
         while (!s.run(500));
         const ok = __keeper.weekSave.offer({ ...s.best, points: 99 });
         return { ok, who: (await __keeper.weekSave.get())?.who };
@@ -346,37 +346,57 @@ const STUDIO_FLOOR = [19.2, 1.7, 0.45];
     if (want('replayphone')) {
       const { ctx, p, errs } = await open(b, UPRIGHT);
       await openReplay(p);
-      await playing(p, 90000);
+      await playing(p, 120000);
       await p.waitForTimeout(1000);
-      const fit = await p.evaluate(() => { const c = document.querySelector('.g-stage canvas').getBoundingClientRect(); return { over: document.documentElement.scrollWidth - innerWidth, w: c.width, h: c.height }; });
-      check('phone: the replay fits the screen and draws', fit.over <= 0 && fit.w > 300 && fit.h > 200 && (await drawing(p)) > 100, JSON.stringify(fit));
+      const fit = await p.evaluate(() => { const c = document.querySelector('.m3-stage canvas').getBoundingClientRect(), bar = document.querySelector('.m3-rbar').getBoundingClientRect(); return { over: document.documentElement.scrollWidth - innerWidth, w: c.width, h: c.height, bar: bar.right <= innerWidth && bar.bottom <= innerHeight }; });
+      check('phone: the replay fits the screen, its controls on it, and draws', fit.over <= 0 && fit.w > 300 && fit.h > 400 && fit.bar && (await drawing(p)) > 1000, JSON.stringify(fit));
       await p.screenshot({ path: path.join(OUT, 'phone-replay.png') });
-      await ended(p);
+      await ended(p, 40000);
       await p.screenshot({ path: path.join(OUT, 'phone-replay-end.png') });
-      await p.locator('.g-card-wrap button.g-main').tap();
+      await p.locator('.m3-rbar .play').tap();
       await p.waitForTimeout(300);
-      check('phone: a tap watches it again', await p.evaluate(() => !document.querySelector('.g-card-wrap')));
+      check('phone: a tap on Play watches it again', await p.evaluate(() => document.querySelector('.m3-rbar .play').getAttribute('aria-label') === 'Pause'));
       check('phone replay: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
     }
 
     if (want('keepersave')) {
-      // Joining the match as keeper with the recorder running: it plays as before and nothing breaks.
+      // In goal for real: the shots come in, Space dives at each, and the first save made is offered and kept as mine,
+      // then shown as the save of the week when it beats the house's.
       const { ctx, p, errs } = await open(b, DESK);
+      await p.evaluate(() => localStorage.removeItem('loft.save'));
       await p.evaluate(() => __loft.act('tv'));
-      await p.waitForSelector('.g-menu');
-      await p.locator('.g-card', { hasText: 'Join as keeper' }).locator('.g-main').click();
-      await p.waitForSelector('.g-stage canvas');
-      for (let i = 0; i < 40; i++) {
-        const k = i % 2 ? 'ArrowUp' : 'ArrowDown';
-        await p.keyboard.down(k); await p.waitForTimeout(120); await p.keyboard.up(k);
-        if (i % 5 === 0) await p.keyboard.press('Space');
-      }
-      const tally = await p.evaluate(() => document.querySelector('.g-mt-tally')?.textContent || '');
-      check('joining as keeper still plays, with its tally running', /saved, \d+ let in/.test(tally), tally);
+      await p.waitForSelector('.tv-menu');
+      await p.locator('.tv-mode', { hasText: 'Play in goal' }).locator('.g-main').click();
+      await p.waitForFunction(() => window.__m3d?.ready, null, { timeout: 120000 });
+      const r = await p.evaluate(async () => {
+        const M = __m3d; M.pause();
+        let seed = 41; Math.random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+        const offered = [], ws = __keeper.weekSave, offer = ws.offer.bind(ws);
+        ws.offer = c => { const ok = offer(c); offered.push({ points: c.points, ok }); return ok; };
+        const key = (type, code) => dispatchEvent(new KeyboardEvent(type, { code, key: code === 'Space' ? ' ' : code }));
+        const minute0 = document.querySelector('.m3-bug .ck').textContent;
+        let i = 0;
+        for (; i < 5400 && !offered.length; i++) {
+          const m = M.m, k = m.players[0];
+          if (m.shot && m.shot.team === 1 && m.shot.t > 0.05 && !k.act) { key('keydown', 'Space'); key('keyup', 'Space'); }
+          M.frame(1 / 30);
+        }
+        ws.offer = offer;
+        const R = await import('./src/games/pure/matchrec.js');
+        return { frames: i, offered, stored: R.unpack(localStorage.getItem(R.KEY), R.weekKey())?.points ?? null, minute0, minute: document.querySelector('.m3-bug .ck').textContent };
+      });
+      check('in goal, the clock runs and a save I make is offered as my save of the week and kept', r.offered.length >= 1 && r.offered[0].ok && r.stored === r.offered[0].points && r.minute !== r.minute0, JSON.stringify(r));
       await p.keyboard.press('Escape');
       await p.waitForTimeout(300);
-      check('keeper with the recorder: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
+      const whose = await p.evaluate(async () => { const s = await __keeper.weekSave.get(); return s?.who; });
+      await openReplay(p);
+      await playing(p);
+      const line = await replayLine(p);
+      check('the replay then shows whichever is better, mine or the house\'s, and says whose it is', line.includes(whose === 'you' ? MINE : HOUSE), `${whose} | ${line}`);
+      await p.keyboard.press('Escape');
+      await p.waitForTimeout(300);
+      check('in goal with the recorder: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
     }
 

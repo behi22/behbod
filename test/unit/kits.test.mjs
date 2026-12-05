@@ -1,12 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { KITS, BOTS, PITCHES, kitById, deltaE, lab, teams, matchKits, strikerKits, MATCH_KITS, matchKitById, clashes, pairKits, CLOSE } from '../../web/src/games/pure/kits.js';
+import { KITS, BOTS, PITCHES, kitById, deltaE, lab, teams, strikerKits, MATCH_KITS, matchKitById, clashes, pairKits, CLOSE } from '../../web/src/games/pure/kits.js';
 
-// The kits as the two games drew them before there was a choice.
-const OLD_MATCH = [
-  { name: 'BEHI FC', short: 'BEHI', shirt: '#f3f4f8', trim: '#7d4fe0', shorts: '#e3e4ec', keeper: '#7d4fe0', keeperTrim: '#f3f4f8', ink: '#2b2140' },
-  { name: 'BOTS', short: 'BOTS', shirt: '#1f2533', trim: '#ff8a3d', shorts: '#161b26', keeper: '#ff8a3d', keeperTrim: '#1b1f29', ink: '#ffd7bd' },
-];
+// The kits as Striker 22 drew them before there was a choice.
 const OLD_STRIKER = {
   you: { shirt: '#f3f4f8', shade: '#c9cbd6', trim: '#7d4fe0', shorts: '#f3f4f8', socks: '#f3f4f8', band: '#7d4fe0', gloves: '#7d4fe0', name: 'BEHI', num: '22' },
   them: { shirt: '#1f2533', shade: '#141923', trim: '#ff8a3d', shorts: '#1f2533', socks: '#ff8a3d', band: '#1f2533', gloves: '#ff8a3d', name: 'BOT', num: '9' },
@@ -14,19 +10,13 @@ const OLD_STRIKER = {
 };
 const HEX = /^#[0-9a-f]{6}$/;
 
-test('the first kit is exactly the one both games always had, so nothing changes until a visitor picks', () => {
+test('the first kit is exactly the one Striker 22 always had, so nothing changes until a visitor picks', () => {
   assert.equal(KITS[0].id, 'home');
-  const m = matchKits('home');
-  for (const i of [0, 1]) for (const [k, v] of Object.entries(OLD_MATCH[i])) assert.equal(m[i][k], v, `match side ${i} ${k}`);
-  // The score bug's colour bars were each side's trim.
-  assert.equal(m[0].badge, OLD_MATCH[0].trim);
-  assert.equal(m[1].badge, OLD_MATCH[1].trim);
   assert.deepEqual(strikerKits('home'), OLD_STRIKER);
 });
 
 test('an unknown or missing pick is the first kit', () => {
   for (const id of [null, undefined, '', 'gold', '__proto__', 'constructor']) assert.equal(kitById(id).id, 'home', String(id));
-  assert.deepEqual(matchKits('nope'), matchKits('home'));
   assert.deepEqual(strikerKits(undefined), OLD_STRIKER);
 });
 

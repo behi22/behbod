@@ -1,4 +1,4 @@
-// BEHI FC's kits for the TV match and Striker 22; the first is the one the games always had.
+// BEHI FC's kits for Striker 22 (and the first six of the 3D match's); the first is the one the games always had.
 export const KITS = [
   { id: 'home', name: 'White and purple', shirt: '#f3f4f8', shade: '#c9cbd6', trim: '#7d4fe0', shorts: '#e3e4ec', socks: '#f3f4f8', keeper: '#7d4fe0', keeperTrim: '#f3f4f8', ink: '#2b2140', badge: '#7d4fe0' },
   { id: 'black', name: 'Black and gold', shirt: '#131318', shade: '#0a0a0e', trim: '#d9b45a', shorts: '#0e0e12', socks: '#131318', keeper: '#d9b45a', keeperTrim: '#131318', ink: '#d9b45a', badge: '#d9b45a' },
@@ -11,7 +11,7 @@ export const BOTS = {
   dark: { shirt: '#1f2533', shade: '#141923', trim: '#ff8a3d', shorts: '#161b26', socks: '#ff8a3d', keeper: '#ff8a3d', keeperShade: '#d96c25', keeperTrim: '#1b1f29', ink: '#ffd7bd', badge: '#ff8a3d' },
   light: { shirt: '#e9ecf2', shade: '#c3c8d2', trim: '#ff8a3d', shorts: '#c9ced8', socks: '#ff8a3d', keeper: '#ff8a3d', keeperShade: '#d96c25', keeperTrim: '#1b1f29', ink: '#c2571a', badge: '#ff8a3d' },
 };
-// The TV match's grass and Striker 22's two stripes.
+// The old TV match's grass and Striker 22's two stripes, the greens every kit must stand out on.
 export const PITCHES = ['#2b7a39', '#124331', '#0f3a2b'];
 
 export const kitById = id => KITS.find(k => k.id === id) || KITS[0];
@@ -35,17 +35,6 @@ export function teams(id) {
   const you = kitById(id);
   const gap = bots => Math.min(...[you.shirt, you.keeper].flatMap(a => [bots.shirt, bots.keeper].map(b => deltaE(a, b))));
   return { you, bots: gap(BOTS.light) > gap(BOTS.dark) ? BOTS.light : BOTS.dark };
-}
-
-// Made once per kit, since the room's TV asks on every repaint.
-const sides = new Map();
-export function matchKits(id) {
-  const key = kitById(id).id;
-  if (sides.has(key)) return sides.get(key);
-  const { you, bots } = teams(key);
-  const side = (k, name, short) => ({ name, short, shirt: k.shirt, trim: k.trim, shorts: k.shorts, keeper: k.keeper, keeperTrim: k.keeperTrim, ink: k.ink, badge: k.badge });
-  sides.set(key, [side(you, 'BEHI FC', 'BEHI'), side(bots, 'BOTS', 'BOTS')]);
-  return sides.get(key);
 }
 
 // You (kicking, and in goal), the bots' kicker and their keeper.

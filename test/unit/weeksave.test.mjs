@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeWeekSave } from '../../web/src/weeksave.js';
-import { KEY, pack, unpack } from '../../web/src/pure/replay.js';
+import { KEY, pack, unpack } from '../../web/src/games/pure/matchrec.js';
 
 // Spare moments run by hand, a storage in memory (or one that throws), and a clock the test moves.
 function rig({ date = '2026-11-25T20:00:00Z', blocked = false } = {}) {

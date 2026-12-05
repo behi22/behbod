@@ -9,8 +9,8 @@ import { homeKitId, awayKitId, levelId } from './kit.js';
 import { sanitizeLook } from '../pure/look.js';
 import { makeStadium } from './stadium.js';
 import { loadFootballers, makeSquadKit, makeFootballer } from './footballers.js';
-import { KINDS, HZ, makeWeekSearch } from './pure/matchrec.js';
-import { weekKey } from '../pure/replay.js';
+import { KINDS, HZ, makeRecorder, weekKey } from './pure/matchrec.js';
+import { weekSave } from '../weeksave.js';
 import { h, injectStyles, ACCENT, PURPLE, DIM, INK, MONO } from './ui.js';
 
 const STYLE = { id: 'match3d', css: `
@@ -204,7 +204,7 @@ export function mount(body, api, mode = 'team') {
   const progress = v => { bar.style.width = `${Math.round(v * 100)}%`; };
 
   let arena = null, m = null, you = null, ready = false, raf = 0, last = performance.now(), acc = 0, left = TIME, over = false, destroyed = false, paused = false, auto = false;
-  let camMode = 'close', flashT = 0, fadeT = 0, celebrate = 0, scorer = null, stats = null, card = null, ctlOpen = true, moved = 0, switchCool = 0;
+  let rec = null, kept = 0, camMode = 'close', flashT = 0, fadeT = 0, celebrate = 0, scorer = null, stats = null, card = null, ctlOpen = true, moved = 0, switchCool = 0;
   const cam = { pos: new THREE.Vector3(0, 9, 20), look: new THREE.Vector3(), keeper: mode === 'keeper' };
   const keys = new Set(), pulses = new Set(), held = { pass: false, shoot: false, cross: false, save: false }, stick = { x: 0, y: 0 };
 
@@ -271,12 +271,15 @@ export function mount(body, api, mode = 'team') {
   // ---------- building ----------
   (async () => {
     if (replay) {
-      // The house's save this week, from its match played in slices while the ground is built.
-      const search = makeWeekSearch(weekKey());
-      const work = new Promise(done => { const slice = () => { if (destroyed) return done(); const t0 = performance.now(); while (!search.done && performance.now() - t0 < 6) search.run(120); if (search.done) done(); else requestAnimationFrame(slice); }; slice(); });
+      // This week's save (the house's, or mine when it is better), the house's match played on in slices while the
+      // ground is built if the house's spare moments have not finished it yet.
+      const work = new Promise(done => {
+        weekSave.get().then(done);
+        const slice = () => { if (destroyed) return done(null); if (!weekSave.stats.done) { weekSave.pump(6); requestAnimationFrame(slice); } };
+        slice();
+      });
       arena = await makeArena(stage, canvas, { phone, kits, progress: v => progress(v * 0.8) });
-      await work;
-      clip = search.best;
+      clip = await work;
       progress(1);
     } else {
       arena = await makeArena(stage, canvas, { phone, kits, progress });
@@ -300,6 +303,8 @@ export function mount(body, api, mode = 'team') {
     card?.remove(); card = null;
     if (m.clock > 0) { Object.assign(m, newMatch({ kickoff: keeper ? 1 : 0 })); m.level = level; you = keeper ? m.players.find(p => p.team === 0 && p.role === 'keeper') : m.players.find(p => p.team === 0 && p.num === 22); }
     left = TIME; over = false; stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
+    // In goal, each save is filmed and offered as my save of the week (kept only when it is my best this week).
+    rec = keeper ? makeRecorder({ length: TIME }) : null; kept = 0;
     showCtl(true);
   }
 
@@ -361,11 +366,11 @@ export function mount(body, api, mode = 'team') {
 
   // ---------- the replay ----------
   function setupReplay() {
-    rtag.lastChild.textContent = `${weekKey()} · the house's keeper`;
+    rtag.lastChild.textContent = clip?.who === 'you' ? `${clip.week} · your save, the best this week` : `${clip?.week || weekKey()} · the house's keeper`;
     ractors = { players: m.players.map(p => ({ team: p.team, role: p.role, num: p.num, x: p.x, y: p.y, face: p.face, vx: 0, vy: 0, act: null })), ball: { x: 0, y: 0, z: 0.11, q: [0, 0, 0, 1], inNet: false } };
     if (!clip) { rinfo.textContent = 'No save yet this week.'; return; }
     const dl = h('dl', {}, h('dt', { text: 'Shot from' }), h('dd', { text: `${clip.distance.toFixed(1)} m` }), h('dt', { text: 'Keeper went' }), h('dd', { text: `${clip.moved.toFixed(1)} m` }),
-      h('dt', { text: 'Dive' }), h('dd', { text: clip.dived ? 'Yes' : 'No' }), h('dt', { text: 'Ball' }), h('dd', { text: clip.held ? 'Held' : 'Pushed away' }), h('dt', { text: 'Minute' }), h('dd', { text: `${Math.min(90, Math.floor((clip.minute / 360) * 90))}'` }));
+      h('dt', { text: 'Dive' }), h('dd', { text: clip.dived ? 'Yes' : 'No' }), h('dt', { text: 'Ball' }), h('dd', { text: clip.held ? 'Held' : 'Pushed away' }), h('dt', { text: 'Minute' }), h('dd', { text: `${clip.minute}'` }));
     rinfo.replaceChildren(h('div', { class: 'pts' }, String(clip.points), h('small', { text: 'POINTS' })), dl);
     rline.querySelector('u').style.left = `${(clip.saveAt / (clip.frames.length - 1)) * 100}%`;
     rt = 0; showFrame(0);
@@ -414,7 +419,8 @@ export function mount(body, api, mode = 'team') {
       left = Math.max(0, left - dt);
       acc += dt;
       let n = 0;
-      while (acc >= DT && n++ < 12) { acc -= DT; follow(DT); onEvents(stepMatch(m, Math.random, auto ? null : control())); }
+      while (acc >= DT && n++ < 12) { acc -= DT; follow(DT); const evs = stepMatch(m, Math.random, auto ? null : control()); rec?.step(m, evs); onEvents(evs); }
+      offerSaves();
       if (left <= 0) finish();
     }
     celebrate = Math.max(0, celebrate - dt); arena.stadium.cheer = Math.min(1, celebrate / 2);
@@ -427,8 +433,11 @@ export function mount(body, api, mode = 'team') {
     arena.sync(m, dt, over ? null : you, m.phase === 'goal' ? scorer : null);
     aim(dt, fadeT > 0.2);
   }
+  // The bots playing for the tests (auto) make no saves of mine.
+  function offerSaves() { if (!rec) return; while (kept < rec.clips.length) { const c = rec.clips[kept++]; if (!auto) weekSave.offer(c); } }
   function finish() {
     over = true;
+    rec?.flush(); offerSaves();
     const [a, b] = m.score, won = a > b;
     if (won) api.emit('win', { mode });
     const cell = (v, t) => h('div', {}, h('b', { text: String(v) }), h('span', { text: t }));
@@ -465,6 +474,8 @@ export function mount(body, api, mode = 'team') {
     keyup(e) { keys.delete(e.code); },
     destroy() {
       destroyed = true; cancelAnimationFrame(raf); ro.disconnect(); removeEventListener('blur', release);
+      // A save made just before leaving is still mine.
+      if (!over) { rec?.flush(); offerSaves(); }
       arena?.destroy(); arena = null;
       delete window.__m3d;
     },

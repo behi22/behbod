@@ -44,8 +44,6 @@ const STYLE = { id: 'tvmenu', css: `
 .tv-mode { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding: 16px; }
 .tv-mode .ic { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: rgba(62,230,196,.08); border: 1px solid rgba(62,230,196,.35); color: ${ACCENT}; }
 .tv-mode.k .ic { background: rgba(180,156,255,.08); border-color: rgba(180,156,255,.4); color: ${PURPLE}; }
-.tv-mode .thumb { grid-column: 1 / -1; border-radius: 10px; aspect-ratio: 16 / 6; background: #0b0f16 center / cover no-repeat; border: 1px solid rgba(255,255,255,.08); position: relative; overflow: hidden; }
-.tv-mode .thumb span { position: absolute; left: 10px; bottom: 8px; font-size: 10.5px; letter-spacing: .14em; color: ${INK}; background: rgba(5,7,11,.7); padding: 4px 8px; border-radius: 6px; }
 @media (hover: hover) { .tv-mode:hover { border-color: ${ACCENT}; box-shadow: 0 0 40px rgba(62,230,196,.1); } }
 ` };
 
@@ -73,7 +71,7 @@ ${num ? `<text x="50" y="47" text-anchor="middle" font-family="JetBrains Mono, m
 <path d="M29 110 L44 110 L45 117 L27 117 Q26 113 29 110 Z M56 110 L71 110 Q74 113 73 117 L55 117 Z" fill="${k.boots}" stroke="rgba(255,255,255,.25)" stroke-width=".8"/></svg>`;
 }
 
-export function tvMenu({ open, save }) {
+export function tvMenu({ open }) {
   injectStyles(STYLE);
   let home = matchKitById(homeKitId()) ? homeKitId() : 'home', away = matchKitById(awayKitId()) ? awayKitId() : 'night';
   ({ home: { id: home }, away: { id: away } } = pairKits(home, away));
@@ -114,19 +112,17 @@ export function tvMenu({ open, save }) {
     h('div', { class: 'tv-row' }, h('div', { class: 'lab' }, 'BEHI FC', names[0]), rows[0]),
     h('div', { class: 'tv-row' }, h('div', { class: 'lab' }, 'BOTS', names[1]), rows[1]),
     h('div', { class: 'tv-row' }, h('div', { class: 'lab' }, 'DIFFICULTY'), levels, note));
-  const mode = (id, icon, title, line, extra = null, cls = '') => {
+  const mode = (id, icon, title, line, cls = '') => {
     const c = h('div', { class: `tv-card tv-mode ${cls}` });
     const ic = h('div', { class: 'ic' }); ic.innerHTML = ICONS[icon];
-    c.append(ic, h('div', {}, h('div', { class: 'tv-eyebrow', text: icon === 'replay' ? `${save?.week || 'This week'} · the house's keeper` : 'BEHI FC · BOTS' }), h('h2', { text: title }), h('p', { text: line })),
+    c.append(ic, h('div', {}, h('div', { class: 'tv-eyebrow', text: icon === 'replay' ? 'BEHI FC · this week' : 'BEHI FC · BOTS' }), h('h2', { text: title }), h('p', { text: line })),
       button(icon === 'replay' ? 'Watch' : 'Play', () => open(id), 'g-main'));
-    if (extra) c.append(extra);
     return c;
   };
-  const thumb = save?.thumb ? h('div', { class: 'thumb', style: `background-image:url(${save.thumb})` }, h('span', { text: save.line || 'A dive to the post' })) : null;
   const root = h('div', { class: 'tv-menu' }, setup, h('div', { class: 'tv-modes' },
     mode('match-team', 'team', 'Play the match', 'The whole team: you play whoever is nearest the ball, and a pass makes you the one it goes to.'),
-    mode('match-keeper', 'keeper', 'Play in goal', 'Our keeper, for three minutes. Dive, catch, throw it out, call for it back.', null, 'k'),
-    mode('replay', 'replay', 'Save of the week', "This week's best save, again in slow motion, from three angles.", thumb)));
+    mode('match-keeper', 'keeper', 'Play in goal', 'Our keeper, for three minutes. Dive, catch, throw it out, call for it back.', 'k'),
+    mode('replay', 'replay', 'Save of the week', "This week's best save, yours or the house's keeper's, again in slow motion from three angles.")));
   draw();
   return root;
 }
