@@ -7,7 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LOCO, blendWeights, strideRate } from '../pure/blend.js';
-import { DIVE_LIFTS } from './pure/football.js';
+import { DIVE_LIFTS, keeperFaces } from './pure/football.js';
 
 const HEIGHT = 0.9, HEAD_SIZE = 0.9;
 let source = null;
@@ -337,6 +337,13 @@ const MOVES = {
     { t: 1.35, b: { upperarm_r: [-20, 0, -165], lowerarm_r: [-5], upperarm_l: [-10, 0, 12], spine_01: [-4] } },
     { t: 1.8, b: {} },
   ],
+  // A shootout lost: bent over, hands on the knees, head down.
+  Dejected: [
+    { t: 0, b: {} },
+    { t: 0.5, b: { spine_01: [34], spine_02: [12], neck_01: [22], thigh_l: [-26], thigh_r: [-26], calf_l: [38], calf_r: [38], upperarm_l: [-50, 0, 12], upperarm_r: [-50, 0, -12], lowerarm_l: [-8], lowerarm_r: [-8] }, hips: [0, -0.07, -0.06] },
+    { t: 3, b: { spine_01: [36], spine_02: [12], neck_01: [24], thigh_l: [-26], thigh_r: [-26], calf_l: [38], calf_r: [38], upperarm_l: [-52, 0, 12], upperarm_r: [-52, 0, -12], lowerarm_l: [-8], lowerarm_r: [-8] }, hips: [0, -0.07, -0.06] },
+    { t: 3.5, b: {} },
+  ],
   // The assistant: the flag straight up, held, then out level across the pitch, then down.
   Flag: [
     { t: 0, b: {} },
@@ -495,10 +502,10 @@ export function makeSquadKit(src, { heads = { 0: 'visor', 1: 'tv' }, cut = 'shor
   return { body, material, clips, gltf, heads, numberAt, faces };
 }
 
-const ONCE = new Set(['Cheer', 'Throw', 'Pass', 'Shoot', 'Cross', 'Tackle', 'Header', 'Slide_Start', 'Fall', 'Booked', 'Whistle', 'Advantage', 'Card', 'Flag', ...DIVE_LIFTS.flatMap(l => [`Dive${l}_L`, `Dive${l}_R`])]);
+const ONCE = new Set(['Cheer', 'Throw', 'Pass', 'Shoot', 'Cross', 'Tackle', 'Header', 'Slide_Start', 'Fall', 'Booked', 'Whistle', 'Advantage', 'Card', 'Flag', 'Dejected', ...DIVE_LIFTS.flatMap(l => [`Dive${l}_L`, `Dive${l}_R`])]);
 // The sim's actions and the clip each plays (the slide is the library's own, start then out).
 const ACT_CLIP = { pass: 'Pass', shoot: 'Shoot', cross: 'Cross', tackle: 'Tackle', header: 'Header', throw: 'Throw', punt: 'Shoot', slide: 'Slide_Start', fall: 'Fall',
-  booked: 'Booked', whistle: 'Whistle', advantage: 'Advantage', card: 'Card', flag: 'Flag' };
+  booked: 'Booked', whistle: 'Whistle', advantage: 'Advantage', card: 'Card', flag: 'Flag', cheer: 'Cheer', dejected: 'Dejected' };
 
 // What an official holds in his right hand: the assistant's flag (red and yellow quarters on a pole along the forearm)
 // or the referee's card (shown only while he holds it up, yellow or red). Placed on the hand as it sits in the model's
@@ -608,7 +615,8 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
       const s = Math.hypot(p.vx, p.vy), act = p.act;
       if (act && act !== lastAct) {
         lastAct = act;
-        if (act.kind === 'dive') play(`Dive${act.lift}_${(act.side > 0) === (p.team === 0) ? 'L' : 'R'}`);
+        // A dive to +y is to his left facing +x, to his right facing back the other way.
+        if (act.kind === 'dive') play(`Dive${act.lift}_${(act.side > 0) === (keeperFaces(p) > 0) ? 'L' : 'R'}`);
         else if (ACT_CLIP[act.kind]) {
           const clip = acts[ACT_CLIP[act.kind]].getClip();
           // The library's throw is slower than the sim's: played faster to match.

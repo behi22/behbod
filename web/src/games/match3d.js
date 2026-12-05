@@ -1,9 +1,11 @@
 // Match night in 3D, opened from the TV: playing the whole of BEHI FC (you take whoever is nearest the ball), playing
-// in goal, or watching the save of the week again. Every penalty is yours in either: you take ours and keep theirs.
+// in goal, or watching the save of the week again. Every penalty is yours in either: you take ours and keep theirs,
+// in the shootout a draw goes to as well.
 // The match is pure/football.js with its ball in pure/ball.js; this draws it (stadium.js, footballers.js), reads the
 // keys and the touch pad, and runs the score bug, the controls card, the end card and the replay's controls.
 import * as THREE from 'three';
-import { newMatch, stepMatch, officiate, HALF, WIDE, DT } from './pure/football.js';
+import { newMatch, stepMatch, officiate, startShootout, HALF, WIDE, DT } from './pure/football.js';
+import { tally } from './pure/striker.js';
 import { pairKits, officialKit } from './pure/kits.js';
 import { homeKitId, awayKitId, levelId } from './kit.js';
 import { sanitizeLook } from '../pure/look.js';
@@ -46,6 +48,14 @@ const STYLE = { id: 'match3d', css: `
 .m3-hint { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 2; display: none; padding: 8px 14px; border-radius: 999px; font: 600 12px ${MONO};
   letter-spacing: .06em; color: ${INK}; background: rgba(10,13,20,.84); border: 1px solid rgba(62,230,196,.4); white-space: nowrap; pointer-events: none; }
 .m3-hint.on { display: block; }
+.m3-so { position: absolute; left: 16px; top: 66px; z-index: 2; display: none; padding: 8px 12px; border-radius: 12px; font: 700 11px ${MONO}; letter-spacing: .12em; color: ${INK};
+  background: rgba(10,13,20,.84); border: 1px solid rgba(255,255,255,.1); backdrop-filter: blur(8px); }
+.m3-so.on { display: grid; grid-template-columns: auto auto; gap: 6px 10px; align-items: center; }
+.m3-so h5 { grid-column: 1 / -1; margin: 0; font-size: 10px; letter-spacing: .2em; color: ${DIM}; font-weight: 500; }
+.m3-so .dots { display: flex; gap: 5px; }
+.m3-so i { width: 11px; height: 11px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.3); }
+.m3-so i.goal { background: ${ACCENT}; box-shadow: none; }
+.m3-so i.miss { background: #ff4d5e; box-shadow: none; }
 .m3-hint kbd { font: 700 11px ${MONO}; padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(62,230,196,.5); color: ${ACCENT}; margin: 0 2px; }
 .m3-load { position: absolute; inset: 0; display: grid; place-items: center; color: ${DIM}; font-size: 12px; letter-spacing: .14em; z-index: 4; background: #05070b; transition: opacity .4s; text-align: center; }
 .m3-load b { display: block; width: 180px; height: 2px; margin: 12px auto 0; background: rgba(255,255,255,.08); position: relative; overflow: hidden; }
@@ -94,8 +104,8 @@ const STYLE = { id: 'match3d', css: `
 .m3-seg button { font: 600 11px ${MONO}; letter-spacing: .06em; color: ${DIM}; background: none; border: 0; padding: 6px 11px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
 .m3-seg button[aria-pressed="true"] { color: #05070b; background: ${ACCENT}; }
 .m3-seg .lab { align-self: center; font-size: 10px; color: ${DIM}; letter-spacing: .14em; padding: 0 8px 0 6px; }
-@media (pointer: coarse) { .m3-pad { display: block; } .m3-ctl { display: none; } .m3-pill { display: none !important; } .m3-hint { bottom: auto; top: 58px; } }
-@media (max-width: 640px) { .m3-bug { left: 10px; top: 10px; font-size: 12px; } .m3-bug .row { height: 32px; } .m3-bug .t { padding: 0 8px; } .m3-flash { font-size: 30px; }
+@media (pointer: coarse) { .m3-pad { display: block; } .m3-ctl { display: none; } .m3-pill { display: none !important; } .m3-hint { bottom: 160px; } }
+@media (max-width: 640px) { .m3-so { left: 10px; top: 58px; } .m3-bug { left: 10px; top: 10px; font-size: 12px; } .m3-bug .row { height: 32px; } .m3-bug .t { padding: 0 8px; } .m3-flash { font-size: 30px; }
   .m3-rinfo { display: none; } .m3-rtag { left: 10px; top: 10px; } }
 ` };
 
@@ -274,7 +284,7 @@ export function mount(body, api, mode = 'team') {
   const progress = v => { bar.style.width = `${Math.round(v * 100)}%`; };
 
   let arena = null, m = null, you = null, ready = false, raf = 0, last = performance.now(), acc = 0, left = TIME, over = false, destroyed = false, paused = false, auto = false;
-  let rec = null, kept = 0, camMode = 'close', flashT = 0, fadeT = 0, celebrate = 0, scorer = null, stats = null, card = null, ctlOpen = true, moved = 0, switchCool = 0, offsideCall = null, penOn = false;
+  let rec = null, kept = 0, camMode = 'close', flashT = 0, fadeT = 0, celebrate = 0, scorer = null, stats = null, card = null, ctlOpen = true, moved = 0, switchCool = 0, offsideCall = null, penOn = false, penView = null, soShown = '';
   const cam = { pos: new THREE.Vector3(0, 9, 20), look: new THREE.Vector3(), keeper: mode === 'keeper' };
   const keys = new Set(), pulses = new Set(), held = { pass: false, shoot: false, cross: false, save: false }, stick = { x: 0, y: 0 };
 
@@ -311,9 +321,21 @@ export function mount(body, api, mode = 'team') {
   padFor(null);
   // What to press in a penalty, on a computer and on a phone.
   const hint = h('div', { class: 'm3-hint', role: 'status' });
+  // The shootout's kicks so far: a dot for each of five a side (more in sudden death), filled for a goal, red for a miss.
+  const soEl = h('div', { class: 'm3-so', role: 'status', 'aria-label': 'Penalties' });
+  function drawShootout() {
+    const so = m.so, key = so ? so.st.kicks.map(k => k.by[0] + k.result[0]).join('') : '';
+    soEl.classList.toggle('on', !!so);
+    if (!so || key === soShown) return;
+    soShown = key;
+    const row = by => { const ks = so.st.kicks.filter(k => k.by === by), n = Math.max(5, ks.length);
+      return h('span', { class: 'dots' }, ...Array.from({ length: n }, (_, i) => h('i', { class: ks[i] ? (ks[i].result === 'goal' ? 'goal' : 'miss') : '' }))); };
+    const t = tally(so.st);
+    soEl.replaceChildren(h('h5', { text: `PENALTIES ${t.you} : ${t.them}` }), h('span', { text: NAMES[0] }), row('you'), h('span', { text: NAMES[1] }), row('them'));
+  }
   const HINTS = phone ? { take: 'Drag to aim, then SHOOT', keep: 'Drag along your line, SAVE with a way to dive' }
     : { take: '<kbd>WASD</kbd> aim <kbd>K</kbd> shoot', keep: '<kbd>A</kbd><kbd>D</kbd> along your line <kbd>Space</kbd> and a way to dive' };
-  if (!replay) stage.append(bug, ctl, pill, pad, hint);
+  if (!replay) stage.append(bug, ctl, pill, pad, hint, soEl);
   stage.append(load);
   {
     let id = null, cx = 0, cy = 0;
@@ -383,7 +405,7 @@ export function mount(body, api, mode = 'team') {
   function start() {
     card?.remove(); card = null;
     if (m.clock > 0) { Object.assign(m, newMatch({ kickoff: keeper ? 1 : 0 })); m.level = level; you = keeper ? m.players.find(p => p.team === 0 && p.role === 'keeper') : m.players.find(p => p.team === 0 && p.num === 22); }
-    left = TIME; over = false; offsideCall = null; penOn = false; stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
+    left = TIME; over = false; offsideCall = null; penOn = false; penView = null; soShown = ''; stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
     for (const c of cardsEl) c.replaceChildren();
     // In goal, each save is filmed and offered as my save of the week (kept only when it is my best this week).
     rec = keeper ? makeRecorder({ length: TIME }) : null; kept = 0;
@@ -442,6 +464,12 @@ export function mount(body, api, mode = 'team') {
         say((e.card === 'red' ? (e.second ? 'SECOND YELLOW · RED' : 'RED CARD') : 'YELLOW CARD') + (e.penalty && !e.advantage ? ' · PENALTY' : ''), e.by.team === 0);
       }
       if (e.kind === 'abandoned') { say('ABANDONED', e.team === 0); finish(e.team); }
+      if (e.kind === 'kick') {
+        say(e.result === 'goal' ? (e.team ? 'GOAL BOTS' : 'GOAL') : e.result === 'saved' ? 'SAVED' : 'MISSED', (e.result === 'goal') === (e.team === 1));
+        arena.stadium.sees(e.result === 'goal' ? 'goal' : 'save', e.result === 'goal' ? e.team : 1 - e.team);
+        if (e.result === 'goal') arena.stadium.goal(e.team, m.ball.y, m.ball.z);
+      }
+      if (e.kind === 'shootout') { say(`${NAMES[e.winner]} WIN`, e.winner === 1); arena.stadium.sees('goal', e.winner); celebrate = 6; }
       if (e.kind === 'goal' || e.kind === 'shot' || e.kind === 'save') arena.stadium.sees(e.kind, e.kind === 'goal' ? e.team : e.by.team);
       if (e.kind === 'goal') {
         const ours = e.team === 0;
@@ -467,7 +495,12 @@ export function mount(body, api, mode = 'team') {
   function view() {
     if (replay) return { mode: camMode, at: ractors.ball };
     if (offsideCall && m.phase === 'stop') return { mode: 'line', at: { x: offsideCall.x, y: 0 } };
-    if (m.pen) return { mode: m.pen.team === 0 ? 'spot' : 'keep', at: { x: m.pen.team ? -HALF : HALF, y: 0 } };
+    if (m.pen) return (penView = { mode: m.pen.team === 0 ? 'spot' : 'keep', at: { x: m.pen.goal, y: 0 } });
+    // The shootout: the walk to the centre circle wide; after a kick the view stays on it; at the end, on the winners.
+    const so = m.so;
+    if (so?.state === 'walk') return { mode: 'wide', at: { x: 0, y: 0 } };
+    if (so?.state === 'after' && penView) return penView;
+    if (so?.state === 'done' || (so && m.phase === 'over')) return { mode: 'card', at: { x: so.winner ? 1.1 : -1.1, y: 0, nx: 0, ny: -1 } };
     const job = m.phase !== 'play' && m.toShow[0], r = m.officials[0];
     if (job) {
       const p = job.who, d = Math.hypot(r.x - p.x, r.y - p.y) || 1, s = r.x > p.x ? 1 : -1;
@@ -539,7 +572,8 @@ export function mount(body, api, mode = 'team') {
       let n = 0;
       while (acc >= DT && n++ < 12) { acc -= DT; follow(DT); const evs = stepMatch(m, Math.random, auto ? null : control()); rec?.step(m, evs); onEvents(evs); }
       offerSaves();
-      if (left <= 0) finish();
+      if (left <= 0 && !m.so && !over) { if (m.score[0] === m.score[1]) { startShootout(m, Math.random); say('PENALTIES'); fadeT = 0.5; } else finish(); }
+      if (m.so && m.phase === 'over') finish();
     }
     celebrate = Math.max(0, celebrate - dt); arena.stadium.cheer = Math.min(1, celebrate / 2);
     flashT -= dt; if (flashT <= 0) flash.classList.remove('on');
@@ -551,9 +585,11 @@ export function mount(body, api, mode = 'team') {
     if (m.phase === 'play') offsideCall = null;
     // My penalty: taking it, the aim ring and what to press until the kick; keeping it, what to press until the kick.
     const role = !over && !auto && m.pen ? (m.pen.team === 0 ? 'take' : 'keep') : null, before = m.phase === 'set' && role;
-    if (penOn && !m.pen) fadeT = 0.5;
+    // A cut when a penalty ends, and in a shootout when each kick is set.
+    if ((penOn && !m.pen && !m.so) || (!penOn && m.pen && m.so)) fadeT = 0.5;
     penOn = !!m.pen;
-    arena.drawAim(before === 'take' && !m.pen.go ? m.pen.aim : null, HALF);
+    arena.drawAim(before === 'take' && !m.pen.go ? m.pen.aim : null, m.pen?.goal ?? HALF);
+    drawShootout();
     hint.classList.toggle('on', !!before);
     if (before && hint.dataset.role !== before) { hint.dataset.role = before; hint.innerHTML = HINTS[before]; }
     padFor(role);
@@ -568,12 +604,12 @@ export function mount(body, api, mode = 'team') {
     if (over) return;
     over = true;
     rec?.flush(); offerSaves();
-    const [a, b] = m.score, won = short === null ? a > b : short === 1;
+    const [a, b] = m.score, so = m.so, t = so && tally(so.st), won = short !== null ? short === 1 : so ? so.winner === 0 : a > b;
     if (won) api.emit('win', { mode });
     const cell = (v, t) => h('div', {}, h('b', { text: String(v) }), h('span', { text: t }));
     const st = keeper ? [cell(stats.saves, 'SAVES'), cell(stats.conceded, 'LET IN'), cell(stats.catches, 'CATCHES'), cell(stats.throws, 'THROWS')] : [cell(stats.goals, 'GOALS'), cell(stats.shots, 'SHOTS'), cell(stats.passes, 'PASSES'), cell(stats.tackles, 'TACKLES')];
     card = h('div', { class: 'm3-end' }, h('div', { class: 'card', role: 'alertdialog', 'aria-label': 'Full time' },
-      h('h4', { text: short !== null ? `ABANDONED · ${won ? 'WON' : 'LOST'}` : won ? 'FULL TIME · WON' : a === b ? 'FULL TIME · DRAWN' : 'FULL TIME' }),
+      h('h4', { text: short !== null ? `ABANDONED · ${won ? 'WON' : 'LOST'}` : so ? `${NAMES[so.winner]} WIN ${Math.max(t.you, t.them)}-${Math.min(t.you, t.them)} ON PENALTIES` : won ? 'FULL TIME · WON' : 'FULL TIME' }),
       h('div', { class: 'score' }, String(a), h('em', { text: 'BEHI · BOTS' }), String(b)),
       h('div', { class: 'stats' }, st),
       h('div', { class: 'g-row' }, h('button', { class: 'g-btn g-main', type: 'button', text: 'Play again', onclick: start }), h('button', { class: 'g-btn', type: 'button', text: 'Close', onclick: api.close }))));

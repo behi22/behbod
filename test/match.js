@@ -12,12 +12,13 @@
 // the same: their moves (the whistle, advantage, the card, the flag) on the grass and clear of their own heads. And
 // penalties: in both modes I take ours (the camera low behind me, the aim ring and the hint, K strikes it where I
 // aimed) and keep theirs (the camera behind my goal, Space with a way dives that way), and on a phone the pad shows
-// only the button the penalty needs.
-//   LOFT_URL=http://127.0.0.1:8852 node test/match.js [parts]   parts: moves, matches, controls, bodies, crowd, penalty (all by default)
+// only the button the penalty needs. And the shootout a draw goes to: at the home end, our keeper diving there as drawn,
+// the tracker, the winners and losers, and the end card.
+//   LOFT_URL=http://127.0.0.1:8852 node test/match.js [parts]   parts: moves, matches, controls, bodies, crowd, penalty, shootout (all by default)
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
-const ONLY = process.argv[2] || 'moves,matches,controls,bodies,crowd,penalty';
+const ONLY = process.argv[2] || 'moves,matches,controls,bodies,crowd,penalty,shootout';
 const want = part => ONLY.split(',').includes(part);
 const SINK = 0.003, FLOAT = 0.003, POP = 0.04;
 let fails = 0;
@@ -38,7 +39,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     const r = await page.evaluate(async () => {
       const { airborne } = await import('/src/games/footballers.js');
       const M = __m3d, fs = [...M.players(), ...M.officials()], out = [];
-      const moves = [['pass', 0.42], ['shoot', 0.62], ['cross', 0.6], ['tackle', 0.48], ['header', 0.5], ['slide', 1.25], ['throw', 0.9], ['punt', 0.8], ['fall', 1.2], ['booked', 1.3],
+      const moves = [['pass', 0.42], ['shoot', 0.62], ['cross', 0.6], ['tackle', 0.48], ['header', 0.5], ['slide', 1.25], ['throw', 0.9], ['punt', 0.8], ['fall', 1.2], ['booked', 1.3], ['cheer', 1.8], ['dejected', 3.5],
         ...[0, 0.5, 1].flatMap(lift => [['dive', 1.5, 1, lift], ['dive', 1.5, -1, lift]]), ['whistle', 0.9], ['advantage', 1.1], ['card', 1.8], ['flag', 2.6]];
       for (const who of [3, 0, 8, 5, 10, 11]) {
         const f = fs[who], keeperP = who === 0 || who === 5, officialP = who >= 10;
@@ -165,7 +166,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
         }
       };
       // Every move, frame by frame, on an outfield player and a keeper.
-      const moves = [['pass', 0.42], ['shoot', 0.62], ['cross', 0.6], ['tackle', 0.48], ['header', 0.5], ['slide', 1.25], ['throw', 0.9], ['punt', 0.8], ['fall', 1.2], ['booked', 1.3], ...[0, 0.5, 1].flatMap(lift => [['dive', 1.5, 1, lift], ['dive', 1.5, -1, lift]]),
+      const moves = [['pass', 0.42], ['shoot', 0.62], ['cross', 0.6], ['tackle', 0.48], ['header', 0.5], ['slide', 1.25], ['throw', 0.9], ['punt', 0.8], ['fall', 1.2], ['booked', 1.3], ['cheer', 1.8], ['dejected', 3.5], ...[0, 0.5, 1].flatMap(lift => [['dive', 1.5, 1, lift], ['dive', 1.5, -1, lift]]),
         ['whistle', 0.9], ['advantage', 1.1], ['card', 1.8], ['flag', 2.6]];
       for (const who of [3, 0, 10, 11]) {
         const f = fs[who], keeperP = who === 0, officialP = who >= 10;
@@ -187,22 +188,24 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       // keeper, height and side: the drawn head and chest inside it all through (within 2 cm: one table serves both
       // keepers' heads and both sides, which differ by up to 8 cm); until he gets up (0.95 s), each drawn glove touching
       // its arm and its hands within 12 cm of the drawn ones (getting up, they push off the grass).
-      const { diveBody, DIVE_LIFTS } = await import('/src/games/pure/football.js');
+      const { diveBody, keeperFaces, DIVE_LIFTS } = await import('/src/games/pure/football.js');
       const dive = { body: { d: -9 }, hands: { d: -9 }, reach: { d: -9 } };
       const worse = (k, d, what) => { if (d > dive[k].d) dive[k] = { d: +d.toFixed(3), what }; };
-      for (const who of [0, 5]) {
+      // Our keeper also in the far goal, as in the shootout: facing out of it, every dive mirrored.
+      for (const [who, guard] of [[0], [5], [0, 20]]) {
         const f = fs[who], team = who < 5 ? 0 : 1, P = parts[who];
         for (const lift of DIVE_LIFTS) for (const side of [1, -1]) {
-          const p = { x: 0, y: 0, vx: 0, vy: 0, face: team ? Math.PI : 0, team, role: 'keeper', act: null };
+          const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, team, guard, role: 'keeper', act: null };
+          p.face = keeperFaces(p) > 0 ? 0 : Math.PI;
           f.root.position.set(0, 0, 0); f.root.rotation.y = p.face + Math.PI / 2;
           for (let i = 0; i < 30; i++) f.update(p, 1 / 60);
           p.act = { kind: 'dive', t: 0, dur: 1.5, side, lift };
-          const lead = (side > 0) === (team === 0) ? ['hand_l', 'hand_r'] : ['hand_r', 'hand_l'];
+          const lead = (side > 0) === (keeperFaces(p) > 0) ? ['hand_l', 'hand_r'] : ['hand_r', 'hand_l'];
           for (let i = 0; i <= 90; i++) {
             p.act.t = i / 60; f.update(p, 1 / 60); f.root.updateMatrixWorld(true);
             const pieces = diveBody(p).map(([a, b, r]) => [new THREE.Vector3(a.x, a.z, -a.y), new THREE.Vector3(b.x, b.z, -b.y), r]);
             const out = (q, r, list = pieces) => Math.min(...list.map(([a, b, R]) => segDist(q, a, b) + r - R));
-            const tag = `keeper ${who} lift ${lift} ${side > 0 ? '+' : '-'} t=${p.act.t.toFixed(2)}`, [c0, c1] = chest(f);
+            const tag = `keeper ${who}${guard ? ' in the far goal' : ''} lift ${lift} ${side > 0 ? '+' : '-'} t=${p.act.t.toFixed(2)}`, [c0, c1] = chest(f);
             worse('body', out(where(f, 'head', P), P.head.r), `${tag} head`);
             for (const u of [0, 0.5, 1]) worse('body', out(c0.clone().lerp(c1, u), CHEST), `${tag} chest`);
             if (p.act.t <= 0.95) lead.forEach((h, j) => {
@@ -392,6 +395,35 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     const save = await state(phone);
     check('on a phone in goal: the pad is SAVE, CALL and LONG; SHOOT alone to take ours; SAVE alone to keep theirs', normal.pad.join() === 'SAVE,CALL,LONG' && take.pad.join() === 'SHOOT' && save.pad.join() === 'SAVE' && take.you === 'taker' && save.you === 'keeper', JSON.stringify({ normal: normal.pad, take: take.pad, save: save.pad, hint: take.hint }));
     await phone.close();
+  }
+  if (want('shootout')) {
+    // Full time level: the shootout, played out by the bots. Each kick at the home end with the other side's keeper in
+    // that goal, a dot a kick on the tracker, and at the end the winners cheering, the losers bent double, the camera on
+    // the winners and the end card naming them.
+    await page.goto(`${BASE}/dev/match3d.html?g=match-team`, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
+    const r = await page.evaluate(() => {
+      const M = __m3d; let seed = 21; Math.random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      M.pause(); M.auto = true; M.m.score = [1, 1]; M.left = 0.01;
+      M.frame(1 / 30);
+      const out = { flash: document.querySelector('.m3-flash').textContent, so: !!M.m.so, at: [], keepers: [], end: null };
+      for (let i = 0; i < 9000 && !document.querySelector('.m3-end'); i++) {
+        M.frame(1 / 30);
+        const m = M.m, pen = m.pen;
+        if (pen && pen.kickAt !== null && m.so?.state === 'flight' && !out.at.includes(pen)) { out.at.push(pen); out.keepers.push({ team: pen.keeper.team, kickTeam: pen.team, x: +pen.keeper.x.toFixed(2), goal: pen.goal }); }
+        if (m.so?.state === 'done' && m.so.wait < 3.5 && !out.end) {
+          const c = M.camera.position;
+          out.end = { winner: m.so.winner, acts: m.players.map(p => `${p.team}:${p.act?.kind || '-'}`), dots: document.querySelectorAll('.m3-so i.goal, .m3-so i.miss').length, kicks: m.so.st.kicks.length, cam: [c.x, c.y, -c.z].map(v => +v.toFixed(1)) };
+        }
+      }
+      out.card = document.querySelector('.m3-end h4')?.textContent;
+      out.at = out.at.length;
+      return out;
+    });
+    const k = r.keepers;
+    check('full time level: PENALTIES, then every kick at the home end with the other side\'s keeper on that line', r.flash === 'PENALTIES' && r.so && k.length >= 6 && k.every(q => q.goal === 20 && q.team !== q.kickTeam && Math.abs(q.x - 19.65) < 0.15), JSON.stringify(k));
+    check('the tracker shows every kick; at the end the winners cheer, the losers are bent double, the camera on the winners', !!r.end && r.end.dots === r.end.kicks && r.end.acts.every(a => a.endsWith(a.startsWith(`${r.end.winner}:`) ? 'cheer' : 'dejected')) && Math.abs(r.end.cam[0] - (r.end.winner ? 1.1 : -1.1)) < 3, JSON.stringify(r.end));
+    check('and the end card names the winners and the penalties', /^(BEHI|BOTS) WIN \d+-\d+ ON PENALTIES$/.test(r.card || '') && r.card.startsWith(r.end.winner ? 'BOTS' : 'BEHI'), r.card);
   }
   check('no errors in the page', !errs.length, errs.slice(0, 3).join(' | '));
   await browser.close();

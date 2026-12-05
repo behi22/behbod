@@ -24,47 +24,59 @@ function run(m, rand, secs, each, until) {
   return ev;
 }
 
-test('the swept save: every shot whose path meets the diving body as drawn is saved, never a goal (600 seeded shots; off the woodwork first it may still go in off him)', () => {
-  const rand = seeded(41);
-  let met = 0, saved = 0, phantom = 0;
-  for (let n = 0; n < 600; n++) {
-    const m = newMatch(), k = m.players.find(p => p.team === 1 && p.role === 'keeper');
-    m.players.forEach(p => { if (p !== k) Object.assign(p, { x: -HALF + 2 + p.id, y: -WIDE + 1, think: 99 }); });
-    // Their keeper on his line diving to a side at a height, the ball struck from 5 to 9 m at 18 to 28 m/s.
-    const side = rand() < 0.5 ? -1 : 1, lift = [0, 0.5, 1][Math.floor(rand() * 3)], v = 2.5 + rand() * 3.7;
-    Object.assign(k, { x: HALF - 0.35, y: (rand() - 0.5) * 0.6, vx: 0, vy: 0, face: Math.PI, act: { kind: 'dive', t: rand() * 0.2, ...ACTS.dive, side, lift, v }, think: 99 });
-    const from = { x: HALF - 5 - rand() * 4, y: (rand() - 0.5) * 3 };
-    const ty = side * (0.2 + rand() * 2.2) + (rand() - 0.5), tz = 0.15 + rand() * 1.8, pace = 18 + rand() * 10;
-    Object.assign(m.ball, makeBall(), { x: from.x, y: from.y });
-    Object.assign(m.ball, launch(m.ball, HALF, ty, tz, (HALF - from.x) / pace, HALF));
-    Object.assign(m, { owner: null, last: m.players[3], shot: { team: 0, by: m.players[3], t: 0 }, pass: null });
-    // The path it would take with nobody there (near the goal in the match's own centimetre steps), looked at every
-    // millimetre against the body as drawn at that moment.
-    const free = { ...m.ball }, dive = { ...k, act: { ...k.act } };
+// Shots at a keeper diving on the line of the +x goal: theirs, or ours there as in a shootout (`guard`). Each shot's path
+// with nobody there (near the goal in the match's own centimetre steps) is looked at every millimetre against the body
+// as drawn at that moment, the keeper's moves taken from the same dive played with the ball far away.
+function swept(team, shots, seed) {
+  const rand = seeded(seed), out = { met: 0, saved: 0, phantom: 0, bad: null };
+  for (let n = 0; n < shots && !out.bad; n++) {
+    const side = rand() < 0.5 ? -1 : 1, lift = [0, 0.5, 1][Math.floor(rand() * 3)], v = 2.5 + rand() * 3.7, y = (rand() - 0.5) * 0.6, t = rand() * 0.2;
+    const from = { x: HALF - 5 - rand() * 4, y: (rand() - 0.5) * 3 }, ty = side * (0.2 + rand() * 2.2) + (rand() - 0.5), tz = 0.15 + rand() * 1.8, pace = 18 + rand() * 10;
+    const scene = shot => {
+      const m = newMatch(), k = m.players.find(p => p.team === team && p.role === 'keeper');
+      m.players.forEach(p => { if (p !== k) Object.assign(p, { x: -HALF + 2 + p.id, y: -WIDE + 1, think: 99 }); });
+      if (team === 0) k.guard = HALF;
+      Object.assign(k, { x: HALF - 0.35, y, vx: 0, vy: 0, face: Math.PI, act: { kind: 'dive', t, ...ACTS.dive, side, lift, v }, think: 99 });
+      Object.assign(m.ball, makeBall(), { x: shot ? from.x : -HALF + 6, y: shot ? from.y : -6 });
+      if (shot) Object.assign(m.ball, launch(m.ball, HALF, ty, tz, (HALF - from.x) / pace, HALF));
+      Object.assign(m, { owner: null, last: m.players[team ? 3 : 8], shot: shot ? { team: 1 - team, by: m.players[team ? 3 : 8], t: 0 } : null, pass: null });
+      return { m, k };
+    };
+    const ghost = scene(false), track = [{ y: ghost.k.y, t: ghost.k.act.t }];
+    for (let i = 0; i < 0.7 / DT && ghost.k.act; i++) { stepMatch(ghost.m, () => 0.5); track.push({ y: ghost.k.y, t: ghost.k.act?.t ?? 9 }); }
+    const { m, k } = scene(true), free = { ...m.ball };
     let meets = false, frame = false;
-    for (let t = 0; t < 0.7 && !meets && free.x < HALF + R; t += DT) {
-      const y0 = dive.y, t0 = dive.act.t, s = dive.act.t < 0.45 ? dive.act.v : dive.act.v * Math.max(0, 1 - (dive.act.t - 0.45) * 5);
-      dive.act.t += DT; dive.y += side * s * DT;
-      const n = Math.abs(free.x) > HALF - 8 ? Math.max(1, Math.ceil((Math.hypot(free.vx, free.vy, free.vz) * DT) / 0.01)) : 1;
+    for (let s = 1; s < track.length && !meets && free.x < HALF + R; s++) {
+      const a0 = track[s - 1], a1 = track[s], n = Math.abs(free.x) > HALF - 8 ? Math.max(1, Math.ceil((Math.hypot(free.vx, free.vy, free.vz) * DT) / 0.01)) : 1;
       for (let i = 1; i <= n && !meets; i++) {
         const a = { x: free.x, y: free.y, z: free.z };
         frame ||= stepBall(free, DT / n, HALF).some(e => e === 'post' || e === 'bar');
         const steps = Math.max(1, Math.ceil(Math.hypot(free.x - a.x, free.y - a.y, free.z - a.z) / 0.001));
         for (let j = 1; j <= steps && !meets; j++) {
-          const f = j / steps, u = (i - 1 + f) / n, q = { x: a.x + (free.x - a.x) * f, y: a.y + (free.y - a.y) * f, z: a.z + (free.z - a.z) * f };
-          const body = diveBody({ ...dive, y: y0 + (dive.y - y0) * u, act: { ...dive.act, t: t0 + DT * u } });
-          if (t0 + DT * u < 0.75 && body.some(([p, e, r]) => segGap(q, p, e) - r < R - 0.002)) meets = true;
+          const f = j / steps, u = (i - 1 + f) / n, q = { x: a.x + (free.x - a.x) * f, y: a.y + (free.y - a.y) * f, z: a.z + (free.z - a.z) * f }, at = a0.t + (a1.t - a0.t) * u;
+          const body = diveBody({ ...k, y: a0.y + (a1.y - a0.y) * u, act: { ...k.act, t: at } });
+          if (at < 0.75 && body.some(([p, e, r]) => segGap(q, p, e) - r < R - 0.002)) meets = true;
         }
       }
     }
     const ev = run(m, seeded(n), 1.2, () => null, (m, e) => e.some(x => x.kind === 'goal' || x.kind === 'save') || m.phase !== 'play');
     const goal = ev.some(e => e.kind === 'goal'), save = ev.some(e => e.kind === 'save' && e.by === k);
-    if (meets && !frame) { met++; if (save) saved++; assert.ok(!goal, `shot ${n} met the body and went in`); assert.ok(save, `shot ${n} met the body and was not saved`); }
-    else if (save) phantom++;
+    if (meets && !frame) { out.met++; if (save) out.saved++; if (goal || !save) out.bad = `shot ${n} met the body and ${goal ? 'went in' : 'was not saved'}`; }
+    else if (save) out.phantom++;
   }
-  assert.ok(met > 100, `${met} met`);
+  return out;
+}
+test('the swept save: every shot whose path meets the diving body as drawn is saved, never a goal (600 seeded shots; off the woodwork first it may still go in off him)', () => {
+  const r = swept(1, 600, 41);
+  assert.equal(r.bad, null);
+  assert.ok(r.met > 100, `${r.met} met`);
   // A ball that never comes within the drawn body is never saved by the dive: the odd one only grazes a hand within 2 mm.
-  assert.ok(phantom <= 3, `${phantom} saved without meeting`);
+  assert.ok(r.phantom <= 3, `${r.phantom} saved without meeting`);
+});
+test('the same for our keeper in the far goal, as in the shootout (400 seeded shots)', () => {
+  const r = swept(0, 400, 43);
+  assert.equal(r.bad, null);
+  assert.ok(r.met > 60 && r.phantom <= 3, JSON.stringify(r));
 });
 function segGap(q, a, b) {
   const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, L = dx * dx + dy * dy + dz * dz || 1;

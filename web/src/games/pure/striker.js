@@ -42,6 +42,13 @@ export function outcome(st) {
   return t.you > t.them ? 'win' : t.them > t.you ? 'lose' : null;
 }
 
+// The match's shootout takes turns instead: `first` ('you' or 'them') kicks first in every round.
+export function nextTurn(st, first) {
+  if (outcome(st)) return null;
+  const n = st.kicks.length;
+  return { by: n % 2 ? (first === 'you' ? 'them' : 'you') : first, round: (n >> 1) + 1, sudden: n >= KICKS * 2 };
+}
+
 export function nextKick(st) {
   if (outcome(st)) return null;
   const n = st.kicks.length;
