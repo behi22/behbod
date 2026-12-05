@@ -2,10 +2,11 @@
 // (BEHI FC, team 0, attacks +x), y across. Players run with weight (they speed up, slow down and turn, never jump),
 // keep a shape, make runs, press, pass, cross, shoot, tackle and slide; keepers set themselves, dive, catch and parry.
 // A foot or a slide that meets a player's legs before the ball is a foul (./rules.js): a free kick, or a penalty in the area.
+// Offside is watched from every touch and called when a player offside at his side's last touch plays it.
 // One player can be driven by a person through `control`. Plain numbers only: tested and replayed headless.
 // `m.squad` is all ten, always in the same order (drawn and filmed by place); `m.players` those still on the pitch.
 import { R, GOAL_W, GOAL_H, makeBall, stepBall, goalFrames, predict, passSpeed, launch } from './ball.js';
-import { judgeTackle, judgeSlide, foresee, inArea, cardFor, book, SPOT } from './rules.js';
+import { judgeTackle, judgeSlide, foresee, inArea, cardFor, book, offsideLine, offsideTouch, SPOT, LEVEL } from './rules.js';
 
 export const HALF = 20, WIDE = 12, DT = 1 / 120;
 const RUN = 6.4, JOG = 4.2, DRIBBLE = 5.4, ACC = 13, KEEP_RUN = 5.2, BODY = 0.3, REACH = 0.62;
@@ -35,7 +36,7 @@ export function newMatch({ kickoff = 0, level = 1 } = {}) {
       hx: fx * HALF * s, hy: fy * WIDE * s, act: null, down: 0, cool: 0, think: 0, plan: null, tx: 0, ty: 0, want: 0 });
   });
   const m = { players, squad: players, ball: makeBall(), owner: null, hands: false, last: null, score: [0, 0], clock: 0, phase: 'play', wait: 0, level, set: null,
-    shot: null, callFor: null, pass: null, kickoff, next: null, adv: null, booked: {}, evs: [] };
+    shot: null, callFor: null, pass: null, kickoff, next: null, adv: null, booked: {}, watch: null, evs: [] };
   kickOff(m, kickoff);
   return m;
 }
@@ -51,7 +52,7 @@ export function kickOff(m, team) {
   const out = m.players.filter(p => p.team === team && p.role !== 'keeper');
   const f = out.find(p => p.num === (team ? 9 : 22)) || out.find(p => p.role === 'fwd') || out[0];
   f.x = -dirOf(team) * 0.5; f.y = 0; f.face = team ? Math.PI : 0;
-  m.owner = f; m.hands = false; m.last = f; m.phase = 'play'; m.shot = null; m.pass = null; m.set = null; m.adv = null;
+  m.owner = f; m.hands = false; m.last = f; m.phase = 'play'; m.shot = null; m.pass = null; m.set = null; m.adv = null; m.watch = null;
 }
 
 // Where the dribbler keeps the ball: just ahead of the stronger foot, further ahead the faster they run.
@@ -65,10 +66,12 @@ function start(p, kind, extra = {}) {
 }
 
 // The best teammate to pass to, looking along `ax, ay` when a direction is held (or the way they face).
+// A bot never picks one offside; a person's pass goes where it is aimed.
 export function pickMate(m, p, ax = Math.cos(p.face), ay = Math.sin(p.face), wantForward = true) {
   let best = null, bestScore = -Infinity;
+  const line = p === m.controlled ? Infinity : offsideLine(m.players, p.team, m.ball.x) + LEVEL;
   for (const q of m.players) {
-    if (q.team !== p.team || q === p || q.role === 'keeper' || q.down) continue;
+    if (q.team !== p.team || q === p || q.role === 'keeper' || q.down || q.x * dirOf(p.team) > line) continue;
     const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1, along = (dx * ax + dy * ay) / d;
     if (d < 3 || d > 30) continue;
     // Open: nobody from the other side close to the line of the pass.
@@ -119,9 +122,14 @@ function aimFor(m, p, ay, rand) {
   return { y: side * hw * (0.7 + rand() * 0.3), z: rand() < 0.45 ? 0.35 : 0.9 + rand() * 0.8 };
 }
 
-function touch(m, p) {
+// A touch of the ball: offside called (false), or the watch carried on from it and the toucher the last to touch it.
+function touch(m, p, ev, how) {
+  const o = offsideTouch(m.watch, p, m.players, m.ball, how);
+  if (o.call) { offside(m, p, ev); return false; }
+  m.watch = o.watch;
   if (m.last && m.last.team !== p.team) m.shot = null;
   m.last = p;
+  return true;
 }
 
 // What a press of pass, cross or shoot does for whoever presses it, person or bot. `ax, ay`: the direction held.
@@ -156,8 +164,8 @@ function strike(m, p, rand, ev) {
   const b = m.ball, a = p.act, held = m.owner === p, near = Math.hypot(b.x - p.x, b.y - p.y);
   const hasIt = held || (near < 1.1 && b.z < 0.8 && a.kind !== 'header');
   if (a.kind === 'pass' || a.kind === 'cross' || a.kind === 'shoot') {
-    if (!hasIt) return;
-    m.owner = null; m.hands = false; touch(m, p); p.cool = 0.3;
+    if (!hasIt || !touch(m, p, ev, { restart: !!a.restart })) return;
+    m.owner = null; m.hands = false; p.cool = 0.3;
     // The ball sits at the foot as it is struck.
     const cp = carryPoint(p); b.x = cp.x; b.y = cp.y; b.z = R; b.vz = 0;
     if (a.kind === 'pass') {
@@ -167,7 +175,8 @@ function strike(m, p, rand, ev) {
     } else if (a.kind === 'cross') {
       const gx = goalX(p.team), d = dirOf(p.team);
       // To a teammate in the box if there is one, else the far post.
-      const inBox = m.players.filter(q => q.team === p.team && q !== p && q.role !== 'keeper' && Math.abs(gx - q.x) < 9).sort((u, v) => Math.abs(u.y) - Math.abs(v.y))[0];
+      const line = p === m.controlled ? Infinity : offsideLine(m.players, p.team, b.x) + LEVEL;
+      const inBox = m.players.filter(q => q.team === p.team && q !== p && q.role !== 'keeper' && Math.abs(gx - q.x) < 9 && q.x * d <= line).sort((u, v) => Math.abs(u.y) - Math.abs(v.y))[0];
       const far = -(Math.sign(p.y) || 1);
       const tx = inBox ? inBox.x + d * 0.6 : gx - d * 4, ty = inBox ? inBox.y : far * 1.2;
       kickCross(m, p, tx, ty, inBox || null); ev.push({ kind: 'cross', by: p });
@@ -176,8 +185,8 @@ function strike(m, p, rand, ev) {
       kickShot(m, p, aim.y, aim.z, d > 14 ? 25 : 21, rand); ev.push({ kind: 'shot', by: p });
     }
   } else if (a.kind === 'header') {
-    if (Math.hypot(b.x - p.x, b.y - p.y) > 1.3 || b.z < 0.3 || b.z > 2.4) return;
-    m.owner = null; touch(m, p); p.cool = 0.3;
+    if (Math.hypot(b.x - p.x, b.y - p.y) > 1.3 || b.z < 0.3 || b.z > 2.4 || !touch(m, p, ev)) return;
+    m.owner = null; p.cool = 0.3;
     const aim = aimFor(m, p, 0, rand);
     kickShot(m, p, aim.y, Math.min(aim.z, 0.9), b.z > 1.2 ? 13 : 19, rand); ev.push({ kind: 'shot', by: p, header: b.z > 1.2 });
   } else if (a.kind === 'tackle') {
@@ -186,15 +195,16 @@ function strike(m, p, rand, ev) {
     const j = judgeTackle(p, m.players, b), o = m.owner;
     if (j.call === 'foul') { foul(m, p, j.on, ev, false); return; }
     if (j.call === 'clean') {
+      if (!touch(m, p, ev)) return;
       if (o) { o.cool = 0.7; o.act = null; }
-      m.owner = null; touch(m, p);
+      m.owner = null;
       const v = 5;
       Object.assign(b, { vx: j.ux * v + p.vx * 0.3, vy: j.uy * v + p.vy * 0.3, vz: 0.6 });
       ev.push({ kind: 'tackle', by: p, won: true });
     } else { p.cool = 0.5; ev.push({ kind: 'tackle', by: p, won: false }); }
   } else if (a.kind === 'throw' || a.kind === 'punt') {
-    if (m.owner !== p) return;
-    m.owner = null; m.hands = false; touch(m, p); p.cool = 0.5;
+    if (m.owner !== p || !touch(m, p, ev)) return;
+    m.owner = null; m.hands = false; p.cool = 0.5;
     const f = Math.cos(p.face), s = Math.sin(p.face);
     b.x = p.x + f * 0.5; b.y = p.y + s * 0.5; b.z = a.kind === 'throw' ? 1.6 : 0.6;
     const to = pickMate(m, p, a.ax || dirOf(p.team), a.ay || 0, true);
@@ -257,6 +267,8 @@ function think(m, p, rand) {
     return;
   }
   const mates = m.players.filter(q => q.team === p.team && q.role !== 'keeper'), foes = m.players.filter(q => q.team !== p.team && q.role !== 'keeper');
+  // A cross for me: go to where it is aimed, to meet it there with my head (not to under it on its way).
+  if (loose && m.pass?.cross && m.pass.to === p) { p.tx = m.pass.x; p.ty = m.pass.y; p.want = RUN; return; }
   // The one nearest the ball (by the time to reach it) goes for it when it is loose or theirs.
   const chaser = mates.filter(q => !q.down && q !== m.controlled).sort((u, v) => reachTime(m, u) - reachTime(m, v))[0];
   if ((loose || !us) && chaser === p && !(m.pass && m.pass.to && m.pass.to.team === p.team && m.pass.to !== p && loose)) {
@@ -272,8 +284,10 @@ function think(m, p, rand) {
   if (us || (loose && m.last?.team === p.team)) {
     // Attacking: forwards run beyond the ball and into the box, backs stay behind it as an outlet.
     if (p.role === 'fwd') {
-      const deep = gx - d * (Math.abs(ballX - gx) < 14 ? 4.5 : 9);
+      // Runs beyond the ball and into the box, held half a metre onside until the pass.
+      const deep = gx - d * (Math.abs(ballX - gx) < 14 ? 4.5 : 9), hold = d * (offsideLine(m.players, p.team, ballX) - 0.5);
       p.tx = clamp(Math.abs(deep) < Math.abs(ballX + d * 6) ? deep : ballX + d * 6, -HALF + 2, HALF - 2);
+      p.tx = d > 0 ? Math.min(p.tx, hold) : Math.max(p.tx, hold);
       p.ty = p.hy * 0.8 * (Math.abs(ballX - gx) < 12 ? 0.6 : 1);
       p.want = Math.abs(p.x - p.tx) > 3 ? RUN * 0.92 : JOG;
     } else {
@@ -471,7 +485,7 @@ export function stepMatch(m, rand, control = null) {
     separate(m);
     stepBall(b, dt, HALF);
     if (m.wait <= 0) {
-      if (m.phase === 'goal') { kickOff(m, m.kickoff); ev.push({ kind: 'kickoff' }); } else { const n = m.next; m.next = null; setPiece(m, n.kind, n.team, n.x, n.y, ev); }
+      if (m.phase === 'goal') { kickOff(m, m.kickoff); ev.push({ kind: 'kickoff' }); } else { const n = m.next; m.next = null; setPiece(m, n.kind, n.team, n.x, n.y, ev, n.indirect); }
     }
     return ev;
   }
@@ -577,11 +591,11 @@ export function stepMatch(m, rand, control = null) {
     const shot = m.shot && m.shot.team !== k.team;
     // A clean one is held; a hard one away from the body is pushed round the post.
     if (fast < 15 || (!k.act && fast < 22)) {
-      m.owner = k; m.hands = true; touch(m, k); k.heldFor = 0;
+      m.owner = k; m.hands = true; touch(m, k, ev, { deliberate: false }); k.heldFor = 0;
       ev.push({ kind: shot ? 'save' : 'claim', by: k, held: true });
     } else {
       const side = Math.sign(b.y - k.y) || 1;
-      b.vx = -b.vx * 0.3; b.vy = side * (3 + rand() * 3); b.vz = 2 + rand() * 2; touch(m, k); k.cool = 0.4;
+      b.vx = -b.vx * 0.3; b.vy = side * (3 + rand() * 3); b.vz = 2 + rand() * 2; touch(m, k, ev, { deliberate: false }); k.cool = 0.4;
       ev.push({ kind: 'save', by: k, held: false });
     }
     m.shot = null;
@@ -599,12 +613,18 @@ export function stepMatch(m, rand, control = null) {
       if (rel > 15) {
         // A block: off the body, losing most of its pace.
         const nx = (b.x - p.x) / (d || 1), ny = (b.y - p.y) / (d || 1), vn = b.vx * nx + b.vy * ny;
-        if (vn < 0) { b.vx -= 1.5 * vn * nx; b.vy -= 1.5 * vn * ny; b.vx *= 0.45; b.vy *= 0.45; touch(m, p); p.cool = 0.25; ev.push({ kind: 'block', by: p }); }
+        if (vn < 0) {
+          if (!touch(m, p, ev, { deliberate: false })) return ev;
+          b.vx -= 1.5 * vn * nx; b.vy -= 1.5 * vn * ny; b.vx *= 0.45; b.vy *= 0.45; p.cool = 0.25; ev.push({ kind: 'block', by: p });
+        }
         continue;
       }
       if (d < bd) { bd = d; best = p; }
     }
-    if (best) { m.owner = best; m.hands = false; touch(m, best); m.pass = null; m.shot = null; ev.push({ kind: 'control', by: best }); }
+    if (best) {
+      if (!touch(m, best, ev)) return ev;
+      m.owner = best; m.hands = false; m.pass = null; m.shot = null; ev.push({ kind: 'control', by: best });
+    }
   }
   // A slide's legs meeting a loose or carried ball first knock it on (once; whoever they meet after, the ball came
   // first); meeting a player's legs first, it is a foul.
@@ -614,8 +634,9 @@ export function stepMatch(m, rand, control = null) {
     const j = judgeSlide(p, m.players, b);
     if (!j) continue;
     if (j.call === 'foul') { a.fouled = true; foul(m, p, j.on, ev, true); if (m.phase !== 'play') return ev; continue; }
+    if (!touch(m, p, ev)) return ev;
     if (m.owner) { m.owner.cool = 0.8; m.owner = null; }
-    a.won = true; touch(m, p); p.cool = 0.4;
+    a.won = true; p.cool = 0.4;
     Object.assign(b, { vx: Math.cos(p.face) * 6 + (rand() - 0.5) * 2, vy: Math.sin(p.face) * 6 + (rand() - 0.5) * 2, vz: 0.4 });
     ev.push({ kind: 'tackle', by: p, won: true, slide: true });
   }
@@ -629,7 +650,7 @@ export function stepMatch(m, rand, control = null) {
   // struck it, unless he is diving), and a hard one counts as a touch. Knocked into the goal frame, the frame wins.
   if (!m.owner) {
     let off = false;
-    for (const p of ps) if (!(m.last === p && p.cool > 0.1 && !(p.act && p.act.kind === 'dive')) && hitBody(b, p)) { off = true; if (Math.hypot(b.vx, b.vy, b.vz) > 2) touch(m, p); }
+    for (const p of ps) if (!(m.last === p && p.cool > 0.1 && !(p.act && p.act.kind === 'dive')) && hitBody(b, p)) { off = true; if (Math.hypot(b.vx, b.vy, b.vz) > 2 && !touch(m, p, ev, { deliberate: false })) return ev; }
     if (off) for (const e of goalFrames(b, HALF)) ev.push({ kind: e });
   }
   for (const p of ps) { p.x = clamp(p.x, -HALF - 1.5, HALF + 1.5); p.y = clamp(p.y, -WIDE - 1, WIDE + 1); }
@@ -704,6 +725,13 @@ function whistle(m, kick, ev) {
   m.phase = 'stop'; m.wait = 1.6; m.owner = null; m.hands = false; m.shot = null; m.pass = null; m.callFor = null; m.adv = null; m.next = kick;
   ev.push({ kind: 'whistle', for: kick.kind, team: kick.team });
 }
+// Offside: an indirect free kick to the other side where he played it. `line` and `was`: the line, and how far toward
+// their goal he stood, when his side last played it (depths toward the goal they attack).
+function offside(m, p, ev) {
+  const w = m.watch;
+  whistle(m, { kind: 'freekick', team: 1 - p.team, x: clamp(p.x, -HALF + 0.5, HALF - 0.5), y: clamp(p.y, -WIDE + 0.5, WIDE - 0.5), indirect: true }, ev);
+  ev.push({ kind: 'offside', by: p, x: p.x, y: p.y, line: w.line, was: w.was[p.id] });
+}
 
 // A red card: off the pitch to stand by the far touchline. His partner at the back or up front moves to the middle.
 // Fewer than three left on a side and the match is abandoned, as in futsal.
@@ -728,12 +756,12 @@ function walkOff(m, p, dt) {
 }
 
 // A set piece: the ball goes on its spot, the taker walks to it and plays it on; everyone else takes up a shape.
-function setPiece(m, kind, team, x, y, ev) {
+function setPiece(m, kind, team, x, y, ev, indirect = false) {
   const b = m.ball;
   Object.assign(b, makeBall(), { x, y });
   const takers = m.players.filter(p => p.team === team && (kind === 'goalkick' ? p.role === 'keeper' : p.role !== 'keeper'));
   const taker = takers.sort((u, v) => Math.hypot(u.x - x, u.y - y) - Math.hypot(v.x - x, v.y - y))[0];
-  m.phase = 'set'; m.set = { kind, team, taker, wait: kind === 'penalty' ? 1 : 0.5, age: 0 }; m.owner = null; m.hands = false; m.shot = null; m.pass = null; m.adv = null;
+  m.phase = 'set'; m.set = { kind, team, taker, wait: kind === 'penalty' ? 1 : 0.5, age: 0, indirect }; m.owner = null; m.hands = false; m.shot = null; m.pass = null; m.adv = null; m.watch = null;
   for (const p of m.players) p.act = null;
   ev.push({ kind, team });
 }
@@ -782,8 +810,9 @@ function stepSet(m, rand, control, ev) {
     s.wait -= dt;
     if (s.wait <= 0) {
       m.phase = 'play'; m.owner = t; m.hands = false; m.last = t; m.set = null; t.think = 0;
-      const dg = Math.abs(goalX(s.team) - b.x), shot = s.kind === 'penalty' || (s.kind === 'freekick' && dg < 13 && Math.abs(b.y) < 7);
-      start(t, s.kind === 'corner' ? 'cross' : shot ? 'shoot' : 'pass', { ax: Math.cos(a), ay: Math.sin(a) });
+      // An indirect free kick is passed; no offside straight from a kick-in, a goal kick or a corner.
+      const dg = Math.abs(goalX(s.team) - b.x), shot = s.kind === 'penalty' || (s.kind === 'freekick' && !s.indirect && dg < 13 && Math.abs(b.y) < 7);
+      start(t, s.kind === 'corner' ? 'cross' : shot ? 'shoot' : 'pass', { ax: Math.cos(a), ay: Math.sin(a), restart: ['kickin', 'goalkick', 'corner'].includes(s.kind) });
     }
   }
   return ev;

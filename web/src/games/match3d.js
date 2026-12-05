@@ -368,6 +368,7 @@ export function mount(body, api, mode = 'team') {
       // The referee's calls: advantage played on, the whistle for a free kick or a penalty, a card, a sending off.
       if (e.kind === 'foul' && e.advantage) say('ADVANTAGE');
       if (e.kind === 'whistle') say(e.for === 'penalty' ? 'PENALTY' : 'FOUL', e.team !== 0);
+      if (e.kind === 'offside') say('OFFSIDE', e.by.team === 0);
       if (e.kind === 'foul' && e.card) {
         cardsEl[e.by.team].append(h('i', { class: e.card === 'red' ? 'red' : '' }));
         if (e.card === 'red' && e.second) cardsEl[e.by.team].querySelectorAll('i:not(.red)')[0]?.remove();

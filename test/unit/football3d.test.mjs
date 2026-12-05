@@ -157,6 +157,8 @@ function setPiece(kind) {
   const m = newMatch({ kickoff: 0 }), r = seeded(8);
   const me = m.players.find(p => p.team === 0 && p.num === 22), mate = m.players.find(p => p.team === 0 && p.num === 10);
   for (const p of m.players) if (p !== me && p !== mate && p.role !== 'keeper') Object.assign(p, { x: -14, y: -11 + p.id, hx: -14, hy: -11 + p.id });
+  // One of theirs standing still deep on the far side, keeping my teammate onside.
+  Object.assign(m.players.find(p => p.team === 1 && p.role === 'back'), { x: 14, y: -11, think: 10, tx: 14, ty: -11, want: 0 });
   Object.assign(me, { x: 10, y: 9, face: -0.3, vx: 0, vy: 0, act: null, cool: 0 });
   Object.assign(mate, { x: 12.5, y: 1, face: 0, vx: 0, vy: 0, act: null, cool: 0 });
   Object.assign(m.ball, makeBall(), { x: 10.5, y: 8.9 });

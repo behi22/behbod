@@ -58,6 +58,30 @@ export function judgeSlide(p, players, ball) {
   return ball1 <= legs1 ? { call: 'clean' } : { call: 'foul', on: legs.on };
 }
 
+// Offside, judged when a teammate plays or touches the ball: in the other side's half and nearer their goal line than
+// both the ball and their second-last player (the keeper counts). Depths run toward the goal attacked (team 0 attacks
+// +x). Level is onside, and within 10 cm counts as level.
+export const LEVEL = 0.1;
+export function offsideLine(players, team, ballX) {
+  const d = team ? -1 : 1, deep = players.filter(q => q.team !== team).map(q => q.x * d).sort((a, b) => b - a);
+  return Math.max(0, ballX * d, deep[1] ?? -Infinity);
+}
+export function offsideAt(players, team, ball, by) {
+  const d = team ? -1 : 1, line = offsideLine(players, team, ball.x);
+  return players.filter(q => q.team === team && q !== by && q.x * d > line + LEVEL).map(q => q.id);
+}
+// The offside watch through a touch by `p` (`watch`: { team, ids, line, was } from his side's last play, or null). One
+// of the ids touching it is offside. The other side playing it on purpose ends the watch (a deflection or a save does
+// not). Any other touch starts a new watch for the toucher's side from where everyone is now; a restart (a kick-in, a
+// goal kick, a corner) starts none.
+export function offsideTouch(watch, p, players, ball, { deliberate = true, restart = false } = {}) {
+  if (watch && watch.team === p.team && watch.ids.includes(p.id)) return { call: true, watch };
+  if (watch && watch.team !== p.team && !deliberate) return { call: false, watch };
+  if (restart) return { call: false, watch: null };
+  const d = p.team ? -1 : 1, ids = offsideAt(players, p.team, ball, p);
+  return { call: false, watch: { team: p.team, ids, line: offsideLine(players, p.team, ball.x), was: Object.fromEntries(players.filter(q => ids.includes(q.id)).map(q => [q.id, q.x * d])) } };
+}
+
 // How bad a foul was, from where the tackler came and how fast. Reckless, a yellow: from behind (the fouled player's back
 // to him) at 2.5 m/s or more, a slide at 4 m/s or more, or anything at 5 m/s or more. Serious foul play, a red: a slide
 // from behind at 5 m/s or more. A clumsy one is no card.
