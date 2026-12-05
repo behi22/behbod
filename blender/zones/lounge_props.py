@@ -680,7 +680,8 @@ def cat_tree(M):
     return [cx, cy, round(1.76 + 0.066, 3)]
 
 
-STEPS = [(13.5, 2.1), (12.85, 2.3), (12.15, 2.5), (11.45, 2.7), (10.75, 2.85)]
+# The last step stops short of the perch: one at 10.75 sat right under it, two steps stacked.
+STEPS = [(13.5, 2.1), (12.85, 2.3), (12.15, 2.5), (11.45, 2.7)]
 
 
 def _bracket(name, x_wall, y, z_top, depth, M):
