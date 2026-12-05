@@ -300,9 +300,9 @@ def _log(name, p0, p1, r, M, seed, stub=None):
 def fireplace(M):
     """A real firebox in the breast: firebrick lining laid in courses with splayed cheeks and a sooted top, a stone
     surround and header, a grate with upturned bars, three logs (bark, charred ends, branch stubs) on a bed of coals and
-    ash, the hearth in three stone slabs (its top still 0.08 m). The flames and the coals' glow are the page's
-    (web/src/hearth.js), placed by META['fire']. Two warm lamps bake the fire's light."""
-    chimney(M)
+    ash, the hearth in three stone slabs (its top still 0.08 m). The chimney breast round it is chimney(), built
+    apart so it stays in the room's light map. The flames and the coals' glow are the page's (web/src/hearth.js),
+    placed by META['fire']; the fire's light is baked from three small lamps under the grate."""
     fz0, fz1 = FIRE_Z0, FIRE_Z1
     rbox('fire_lining_back', (0.02, 1.4, 0.4), (0.16, TVY, 0.55), M['firebrick'])
     for k in range(1, 4):
@@ -339,12 +339,16 @@ def fireplace(M):
         bmesh.ops.rotate(bm, cent=Vector(), matrix=Matrix.Rotation(rnd.uniform(0, 6.28), 3, 'Z'), verts=ret['verts'])
         bmesh.ops.translate(bm, vec=P((x, y, fz0 + 0.016)), verts=ret['verts'])
     soft.smooth(link('fire_coals', bm, M['coal']))
-    _log('fire_log0', (0.25, TVY - 0.36, fz0 + 0.125), (0.34, TVY + 0.3, fz0 + 0.12), 0.048, M, 1, stub=(0.62, 0.3))
-    _log('fire_log1', (0.36, TVY - 0.3, fz0 + 0.122), (0.27, TVY + 0.38, fz0 + 0.115), 0.042, M, 2)
-    _log('fire_log2', (0.32, TVY - 0.2, fz0 + 0.205), (0.29, TVY + 0.22, fz0 + 0.2), 0.036, M, 3, stub=(0.35, -0.5))
+    # Laid as a fire is: a front log against the upturned bars, a back log, both clear of the bars under them, and a
+    # third resting in the groove between them.
+    _log('fire_log0', (0.355, TVY - 0.36, fz0 + 0.126), (0.35, TVY + 0.32, fz0 + 0.125), 0.048, M, 1, stub=(0.62, 0.3))
+    _log('fire_log1', (0.24, TVY - 0.3, fz0 + 0.121), (0.245, TVY + 0.38, fz0 + 0.12), 0.042, M, 2)
+    _log('fire_log2', (0.30, TVY - 0.22, fz0 + 0.191), (0.295, TVY + 0.24, fz0 + 0.19), 0.036, M, 3, stub=(0.35, -0.5))
     for k in range(3):
         rbox(f'hearth{k}', (0.7, 2.2 / 3 - 0.004, 0.08), (0.8, TVY - 1.1 + (2.2 / 3) * (k + 0.5), 0.04), M['stone_slab'], bevel=0.01, seg=2)
-    lamp('L_fire_in', 70, (0.28, TVY, fz0 + 0.15), (1.0, 0.5, 0.2), soft=0.1)
+    # The fire lights the logs from the coals under them, so their tops stay dark bark; a lamp among the logs bleached them.
+    for k, yy in enumerate((TVY - 0.3, TVY, TVY + 0.3)):
+        lamp(f'L_fire_bed{k}', 7, (0.31, yy, fz0 + 0.03), (1.0, 0.42, 0.12), soft=0.05)
 
 
 def tv(M):

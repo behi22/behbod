@@ -1,12 +1,19 @@
 // The fire in the lounge's firebox (blender/zones/lounge_props.py fireplace): the coals glowing and breathing under the
 // logs, a row of soft flames licking up between them, and a warm glow in the opening. The firebox, the logs and the
-// light the fire throws on the room are baked; this is only what moves. Seven small flames, two glow planes and one
-// shared texture, drawn additively so the lamps' switch leaves the fire alight.
+// light the fire throws on the room are baked; this is only what moves. Eleven flames of different sizes over and
+// between the logs, a low band of flame along them, the coals and the opening's glow, drawn additively so the lamps'
+// switch leaves the fire alight.
 import * as THREE from 'three';
 import { b2t } from './engine.js';
 import { flame, embers } from './pure/hearth.js';
 
-const FLAMES = 7;
+// Each flame: where along the logs (-0.5 to 0.5 of the bed), how far back, how high its foot sits on the logs, and
+// its width and height in metres. Kept under the opening's top even at its tallest flicker.
+const FLAMES = [
+  [-0.46, 0.02, 0.03, 0.12, 0.17], [-0.36, 0.05, 0.05, 0.13, 0.2], [-0.25, 0.01, 0.05, 0.13, 0.18], [-0.15, -0.02, 0.08, 0.16, 0.21],
+  [-0.05, 0.05, 0.06, 0.13, 0.2], [0.05, -0.01, 0.09, 0.17, 0.21], [0.15, 0.05, 0.06, 0.12, 0.19], [0.24, -0.03, 0.08, 0.15, 0.2],
+  [0.33, 0.05, 0.05, 0.12, 0.18], [0.42, -0.02, 0.04, 0.12, 0.16], [0.0, 0.0, 0.1, 0.17, 0.2],
+];
 
 export function makeHearth(scene, fire) {
   if (!fire) return { group: null, tick() {} };
@@ -28,22 +35,25 @@ export function makeHearth(scene, fire) {
   const coals = new THREE.Mesh(new THREE.PlaneGeometry(d, w).rotateX(-Math.PI / 2), coalMat);
   coals.position.y = -0.006;
   group.add(coals);
-  // The flames: two crossed quads each, standing on the bed between and behind the logs.
-  const geo = crossed(0.11, 0.24);
-  const flames = [];
-  for (let k = 0; k < FLAMES; k++) {
+  // The flames: two crossed quads each, standing on the logs and between them.
+  const geo = crossed(1, 1);
+  const flames = FLAMES.map(([along, back, foot, fw, fh], k) => {
     const m = new THREE.Mesh(geo, flameMat);
-    const along = (k / (FLAMES - 1) - 0.5) * w * 0.72;
-    m.position.set(-0.03 + 0.05 * ((k * 37) % 3) / 2, 0.02, along);
-    m.rotation.y = (k % 2 ? 0.3 : -0.3);
-    m.userData.base = m.position.x;
+    m.position.set(back, foot, along * w * 0.8);
+    // Both quads at about 45 degrees to the room, so neither is ever seen edge on as a bright sliver.
+    m.rotation.y = (k % 2 ? 0.79 : -0.79) + 0.08 * ((k % 3) - 1);
+    m.userData.base = back; m.userData.size = [fw, fh];
     group.add(m);
-    flames.push(m);
-  }
+    return m;
+  });
+  // A low band of flame along the logs, so the fire reads as one blaze between the tongues.
+  const band = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.82, 0.12).rotateY(Math.PI / 2), additive(tex.band, 0.7));
+  band.position.set(0.07, 0.08, 0);
+  group.add(band);
   // A warm glow in the opening, facing the room.
-  // Kept inside the opening, or its glow would lie on the stone around it.
+  // On the back wall behind the logs, so they stand dark against it; in front of them it veiled the wood.
   const mouth = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.05, (fire.top - fire.at[2]) * 0.95).rotateY(Math.PI / 2), mouthMat);
-  mouth.position.set(d / 2 + 0.03, (fire.top - fire.at[2]) * 0.5, 0);
+  mouth.position.set(-d / 2 + 0.03, (fire.top - fire.at[2]) * 0.5, 0);
   group.add(mouth);
   for (const o of group.children) o.renderOrder = 3;
   scene.add(group);
@@ -54,11 +64,12 @@ export function makeHearth(scene, fire) {
     get flames() { return flames.map(m => [m.scale.x, m.scale.y, m.position.x]); },
     tick(dt) {
       t += dt;
-      for (let k = 0; k < FLAMES; k++) {
-        const f = flame(t, k), m = flames[k];
-        m.scale.set(f.w, f.h, f.w);
+      flames.forEach((m, k) => {
+        const f = flame(t, k), [fw, fh] = m.userData.size;
+        m.scale.set(fw * f.w, fh * f.h, fw * f.w);
         m.position.x = m.userData.base + f.sway;
-      }
+      });
+      band.material.opacity = 0.6 + 0.15 * embers(t + 0.7);
       const g = embers(t);
       coalMat.opacity = 0.9 * g;
       mouthMat.opacity = 0.45 * g;
@@ -94,7 +105,8 @@ function paint() {
   const flameTex = make(64, 128, (g, W, H) => {
     for (let y = 0; y < H; y++) {
       const v = 1 - y / H;                          // 0 at the base, 1 at the tip
-      const half = W * 0.42 * Math.sin(Math.PI * Math.min(1, 0.12 + v * 0.95)) * (1 - v) ** 0.45;
+      // A teardrop: full and round low down, drawn out to a point.
+      const half = W * 0.46 * Math.sin(Math.PI * Math.min(1, 0.06 + v ** 0.62)) ** 0.8;
       const grd = g.createLinearGradient(W / 2 - half, 0, W / 2 + half, 0);
       const core = Math.max(0, 1 - v * 1.6), a = Math.min(1, (1 - v) * 1.4) * Math.min(1, v * 8 + 0.2);
       grd.addColorStop(0, 'rgba(255,90,20,0)');
@@ -121,5 +133,14 @@ function paint() {
     grd.addColorStop(0, 'rgba(255,150,60,0.55)'); grd.addColorStop(0.5, 'rgba(255,100,30,0.18)'); grd.addColorStop(1, 'rgba(255,80,20,0)');
     g.fillStyle = grd; g.fillRect(0, 0, W, H);
   });
-  return { flame: flameTex, coals: coalTex, mouth: mouthTex };
+  const bandTex = make(256, 32, (g, W, H) => {
+    const v = g.createLinearGradient(0, 0, 0, H);
+    v.addColorStop(0, 'rgba(255,120,30,0)'); v.addColorStop(0.55, 'rgba(255,170,70,0.85)'); v.addColorStop(1, 'rgba(255,110,30,0.35)');
+    g.fillStyle = v; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = 'destination-in';
+    const u = g.createLinearGradient(0, 0, W, 0);
+    u.addColorStop(0, 'rgba(0,0,0,0)'); u.addColorStop(0.12, 'rgba(0,0,0,1)'); u.addColorStop(0.88, 'rgba(0,0,0,1)'); u.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = u; g.fillRect(0, 0, W, H);
+  });
+  return { flame: flameTex, coals: coalTex, mouth: mouthTex, band: bandTex };
 }

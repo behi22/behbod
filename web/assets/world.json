@@ -13,6 +13,10 @@
    "glb": "zones/lounge.glb"
   },
   {
+   "id": "lounge_soft",
+   "glb": "zones/lounge_soft.glb"
+  },
+  {
    "id": "piano",
    "glb": "zones/piano.glb"
   },

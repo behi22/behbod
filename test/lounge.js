@@ -266,7 +266,7 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
         // Three's x, y, z are Blender's x, z, -y: the firebox runs x 0.15 to 0.45, y 9.8 to 11.4, z 0.35 to 0.75.
         check('it sits inside the firebox', box.lo[0] > 0.15 && box.hi[0] < 0.47 && box.lo[1] > 0.34 && box.hi[1] < 0.76 && -box.hi[2] > 9.8 && -box.lo[2] < 11.4,
           `x ${box.lo[0].toFixed(2)} to ${box.hi[0].toFixed(2)}, height ${box.lo[1].toFixed(2)} to ${box.hi[1].toFixed(2)}`);
-        check('a handful of draws: seven flames, the coals and the opening\'s glow', box.meshes === 9, `${box.meshes} meshes`);
+        check('a handful of draws: eleven flames, the band along the logs, the coals and the opening\'s glow', box.meshes === 14, `${box.meshes} meshes`);
         check('it stays alight when the lamps go off', box.glow);
       }
       const a = await p.evaluate(() => __hearth.flames);
