@@ -473,7 +473,7 @@ export function mount(body, api, mode = 'team') {
   window.__m3d = {
     get m() { return m; }, get you() { return you; }, get ready() { return ready; }, get arena() { return arena; }, get clip() { return clip; }, get scene() { return arena.scene; }, get camera() { return arena.camera; },
     pause(v = true) { paused = v; }, setCam(v) { camMode = v; aim(0, true); }, set auto(v) { auto = v; }, restart: () => start(), set left(v) { left = v; },
-    set rt(v) { rt = v; }, set rplaying(v) { rplaying = v; playIcon(); },
+    get rt() { return rt; }, set rt(v) { rt = v; }, set rplaying(v) { rplaying = v; playIcon(); },
     frame(dt = 1 / 30) { tick(dt); arena.renderer.render(arena.scene, arena.camera); },
     still(type = 'image/jpeg', q = 0.9) { arena.renderer.render(arena.scene, arena.camera); return canvas.toDataURL(type, q); },
     hideHud(v = true) { for (const e of stage.querySelectorAll('.m3-bug,.m3-ctl,.m3-pill,.m3-pad,.m3-flash,.m3-rtag,.m3-rlive,.m3-rinfo,.m3-rbar')) e.style.visibility = v ? 'hidden' : ''; },

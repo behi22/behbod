@@ -1,7 +1,8 @@
 // The desk shelf and the keeper's corner in a real Chrome, at a computer and on phones: the three figures in place of
 // the baked pegs, lamps on and off; the penalty ball (the old keepy-up ball's football, made smaller, on the spot, and
 // no juggling left anywhere); and the save of the week in 3D on the TV menu (the house's, the visitor's own when better,
-// an old week's ignored, storage blocked, and a save made in goal kept as the visitor's).
+// an old week's ignored, storage blocked, and a save made in goal kept as the visitor's, then replayed from its own
+// moment and minute with Play, Pause, the four speeds, the three angles and the timeline all checked).
 //   LOFT_URL=http://127.0.0.1:8852 node test/keeper.js [outdir] [parts]
 // Parts: shelf, shelfphone, penball, replay, replayown, replayphone, keepersave, and cost (it times frames: run it
 // alone, under `timing`; SMOOTH_CPU=4 slows the processor; against a version without the shelf it prints the house's
@@ -373,7 +374,7 @@ const STUDIO_FLOOR = [19.2, 1.7, 0.45];
         const M = __m3d; M.pause();
         let seed = 41; Math.random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
         const offered = [], ws = __keeper.weekSave, offer = ws.offer.bind(ws);
-        ws.offer = c => { const ok = offer(c); offered.push({ points: c.points, ok }); return ok; };
+        ws.offer = c => { const ok = offer(c); offered.push({ points: c.points, ok, minute: document.querySelector('.m3-bug .ck').textContent }); return ok; };
         const key = (type, code) => dispatchEvent(new KeyboardEvent(type, { code, key: code === 'Space' ? ' ' : code }));
         const minute0 = document.querySelector('.m3-bug .ck').textContent;
         let i = 0;
@@ -384,7 +385,7 @@ const STUDIO_FLOOR = [19.2, 1.7, 0.45];
         }
         ws.offer = offer;
         const R = await import('./src/games/pure/matchrec.js');
-        return { frames: i, offered, stored: R.unpack(localStorage.getItem(R.KEY), R.weekKey())?.points ?? null, minute0, minute: document.querySelector('.m3-bug .ck').textContent };
+        return { frames: i, offered, stored: R.unpack(localStorage.getItem(R.KEY), R.weekKey())?.points ?? null, minute0, minute: document.querySelector('.m3-bug .ck').textContent, offerMinute: offered[0]?.minute };
       });
       check('in goal, the clock runs and a save I make is offered as my save of the week and kept', r.offered.length >= 1 && r.offered[0].ok && r.stored === r.offered[0].points && r.minute !== r.minute0, JSON.stringify(r));
       await p.keyboard.press('Escape');
@@ -394,6 +395,46 @@ const STUDIO_FLOOR = [19.2, 1.7, 0.45];
       await playing(p);
       const line = await replayLine(p);
       check('the replay then shows whichever is better, mine or the house\'s, and says whose it is', line.includes(whose === 'you' ? MINE : HOUSE), `${whose} | ${line}`);
+      // The replay end to end: the save it shows is the one kept, marked where it happens and at the minute it was made;
+      // Play and Pause, the four speeds, the three angles and a click on the timeline all do what they say.
+      const rp = await p.evaluate(async ([stored, minute]) => {
+        const M = __m3d, c = M.clip, n = c.frames.length - 1, { HZ } = await import('./src/games/pure/matchrec.js');
+        M.pause();
+        const k = 0, kp = c.frames[c.saveAt].p[k];
+        const near = Math.min(...c.frames.slice(Math.max(0, c.saveAt - 2), c.saveAt + 3).map(f => Math.hypot(f.b[0] - f.p[k][0], f.b[1] - f.p[k][1])));
+        const mark = parseFloat(document.querySelector('.m3-rbar .line u').style.left), dd = [...document.querySelectorAll('.m3-rinfo dd')].map(e => e.textContent);
+        const btn = (group, text) => [...document.querySelectorAll(`.m3-rbar [aria-label="${group}"] button`)].find(b => b.textContent === text);
+        const play = document.querySelector('.m3-rbar .play');
+        // A speed: from a frame well before the save, a second's worth of frames, how far the replay moved (in seconds).
+        const moved = (v, from = 1) => { if (v) btn('Speed', v).click(); M.rt = from; M.rplaying = true; for (let i = 0; i < 10; i++) M.frame(0.1); return +((M.rt - from) / HZ).toFixed(3); };
+        const speeds = { '1x': moved('1x'), '0.5x': moved('0.5x'), '0.25x': moved('0.25x') };
+        const pressed = btn('Speed', '0.25x').getAttribute('aria-pressed');
+        btn('Speed', 'Auto').click();
+        const auto = { before: moved(null, 1), atSave: moved(null, c.saveAt - 0.3 * HZ) };
+        // Play and Pause.
+        M.rt = 2; M.rplaying = true; play.click();
+        const pausedLabel = play.getAttribute('aria-label'), r0 = M.rt; for (let i = 0; i < 5; i++) M.frame(0.1);
+        const still = M.rt === r0; play.click();
+        const playLabel = play.getAttribute('aria-label'); for (let i = 0; i < 5; i++) M.frame(0.1);
+        const goes = M.rt > r0;
+        // The angles: each its own camera, the one behind the goal behind its line.
+        const cams = {};
+        for (const a of ['Broadcast', 'Behind the goal', 'Wide']) { btn('Angle', a).click(); M.frame(0.05); const q = M.camera.position; cams[a] = [+q.x.toFixed(1), +q.y.toFixed(1), +q.z.toFixed(1), btn('Angle', a).getAttribute('aria-pressed')]; }
+        btn('Angle', 'Broadcast').click();
+        // A click a quarter of the way along the timeline goes there.
+        M.rplaying = false;
+        const r = document.querySelector('.m3-rbar .line').getBoundingClientRect();
+        document.querySelector('.m3-rbar .line').dispatchEvent(new PointerEvent('pointerdown', { clientX: r.left + r.width * 0.25, clientY: r.top + r.height / 2, bubbles: true }));
+        const jumped = +(M.rt / n).toFixed(3);
+        M.pause(false);
+        return { points: c.points, stored, who: c.who, minuteShown: dd[dd.length - 1], clipMinute: c.minute, minute, ballToKeeper: +near.toFixed(2), keeperMove: kp[5], mark: +mark.toFixed(1), markWant: +((c.saveAt / n) * 100).toFixed(1), speeds, pressed, auto, pausedLabel, still, playLabel, goes, cams, jumped };
+      }, [r.stored, r.offerMinute]);
+      check('the replay opens on the save I made: its points, the minute it was made, the ball at our keeper where the timeline marks the save', rp.who === 'you' && rp.points === rp.stored && rp.minuteShown === `${rp.clipMinute}'` && [0, 1].includes(parseInt(rp.minute) - rp.clipMinute) && rp.ballToKeeper < 1.8 && Math.abs(rp.mark - rp.markWant) < 0.1, JSON.stringify(rp));
+      check('Pause stops it and Play goes on, the button saying which', rp.pausedLabel === 'Play' && rp.still && rp.playLabel === 'Pause' && rp.goes, JSON.stringify(rp));
+      check('the speeds: 1x a second a second, 0.5x half, 0.25x a quarter, Auto full speed before the save and slowed through it', Math.abs(rp.speeds['1x'] - 1) < 0.02 && Math.abs(rp.speeds['0.5x'] - 0.5) < 0.02 && Math.abs(rp.speeds['0.25x'] - 0.25) < 0.02 && rp.pressed === 'true' && Math.abs(rp.auto.before - 1) < 0.02 && rp.auto.atSave < 0.5, JSON.stringify({ speeds: rp.speeds, auto: rp.auto }));
+      const cams = Object.values(rp.cams);
+      check('the three angles each move the camera, behind the goal behind its line', new Set(cams.map(c => c.slice(0, 3).join())).size === 3 && Math.abs(rp.cams['Behind the goal'][0]) > 20 && cams.every(c => c[3] === 'true'), JSON.stringify(rp.cams));
+      check('a click a quarter along the timeline goes a quarter in', Math.abs(rp.jumped - 0.25) < 0.02, String(rp.jumped));
       await p.keyboard.press('Escape');
       await p.waitForTimeout(300);
       check('in goal with the recorder: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
