@@ -166,7 +166,6 @@ export function makeMove(s, m) {
 
 const leavesKingSafe = (s, m) => { const n = makeMove(s, m); return !attacked(n.b, kingSq(n, s.turn), n.turn); };
 export const legalMoves = s => pseudoMoves(s).filter(m => leavesKingSafe(s, m));
-const legalCaptures = s => pseudoMoves(s, true).filter(m => leavesKingSafe(s, m));
 
 export function perft(s, depth) {
   const moves = legalMoves(s);

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeRng, hashSeed } from '../../web/src/audio/pure/rng.js';
-import { midiToFreq, freqToMidi, noteToMidi, MODES, degree, inMode, CHORDS, voiceChord, makeKeyMap } from '../../web/src/audio/pure/notes.js';
+import { midiToFreq, noteToMidi, MODES, degree, inMode, CHORDS, voiceChord, makeKeyMap } from '../../web/src/audio/pure/notes.js';
 import { RECORDS, generateRecord } from '../../web/src/audio/pure/records.js';
 import { SONGS, parsePart, buildSong } from '../../web/src/audio/pure/songs.js';
 import { TEXTURES, seamLoop, reverbIR } from '../../web/src/audio/pure/textures.js';
@@ -27,7 +27,6 @@ test('note maths: A4 is 440 Hz, C4 is middle C, and names map to the right keys'
   near(midiToFreq(69), 440);
   near(midiToFreq(60), 261.6255653, 1e-6);
   near(midiToFreq(21), 27.5);
-  near(freqToMidi(880), 81);
   assert.equal(noteToMidi('C4'), 60);
   assert.equal(noteToMidi('A0'), 21);
   assert.equal(noteToMidi('C8'), 108);

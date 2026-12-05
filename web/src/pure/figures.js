@@ -4,7 +4,6 @@
 
 // Each peg in three's axes: its middle across the floor, and the shelf top it stands on.
 export const SHELF_TOP = 2.965, PEG_X = 21.88, PEG_Z = [-1.55, -1.7, -1.85];
-export const FIGURES = ['pishi', 'behi', 'jessi'];
 // A box round each peg, a little bigger than it (a 2.8 cm body under a 2.8 cm head, 17.3 cm tall).
 export const PEG_BOXES = PEG_Z.map(z => ({ min: [PEG_X - 0.035, SHELF_TOP - 0.004, z - 0.035], max: [PEG_X + 0.035, SHELF_TOP + 0.2, z + 0.035] }));
 
