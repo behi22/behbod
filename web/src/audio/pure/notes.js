@@ -41,7 +41,7 @@ export function voiceChord(root, intervals, center) {
   }).sort((a, b) => a - b);
 }
 
-export const PIANO_KEYS = ['KeyA', 'KeyW', 'KeyS', 'KeyE', 'KeyD', 'KeyF', 'KeyT', 'KeyG', 'KeyY', 'KeyH', 'KeyU', 'KeyJ', 'KeyK', 'KeyO', 'KeyL', 'KeyP', 'Semicolon'];
+const PIANO_KEYS = ['KeyA', 'KeyW', 'KeyS', 'KeyE', 'KeyD', 'KeyF', 'KeyT', 'KeyG', 'KeyY', 'KeyH', 'KeyU', 'KeyJ', 'KeyK', 'KeyO', 'KeyL', 'KeyP', 'Semicolon'];
 
 // Pass the KeyboardEvent itself on keydown and keyup: a key releases the note it started even after an octave shift.
 export function makeKeyMap(base = 60) {

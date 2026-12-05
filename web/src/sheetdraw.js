@@ -184,7 +184,7 @@ function tie(g, xa, xb, y, dir) {
 }
 
 // One page of the song at (ox, 0); `side` is which side its spine is on, for the paper's shading.
-export function drawPage(g, sc, n, ox, side) {
+function drawPage(g, sc, n, ox, side) {
   const { w, h } = PAGE;
   g.save();
   g.translate(ox, 0);

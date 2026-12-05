@@ -16,7 +16,7 @@ const levelOf = (m, p) => (p.team === 1 ? m.level : 1);
 const SHAPE = [['keeper', -0.93, 0], ['back', -0.5, -0.36], ['back', -0.5, 0.36], ['fwd', -0.1, -0.34], ['fwd', -0.08, 0.3]];
 const NUMS = [[1, 4, 5, 22, 10], [1, 3, 6, 9, 11]];
 // How long each action takes, and when the foot (or the hands) meets the ball.
-export const ACTS = {
+const ACTS = {
   pass: { dur: 0.42, at: 0.17 }, cross: { dur: 0.6, at: 0.27 }, shoot: { dur: 0.62, at: 0.3 }, header: { dur: 0.5, at: 0.16 },
   tackle: { dur: 0.48, at: 0.2 }, slide: { dur: 1.25, at: 0.25 }, dive: { dur: 1.5, at: 0.12 }, throw: { dur: 0.9, at: 0.45 }, punt: { dur: 0.8, at: 0.4 },
 };
@@ -38,7 +38,7 @@ const goalX = team => (team ? -HALF : HALF);
 const ownGoal = team => -goalX(team);
 const dirOf = team => (team ? -1 : 1);
 
-export function kickOff(m, team) {
+function kickOff(m, team) {
   for (const p of m.players) Object.assign(p, { x: p.hx, y: p.hy, vx: 0, vy: 0, face: p.team ? Math.PI : 0, act: null, down: 0, cool: 0, plan: null });
   Object.assign(m.ball, makeBall());
   const f = m.players.find(p => p.team === team && p.num === (team ? 9 : 22));
@@ -57,7 +57,7 @@ function start(p, kind, extra = {}) {
 }
 
 // The best teammate to pass to, looking along `ax, ay` when a direction is held (or the way they face).
-export function pickMate(m, p, ax = Math.cos(p.face), ay = Math.sin(p.face), wantForward = true) {
+function pickMate(m, p, ax = Math.cos(p.face), ay = Math.sin(p.face), wantForward = true) {
   let best = null, bestScore = -Infinity;
   for (const q of m.players) {
     if (q.team !== p.team || q === p || q.role === 'keeper' || q.down) continue;

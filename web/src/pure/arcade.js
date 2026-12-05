@@ -63,7 +63,7 @@ export function launcherLayout(w, best = {}) {
 // A game being played: a row with the way back, the score and pause, the game's picture, and a line on how to play.
 // `state` is 'play', 'paused' or 'done'; `status` is the score line; `sideways`: a phone on its side, where the
 // picture comes out small, so the line asks for it upright instead.
-export const UPRIGHT = 'turn your phone upright for a bigger game';
+const UPRIGHT = 'turn your phone upright for a bigger game';
 export function playLayout(w, id, { state = 'play', status = '', touch = false, sideways = false } = {}) {
   const g = gameById(id), texts = [], pills = [], top = w.y + TITLE + 8, mid = top + PILL_H / 2;
   const back = { label: '← Games', act: 'game:back', on: false, x: w.x + 12, y: top, w: pillW('← Games'), h: PILL_H };

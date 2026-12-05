@@ -1,6 +1,6 @@
 // The piano lamp while the piano plays: it warms up quickly and cools down slowly, and settles exactly on 0, so the lamp
 // at rest is exactly as it always was.
-export const WARM_UP = 2.2, COOL_DOWN = 0.55;
+const WARM_UP = 2.2, COOL_DOWN = 0.55;
 // How long after the last key struck it still counts as playing, so the gaps between notes keep it warm.
 export const HOLD = 1.5;
 

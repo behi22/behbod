@@ -85,5 +85,5 @@ export function noteCorners({ center: [cx, cy, cz], w, h }) {
 }
 
 // The sitting group before the lounge's fireplace (blender/zones/lounge.py), in Blender metres.
-export const FIRE = { x0: 0.4, x1: 7.2, y0: 8.0, y1: 13.2 };
+const FIRE = { x0: 0.4, x1: 7.2, y0: 8.0, y1: 13.2 };
 export const byFire = (x, north, h) => x > FIRE.x0 && x < FIRE.x1 && north > FIRE.y0 && north < FIRE.y1 && h < 1.5;

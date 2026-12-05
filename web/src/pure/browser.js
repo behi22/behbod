@@ -49,7 +49,7 @@ export function go(b, id) {
 
 const PILL_H = 30, PILL_PAD = 12, FOOT = 44;
 const pillW = label => textWidth(label, STYLE.small) + 2 * PILL_PAD;
-export const NOTE = 'page blank or blocked?', VOICE = 'to talk to it, use a new tab', NEW_TAB = 'Open in a new tab', ONLY = 'approved sites only';
+const NOTE = 'page blank or blocked?', VOICE = 'to talk to it, use a new tab', NEW_TAB = 'Open in a new tab', ONLY = 'approved sites only';
 // Where things go in the browser's window: a row of site buttons under the title (wrapping if the window is narrow),
 // the page, and under it the address, the note for a page that will not show here, and the button that opens it in
 // a tab of its own. The button and the note always have room; the address takes what is left.

@@ -17,7 +17,7 @@ export const LABEL = { '/': '÷', '*': '×', '-': '−', '+': '+', neg: '±', ba
 // What each key is called, for a screen reader (a digit is its own name).
 export const NAME = { '/': 'Divide', '*': 'Times', '-': 'Minus', '+': 'Plus', neg: 'Change sign', back: 'Rub out', C: 'Clear', '=': 'Equals', '%': 'Percent', '.': 'Point' };
 const OPS = new Set(['+', '-', '*', '/']), DIGITS = 12;
-export const ZERO = 'Cannot divide by zero', BIG = 'Too big';
+const ZERO = 'Cannot divide by zero', BIG = 'Too big';
 
 export function newCalc() {
   // tokens: the sum so far, numbers and operators in turn. entry: what is being typed, as text. fresh: the entry is an

@@ -86,7 +86,7 @@ const ELEMENTS = {
   saturn: [[9.53667594, 0.05386179, 2.48599187, 49.95424423, 92.59887831, 113.66242448], [-0.0012506, -0.00050991, 0.00193609, 1222.49362201, -0.41897216, -0.28867794]],
 };
 // Magnitude law (at 1 au, then per degree of phase), disc in arcsec at 1 au, flattening, pole (RA, Dec, J2000).
-export const PLANETS = [
+const PLANETS = [
   { id: 'mercury', name: 'Mercury', mag: [-0.42, 0.038, -0.000273, 0.000002], arc: 6.74, flat: 1, pole: [281.01, 61.42] },
   { id: 'venus', name: 'Venus', mag: [-4.4, 0.0009, 0.000239, -0.00000065], arc: 16.92, flat: 1, pole: [272.76, 67.16] },
   { id: 'mars', name: 'Mars', mag: [-1.52, 0.016, 0, 0], arc: 9.36, flat: 0.994, pole: [317.68, 52.89] },
@@ -95,7 +95,7 @@ export const PLANETS = [
 ];
 const OBLIQ = 23.43928 * RAD, AU = 1.495978707e11;
 
-export const julian = date => date.getTime() / DAY + 2440587.5;
+const julian = date => date.getTime() / DAY + 2440587.5;
 
 function helio(id, T, out) {
   const [b, r] = ELEMENTS[id];
@@ -116,7 +116,7 @@ function radec(x, y, z) {
   const ye = y * Math.cos(OBLIQ) - z * Math.sin(OBLIQ), ze = y * Math.sin(OBLIQ) + z * Math.cos(OBLIQ);
   return [Math.atan2(ye, x), Math.atan2(ze, Math.hypot(x, ye))];
 }
-export function poleDir(ra, dec, lst, out = [0, 0, 0]) { return eqToWorld(ra * RAD, dec * RAD, lst, out); }
+function poleDir(ra, dec, lst, out = [0, 0, 0]) { return eqToWorld(ra * RAD, dec * RAD, lst, out); }
 
 // Like the moon, a planet in the southern sky is folded north, the way the balcony faces; `el` and `az` stay true.
 export function planets(date, lst) {
@@ -155,7 +155,7 @@ export function planetShows(p, sunEl) {
 }
 
 // Jupiter's four big moons by Meeus' short method: the angle round each orbit, the radius in Jupiter radii.
-export const GALILEAN = [['Io', 5.9], ['Europa', 9.4], ['Ganymede', 15.0], ['Callisto', 26.4]];
+const GALILEAN = [['Io', 5.9], ['Europa', 9.4], ['Ganymede', 15.0], ['Callisto', 26.4]];
 export function galilean(date) {
   const d = julian(date) - 2451545.0;
   const V = (172.74 + 0.00111588 * d) * RAD, M = (357.529 + 0.9856003 * d) * RAD, N = (20.02 + 0.0830853 * d + 0.329 * Math.sin(V)) * RAD;

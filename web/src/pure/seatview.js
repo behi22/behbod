@@ -3,7 +3,7 @@
 
 // The flat monitor round its screen (blender/zones/studio.py): a 1.4 cm bezel above and below, 1.25% of its width more
 // at each side, and the light bar on top, 3.1 cm over the screen's top edge and 4.75 cm in front of it.
-export const FRAME = { bezel: 0.014, side: 1.025, bar: { up: 0.031, out: 0.0475, half: 0.23 } };
+const FRAME = { bezel: 0.014, side: 1.025, bar: { up: 0.031, out: 0.0475, half: 0.23 } };
 // The bezel's top sits this far down a wide view, so the light bar and a strip of the screen above stay in sight.
 export const TOP = 0.05;
 // A wide view: the monitor takes this share of its width, unless that makes it taller than MAX_H of its height, which
@@ -14,12 +14,12 @@ export const TALL = { fov: 58, back: 1.0, top: 0.06 };
 // How far back the eye may sit: no further than my eyes in the chair, no nearer than a lean in.
 export const BACK = { min: 0.8, max: 1.2 };
 // The eye sits a centimetre over the monitor's middle, about where my eyes are.
-export const EYE_UP = 0.01;
+const EYE_UP = 0.01;
 
 const rad = d => d * Math.PI / 180;
 
 // Points round the monitor's frame, from its middle: along its top and bottom edges, and the light bar's top corners.
-export function framePoints(s) {
+function framePoints(s) {
   const half = s.w / 2 * FRAME.side, y = s.h / 2 + FRAME.bezel, out = { top: [], bottom: [], bar: [] };
   for (let i = 0; i <= 8; i++) {
     const z = -half + 2 * half * i / 8;

@@ -54,7 +54,7 @@ function radialShadow() {
 // down (standing, an in-between, seated: 1 s), the idle loop (seated, breathe and look one way, seated, the other way:
 // 4 s) and standing up. Built here so the file holds a few dozen poses rather than thirty clips.
 const ease = u => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
-export function sitClips(anims, info) {
+function sitClips(anims, info) {
   const src = anims.find(c => c.name === 'SitPoses');
   if (!src || !info?.families) return [];
   const fps = info.fps || 24, STEPS = 8;

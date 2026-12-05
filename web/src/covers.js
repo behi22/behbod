@@ -1023,8 +1023,8 @@ function finish(g, game, n, w, h, r) {
 }
 
 // One part of a cover: 0 the far half of its scene, 1 the near half and the finish. `r` carries on between them.
-export const PARTS = 2;
-export function paintPart(g, game, n, w, h, r, part) {
+const PARTS = 2;
+function paintPart(g, game, n, w, h, r, part) {
   const scene = ART[game.art] || ART.ring;
   g.save(); g.beginPath(); g.rect(0, 0, w, h); g.clip();
   scene[part](g, w, h, r, game);
@@ -1054,7 +1054,7 @@ export function fontsReady() {
 
 // Each cover drawn once at the cover flow's size (256 by 317 css pixels, at the screen's pixel ratio up to 2), on the
 // processor, a part at a time, each part finished to the last pixel in its own slice; kept for the visit.
-export const COVER = { w: 256, h: 317 };
+const COVER = { w: 256, h: 317 };
 const kept = new Map();
 function job(game, n) {
   let j = kept.get(game.id);

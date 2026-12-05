@@ -92,7 +92,7 @@ export function bucketer() {
 }
 
 export const HILT = 0.27;
-export function buildHilt(M, seg = 28) {
+function buildHilt(M, seg = 28) {
   const add = bucketer(), lathe = pts => new THREE.LatheGeometry(pts.map(([r, y]) => V2(r, y)), seg);
   add('steel', lathe([[0, 0], [0.012, 0], [0.018, 0.006], [0.019, 0.022], [0.0165, 0.03]]), 0.6);
   const ridges = [[0.0165, 0.03]];
@@ -117,7 +117,7 @@ export function bladeGlowMaterial() {
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   });
 }
-export function buildBlade(len, r, M, glowMat) {
+function buildBlade(len, r, M, glowMat) {
   const g = new THREE.Group();
   const core = new THREE.Mesh(place(new THREE.CapsuleGeometry(r, len - 2 * r, 6, 12), [0, len / 2, 0]), M.core);
   const halo = new THREE.Mesh(place(new THREE.CapsuleGeometry(r * 3.2, len - 2 * r, 8, 16), [0, len / 2, 0]), glowMat);
@@ -315,7 +315,7 @@ export function studio(pm, more, strip = 0xff2a1a) {
   return { env: pm.fromScene(s, 0.035).texture, done: () => s.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }) };
 }
 
-export function clearCase(roots, lo, hi, skip = () => false) {
+function clearCase(roots, lo, hi, skip = () => false) {
   let gone = 0;
   const box = new THREE.Box3(lo, hi), test = new THREE.Box3(), p = V(0, 0, 0);
   const inside = v => v.x > lo.x && v.x < hi.x && v.y > lo.y && v.y < hi.y && v.z > lo.z && v.z < hi.z;
