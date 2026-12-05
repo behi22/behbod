@@ -263,7 +263,7 @@ const aria = makeAria(scene, meta);
 const shah = makeShahnameh(scene, meta);
 const hello = makeHello(scene, { day: () => out3d?.light.dayK ?? 0 }); window.__hello = hello;
 world.retireFighters();
-const tvMatch = meta.screens.tv ? makeTvMatch({ texture: screens.textures.tv, at: b2t(...meta.screens.tv.center).toArray(), normal: [1, 0, 0], fps: () => (tierName === 'low' ? 5 : 10) }) : null;
+const tvMatch = meta.screens.tv ? makeTvMatch({ texture: screens.textures.tv, at: b2t(...meta.screens.tv.center).toArray(), normal: [1, 0, 0], fps: () => (tierName === 'low' ? 5 : 10), head: () => me.head }) : null;
 // The range is fetched behind the scenes, with no click: as soon as I head for the library, where its door is, or
 // (on a computer) once the house has been open for a quiet while. A phone only fetches it on the way there.
 let rangeAsked = false, rangeTries = 0, rangeRetryAt = 0;

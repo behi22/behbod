@@ -1,0 +1,472 @@
+// Match night in 3D, opened from the TV: playing the whole of BEHI FC (you take whoever is nearest the ball), playing
+// in goal, or watching the save of the week again. The match is pure/football.js with its ball in pure/ball.js; this
+// draws it (stadium.js, footballers.js), reads the keys and the touch pad, and runs the score bug, the controls card,
+// the end card and the replay's controls.
+import * as THREE from 'three';
+import { newMatch, stepMatch, HALF, WIDE, DT } from './pure/football.js';
+import { pairKits } from './pure/kits.js';
+import { homeKitId, awayKitId, levelId } from './kit.js';
+import { sanitizeLook } from '../pure/look.js';
+import { makeStadium } from './stadium.js';
+import { loadFootballers, makeSquadKit, makeFootballer } from './footballers.js';
+import { KINDS, HZ, makeWeekSearch } from './pure/matchrec.js';
+import { weekKey } from '../pure/replay.js';
+import { h, injectStyles, ACCENT, PURPLE, DIM, INK, MONO } from './ui.js';
+
+const STYLE = { id: 'match3d', css: `
+.m3-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.m3-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.m3-bug { position: absolute; left: 16px; top: 14px; z-index: 2; font: 700 13px ${MONO}; color: ${INK}; }
+.m3-bug .row { display: flex; align-items: center; height: 36px; padding: 4px; border-radius: 999px; background: rgba(10,13,20,.84); border: 1px solid rgba(255,255,255,.1); backdrop-filter: blur(8px); }
+.m3-bug .t { display: flex; align-items: center; gap: 8px; padding: 0 12px; letter-spacing: .12em; }
+.m3-bug .kit { width: 14px; height: 14px; border-radius: 4px; flex: none; background: linear-gradient(135deg, var(--a) 0 58%, var(--b) 58% 100%); box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
+.m3-bug .s { padding: 5px 13px; border-radius: 999px; background: rgba(62,230,196,.13); color: ${ACCENT}; font-size: 15px; letter-spacing: .14em; }
+.m3-bug .ck { margin-left: 4px; padding: 0 12px; height: 100%; display: flex; align-items: center; border-left: 1px solid rgba(255,255,255,.1); color: #cfd6e2; font-weight: 500; min-width: 54px; justify-content: center; }
+.m3-bug .bar { margin: 5px 18px 0; height: 3px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; }
+.m3-bug .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, ${ACCENT}, ${PURPLE}); }
+.m3-flash { position: absolute; left: 50%; top: 24%; transform: translate(-50%, -50%) scale(.9); font: 800 44px ${MONO}; letter-spacing: .24em; color: ${ACCENT};
+  text-shadow: 0 0 30px rgba(62,230,196,.55); opacity: 0; transition: opacity .25s, transform .35s cubic-bezier(.2,1.4,.4,1); pointer-events: none; z-index: 2; white-space: nowrap; }
+.m3-flash.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+.m3-flash.bad { color: #ff8a3d; text-shadow: 0 0 30px rgba(255,138,61,.5); }
+.m3-ctl { position: absolute; left: 16px; bottom: 16px; width: 356px; max-width: calc(100% - 32px); padding: 14px 14px 12px; border-radius: 16px; z-index: 2;
+  background: rgba(10,13,20,.8); border: 1px solid rgba(255,255,255,.1); backdrop-filter: blur(8px); transition: opacity .3s, transform .4s cubic-bezier(.2,.8,.2,1); }
+.m3-ctl.off { opacity: 0; transform: translateY(10px) scale(.98); pointer-events: none; }
+.m3-ctl h4 { margin: 0 0 12px; font-size: 10.5px; font-weight: 500; letter-spacing: .16em; text-transform: uppercase; color: ${DIM}; }
+.m3-ctl .grid { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 9px 10px; align-items: center; font-size: 12px; color: #cfd6e2; }
+.m3-ctl .grid > span { white-space: nowrap; }
+.m3-ctl kbd { font: 700 11px ${MONO}; justify-self: stretch; text-align: center; padding: 3px 7px; border-radius: 6px; border: 1px solid rgba(62,230,196,.5); background: rgba(62,230,196,.06); color: ${ACCENT}; }
+.m3-ctl kbd.k2 { border-color: rgba(180,156,255,.55); background: rgba(180,156,255,.07); color: ${PURPLE}; }
+.m3-ctl p { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.07); font-size: 11px; color: ${DIM}; }
+.m3-pill { position: absolute; left: 16px; bottom: 16px; z-index: 2; display: none; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 999px; font: 12px ${MONO};
+  color: ${INK}; background: rgba(10,13,20,.8); border: 1px solid rgba(255,255,255,.12); cursor: pointer; }
+.m3-pill kbd { font: 700 10px ${MONO}; padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(62,230,196,.5); color: ${ACCENT}; }
+.m3-pill.on { display: flex; }
+.m3-load { position: absolute; inset: 0; display: grid; place-items: center; color: ${DIM}; font-size: 12px; letter-spacing: .14em; z-index: 4; background: #05070b; transition: opacity .4s; text-align: center; }
+.m3-load b { display: block; width: 180px; height: 2px; margin: 12px auto 0; background: rgba(255,255,255,.08); position: relative; overflow: hidden; }
+.m3-load b i { position: absolute; inset: 0; width: 0; background: ${ACCENT}; transition: width .2s; }
+.m3-fade { position: absolute; inset: 0; background: #05070b; opacity: 0; pointer-events: none; transition: opacity .22s; z-index: 1; }
+.m3-fade.on { opacity: 1; }
+.m3-pad { position: absolute; inset: auto 0 0 0; height: 0; display: none; z-index: 2; }
+.m3-joy { position: absolute; left: 22px; bottom: 22px; width: 120px; height: 120px; border-radius: 50%; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.18); touch-action: none; }
+.m3-joy i { position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px 0 0 -25px; border-radius: 50%; background: rgba(62,230,196,.3); border: 1px solid ${ACCENT}; }
+.m3-acts { position: absolute; right: 18px; bottom: 18px; width: 200px; height: 180px; }
+.m3-act { position: absolute; width: 64px; height: 64px; border-radius: 50%; font: 700 11px ${MONO}; letter-spacing: .06em; color: ${INK};
+  background: rgba(10,13,20,.72); border: 1px solid rgba(255,255,255,.2); touch-action: none; display: grid; place-items: center; }
+.m3-act.big { width: 84px; height: 84px; border-color: ${ACCENT}; color: ${ACCENT}; background: rgba(62,230,196,.12); font-size: 12px; }
+.m3-act.down { transform: scale(.93); background: rgba(62,230,196,.3); }
+.m3-end { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(5,7,11,.55); z-index: 3; animation: g-fade .2s ease-out; }
+.m3-end .card { width: min(400px, 100%); padding: 22px 20px 18px; border-radius: 12px; background: rgba(8,12,18,.96); border: 1px solid rgba(62,230,196,.45); box-shadow: 0 0 40px rgba(62,230,196,.12); text-align: center; animation: g-pop .28s cubic-bezier(.2,1.4,.4,1); }
+.m3-end h4 { margin: 0; font-size: 11px; letter-spacing: .2em; color: ${DIM}; font-weight: 500; }
+.m3-end .score { margin: 8px 0 14px; font-size: 26px; font-weight: 800; letter-spacing: .14em; color: ${ACCENT}; }
+.m3-end .score em { font-style: normal; color: ${INK}; font-size: 14px; letter-spacing: .12em; margin: 0 10px; }
+.m3-end .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
+.m3-end .stats div { padding: 8px 4px; border-radius: 8px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.06); }
+.m3-end .stats b { display: block; font-size: 18px; }
+.m3-end .stats span { font-size: 10px; color: ${DIM}; letter-spacing: .08em; }
+.m3-end .g-row { justify-content: center; }
+.m3-rtag { position: absolute; left: 16px; top: 14px; z-index: 2; padding: 10px 14px; border-radius: 14px; background: rgba(10,13,20,.84); border: 1px solid rgba(255,255,255,.1); backdrop-filter: blur(8px); }
+.m3-rtag b { display: block; font-size: 13px; letter-spacing: .16em; color: ${ACCENT}; }
+.m3-rtag span { font-size: 11px; color: ${DIM}; letter-spacing: .06em; }
+.m3-rlive { position: absolute; right: 16px; top: 14px; z-index: 2; display: flex; align-items: center; gap: 8px; font: 700 11px ${MONO}; letter-spacing: .2em; color: ${INK};
+  padding: 7px 12px; border-radius: 999px; background: rgba(10,13,20,.84); border: 1px solid rgba(255,255,255,.1); }
+.m3-rlive i { width: 8px; height: 8px; border-radius: 50%; background: ${PURPLE}; box-shadow: 0 0 10px ${PURPLE}; }
+.m3-rinfo { position: absolute; right: 16px; top: 62px; z-index: 2; width: 236px; padding: 14px; border-radius: 14px; background: rgba(10,13,20,.84); border: 1px solid rgba(255,255,255,.1); backdrop-filter: blur(8px); font-size: 12px; }
+.m3-rinfo .pts { font-size: 30px; font-weight: 800; color: ${ACCENT}; letter-spacing: .04em; }
+.m3-rinfo .pts small { font-size: 11px; color: ${DIM}; font-weight: 500; letter-spacing: .12em; margin-left: 6px; }
+.m3-rinfo dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; margin: 10px 0 0; }
+.m3-rinfo dt { color: ${DIM}; } .m3-rinfo dd { margin: 0; text-align: right; color: ${INK}; }
+.m3-rbar { position: absolute; left: 16px; right: 16px; bottom: 16px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 12px; border-radius: 14px;
+  background: rgba(10,13,20,.84); border: 1px solid rgba(255,255,255,.1); backdrop-filter: blur(8px); }
+.m3-rbar .play { width: 38px; height: 38px; border-radius: 50%; border: 1px solid ${ACCENT}; background: rgba(62,230,196,.12); color: ${ACCENT}; display: grid; place-items: center; cursor: pointer; flex: none; }
+.m3-rbar .line { position: relative; flex: 1 1 240px; height: 30px; cursor: pointer; }
+.m3-rbar .line::before { content: ''; position: absolute; left: 0; right: 0; top: 14px; height: 3px; border-radius: 3px; background: rgba(255,255,255,.12); }
+.m3-rbar .line i { position: absolute; left: 0; top: 14px; height: 3px; border-radius: 3px; background: linear-gradient(90deg, ${ACCENT}, ${PURPLE}); }
+.m3-rbar .line u { position: absolute; top: 8px; width: 2px; height: 15px; background: ${PURPLE}; text-decoration: none; }
+.m3-rbar .line u::after { content: 'SAVE'; position: absolute; left: 50%; top: -12px; transform: translateX(-50%); font-size: 9px; letter-spacing: .14em; color: ${PURPLE}; }
+.m3-rbar .line b { position: absolute; top: 9px; width: 13px; height: 13px; margin-left: -6px; border-radius: 50%; background: ${INK}; box-shadow: 0 0 0 3px rgba(62,230,196,.35); }
+.m3-seg { display: inline-flex; padding: 3px; border-radius: 999px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1); }
+.m3-seg button { font: 600 11px ${MONO}; letter-spacing: .06em; color: ${DIM}; background: none; border: 0; padding: 6px 11px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.m3-seg button[aria-pressed="true"] { color: #05070b; background: ${ACCENT}; }
+.m3-seg .lab { align-self: center; font-size: 10px; color: ${DIM}; letter-spacing: .14em; padding: 0 8px 0 6px; }
+@media (pointer: coarse) { .m3-pad { display: block; } .m3-ctl { display: none; } .m3-pill { display: none !important; } }
+@media (max-width: 640px) { .m3-bug { left: 10px; top: 10px; font-size: 12px; } .m3-bug .row { height: 32px; } .m3-bug .t { padding: 0 8px; } .m3-flash { font-size: 30px; }
+  .m3-rinfo { display: none; } .m3-rtag { left: 10px; top: 10px; } }
+` };
+
+// Three minutes, the clock running to ninety.
+const TIME = 180;
+const KEYS = { pass: ['KeyJ'], shoot: ['KeyK'], cross: ['KeyL'], save: ['Space'] };
+const LEVEL = { easy: 0.72, normal: 1, hard: 1.32 };
+const NAMES = ['BEHI', 'BOTS'];
+
+// My look in the house, for the head my 22 wears (never a hood on the pitch).
+function myLook() {
+  let raw = null;
+  try { raw = JSON.parse(localStorage.getItem('loft.look') || 'null'); } catch (e) { raw = null; }
+  return sanitizeLook(raw, { unlocked: ['visor'], mosaic: true });
+}
+
+// Each side's kit as a player wears it.
+export function kitFor(kits, team, keeper) {
+  const k = team ? kits.away : kits.home, face = team ? '#ff9a52' : '#3ee6c4';
+  return keeper
+    ? { shirt: k.keeper, trim: k.keeperTrim, shorts: '#15161b', socks: k.keeper, boots: k.boots, ink: k.keeperTrim, skin: '#d4d1c9', face }
+    : { shirt: k.shirt, trim: k.trim, shorts: k.shorts, socks: k.socks, boots: k.boots, ink: k.ink, skin: '#d4d1c9', face };
+}
+
+// The pitch, the ground and the ten players, built a frame at a time so opening never holds the page.
+async function makeArena(stage, canvas, { phone, kits, progress }) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !phone, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, phone ? 1.5 : 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(30, 1, 0.3, 500);
+  const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
+  const stadium = makeStadium(scene, { half: HALF, wide: WIDE, phone, kits: [kits.home, kits.away] });
+  progress(0.3); await nextFrame();
+  const src = await loadFootballers();
+  progress(0.55); await nextFrame();
+  const look = myLook();
+  const squad = makeSquadKit(src, { heads: { 0: 'visor', 1: 'tv' }, cut: 'shorts' });
+  const template = newMatch(), players = [], blobs = [];
+  for (const p of template.players) {
+    const mine = p.team === 0 && p.num === 22;
+    const f = makeFootballer(squad, kitFor(kits, p.team, p.role === 'keeper'), { team: p.team, keeper: p.role === 'keeper', num: p.num, head: mine ? look.head : undefined, visor: mine ? look.visor : 'teal' });
+    scene.add(f.root); players.push(f);
+    blobs.push(stadium.blob(1.1));
+    if (players.length % 3 === 0) { progress(0.55 + players.length * 0.035); await nextFrame(); }
+  }
+  // The ring under whoever you are.
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.56, 40), new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false }));
+  ring.rotation.x = -Math.PI / 2; ring.renderOrder = 3; scene.add(ring);
+  const layout = () => { const r = stage.getBoundingClientRect(); renderer.setSize(r.width, r.height, false); camera.aspect = r.width / Math.max(1, r.height); camera.updateProjectionMatrix(); };
+  layout();
+  return {
+    renderer, scene, camera, stadium, players, squad, ring, layout,
+    // Players and ball from the match (or a replay's frame), `you` ringed.
+    sync(sim, dt, you, celebrate = null) {
+      for (let i = 0; i < players.length; i++) {
+        const p = sim.players[i], f = players[i];
+        f.root.position.x = p.x; f.root.position.z = -p.y;
+        f.root.rotation.y = p.face + Math.PI / 2;
+        f.update(p, dt, { celebrate: celebrate === p });
+        blobs[i].position.set(p.x, 0.012, -p.y);
+      }
+      ring.visible = !!you;
+      if (you) ring.position.set(you.x, 0.02, -you.y);
+      squad.faces.tick(performance.now());
+      stadium.update(performance.now() / 1000, dt, sim.ball);
+    },
+    destroy() { scene.traverse(o => { o.geometry?.dispose?.(); }); renderer.dispose(); renderer.forceContextLoss(); },
+  };
+}
+
+// The cameras. Low broadcast: near the touchline and low, following the ball along and across. Behind: you, looking up
+// the pitch. Goal: behind BEHI FC's goal, for the save of the week. Wide: the high broadcast.
+function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
+  const k = snap ? 1 : 1 - Math.exp(-dt * 3), tmp = new THREE.Vector3();
+  if (mode === 'close') {
+    // In goal, the camera leans toward your goal so you are in the picture while the ball is in your half.
+    const lean = state.keeper && you ? THREE.MathUtils.clamp((ball.x - you.x) / 30, 0, 1) * 0.45 : 0;
+    const x = THREE.MathUtils.clamp(ball.x * 0.95 * (1 - lean) + (you ? you.x : 0) * lean, -HALF + 4, HALF - 4);
+    state.pos.lerp(tmp.set(x, phone ? 9.5 : 8.5, -ball.y * 0.6 + (phone ? 19 : 17)), k);
+    state.look.lerp(tmp.set(x, 0.4, -ball.y * 0.9 + 0.5), k);
+    camera.fov = phone ? 38 : 30;
+  } else if (mode === 'goal') {
+    // Between the net and the boards, a little above the bar.
+    state.pos.lerp(tmp.set(-HALF - 1.75, 2.5, -ball.y * 0.25), k);
+    state.look.lerp(tmp.set(ball.x * 0.5 - 7, 0.9, -ball.y * 0.6), k);
+    camera.fov = 52;
+  } else if (mode === 'behind' && you) {
+    const d = you.team ? -1 : 1;
+    state.pos.lerp(tmp.set(you.x - d * 9, 4.6, -you.y * 0.85), k);
+    state.look.lerp(tmp.set((you.x + ball.x) / 2 + d * 6, 0.6, -(you.y + ball.y) / 2), k);
+    camera.fov = 50;
+  } else {
+    const x = THREE.MathUtils.clamp(ball.x * 0.92, -HALF + 6, HALF - 6);
+    state.pos.lerp(tmp.set(x, 11.5, 22), k);
+    state.look.lerp(tmp.set(x, 0, -1.5 - ball.y * 0.6), k);
+    camera.fov = 28;
+  }
+  camera.position.copy(state.pos); camera.lookAt(state.look); camera.updateProjectionMatrix();
+}
+
+export function mount(body, api, mode = 'team') {
+  injectStyles(STYLE);
+  const keeper = mode === 'keeper', replay = mode === 'replay', phone = matchMedia('(pointer: coarse)').matches;
+  const kits = pairKits(homeKitId(), awayKitId()), level = LEVEL[levelId()] || 1;
+  const stage = h('div', { class: 'm3-stage' }), canvas = h('canvas', { 'aria-label': replay ? 'The save of the week' : `The match, playing ${keeper ? 'in goal' : 'the whole team'}` });
+  const load = h('div', { class: 'm3-load' }, h('div', {}, replay ? "FINDING THIS WEEK'S SAVE" : 'GETTING THE GROUND READY', h('b', {}, h('i'))));
+  const fade = h('div', { class: 'm3-fade' }), flash = h('div', { class: 'm3-flash' });
+  stage.append(canvas, fade, flash);
+  body.append(stage);
+  const bar = load.querySelector('i');
+  const progress = v => { bar.style.width = `${Math.round(v * 100)}%`; };
+
+  let arena = null, m = null, you = null, ready = false, raf = 0, last = performance.now(), acc = 0, left = TIME, over = false, destroyed = false, paused = false, auto = false;
+  let camMode = 'close', flashT = 0, fadeT = 0, celebrate = 0, scorer = null, stats = null, card = null, ctlOpen = true, moved = 0, switchCool = 0;
+  const cam = { pos: new THREE.Vector3(0, 9, 20), look: new THREE.Vector3(), keeper: mode === 'keeper' };
+  const keys = new Set(), pulses = new Set(), held = { pass: false, shoot: false, cross: false, save: false }, stick = { x: 0, y: 0 };
+
+  // ---------- the match's screen: score bug, controls card, touch pad ----------
+  const chip = kt => h('span', { class: 'kit', style: `--a:${kt.shirt};--b:${kt.trim}` });
+  const scoreEl = h('span', { class: 's', text: '0 : 0' }), clockEl = h('span', { class: 'ck', text: "0'" }), timeBar = h('i');
+  const bug = h('div', { class: 'm3-bug', role: 'status', 'aria-live': 'polite' },
+    h('div', { class: 'row' }, h('span', { class: 't' }, chip(kits.home), NAMES[0]), scoreEl, h('span', { class: 't' }, NAMES[1], chip(kits.away)), clockEl),
+    h('div', { class: 'bar' }, timeBar));
+  const k = (t, c = '') => h('kbd', { class: c, text: t }), s = t => h('span', { text: t });
+  const ctl = h('div', { class: 'm3-ctl', role: 'note', 'aria-label': 'Controls' },
+    h('h4', { text: keeper ? 'Controls · in goal' : 'Controls · the whole team' }),
+    keeper
+      ? h('div', { class: 'grid' }, k('WASD'), s('move'), k('Space', 'k2'), s('save, dive'), k('J'), s('throw it out'), k('L'), s('kick it long'), k('K'), s('kick it'), k('J', 'k2'), s('call for it'), k('C'), s('camera'), k('H'), s('this card'), k('Esc'), s('leave'))
+      : h('div', { class: 'grid' }, k('WASD'), s('move'), k('J'), s('pass'), k('K'), s('shoot'), k('L'), s('cross'), k('K', 'k2'), s('tackle'), k('Space'), s('switch player'), k('C'), s('camera'), k('H'), s('this card'), k('Esc'), s('leave')),
+    h('p', { text: keeper ? 'Hold a way as you dive to pick a side. Without the ball, J calls for it.' : 'You play whoever is nearest the ball; a pass makes you the one it goes to. K tackles when they have it.' }));
+  const pill = h('button', { class: 'm3-pill', type: 'button', onclick: () => showCtl(true) }, 'Controls', h('kbd', { text: 'H' }));
+  const joy = h('div', { class: 'm3-joy', 'aria-label': 'Move' }, h('i'));
+  const actBtn = (key, label, x, y, big = false) => {
+    const b = h('button', { class: `m3-act${big ? ' big' : ''}`, type: 'button', style: `right:${x}px;bottom:${y}px`, text: label });
+    const on = v => e => { e.preventDefault(); if (v) held[key] = true; b.classList.toggle('down', v); };
+    b.addEventListener('pointerdown', on(true)); for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, on(false));
+    return b;
+  };
+  // In goal the pass button throws the ball out, or calls for it when a teammate has it (phones have no controls card).
+  const keeperPass = keeper ? actBtn('pass', 'CALL', 100, 4) : null;
+  const pad = h('div', { class: 'm3-pad' }, joy, h('div', { class: 'm3-acts' },
+    keeper ? [actBtn('save', 'SAVE', 0, 0, true), keeperPass, actBtn('cross', 'LONG', 6, 98)] : [actBtn('shoot', 'SHOOT', 0, 0, true), actBtn('pass', 'PASS', 100, 4), actBtn('cross', 'CROSS', 6, 98), actBtn('save', 'SWITCH', 104, 92)]));
+  if (!replay) stage.append(bug, ctl, pill, pad);
+  stage.append(load);
+  {
+    let id = null, cx = 0, cy = 0;
+    const move = e => { if (e.pointerId !== id) return; const dx = e.clientX - cx, dy = e.clientY - cy, d = Math.hypot(dx, dy), mm = Math.min(1, d / 46); stick.x = d ? (dx / d) * mm : 0; stick.y = d ? (-dy / d) * mm : 0; joy.firstChild.style.transform = `translate(${stick.x * 34}px, ${-stick.y * 34}px)`; };
+    joy.addEventListener('pointerdown', e => { id = e.pointerId; joy.setPointerCapture(id); const r = joy.getBoundingClientRect(); cx = r.left + r.width / 2; cy = r.top + r.height / 2; move(e); });
+    joy.addEventListener('pointermove', move);
+    const end = e => { if (e.pointerId !== id) return; id = null; stick.x = stick.y = 0; joy.firstChild.style.transform = ''; };
+    joy.addEventListener('pointerup', end); joy.addEventListener('pointercancel', end);
+  }
+  function showCtl(v) { ctlOpen = v; ctl.classList.toggle('off', !v); pill.classList.toggle('on', !v); moved = 0; }
+  function say(text, bad = false) { flash.textContent = text; flash.classList.toggle('bad', bad); flash.classList.add('on'); flashT = 1.6; }
+  const release = () => { keys.clear(); for (const n of Object.keys(held)) held[n] = false; stick.x = stick.y = 0; };
+  addEventListener('blur', release);
+
+  // ---------- the replay's screen ----------
+  let clip = null, rt = 0, rspeed = 'auto', rplaying = true, ractors = null;
+  const rline = h('div', { class: 'line', role: 'slider', 'aria-label': 'Where in the replay' }, h('i'), h('u'), h('b'));
+  const rplay = h('button', { class: 'play', type: 'button', 'aria-label': 'Pause' });
+  const seg = (label, items, get, set) => {
+    const wrap = h('div', { class: 'm3-seg', role: 'group', 'aria-label': label }, h('span', { class: 'lab', text: label.toUpperCase() }));
+    const draw = () => wrap.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === get())));
+    for (const [v, t] of items) wrap.append(h('button', { type: 'button', 'data-v': v, text: t, onclick: () => { set(v); draw(); } }));
+    draw(); return wrap;
+  };
+  const rinfo = h('div', { class: 'm3-rinfo' }), rtag = h('div', { class: 'm3-rtag' }, h('b', { text: 'SAVE OF THE WEEK' }), h('span'));
+  if (replay) stage.append(rtag, h('div', { class: 'm3-rlive' }, h('i'), 'REPLAY'), rinfo,
+    h('div', { class: 'm3-rbar' }, rplay, rline,
+      seg('Speed', [['auto', 'Auto'], ['1', '1x'], ['0.5', '0.5x'], ['0.25', '0.25x']], () => rspeed, v => { rspeed = v; }),
+      seg('Angle', [['close', 'Broadcast'], ['goal', 'Behind the goal'], ['wide', 'Wide']], () => camMode, v => { camMode = v; aim(0, true); })));
+  const playIcon = () => { rplay.innerHTML = rplaying ? '<svg width="14" height="14" viewBox="0 0 14 14"><rect x="2" y="1" width="3.5" height="12" rx="1" fill="currentColor"/><rect x="8.5" y="1" width="3.5" height="12" rx="1" fill="currentColor"/></svg>' : '<svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 1.5v11l9-5.5z" fill="currentColor"/></svg>'; rplay.setAttribute('aria-label', rplaying ? 'Pause' : 'Play'); };
+  rplay.onclick = () => { if (clip && rt >= clip.frames.length - 1) rt = 0; rplaying = !rplaying; playIcon(); };
+  playIcon();
+  rline.addEventListener('pointerdown', e => { if (!clip) return; const r = rline.getBoundingClientRect(); rt = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (clip.frames.length - 1); });
+
+  // ---------- building ----------
+  (async () => {
+    if (replay) {
+      // The house's save this week, from its match played in slices while the ground is built.
+      const search = makeWeekSearch(weekKey());
+      const work = new Promise(done => { const slice = () => { if (destroyed) return done(); const t0 = performance.now(); while (!search.done && performance.now() - t0 < 6) search.run(120); if (search.done) done(); else requestAnimationFrame(slice); }; slice(); });
+      arena = await makeArena(stage, canvas, { phone, kits, progress: v => progress(v * 0.8) });
+      await work;
+      clip = search.best;
+      progress(1);
+    } else {
+      arena = await makeArena(stage, canvas, { phone, kits, progress });
+    }
+    if (destroyed) { arena?.destroy(); return; }
+    m = newMatch({ kickoff: keeper ? 1 : 0 }); m.level = level;
+    you = keeper ? m.players.find(p => p.team === 0 && p.role === 'keeper') : replay ? null : m.players.find(p => p.team === 0 && p.num === 22);
+    if (replay) setupReplay();
+    arena.sync(replay ? ractors : m, 0, you);
+    aim(0, true);
+    arena.renderer.compile(arena.scene, arena.camera);
+    await new Promise(r => requestAnimationFrame(r));
+    arena.renderer.render(arena.scene, arena.camera);
+    load.style.opacity = '0'; setTimeout(() => load.remove(), 450);
+    if (!replay) start();
+    ready = true;
+  })().catch(e => { console.error(e); load.firstChild.textContent = 'The match could not load. Close it and try again.'; });
+  const ro = new ResizeObserver(() => arena?.layout()); ro.observe(stage);
+
+  function start() {
+    card?.remove(); card = null;
+    if (m.clock > 0) { Object.assign(m, newMatch({ kickoff: keeper ? 1 : 0 })); m.level = level; you = keeper ? m.players.find(p => p.team === 0 && p.role === 'keeper') : m.players.find(p => p.team === 0 && p.num === 22); }
+    left = TIME; over = false; stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
+    showCtl(true);
+  }
+
+  // ---------- the person's input ----------
+  const fwd = new THREE.Vector3();
+  const near = (p, b) => Math.hypot(p.x - b.x, p.y - b.y);
+  function nearestMate(exclude = null) {
+    return m.players.filter(p => p.team === 0 && p.role !== 'keeper' && p !== exclude && !p.down).sort((a, b) => near(a, m.ball) - near(b, m.ball))[0];
+  }
+  // The whole team: who you are follows the ball. A pass you make hands you the one it goes to; one of ours on the ball
+  // is you; while they have it or it is loose, the one nearest it, changing only when another is clearly nearer.
+  function follow(dt) {
+    if (keeper || replay) return;
+    switchCool = Math.max(0, switchCool - dt);
+    if (m.pass?.to && m.pass.from === you && m.pass.to.team === 0 && m.pass.to.role !== 'keeper') { you = m.pass.to; switchCool = 0.8; return; }
+    if (m.owner && m.owner.team === 0 && m.owner.role !== 'keeper') { you = m.owner; return; }
+    if (switchCool > 0 || m.owner === you) return;
+    const n = nearestMate();
+    if (n && n !== you && near(n, m.ball) + 1.5 < near(you, m.ball)) { you = n; switchCool = 0.6; }
+  }
+  function control() {
+    const kx = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) + stick.x;
+    const ky = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) + stick.y;
+    arena.camera.getWorldDirection(fwd);
+    const fx = fwd.x, fy = -fwd.z, fl = Math.hypot(fx, fy) || 1, ux = fx / fl, uy = fy / fl;
+    let mx = ky * ux + kx * uy, my = ky * uy - kx * ux;
+    const ml = Math.hypot(mx, my); if (ml > 1) { mx /= ml; my /= ml; }
+    const c = { player: you, mx, my };
+    for (const a of ['pass', 'shoot', 'cross', 'save']) c[a] = pulses.has(a) || held[a];
+    pulses.clear(); for (const a of Object.keys(held)) held[a] = false;
+    // On the whole team, Space is the switch: to whoever else is nearest the ball.
+    if (!keeper && c.save) { const n = nearestMate(you); if (n) { you = n; c.player = n; switchCool = 0.6; } c.save = false; }
+    if (ml > 0.1) moved++;
+    return c;
+  }
+
+  function onEvents(evs) {
+    for (const e of evs) {
+      if (e.kind === 'goal') {
+        const ours = e.team === 0;
+        if (ours && e.by && e.by.team === 0 && !keeper) { stats.goals++; api.emit('goal', { by: 'you' }); }
+        if (!ours) stats.conceded++;
+        say(ours ? 'GOAL' : 'GOAL BOTS', !ours); arena.stadium.goal(e.team, m.ball.y, m.ball.z); celebrate = 3; scorer = e.by && e.by.team === e.team ? e.by : null;
+        arena.stadium.score(`BEHI ${m.score[0]} - ${m.score[1]} BOTS`);
+      }
+      if (e.kind === 'save' && e.by.team === 0) { if (keeper) { stats.saves++; if (e.held) stats.catches++; } say('SAVED'); }
+      else if (e.kind === 'save') say('SAVED', true);
+      if (e.by && e.by.team === 0 && (keeper ? e.by === you : true)) {
+        if (e.kind === 'shot') stats.shots++;
+        if (e.kind === 'pass') stats.passes++;
+        if (e.kind === 'tackle' && e.won) stats.tackles++;
+        if (e.kind === 'throw' || e.kind === 'punt') stats.throws++;
+      }
+      if (['kickoff', 'kickin', 'goalkick', 'corner'].includes(e.kind)) fadeT = 0.5;
+    }
+  }
+
+  const aim = (dt, snap = false) => aimCamera(arena.camera, camMode, replay ? ractors.ball : m.ball, you, cam, dt, snap, phone);
+
+  // ---------- the replay ----------
+  function setupReplay() {
+    rtag.lastChild.textContent = `${weekKey()} · the house's keeper`;
+    ractors = { players: m.players.map(p => ({ team: p.team, role: p.role, num: p.num, x: p.x, y: p.y, face: p.face, vx: 0, vy: 0, act: null })), ball: { x: 0, y: 0, z: 0.11, q: [0, 0, 0, 1], inNet: false } };
+    if (!clip) { rinfo.textContent = 'No save yet this week.'; return; }
+    const dl = h('dl', {}, h('dt', { text: 'Shot from' }), h('dd', { text: `${clip.distance.toFixed(1)} m` }), h('dt', { text: 'Keeper went' }), h('dd', { text: `${clip.moved.toFixed(1)} m` }),
+      h('dt', { text: 'Dive' }), h('dd', { text: clip.dived ? 'Yes' : 'No' }), h('dt', { text: 'Ball' }), h('dd', { text: clip.held ? 'Held' : 'Pushed away' }), h('dt', { text: 'Minute' }), h('dd', { text: `${Math.min(90, Math.floor((clip.minute / 360) * 90))}'` }));
+    rinfo.replaceChildren(h('div', { class: 'pts' }, String(clip.points), h('small', { text: 'POINTS' })), dl);
+    rline.querySelector('u').style.left = `${(clip.saveAt / (clip.frames.length - 1)) * 100}%`;
+    rt = 0; showFrame(0);
+  }
+  // A frame of the clip onto the actors: places in between frames blended, a move restarted when it changes.
+  function showFrame(t) {
+    const f = clip.frames, i = Math.min(f.length - 2, Math.floor(t)), u = Math.min(1, t - i), a = f[i], b = f[i + 1];
+    const L = (x, y) => x + (y - x) * u;
+    Object.assign(ractors.ball, { x: L(a.b[0], b.b[0]), y: L(a.b[1], b.b[1]), z: L(a.b[2], b.b[2]), q: a.b.slice(3, 7) });
+    ractors.players.forEach((p, j) => {
+      const pa = a.p[j], pb = b.p[j];
+      let turn = pb[2] - pa[2]; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      Object.assign(p, { x: L(pa[0], pb[0]), y: L(pa[1], pb[1]), face: pa[2] + turn * u, vx: pa[3], vy: pa[4] });
+      const kind = KINDS[pa[5]];
+      if (!kind) p.act = null;
+      else if (!p.act || p.act.kind !== kind || p.act.t > pa[6] + 0.05) p.act = { kind, t: pa[6], side: pa[7], high: !!pa[8] };
+      else p.act.t = pa[6] + (pb[5] === pa[5] ? (pb[6] - pa[6]) * u : 0);
+    });
+  }
+  function tickReplay(dt) {
+    if (!clip) { arena.sync(ractors, dt, null); aim(dt); return; }
+    const n = clip.frames.length - 1;
+    // Auto: full speed up to the shot, a quarter speed through the save, half after.
+    const off = Math.abs(rt - clip.saveAt) / HZ;
+    const speed = rspeed === 'auto' ? (rt < clip.saveAt - 0.9 * HZ ? 1 : off < 0.7 ? 0.25 : 0.5) : +rspeed;
+    let step = 0;
+    if (rplaying) { step = dt * HZ * speed; rt = Math.min(n, rt + step); if (rt >= n) { rplaying = false; playIcon(); } }
+    showFrame(rt);
+    rline.querySelector('i').style.width = `${(rt / n) * 100}%`; rline.querySelector('b').style.left = `${(rt / n) * 100}%`;
+    arena.sync(ractors, step / HZ, null);
+    aim(dt);
+  }
+
+  // ---------- the loop ----------
+  function frame(now) {
+    raf = requestAnimationFrame(frame);
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (!ready || paused) return;
+    tick(dt);
+    arena.renderer.render(arena.scene, arena.camera);
+  }
+  function tick(dt) {
+    if (replay) { tickReplay(dt); return; }
+    if (!over) {
+      left = Math.max(0, left - dt);
+      acc += dt;
+      let n = 0;
+      while (acc >= DT && n++ < 12) { acc -= DT; follow(DT); onEvents(stepMatch(m, Math.random, auto ? null : control())); }
+      if (left <= 0) finish();
+    }
+    celebrate = Math.max(0, celebrate - dt); arena.stadium.cheer = Math.min(1, celebrate / 2);
+    flashT -= dt; if (flashT <= 0) flash.classList.remove('on');
+    fadeT -= dt; fade.classList.toggle('on', fadeT > 0.25);
+    if (ctlOpen && moved > 90) showCtl(false);
+    const minute = Math.min(90, Math.floor(((TIME - left) / TIME) * 90));
+    if (keeperPass) { const t = m.owner === you ? 'THROW' : 'CALL'; if (keeperPass.textContent !== t) keeperPass.textContent = t; }
+    scoreEl.textContent = `${m.score[0]} : ${m.score[1]}`; clockEl.textContent = `${minute}'`; timeBar.style.width = `${((TIME - left) / TIME) * 100}%`;
+    arena.sync(m, dt, over ? null : you, m.phase === 'goal' ? scorer : null);
+    aim(dt, fadeT > 0.2);
+  }
+  function finish() {
+    over = true;
+    const [a, b] = m.score, won = a > b;
+    if (won) api.emit('win', { mode });
+    const cell = (v, t) => h('div', {}, h('b', { text: String(v) }), h('span', { text: t }));
+    const st = keeper ? [cell(stats.saves, 'SAVES'), cell(stats.conceded, 'LET IN'), cell(stats.catches, 'CATCHES'), cell(stats.throws, 'THROWS')] : [cell(stats.goals, 'GOALS'), cell(stats.shots, 'SHOTS'), cell(stats.passes, 'PASSES'), cell(stats.tackles, 'TACKLES')];
+    card = h('div', { class: 'm3-end' }, h('div', { class: 'card', role: 'alertdialog', 'aria-label': 'Full time' },
+      h('h4', { text: won ? 'FULL TIME · WON' : a === b ? 'FULL TIME · DRAWN' : 'FULL TIME' }),
+      h('div', { class: 'score' }, String(a), h('em', { text: 'BEHI · BOTS' }), String(b)),
+      h('div', { class: 'stats' }, st),
+      h('div', { class: 'g-row' }, h('button', { class: 'g-btn g-main', type: 'button', text: 'Play again', onclick: start }), h('button', { class: 'g-btn', type: 'button', text: 'Close', onclick: api.close }))));
+    stage.append(card);
+    card.querySelector('.g-main').focus({ preventScroll: true });
+  }
+
+  raf = requestAnimationFrame(frame);
+  // For the tests: step the match by hand, steer it, and read the picture back.
+  window.__m3d = {
+    get m() { return m; }, get ready() { return ready; }, get arena() { return arena; }, get clip() { return clip; }, get scene() { return arena.scene; }, get camera() { return arena.camera; },
+    pause(v = true) { paused = v; }, setCam(v) { camMode = v; aim(0, true); }, set auto(v) { auto = v; }, restart: () => start(), set left(v) { left = v; },
+    set rt(v) { rt = v; }, set rplaying(v) { rplaying = v; playIcon(); },
+    frame(dt = 1 / 30) { tick(dt); arena.renderer.render(arena.scene, arena.camera); },
+    still(type = 'image/jpeg', q = 0.9) { arena.renderer.render(arena.scene, arena.camera); return canvas.toDataURL(type, q); },
+    hideHud(v = true) { for (const e of stage.querySelectorAll('.m3-bug,.m3-ctl,.m3-pill,.m3-pad,.m3-flash,.m3-rtag,.m3-rlive,.m3-rinfo,.m3-rbar')) e.style.visibility = v ? 'hidden' : ''; },
+    players: () => arena.players, stadium: () => arena.stadium,
+  };
+  return {
+    key(e) {
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
+      if (replay) { if (e.code === 'Space' && !e.repeat) rplay.click(); return; }
+      if (e.code === 'KeyH') { showCtl(!ctlOpen); return; }
+      if (e.code === 'KeyC' && !e.repeat) { camMode = { close: 'wide', wide: 'behind', behind: 'close' }[camMode] || 'close'; return; }
+      for (const [a, codes] of Object.entries(KEYS)) if (codes.includes(e.code) && !e.repeat) pulses.add(a);
+      keys.add(e.code);
+    },
+    keyup(e) { keys.delete(e.code); },
+    destroy() {
+      destroyed = true; cancelAnimationFrame(raf); ro.disconnect(); removeEventListener('blur', release);
+      arena?.destroy(); arena = null;
+      delete window.__m3d;
+    },
+  };
+}

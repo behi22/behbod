@@ -57,3 +57,37 @@ export function strikerKits(id) {
     themKeeper: { shirt: bots.keeper, shade: bots.keeperShade, trim: bots.keeperTrim, shorts: bots.keeperTrim, socks: bots.keeper, band: bots.keeperTrim, gloves: '#f3f4f8', name: 'BOT', num: '1' },
   };
 }
+
+// The 3D match's kits: both sides pick from the same eight (the six above and the bots' two), each with its shorts,
+// socks, boots and keeper's colours. A side cannot take the kit the other has, nor one whose shirt is too close to it.
+export const MATCH_KITS = [
+  { id: 'home', name: 'White and purple', shirt: '#f3f4f8', trim: '#7d4fe0', shorts: '#e8e9f0', socks: '#7d4fe0', boots: '#17181d', ink: '#2b2140', keeper: '#7d4fe0', keeperTrim: '#f3f4f8' },
+  { id: 'black', name: 'Black and gold', shirt: '#141419', trim: '#d9b45a', shorts: '#0f0f13', socks: '#141419', boots: '#d9b45a', ink: '#d9b45a', keeper: '#d9b45a', keeperTrim: '#141419' },
+  { id: 'purple', name: 'Purple', shirt: '#6b45d8', trim: '#f3f4f8', shorts: '#4f33a8', socks: '#6b45d8', boots: '#f2f2f2', ink: '#f3f4f8', keeper: '#3ee6c4', keeperTrim: '#0f2a26' },
+  { id: 'teal', name: 'Teal', shirt: '#2fc9ac', trim: '#0f1f2a', shorts: '#0f1f2a', socks: '#2fc9ac', boots: '#0f1f2a', ink: '#0f1f2a', keeper: '#f3f4f8', keeperTrim: '#2fc9ac' },
+  { id: 'sky', name: 'Sky blue', shirt: '#7cc4ff', trim: '#0d2a4a', shorts: '#f3f4f8', socks: '#7cc4ff', boots: '#0d2a4a', ink: '#0d2a4a', keeper: '#ff5fa2', keeperTrim: '#0d2a4a' },
+  { id: 'red', name: 'Red', shirt: '#d7263d', trim: '#f3f4f8', shorts: '#f3f4f8', socks: '#d7263d', boots: '#17181d', ink: '#f3f4f8', keeper: '#f3f4f8', keeperTrim: '#d7263d' },
+  { id: 'night', name: 'Night and orange', shirt: '#1f2533', trim: '#ff8a3d', shorts: '#161b26', socks: '#ff8a3d', boots: '#17181d', ink: '#ffd7bd', keeper: '#ff8a3d', keeperTrim: '#1b1f29' },
+  { id: 'snow', name: 'White and orange', shirt: '#e9ecf2', trim: '#ff8a3d', shorts: '#cfd3dc', socks: '#ff8a3d', boots: '#17181d', ink: '#c2571a', keeper: '#ff8a3d', keeperTrim: '#1b1f29' },
+];
+export const matchKitById = id => MATCH_KITS.find(k => k.id === id);
+// Keepers' spare colours, for when a keeper would look like the other side.
+const SPARE_KEEPERS = [['#3ee6c4', '#0f2a26'], ['#ff5fa2', '#2a0d1c'], ['#c6ff4d', '#1d2a08'], ['#d9b45a', '#141419'], ['#7cc4ff', '#0d2a4a'], ['#ff8a3d', '#1b1f29']];
+export const CLOSE = 22;
+// Whether `b` may be picked while the other side wears `a`: never the same kit, nor a shirt the eye mixes up with it.
+export const clashes = (a, b) => a.id === b.id || deltaE(a.shirt, b.shirt) < CLOSE;
+// The two sides' kits: a clash (from an old or tampered pick) gives the away side the first kit that does not clash.
+// Each keeper must stand apart from both shirts and the other keeper, or wears the spare that stands furthest off.
+export function pairKits(homeId, awayId) {
+  const home = matchKitById(homeId) || MATCH_KITS[0];
+  let away = matchKitById(awayId) || matchKitById('night');
+  if (clashes(home, away)) away = MATCH_KITS.find(k => !clashes(home, k));
+  const fix = (k, others) => {
+    const gap = c => Math.min(...others.map(o => deltaE(c, o)));
+    if (gap(k.keeper) >= CLOSE) return k;
+    const best = SPARE_KEEPERS.reduce((a, b) => (gap(b[0]) > gap(a[0]) ? b : a));
+    return { ...k, keeper: best[0], keeperTrim: best[1] };
+  };
+  const h = fix(home, [home.shirt, away.shirt, away.keeper]);
+  return { home: h, away: fix(away, [home.shirt, away.shirt, h.keeper]) };
+}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { KITS, BOTS, PITCHES, kitById, deltaE, lab, teams, matchKits, strikerKits } from '../../web/src/games/pure/kits.js';
+import { KITS, BOTS, PITCHES, kitById, deltaE, lab, teams, matchKits, strikerKits, MATCH_KITS, matchKitById, clashes, pairKits, CLOSE } from '../../web/src/games/pure/kits.js';
 
 // The kits as the two games drew them before there was a choice.
 const OLD_MATCH = [
@@ -78,4 +78,32 @@ test('Striker 22 dresses you in your kit with your keeper\'s gloves, and the bot
     assert.equal(s.them.shirt, bots.shirt);
     assert.equal(s.themKeeper.shirt, bots.keeper);
   }
+});
+
+test('the 3D match: every pair the menu allows keeps the two shirts and both keepers clearly apart', () => {
+  for (const a of MATCH_KITS) for (const b of MATCH_KITS) {
+    if (clashes(a, b)) continue;
+    const { home, away } = pairKits(a.id, b.id);
+    assert.equal(home.id, a.id); assert.equal(away.id, b.id);
+    assert.ok(deltaE(home.shirt, away.shirt) >= CLOSE, `${a.id} v ${b.id}`);
+    for (const [k, others] of [[home.keeper, [home.shirt, away.shirt, away.keeper]], [away.keeper, [home.shirt, away.shirt]]])
+      for (const o of others) assert.ok(deltaE(k, o) >= CLOSE, `${a.id} v ${b.id}: keeper ${k} against ${o}`);
+  }
+});
+
+test('the 3D match: a side can never take the kit the other wears, and each pick leaves the other side at least six', () => {
+  for (const a of MATCH_KITS) {
+    assert.ok(clashes(a, a));
+    assert.ok(MATCH_KITS.filter(b => !clashes(a, b)).length >= 6, a.id);
+  }
+  assert.equal(matchKitById('nope'), undefined);
+});
+
+test('the 3D match: a stored pair that clashes, or ids that are not kits, still gives two kits told apart', () => {
+  for (const [h, w] of [['home', 'home'], ['teal', 'teal'], ['nope', 'nope'], [null, undefined], ['home', 'snow']]) {
+    const { home, away } = pairKits(h, w);
+    assert.ok(MATCH_KITS.some(k => k.id === home.id) && MATCH_KITS.some(k => k.id === away.id), `${h}/${w}`);
+    assert.ok(!clashes(home, away), `${h}/${w}: ${home.id} v ${away.id}`);
+  }
+  assert.equal(pairKits('nope', 'nope').home.id, 'home');
 });

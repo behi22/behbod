@@ -1,15 +1,16 @@
 // The loft's mini games as full-screen overlays. Each game loads only when it is first opened.
 import { injectStyles, h, button } from './ui.js';
 import { kitRow } from './kit.js';
+import { tvMenu } from './tvmenu.js';
 
 const GAMES = {
   // The arcade cabinet's own menu: its two games side by side.
   arcade: { title: 'ARCADE', menu: [['skills', 'Skills Shooter', 'The Claude game. Shoot the skills, dodge the bugs, catch Claude.'], ['striker', 'Striker 22', 'Five penalties to take, five to save, then sudden death.', 'kit']] },
-  // The TV's menu: join the live match in either role, or watch the save of the week.
-  tv: { title: 'MATCH NIGHT', menu: [['match-striker', 'Join as striker', 'Ninety seconds up front for BEHI FC. Score what you can.', 'kit'], ['match-keeper', 'Join as keeper', 'Ninety seconds in goal. The bots are coming.', 'kit'], ['replay', 'Save of the week', "This week's best save, again in slow motion."]] },
-  'match-striker': { title: 'MATCH NIGHT', load: () => import('./match.js').then(m => ({ mount: (b, api) => m.mount(b, api, 'striker') })) },
-  'match-keeper': { title: 'MATCH NIGHT', load: () => import('./match.js').then(m => ({ mount: (b, api) => m.mount(b, api, 'keeper') })) },
-  replay: { title: 'SAVE OF THE WEEK', load: () => import('./replay.js') },
+  // The TV's menu: the match's setup, then play the whole team, play in goal, or watch the save of the week (all 3D).
+  tv: { title: 'MATCH NIGHT', custom: open => tvMenu({ open }) },
+  'match-team': { title: 'MATCH NIGHT', load: () => import('./match3d.js').then(m => ({ mount: (b, api) => m.mount(b, api, 'team') })) },
+  'match-keeper': { title: 'MATCH NIGHT', load: () => import('./match3d.js').then(m => ({ mount: (b, api) => m.mount(b, api, 'keeper') })) },
+  replay: { title: 'SAVE OF THE WEEK', load: () => import('./match3d.js').then(m => ({ mount: (b, api) => m.mount(b, api, 'replay') })) },
   skills: { title: 'SKILLS SHOOTER', load: () => import('./skills.js') },
   striker: { title: 'STRIKER 22', load: () => import('./striker.js') },
   holochess: { title: 'HOLOCHESS', load: () => import('./holochess.js') },
@@ -77,6 +78,11 @@ export function openGame(name, { onClose, onEvent } = {}) {
   document.body.append(root);
   root.focus({ preventScroll: true });
   requestAnimationFrame(() => root.classList.add('g-on'));
+  if (def.custom) {
+    body.replaceChildren(def.custom(id => openGame(id, { onClose, onEvent })));
+    body.querySelector('.g-main')?.focus({ preventScroll: true });
+    return handle;
+  }
   if (def.menu) {
     // A menu hands over to the game picked: that game opens in place of the menu, with the same hooks.
     body.replaceChildren(h('div', { class: 'g-menu' }, def.menu.map(([id, title, line, kit]) =>
