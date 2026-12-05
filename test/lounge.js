@@ -1,14 +1,14 @@
-// The lounge's half of R4 in a real Chrome: the khatam on the backgammon boards, the game shelf and its covers, the
+// The lounge's half of R4 in a real Chrome: the khatam on the backgammon boards, the fire, the game shelf and its covers, the
 // Shahnameh on the mezzanine opening the reader, and the project frames up the stairs, at a desk and on phones.
 //   LOFT_URL=http://127.0.0.1:8823 node test/lounge.js [outdir] [parts]
-// Parts: covers, khatam, game, shelf, reader, frames, phone, and inlay and smooth (they time the page: run them alone,
+// Parts: covers, khatam, game, fire, shelf, reader, frames, phone, and inlay and smooth (they time the page: run them alone,
 // under `timing`).
 const fs = require('fs'), path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const OUT = process.argv[2] || 'test-output/lounge';
-const ONLY = process.argv[3] || 'covers,khatam,game,shelf,reader,frames,phone';
+const ONLY = process.argv[3] || 'covers,khatam,game,fire,shelf,reader,frames,phone';
 fs.mkdirSync(OUT, { recursive: true });
 const want = part => ONLY === 'all' || ONLY.split(',').includes(part);
 const b2t = (x, y, z) => ({ x, y: z, z: -y });
@@ -244,6 +244,39 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       await wk?.close();
     }
 
+    if (want('fire')) {
+      // The fire in the firebox: the page's coals and flames sit in the baked firebox, move, stay alight with the lamps
+      // off, and cost a handful of draws.
+      const { p, errs } = await open(b, DESK);
+      await standAt(p, [2.6, 10.6, 0], [0.3, 10.6, 0.5]);
+      await p.evaluate(() => { __loft.me.root.visible = false; });
+      await p.waitForTimeout(1200);
+      const box = await p.evaluate(() => {
+        const g = __loft.scene.getObjectByName('hearth');
+        if (!g) return null;
+        g.updateMatrixWorld(true);
+        const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+        g.traverse(o => { if (!o.geometry) return; o.geometry.computeBoundingBox(); const bb = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
+          for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], ['x', 'y', 'z'].map(k => bb.min[k])[i]); hi[i] = Math.max(hi[i], ['x', 'y', 'z'].map(k => bb.max[k])[i]); } });
+        let n = 0; g.traverse(o => { if (o.isMesh) n++; });
+        return { lo, hi, meshes: n, glow: g.children.every(o => o.material.userData.lamp === 'glow') };
+      });
+      check('the fire is there', !!box);
+      if (box) {
+        // Three's x, y, z are Blender's x, z, -y: the firebox runs x 0.15 to 0.45, y 9.8 to 11.4, z 0.35 to 0.75.
+        check('it sits inside the firebox', box.lo[0] > 0.15 && box.hi[0] < 0.47 && box.lo[1] > 0.34 && box.hi[1] < 0.76 && -box.hi[2] > 9.8 && -box.lo[2] < 11.4,
+          `x ${box.lo[0].toFixed(2)} to ${box.hi[0].toFixed(2)}, height ${box.lo[1].toFixed(2)} to ${box.hi[1].toFixed(2)}`);
+        check('a handful of draws: eleven flames, the band along the logs, the coals and the opening\'s glow', box.meshes === 14, `${box.meshes} meshes`);
+        check('it stays alight when the lamps go off', box.glow);
+      }
+      const a = await p.evaluate(() => __hearth.flames);
+      await p.waitForTimeout(400);
+      const c = await p.evaluate(() => __hearth.flames);
+      check('the flames move', a.some((f, k) => Math.abs(f[1] - c[k][1]) > 0.01), a.map((f, k) => (c[k][1] - f[1]).toFixed(3)).join(' '));
+      await p.screenshot({ path: path.join(OUT, 'fire.png') });
+      check('fire: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
+      await p.close();
+    }
     if (want('shelf')) {
       const { p, errs } = await open(b, DESK);
       check('the shelf is not built while the house loads', !(await p.evaluate(() => !!__loft.scene.getObjectByName('game_shelf'))));

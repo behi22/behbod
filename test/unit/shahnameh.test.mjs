@@ -61,9 +61,11 @@ test('the plaques: a title, a Persian name, the story, a place to read it from',
     assert.ok(n[0] * toSpot[0] + n[1] * toSpot[1] > 0, `${id} faces its spot`);
     assert.ok(Math.abs(len(sub(at.corners[1], tl)) / len(e1) - at.size[0] / at.size[1]) < 0.05, `${id} picture not stretched`);
   }
-  // The chess plaque sits on the lounge pit's north step face, inside its height; the nard plate on the table top.
+  // The chess plaque leans back on its stand by the pit's steps (lounge_props.py: its post at 9.42, 12.06), at reading
+  // height over the pit floor; the nard plate on the table top.
   const chess = S.PLAQUE_AT.plaque_chess.corners;
-  assert.ok(chess.every(c => c[2] < 0 && c[2] > -0.45 && Math.abs(c[1] - 13.595) < 1e-9));
+  assert.ok(chess.every(c => Math.hypot(c[0] - 9.42, c[1] - 12.06) < 0.35 && c[2] > 0.15 && c[2] < 0.45), 'on the stand');
+  assert.ok(chess[0][2] > chess[2][2] + 0.2, 'its top higher than its foot');
   const nard = S.PLAQUE_AT.plaque_nard.corners;
   assert.ok(nard.every(c => Math.hypot(c[0] - 15, c[1] - 16.6) < 0.45 && c[2] >= 0.755), 'on the bistro table');
 });
