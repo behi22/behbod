@@ -2,7 +2,7 @@
 // whistle, advantage, and each card shown to the player before play goes on.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newMatch, stepMatch, minApart, ACTS, DT, HALF, WIDE } from '../../web/src/games/pure/football.js';
+import { newMatch, stepMatch, startShootout, minApart, ACTS, DT, HALF, WIDE } from '../../web/src/games/pure/football.js';
 import { offsideLine, AREA } from '../../web/src/games/pure/rules.js';
 import { R, GOAL_W } from '../../web/src/games/pure/ball.js';
 
@@ -155,4 +155,16 @@ test('someone standing where the referee would stop: he goes round him, shows th
   });
   assert.equal(shows.length, 1);
   assert.ok(m.toShow.length === 0 && ev.some(e => e.kind === 'freekick'), 'play goes on');
+});
+
+test('full time level while a card is being shown: the shootout waits for it, and it is shown once', () => {
+  const m = fromBehind(3);
+  let started = false;
+  const { shows } = untilShown(m, 12, m => {
+    const r = m.officials[0];
+    if (!started && r.act?.kind === 'card' && r.act.t > 0.3) { started = true; m.score = [1, 1]; startShootout(m, seeded(4)); }
+  });
+  assert.ok(started, 'the card went up');
+  assert.equal(shows.length, 1, 'shown once');
+  assert.equal(m.toShow.length, 0);
 });

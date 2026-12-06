@@ -501,7 +501,7 @@ export function mount(body, api, mode = 'team') {
     const so = m.so;
     if (so?.state === 'walk') return { mode: 'wide', at: { x: 0, y: 0 } };
     if (so?.state === 'after' && penView) return penView;
-    if (so?.state === 'done' || (so && m.phase === 'over')) return { mode: 'card', at: { x: so.winner ? 1.1 : -1.1, y: 0, nx: 0, ny: -1 } };
+    if (so?.state === 'done') return { mode: 'card', at: { x: so.winner ? 1.1 : -1.1, y: 0, nx: 0, ny: -1 } };
     const job = m.phase !== 'play' && m.toShow[0], r = m.officials[0];
     if (job) {
       const p = job.who, d = Math.hypot(r.x - p.x, r.y - p.y) || 1, s = r.x > p.x ? 1 : -1;

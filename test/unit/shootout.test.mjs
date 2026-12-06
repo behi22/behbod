@@ -12,8 +12,8 @@ const seeded = s => () => ((s = (s * 16807) % 2147483647) / 2147483647);
 test('the turns: the side that won the toss first in every round, five each, then sudden death a pair at a time', () => {
   let st = newShootout();
   const order = [];
-  for (const r of ['goal', 'goal', 'goal', 'miss', 'goal', 'goal', 'miss', 'goal', 'goal', 'goal', 'goal', 'goal', 'miss']) { const t = nextTurn(st, 'them'); order.push(t.by[0] + (t.sudden ? 's' : '')); st = recordKick(st, t.by, r); }
-  assert.deepEqual(order, ['t', 'y', 't', 'y', 't', 'y', 't', 'y', 't', 'y', 'ts', 'ys', 'ts']);
+  for (const r of ['goal', 'goal', 'goal', 'miss', 'goal', 'goal', 'miss', 'goal', 'goal', 'goal', 'goal', 'goal', 'miss']) { const by = nextTurn(st, 'them'); order.push(by[0]); st = recordKick(st, by, r); }
+  assert.deepEqual(order, ['t', 'y', 't', 'y', 't', 'y', 't', 'y', 't', 'y', 't', 'y', 't']);
   // After 12 kicks 5-5... and then theirs missed in the 7th round: not over until ours.
   assert.equal(outcome(st), null);
   st = recordKick(st, 'you', 'goal');
@@ -46,7 +46,7 @@ test('five bot shootouts: at the home end, turns kept, the other side\'s keeper 
     let kicks = 0, wrong = [], last = null;
     const kept = new Set();
     for (let t = 0; t < 240 && m.phase !== 'over'; t += DT) {
-      const pen0 = m.pen, still = !pen0?.keeper.act;
+      const pen0 = m.pen, still = !pen0?.keeper.act, acts = m.players.map(p => p.act && { kind: p.act.kind, t: p.act.t, dur: p.act.dur });
       for (const e of stepMatch(m, rand)) {
         if (e.kind === 'kick') { kicks++; assert.notEqual(e.team, last, 'turns kept'); last = e.team; }
       }
@@ -54,6 +54,10 @@ test('five bot shootouts: at the home end, turns kept, the other side\'s keeper 
       // guess played out after the kick as before it.
       if (pen0?.kickAt != null && !kept.has(pen0)) { kept.add(pen0); if (pen0.keeper.cool) wrong.push('keeper cooling'); }
       if (pen0?.kickAt != null && still && pen0.keeper.act?.kind === 'dive') divesAfter++;
+      // A keeper celebrates once he is up from his dive, never in the middle of it; and between kicks the ball lies on
+      // the grass or in the net, never hanging where the kick left it.
+      m.players.forEach((p, i) => { const a = acts[i]; if (a?.kind === 'dive' && a.t + 2 * DT < a.dur && p.act?.kind === 'cheer') wrong.push('cheer cut a dive'); });
+      if (m.so.state === 'after' && m.so.wait < DT && m.ball.z > 0.11 + 0.03) wrong.push(`ball at ${m.ball.z.toFixed(2)} m between kicks`);
       const pen = m.pen;
       if (!pen || m.phase !== 'set' || !pen.go) continue;
       // As each kick is taken: the ball on the home end's spot, the keeper on that line, the other keeper by the area,
@@ -77,7 +81,12 @@ test('five bot shootouts: at the home end, turns kept, the other side\'s keeper 
 
 test('keeping theirs in the shootout: into the middle of the goal from by the area, and a dive after the kick as in a match', () => {
   const at = new Map(), dives = new Set();
-  shootout(7, m => {
+  let prev = null, cut = 0;
+  const { m } = shootout(7, m => {
+    // Our keeper up from his dive before he celebrates a save, never snapped out of it.
+    const a = m.squad[0].act;
+    if (prev?.kind === 'dive' && prev.t + 2 * DT < prev.dur && a?.kind === 'cheer') cut++;
+    prev = a && { kind: a.kind, t: a.t, dur: a.dur };
     const pen = m.pen;
     if (!pen) return null;
     if (pen.team === 0) return { player: pen.taker, mx: 0, my: 0, shoot: true };
@@ -89,6 +98,8 @@ test('keeping theirs in the shootout: into the middle of the goal from by the ar
   assert.ok(at.size >= 3, `${at.size} kept`);
   assert.ok([...at.values()].every(y => Math.abs(y) < 0.3), `in the middle at the kick: ${[...at.values()]}`);
   assert.ok([...at.keys()].every(p => dives.has(p)), `dived after the kick in ${dives.size} of ${at.size}`);
+  const kept = m.so.st.kicks.filter(k => k.by === 'them' && k.result === 'miss').length;
+  assert.ok(kept > 0 && cut === 0, `${kept} kept, ${cut} cheers cutting a dive`);
 });
 
 test('a keeper in the far goal faces out of it and dives exactly as its own keeper does, mirrored; in normal play nothing changes', () => {
