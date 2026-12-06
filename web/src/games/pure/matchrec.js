@@ -28,7 +28,7 @@ export function weekKey(date = new Date(), timeZone = 'America/Vancouver') {
 
 // ---------- filming saves ----------
 // One frame: [ball x, y, z, q0..q3], then per player [x, y, face, vx, vy, move, move time, dive side, dive lift].
-export function snapshot(m) {
+function snapshot(m) {
   const b = m.ball;
   return {
     b: [r3(b.x), r3(b.y), r3(b.z), ...b.q.map(r3)],
@@ -114,7 +114,7 @@ export function same(fn) {
 
 // ---------- the house's save of the week ----------
 // A string to a seed, the same everywhere.
-export function seedOf(text) { let h = 2166136261; for (const c of String(text)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return (h % 2147483646) + 1; }
+function seedOf(text) { let h = 2166136261; for (const c of String(text)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return (h % 2147483646) + 1; }
 
 // Its match for the week (the same seed and the same sums for everyone), played until BEHI FC's keeper has made four
 // saves or six minutes have gone, the best of them kept. `run(steps)` plays a slice; done says when.

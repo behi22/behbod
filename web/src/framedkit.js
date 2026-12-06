@@ -33,7 +33,7 @@ function grain(g, w, h, a = 0.05) {
   for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(255,255,255,${rand() * a})`; g.fillRect(rand() * w, rand() * h, 1.2, 1.2); }
 }
 
-export const PLATE = 'Clean sheets only';
+const PLATE = 'Clean sheets only';
 function brass(g, x, y, w, h, line) {
   // A brushed brass plate: bevelled edge, fine horizontal brushing, two screws, the line engraved (dark with a light lip).
   const r = 6;

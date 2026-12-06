@@ -3,7 +3,7 @@ import { noisy, tone } from './drums.js';
 import { ticks } from '../pure/metronome.js';
 
 // The metronome's tick: a small, soft wooden click from the metronome itself, scheduled on the sound's own clock.
-export const TICK = { click: 0.07, ping: 0.012 };
+const TICK = { click: 0.07, ping: 0.012 };
 
 export function tickAt(e, dest, t, pos) {
   const S = shot(e, dest, pos);

@@ -52,7 +52,7 @@ const CENTRE = sq => Math.max(3 - fileOf(sq), fileOf(sq) - 4) + Math.max(3 - ran
 const dist = (a, b) => Math.max(Math.abs(fileOf(a) - fileOf(b)), Math.abs(rankOf(a) - rankOf(b)));
 
 // Score in centipawns for the side to move.
-export function evaluate(s) {
+function evaluate(s) {
   const b = s.b;
   let mg = 0, eg = 0, phase = 0, wb = 0, bb = 0, wMat = 0, bMat = 0, pawns = 0, minors = 0;
   for (let sq = 0; sq < 64; sq++) {

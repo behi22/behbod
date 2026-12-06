@@ -12,7 +12,7 @@ export function seeded(seed) {
 }
 
 // ?sky=, ?holiday= and ?weather= pin the look for testing.
-export function skyAt(date) {
+function skyAt(date) {
   if (params.has('sky')) return { phase: params.get('sky'), elev: { night: -30, dawn: -4, morning: 4, day: 40, golden: 4, dusk: -4 }[params.get('sky')] ?? -30 };
   return skyPhase(date);
 }

@@ -107,7 +107,7 @@ function myLook() {
 }
 
 // Each side's kit as a player wears it.
-export function kitFor(kits, team, keeper) {
+function kitFor(kits, team, keeper) {
   const k = team ? kits.away : kits.home, face = team ? '#ff9a52' : '#3ee6c4';
   return keeper
     ? { shirt: k.keeper, trim: k.keeperTrim, shorts: '#15161b', socks: k.keeper, boots: k.boots, ink: k.keeperTrim, skin: '#d4d1c9', face }

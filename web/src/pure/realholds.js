@@ -33,7 +33,7 @@ function bestTurn(from, to) {
   return { q, at: sub(cb, qRot(q, ca)) };
 }
 // Where the toy hand's knuckles, thumb root and wrist are in a hold, and where this hand's are in its own axes.
-export function carried(side, toy) {
+function carried(side, toy) {
   const m = side === 'left' ? mz : p => p, out = [toy.at], mine = [[0, 0, 0]];
   for (const [d, n] of [['index', 2], ['middle', 3], ['ring', 4], ['pinky', 5], ['thumb', 1]]) {
     out.push(add(toy.at, qRot(toy.q, toyDigit(side, d, toy.digits[d]).pts[0])));
@@ -120,7 +120,7 @@ const laid = (side, toy, shape, mark, opts = {}) => settle(side, toy, shape, { .
 // The free hand under a long gun's handguard: palm up against it, fingers across its underside and round its right
 // side, thumb up its left; the back of the wrist bends a little to the forearm coming up from below.
 // Its middle knuckle goes `shift` from the range's mark, its thumb `thumb` from there, up the handguard's left side.
-export const FORE = { fingers: [0.6, 0, 0.8], back: [0, -1, -0.25], shift: [0.008, -0.006, 0.004], thumb: [0.02, 0.045, -0.04] };
+const FORE = { fingers: [0.6, 0, 0.8], back: [0, -1, -0.25], shift: [0.008, -0.006, 0.004], thumb: [0.02, 0.045, -0.04] };
 export const foreThumb = (H, shape) => onSurface(shape, add(add(H.fore.knuckle, FORE.shift), FORE.thumb));
 function underHandguard(H, shape) {
   const q = qFrame(FORE.fingers, FORE.back);
@@ -192,13 +192,13 @@ export const mouseShape = p => roundBox(p, DESK.mouse.at, DESK.mouse.size.map(v 
 // the back of the hand level but for its knuckles held a little higher (`pitch`), tipped toward the little finger's
 // side and turned a little in, the fingers curving down from the knuckles onto the keys. It holds still while it
 // types: only the fingers move. These six were fitted so every finger rests on its home key.
-export const TYPING = { back: -0.132, up: 0.031, side: 0.029, turn: 0.12, tilt: 0.325, pitch: 0.23 };
+const TYPING = { back: -0.132, up: 0.031, side: 0.029, turn: 0.12, tilt: 0.325, pitch: 0.23 };
 // A typist's fingers curve down from the knuckles: each knuckle bent at least 17 degrees, the middle joints of the first
 // three fingers 23 (the little finger may lie straighter), never a joint bent back, nor the thumb's knuckle.
 const CURVE = [undefined, 0.3, 0.4];
-export const TYPE_LO = { index: CURVE, middle: CURVE, ring: CURVE, pinky: [undefined, 0.3, 0.1], thumb: [undefined, undefined, -0.05] };
+const TYPE_LO = { index: CURVE, middle: CURVE, ring: CURVE, pinky: [undefined, 0.3, 0.1], thumb: [undefined, undefined, -0.05] };
 // Pressing, the finger bends a little further: its tip goes down with the key, rolling back along it a little.
-export const ROLL = 0.08;
+const ROLL = 0.08;
 export function typingHand(side) {
   const s = side === 'left' ? -1 : 1, mid = [0, DESK.key.top, KEY[TYPE_HOME[side].middle].z];
   return { at: add(mid, [TYPING.back, TYPING.up, TYPING.side * s]), q: qFrame([1, TYPING.pitch, -TYPING.turn * s], [0, 1, TYPING.tilt * s]), cup: 0.1 };
@@ -206,14 +206,14 @@ export function typingHand(side) {
 // A first guess at how far the wrist goes along with a finger to a key it cannot reach from home: part of the way
 // across the rows and the width it has to travel past its neighbours, and most of the way back to a nearer row, so a
 // curved finger reaches it by reaching out, not by curling under.
-export function wristShift(side, digit, key) {
+function wristShift(side, digit, key) {
   const [hx, hz] = spotOn(KEY[TYPE_HOME[side][digit]], side, digit), [kx, kz] = spotOn(key, side, digit);
   const past = (d, free) => Math.sign(d) * Math.max(0, Math.abs(d) - free);
   return [kx < hx && digit !== 'thumb' ? (kx - hx) * 0.8 : past(kx - hx, U) * 0.6, 0, past(kz - hz, (digit === 'thumb' ? 2 : 1) * U) * 0.6];
 }
 // Where a digit's tip goes on a key: on its spot on the key's top (a fifth of a millimetre over it), pressed `press`
 // metres down, or lifted `lift` over it.
-export const tipTarget = (side, digit, key, press = 0, lift = 0) => add(keyTop(key, press, side, digit), [0, 0.0002 + lift, 0]);
+const tipTarget = (side, digit, key, press = 0, lift = 0) => add(keyTop(key, press, side, digit), [0, 0.0002 + lift, 0]);
 // The hand with its wrist shifted and one digit's angles.
 const shifted = (side, shift, digits) => { const b = typingHand(side); return { ...b, at: add(b.at, shift), digits }; };
 // The other digits held up out of the way while one is fitted, so the skin they share with it near the knuckles
@@ -221,7 +221,7 @@ const shifted = (side, shift, digits) => { const b = typingHand(side); return { 
 const UP = () => ({ ...Object.fromEntries(FINGERS.map(d => [d, [relaxed()[d][0], -0.2, 0.15, 0.1]])), thumb: [0.3, -0.3, 0, 0, 0] });
 // The angles that put a digit's tip on a key, the wrist shifted by `shift`: resting on its top, pressed `press` down,
 // or lifted `lift` over it.
-export function keyAngles(side, digit, key, { press = 0, lift = 0, from = null, sweep = true, shift = wristShift(side, digit, key), level = 1, hold = [] } = {}) {
+function keyAngles(side, digit, key, { press = 0, lift = 0, from = null, sweep = true, shift = wristShift(side, digit, key), level = 1, hold = [] } = {}) {
   const P = shifted(side, shift, UP());
   // Pressing, the keys round it go down with it as far as the board's shape goes: a fingertip wider than the gap may
   // brush them, but never sinks into its own key.

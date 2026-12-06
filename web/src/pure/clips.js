@@ -104,8 +104,8 @@ const VESPER = { TURN: [-0.02, 0.04, 0.0, 0.2, 0.12, -0.5], SHOW: [-0.01, 0.03, 
   LEFT: [-0.04, 0.05, 0.0, 0.15, 0.85, 0.15], RIGHT: [-0.02, 0.05, 0.0, 0.1, -0.65, -0.25], PRESS: [-0.03, 0.05, 0.0, 0.12, 0.38, 0.45] };
 const KEEPER = { TURN: [-0.03, 0.05, 0.0, 0.16, 0.1, -0.45], SHOW: [0.0, 0.0, -0.13, 0.05, 0.35, 0.25],
   LEFT: [-0.05, 0.05, 0.0, 0.12, 0.75, 0.12], RIGHT: [-0.02, 0.05, 0.0, 0.08, -0.55, -0.22], PRESS: [-0.02, 0.02, -0.13, -0.05, 0.4, 0.3] };
-export const smgClips = s => handleClips(s, VESPER);
-export const rifleClips = s => handleClips(s, KEEPER);
+const smgClips = s => handleClips(s, VESPER);
+const rifleClips = s => handleClips(s, KEEPER);
 function handleClips(s, { TURN, SHOW, LEFT, RIGHT, PRESS }) {
   const R = s.reload, out = R.out, inn = R.in, rack = R.rack;
   const reload = empty => {
@@ -146,7 +146,7 @@ function handleClips(s, { TURN, SHOW, LEFT, RIGHT, PRESS }) {
 }
 
 // ---------- the Longview: a bolt worked by the right hand after every shot, a short box magazine ----------
-export function sniperClips(s) {
+function sniperClips(s) {
   const R = s.reload, out = R.out, inn = R.in, rack = R.rack, B = s.bolt;
   const TURN = [-0.03, 0.05, 0.0, 0.14, 0.1, -0.42], SHOW = [0.0, 0.0, -0.06, 0.03, 0.06, 0.22];
   // The bolt worked once: up, back (the case flies), forward, down; `at` is when it is home again.
@@ -200,7 +200,7 @@ export function sniperClips(s) {
 }
 
 // ---------- the Gatekeeper: the cover lifted, the box changed, the belt laid in the tray, the cover shut ----------
-export function lmgClips(s) {
+function lmgClips(s) {
   const R = s.reload, out = R.out, inn = R.in, rack = R.rack, end = R.empty;
   // The cover is near the eye: the gun goes out and down a little while a hand works it.
   const TURN = [-0.02, 0.03, -0.02, 0.1, 0.18, -0.3], OPEN = [-0.02, -0.03, -0.1, 0.1, 0.1, 0.25];

@@ -64,13 +64,13 @@ const sideOf = side => (side === 'left' ? -1 : 1);
 const mirror = (v, s) => [v[0], v[1], v[2] * s];
 
 // A digit's first bone at rest: a finger along x turned by its spread, the thumb along its own line, nail out.
-export function restTurn(side, d) {
+function restTurn(side, d) {
   const s = sideOf(side);
   if (d === 'thumb') return qFrame(mirror(HAND.thumb.dir, s), mirror(HAND.thumb.nail, s));
   return qAxis(Y, s * HAND.fingers[d].spread);
 }
-export const digitDef = d => (d === 'thumb' ? HAND.thumb : HAND.fingers[d]);
-export const baseOf = (side, d) => mirror(digitDef(d).at, sideOf(side));
+const digitDef = d => (d === 'thumb' ? HAND.thumb : HAND.fingers[d]);
+const baseOf = (side, d) => mirror(digitDef(d).at, sideOf(side));
 
 // Each bone's turn against its parent; a thumb's fifth angle rolls it, which turns the way its joints bend.
 export function boneTurns(side, d, a) {
@@ -100,7 +100,7 @@ export function palmPoints(side) {
 
 // ---------- a hand placed on something: { at, q } in its space, digits as angles ----------
 export const toOuter = (pose, p) => add(pose.at, qRot(pose.q, p));
-export const toHand = (pose, p) => qRot(qConj(pose.q), sub(p, pose.at));
+const toHand = (pose, p) => qRot(qConj(pose.q), sub(p, pose.at));
 
 // How deep a digit's bone goes into a shape (signed distance), worst point first; `upto` keeps to the bone's start.
 function sink(side, d, a, bone, pose, sdf, upto = 1) {

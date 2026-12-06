@@ -1,7 +1,7 @@
 // What a message on screen says and how long it stays. Four kinds: a quiet line (msg), an achievement (ach), something
 // unlocked (unl) and a note about the house itself (note).
 export const LANE_MAX = 3;
-export const FROM = ['BH-22', 'Pishi', 'Jessi'];
+const FROM = ['BH-22', 'Pishi', 'Jessi'];
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function durationOf(n) {

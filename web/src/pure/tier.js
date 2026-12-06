@@ -25,7 +25,7 @@ export function p90(times) {
   const s = [...times].sort((a, b) => a - b);
   return s[Math.min(s.length - 1, Math.floor(s.length * 0.9))];
 }
-export function p10(times) {
+function p10(times) {
   if (!times.length) return Infinity;
   const s = [...times].sort((a, b) => a - b);
   return s[Math.floor(s.length * 0.1)];

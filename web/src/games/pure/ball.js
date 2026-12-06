@@ -10,7 +10,7 @@ export function makeBall() {
   return { x: 0, y: 0, z: R, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, q: [0, 0, 0, 1], inNet: false };
 }
 
-export const speed = b => Math.hypot(b.vx, b.vy, b.vz);
+const speed = b => Math.hypot(b.vx, b.vy, b.vz);
 
 // Spin that rolls cleanly with the ball's ground speed.
 function rollSpin(b) { b.wx = -b.vy / R; b.wy = b.vx / R; }
@@ -41,7 +41,7 @@ function bar(ball, ax, ay, az, bx, by, bz, e) {
 
 // The net hangs from the stays: each runs from the crossbar's corner back and down to the floor frame, a curve given by
 // its depth behind the line and its height (STAY, Bezier points). The netting over the top and down the back follows it.
-export const STAY = [[0.03, GOAL_H - 0.04], [0.55, GOAL_H - 0.08], [NET_D, 0.9], [NET_D, 0.03]];
+const STAY = [[0.03, GOAL_H - 0.04], [0.55, GOAL_H - 0.08], [NET_D, 0.9], [NET_D, 0.03]];
 export const stayAt = t => [0, 1].map(i => (1 - t) ** 3 * STAY[0][i] + 3 * (1 - t) ** 2 * t * STAY[1][i] + 3 * (1 - t) * t * t * STAY[2][i] + t ** 3 * STAY[3][i]);
 const PROFILE = Array.from({ length: 33 }, (_, k) => stayAt(k / 32));
 // How deep the net is at height z (the curve falls all the way, so each height has one depth).

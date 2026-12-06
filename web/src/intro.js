@@ -5,7 +5,7 @@ export const HOUSE = ['M22 220 H378', 'M60 220 V126', 'M340 220 V126', 'M46 136 
   'M82 220 V178 H110 V220', 'M118 118 H160 V146 H118 Z', 'M228 100 V74 H240 V90'].map(d => `<path pathLength="1" d="${d}"/>`).join('')
   + '<path class="i-tick" pathLength="1" d="M22 230 H378 M22 226 V234 M378 226 V234 M200 226 V234"/>';
 
-export const LINES = ['Waking up BH-22', 'Feeding Pishi and Jessi', 'Tuning the piano', 'Brewing the tea', 'Plugging in the PC', 'Booting the terminal',
+const LINES = ['Waking up BH-22', 'Feeding Pishi and Jessi', 'Tuning the piano', 'Brewing the tea', 'Plugging in the PC', 'Booting the terminal',
   'Stacking the game shelf', 'Pumping up the ball', 'Lining up the penalty', 'Checking the Real Madrid score', 'Setting up the backgammon board',
   'Dusting off the Shahnameh', 'Warming up the 3D printer', 'Restocking the range', 'Watering the succulent', 'Filling the fish tank',
   'Turning on the LEDs', 'Waving at the ferry', 'Opening the blinds', 'Fluffing the bean bag', 'Locking the secret door', 'Asking Pishi to get off the keyboard'];

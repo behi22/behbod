@@ -22,7 +22,7 @@ export const UNLOCK_RULES = {
   vault: best => legend(best),
 };
 // The scores of the first range (a holo round) that unlocked the same things: anyone who earned them then keeps them.
-export const UNLOCKS = [['kit', 20], ['gold', 35], ['visor', 50], ['vault', 50]];
+const UNLOCKS = [['kit', 20], ['gold', 35], ['visor', 50], ['vault', 50]];
 
 const KEY = 'loft.progress';
 

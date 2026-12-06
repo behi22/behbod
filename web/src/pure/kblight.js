@@ -5,7 +5,7 @@ import { KEYS, DESK, U } from './typing.js';
 export const ROWS = 5;
 const TEAL = [0.12, 0.95, 0.85], PURPLE = [0.62, 0.34, 1.0];
 // The studio's teal on the left fading to purple on the right, times k.
-export const colourAt = (z, k) => { const t = (z / (8 * U) + 1) / 2; return TEAL.map((a, i) => (a + (PURPLE[i] - a) * t) * k); };
+const colourAt = (z, k) => { const t = (z / (8 * U) + 1) / 2; return TEAL.map((a, i) => (a + (PURPLE[i] - a) * t) * k); };
 // Every labelled key carries a lit legend except Escape, whose cap is the pomegranate.
 export const LIT = KEYS.filter(k => k.label && k.id !== 'Escape');
 

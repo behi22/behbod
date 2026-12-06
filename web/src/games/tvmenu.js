@@ -55,7 +55,7 @@ const ICONS = {
 const LEVEL_NOTE = { easy: 'The bots ease off and their keeper is slower.', normal: 'A fair match.', hard: 'The bots press hard and their keeper reads you.' };
 
 // A whole kit, drawn: shirt with its collar and cuffs in the trim, the number, shorts, socks and boots.
-export function kitSvg(k, { num = '', keeper = false } = {}) {
+function kitSvg(k, { num = '', keeper = false } = {}) {
   const shirt = keeper ? k.keeper : k.shirt, trim = keeper ? k.keeperTrim : k.trim, shorts = keeper ? '#15161b' : k.shorts, socks = keeper ? k.keeper : k.socks, ink = keeper ? k.keeperTrim : k.ink;
   const id = `g${Math.random().toString(36).slice(2, 8)}`;
   return `<svg viewBox="0 0 100 122" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient></defs>

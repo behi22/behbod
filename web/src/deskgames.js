@@ -1,6 +1,6 @@
 import { COURT, LEVELS, newDuel, step as stepDuel } from './pure/paddle.js';
 import { SKY, newOrbit, step as stepOrbit, score as orbitScore, place as orbitPlace } from './pure/orbit.js';
-import { FIELD, KINDS, newHunt, step as stepHunt, swat, left as huntLeft } from './pure/bughunt.js';
+import { KINDS, newHunt, step as stepHunt, swat, left as huntLeft } from './pure/bughunt.js';
 import { GAMES, gameById, fitGame, toGame, readBest } from './pure/arcade.js';
 import { FIELD as KHAN, newQuest, step as stepQuest, status as questStatus } from './pure/haftkhan.js';
 import { paintQuest } from './shah/khan.js';
