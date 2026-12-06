@@ -268,3 +268,39 @@ test('forty bot matches: keepers never tackle or foul, every foul is on an oppon
   }
   assert.ok(fouls > 10 && fouls < 100, `${fouls} fouls in 40 matches`);
 });
+
+test('the red that abandons a match ends it in that step: a ball crossing the line meanwhile is no goal', () => {
+  const m = newMatch(), [, b1, b2, a] = m.squad, v = m.squad[8];
+  // Two of ours already off; our 22, booked once, tackles one of theirs from behind: the second yellow, a third red.
+  for (const p of [b1, b2]) Object.assign(p, { off: true, walk: true, offX: p.x, offY: WIDE + 1.45 });
+  m.players = m.players.filter(p => !p.off);
+  m.booked[a.id] = true;
+  for (const p of m.players) Object.assign(p, { vx: 0, vy: 0, act: null, think: 10 });
+  Object.assign(m.squad[5], { y: 6 });
+  Object.assign(v, { x: 0.6, y: 0, face: 0 });
+  Object.assign(a, { x: 0, y: 0, vx: 3, tx: 0, ty: 0, want: 0 });
+  tackleNow(a, 0);
+  Object.assign(m, { phase: 'play', owner: null, last: a, pass: null, shot: null });
+  Object.assign(m.ball, { x: HALF + R - 0.02, y: 0, z: R, vx: 8, vy: 0, vz: 0 });
+  const ev = stepMatch(m, seeded(3));
+  assert.ok(ev.some(e => e.kind === 'abandoned' && e.team === 0), JSON.stringify(ev.map(e => e.kind)));
+  assert.equal(m.phase, 'over');
+  assert.deepEqual(m.score, [0, 0]);
+});
+
+test('a player walking off is out of the play, but a ball in his way comes off him', () => {
+  let s = null, u = null;
+  const m = scene((m, ps) => {
+    s = ps[7];
+    Object.assign(s, { x: 0, y: 4, off: true, walk: true, offX: 3.6, offY: WIDE + 1.45 });
+    m.players = ps.filter(p => p !== s);
+    const d = Math.hypot(s.offX - s.x, s.offY - s.y);
+    u = { x: (s.offX - s.x) / d, y: (s.offY - s.y) / d };
+    // Rolled at him head on along his way.
+    Object.assign(m.ball, { x: s.x + u.x * 2.5, y: s.y + u.y * 2.5, z: R, vx: -u.x * 9, vy: -u.y * 9, vz: 0 });
+  });
+  let closest = Infinity;
+  play(m, 0.6, m => { closest = Math.min(closest, Math.hypot(m.ball.x - s.x, m.ball.y - s.y)); });
+  assert.ok(closest > 0.17 + R - 0.05, `the ball ${closest.toFixed(3)} m from him at the closest`);
+  assert.ok(m.ball.vx * u.x + m.ball.vy * u.y > 0, 'and back the way it came');
+});

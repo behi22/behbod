@@ -527,7 +527,8 @@ function propFor(kind, skel) {
     g.add(pole, cloth);
   } else {
     const card = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.005), new THREE.MeshStandardMaterial({ color: '#ffd34d', emissive: '#ffd34d', emissiveIntensity: 0.35, roughness: 0.4 }));
-    card.position.y = 0.1; card.name = 'card';
+    // Turned 60 degrees about the forearm: its face to the card camera, side on, and still to the player.
+    card.position.y = 0.1; card.rotation.y = Math.PI / 3; card.name = 'card';
     g.add(card);
   }
   for (const o of g.children) o.castShadow = true;

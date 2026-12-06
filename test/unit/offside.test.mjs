@@ -117,11 +117,16 @@ test('a block by one of theirs does not clear it; a kick-in or a corner is never
     const r = scene((m, ps) => {
       Object.assign(ps[6], { x: 6, y: -4 }); Object.assign(ps[7], { x: 6, y: -1 }); Object.assign(ps[4], { x: 10, y: 5 });
       Object.assign(m.ball, { x: kind === 'corner' ? HALF - 0.4 : 3, y: kind === 'corner' ? WIDE - 0.4 : WIDE - 0.05 });
-      Object.assign(ps[3], { x: m.ball.x, y: m.ball.y - 0.6 });
-      Object.assign(m, { phase: 'set', set: { kind, team: 0, taker: ps[3], wait: 0, age: 0, indirect: false } });
+      // The taker behind the ball, facing where he plays it.
+      const a = Math.atan2(-m.ball.y * 0.8, kind === 'corner' ? 0 : 6);
+      Object.assign(ps[3], { x: m.ball.x - Math.cos(a) * 0.6, y: m.ball.y - Math.sin(a) * 0.6, face: a });
+      Object.assign(m, { phase: 'set', set: { kind, team: 0, taker: ps[3], wait: 0.5, age: 0, indirect: false } });
     });
-    const e2 = play(r, 5);
+    // Once it is played, the ball to our 10's feet: his touch is judged from the restart.
+    let moved = false;
+    const e2 = play(r, 5, m => { if (!moved && m.last === m.squad[3] && !m.owner && m.phase === 'play') { moved = true; const b = m.squad[4]; Object.assign(m.ball, { x: b.x - 0.4, y: b.y, z: R, vx: 0, vy: 0, vz: 0 }); } });
     assert.ok(e2.some(e => e.kind === (kind === 'corner' ? 'cross' : 'pass')), `${kind} taken`);
+    assert.ok(moved && e2.some(e => e.kind === 'control' && e.by === r.squad[4]), `${kind}: our 10 takes it`);
     assert.ok(!e2.some(e => e.kind === 'offside'), kind);
   }
 });

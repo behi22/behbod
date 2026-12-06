@@ -12,7 +12,7 @@
 // `m.squad` is all ten, always in the same order (drawn and filmed by place); `m.players` those still on the pitch.
 import { R, GOAL_W, GOAL_H, POST, makeBall, stepBall, goalFrames, predict, passSpeed, launch } from './ball.js';
 import { judgeTackle, judgeSlide, foresee, inArea, cardFor, book, offsideLine, offsideTouch, SPOT, AREA, LEVEL } from './rules.js';
-import { keeperPlan, botAim, newShootout, recordKick, nextTurn, outcome, tally, HALF as BIG_W, GOAL_H as BIG_H } from './striker.js';
+import { keeperPlan, botAim, newShootout, recordKick, nextTurn, outcome, HALF as BIG_W, GOAL_H as BIG_H } from './striker.js';
 
 export const HALF = 20, WIDE = 12, DT = 1 / 120;
 const RUN = 6.4, JOG = 4.2, DRIBBLE = 5.4, ACC = 13, KEEP_RUN = 5.2, BODY = 0.3, REACH = 0.62;
@@ -143,8 +143,8 @@ function touch(m, p, ev, how) {
   m.watch = o.watch;
   if (m.last && m.last.team !== p.team) m.shot = null;
   m.last = p;
-  // A penalty is over once anyone but its taker touches the ball.
-  if (m.pen && p !== m.pen.taker) m.pen = null;
+  // A penalty is over once anyone but its taker touches the ball (a shootout's kick once the ball is dead).
+  if (m.pen && !m.so && p !== m.pen.taker) m.pen = null;
   return true;
 }
 
@@ -559,15 +559,14 @@ function play(m, rand, control) {
     }
     separate(m);
     stepBall(b, dt, HALF);
-    // Rolling on after the whistle, the ball comes off an official in its way.
-    for (const o of m.officials) hitBody(b, o);
+    offBystanders(m, b);
     if (m.wait <= 0 && !m.toShow.length) {
       if (m.phase === 'goal') { kickOff(m, m.kickoff); ev.push({ kind: 'kickoff' }); } else { const n = m.next; m.next = null; setPiece(m, n.kind, n.team, n.x, n.y, ev, n.indirect); }
     }
     return ev;
   }
   if (m.phase === 'set') return stepSet(m, rand, control, ev);
-  if (m.phase === 'shootout') return stepShootout(m, rand, ev);
+  if (m.phase === 'shootout') return stepShootout(m, rand, ev, control);
   for (const p of m.players) { p.cool = Math.max(0, p.cool - dt); p.down = Math.max(0, p.down - dt); p.think -= dt; }
 
   // Decide.
@@ -631,7 +630,7 @@ function play(m, rand, control) {
     }
     if (p.act?.kind === 'dive') clearPosts(p);
   }
-  if (m.phase === 'stop') return ev;
+  if (m.phase !== 'play') return ev;
 
   // The ball: at the dribbler's feet, in the keeper's hands, or loose.
   const o = m.owner;
@@ -659,7 +658,6 @@ function play(m, rand, control) {
       return ev;
     }
   }
-
 
   // Winning a loose ball: whoever gets to it first and can bring it down. A ball too fast to take hits the body.
   if (!m.owner) {
@@ -706,12 +704,12 @@ function play(m, rand, control) {
   for (const k of ps) if (k.role === 'keeper') { const g = guards(k), line = g - Math.sign(g) * 0.35; k.x = clamp(k.x, Math.min(line, g * 0.62), Math.max(line, g * 0.62)); }
   separate(m);
   // A loose ball never goes through a body: it comes off a chest, a head or a diving keeper (not off whoever has just
-  // struck it, unless he is diving), and a hard one counts as a touch; off an official (just over a line) it only
+  // struck it, unless he is diving), and a hard one counts as a touch; off an official or a player walking off it only
   // bounces. Knocked into the goal frame, the frame wins.
   if (!m.owner) {
     let off = false;
     for (const p of ps) if (!(m.last === p && p.cool > 0.1 && !(p.act && p.act.kind === 'dive')) && hitBody(b, p)) { off = true; if (Math.hypot(b.vx, b.vy, b.vz) > 2 && !touch(m, p, ev, { deliberate: false })) return ev; }
-    for (const o of m.officials) if (hitBody(b, o)) off = true;
+    if (offBystanders(m, b)) off = true;
     if (off) for (const e of goalFrames(b, HALF)) ev.push({ kind: e });
   }
   for (const p of ps) { p.x = clamp(p.x, -HALF - 1.5, HALF + 1.5); p.y = clamp(p.y, -WIDE - 1, WIDE + 1); }
@@ -819,6 +817,13 @@ function walkOff(m, p, dt) {
     if (e > 1e-6 && e < min) { p.x = q.x + (ex / e) * min; p.y = q.y + (ey / e) * min; }
   }
 }
+// The officials and anyone walking off are out of the play, but a ball in their way still comes off them.
+function offBystanders(m, b) {
+  let hit = false;
+  for (const o of m.officials) if (hitBody(b, o)) hit = true;
+  for (const p of m.squad) if (p.off && hitBody(b, p)) hit = true;
+  return hit;
+}
 
 // The officials, off the pitch as in futsal: the referee along the far touchline level with the ball, an assistant on
 // each touchline level with the offside line in his own half (the near one in the half the bots defend). The referee
@@ -907,7 +912,7 @@ function setPlace(m, s, p, d) {
   const b = m.ball, pen = s.kind === 'penalty';
   if (p.role === 'keeper') {
     if (pen && p === m.pen.keeper) { const g = guards(p); p.tx = g - Math.sign(g) * 0.35; p.ty = 0; }
-    else if (m.so) { const g = m.so.goal; p.tx = g - Math.sign(g) * 0.2; p.ty = GOAL_W / 2 + AREA; }
+    else if (m.so) soWait(m, p);
     else { const k = keeperSpot(m, p); p.tx = k.x; p.ty = k.y; }
     p.want = 3;
     return;
@@ -941,7 +946,12 @@ function stepSet(m, rand, control, ev) {
   for (const p of m.players) {
     if (p === t && pen?.go) { p.tx = b.x - Math.cos(a) * 0.45; p.ty = b.y - Math.sin(a) * 0.45; p.want = 5; }
     else if (p === t) { p.tx = bx; p.ty = by; p.want = JOG; }
-    else if (pen && p === you && p === pen.keeper) { const g = guards(p); p.tx = g - Math.sign(g) * 0.35; p.ty = clamp(p.y + control.my * 2, -GOAL_W / 2 + 0.4, GOAL_W / 2 - 0.4); p.want = KEEP_RUN; }
+    else if (pen && p === you && p === pen.keeper) {
+      // To the middle of my line first (in a shootout from by the area), then along it as I steer.
+      const g = guards(p); p.tx = g - Math.sign(g) * 0.35; p.want = KEEP_RUN;
+      if (!pen.inGoal && Math.hypot(p.x - p.tx, p.y) < 0.3) pen.inGoal = true;
+      p.ty = pen.inGoal ? clamp(p.y + control.my * 2, -GOAL_W / 2 + 0.4, GOAL_W / 2 - 0.4) : 0;
+    }
     else setPlace(m, s, p, d);
     if (p.act?.kind === 'dive') { p.vx = 0; p.vy = p.act.side * diveSpeed(p.act); } else walk(p, dt);
     p.x += p.vx * dt; p.y += p.vy * dt;
@@ -961,10 +971,9 @@ function stepSet(m, rand, control, ev) {
     penaltyKeeper(m);
     if (you === pen.keeper && control.save && !you.act && !you.down) saveDive(m, you, control, ev);
   }
-  // A penalty waits for their keeper on his line (in a shootout the other keeper by the area too) and everyone else out of
-  // the area and back from the spot; a free kick
-  // for the other side's outfield players to be back from the ball (a few seconds at most). A penalty also waits for the
-  // officials in their places.
+  // A penalty waits for their keeper on his line (in a shootout the other keeper by the area too), everyone else out of
+  // the area and back from the spot, and the officials in their places; a free kick for the other side's outfield
+  // players to be back from the ball. Neither waits more than six seconds.
   const ready = p => {
     if (p === t) return true;
     if (s.kind === 'penalty') return p.role === 'keeper' ? Math.hypot(p.x - p.tx, p.y - p.ty) < (p === pen.keeper ? 0.2 : m.so ? 0.6 : Infinity) : !inArea(p.x, p.y, pen.goal) && Math.hypot(p.x - b.x, p.y - b.y) > 3.5;
@@ -1020,7 +1029,7 @@ function penaltyAim(m, rand, you) {
 }
 // A penalty to `team`, its taker and the goal it is taken at (the shootout's, or the one they attack).
 function newPen(m, team, taker, goal) {
-  return { team, taker, keeper: m.players.find(p => p.team !== team && p.role === 'keeper'), goal, aim: { y: 0, z: GOAL_H / 2 }, ask: false, go: false, shot: null, plan: null, kickAt: null };
+  return { team, taker, keeper: m.players.find(p => p.team !== team && p.role === 'keeper'), goal, aim: { y: 0, z: GOAL_H / 2 }, ask: false, go: false, inGoal: false, shot: null, plan: null, kickAt: null };
 }
 // The kick: from the spot, at the shot decided; play goes on from here (a save, a rebound, the net), or in a shootout
 // only until the ball is dead.
@@ -1032,7 +1041,7 @@ function penaltyKick(m, ev) {
   b.wx = 0; b.wy = 0; b.wz = 0;
   m.shot = { team: pen.team, by: t, t: 0 }; m.pass = null; pen.kickAt = m.clock; t.cool = 0.3;
   if (m.so) Object.assign(m.so, { state: 'flight', t: 0, saved: false });
-  ev.push({ kind: 'shot', by: t, penalty: true });
+  ev.push({ kind: 'shot', by: t });
 }
 // A bot keeper's guess, played when its moment comes: a dive to where he guessed, or up for it where he stands.
 function penaltyKeeper(m) {
@@ -1054,11 +1063,13 @@ export function startShootout(m, rand) {
   const order = [0, 1].map(team => m.players.filter(p => p.team === team).sort((a, b) => KICK_ORDER[team].indexOf(a.num) - KICK_ORDER[team].indexOf(b.num)));
   m.so = { st: newShootout(), first: rand() < 0.5 ? 'you' : 'them', order, taken: [0, 0], goal: SO_GOAL, state: 'walk', wait: 3, t: 0, turn: null, kick: null, winner: null };
   Object.assign(m, { phase: 'shootout', owner: null, hands: false, shot: null, pass: null, set: null, pen: null, adv: null, next: null, watch: null });
-  for (const p of m.players) { p.act = null; p.down = 0; }
+  for (const p of m.players) { p.act = null; p.down = 0; p.cool = 0; }
   Object.assign(m.ball, makeBall(), { x: SO_GOAL - SPOT, y: 0 });
   start(m.officials[0], 'whistle');
 }
-// In a shootout everyone not in the kick waits in the centre circle, a row for each side.
+// In a shootout a keeper not in the kick waits on the goal line by the area, the two side by side; everyone else in the
+// centre circle, a row for each side.
+function soWait(m, p) { const g = m.so.goal; p.tx = g - Math.sign(g) * 0.2; p.ty = GOAL_W / 2 + AREA + (p.team ? 1.3 : 0); }
 function lineUp(m, p) {
   const mates = m.players.filter(q => q.team === p.team && q.role !== 'keeper'), i = Math.max(0, mates.indexOf(p));
   p.tx = (p.team ? 1 : -1) * 1.1; p.ty = (i - (mates.length - 1) / 2) * 1.4; p.want = JOG;
@@ -1074,13 +1085,18 @@ function shootoutKick(m) {
 // The shootout between kicks and while one is in flight: the ball (a centimetre at a time against the keeper near the
 // goal, off any body) until it is dead: in the net, held, out, stopped, or 2.5 s on. Then a moment for the taker or the
 // keeper, the next kick, and at the end the winners celebrating, the losers bent double, until the whistle.
-function stepShootout(m, rand, ev) {
-  const dt = DT, so = m.so, b = m.ball, kick = so.state === 'flight' ? so.kick : null;
+function stepShootout(m, rand, ev, control) {
+  const dt = DT, so = m.so, b = m.ball, kick = so.state === 'flight' ? so.kick : null, you = control?.player || null;
   so.t += dt;
+  // A bot keeper's guess plays out once the ball is on its way; keeping theirs, I may dive after the kick too.
+  penaltyKeeper(m);
+  if (kick && you === kick.keeper && control.save && !you.act && !you.down && !m.owner) saveDive(m, you, control, ev);
   const was = new Map(m.players.filter(k => k.role === 'keeper').map(k => [k, { x: k.x, y: k.y, t: k.act?.kind === 'dive' ? k.act.t : 0 }]));
   for (const p of m.players) {
-    if (kick && (p === kick.taker || p === kick.keeper)) { p.tx = p.x; p.ty = p.y; p.want = 0; }
-    else if (p.role === 'keeper') { p.tx = so.goal - Math.sign(so.goal) * 0.2; p.ty = GOAL_W / 2 + AREA; p.want = so.state === 'walk' ? RUN : JOG; }
+    p.cool = Math.max(0, p.cool - dt); p.down = Math.max(0, p.down - dt);
+    if (kick && p === kick.taker) { p.tx = p.x; p.ty = p.y; p.want = 0; }
+    else if (kick && p === kick.keeper) { p.tx = p.x; if (p === you) p.ty = p.y; p.want = p === you ? 0 : KEEP_RUN; }
+    else if (p.role === 'keeper') { soWait(m, p); p.want = so.state === 'walk' ? RUN : JOG; }
     else lineUp(m, p);
     if (p.act?.kind === 'dive') { p.vx = 0; p.vy = p.act.side * diveSpeed(p.act); } else walk(p, dt);
     p.x += p.vx * dt; p.y += p.vy * dt;
@@ -1100,7 +1116,7 @@ function stepShootout(m, rand, ev) {
         for (const e of stepBall(b, dt / n, HALF)) ev.push({ kind: e });
         if (keepersSave(m, was, i / n, rand, ev)) break;
       }
-      if (!m.owner) for (const p of m.players) hitBody(b, p);
+      if (!m.owner) { for (const p of m.players) hitBody(b, p); offBystanders(m, b); }
       if (m.owner) result = 'saved';
       else if (before && Math.abs(b.x) >= HALF + R && Math.abs(b.y) < GOAL_W / 2 && b.z < GOAL_H) result = 'goal';
       else if (b.inNet && Math.abs(b.x) < HALF) b.inNet = false;
@@ -1109,7 +1125,7 @@ function stepShootout(m, rand, ev) {
     if (ev.some(e => e.kind === 'save')) so.saved = true;
     if (result) {
       so.st = recordKick(so.st, so.turn.by, result === 'goal' ? 'goal' : 'miss');
-      ev.push({ kind: 'kick', team: kick.team, by: kick.taker, result, round: so.turn.round });
+      ev.push({ kind: 'kick', team: kick.team, by: kick.taker, result });
       start(result === 'goal' ? kick.taker : kick.keeper, 'cheer');
       Object.assign(so, { state: 'after', wait: 2.4 }); m.pen = null; m.owner = null; m.hands = false; m.shot = null;
     }
@@ -1121,12 +1137,12 @@ function stepShootout(m, rand, ev) {
     if (!end) { shootoutKick(m); return ev; }
     so.winner = end === 'win' ? 0 : 1; so.state = 'done'; so.wait = 6;
     for (const k of m.players) k.guard = undefined;
-    ev.push({ kind: 'shootout', winner: so.winner, ...tally(so.st) });
+    ev.push({ kind: 'shootout', winner: so.winner });
     start(m.officials[0], 'whistle');
   }
   if (so.state === 'done') {
     for (const p of m.players) if (!p.act) start(p, p.team === so.winner ? 'cheer' : 'dejected');
-    if ((so.wait -= dt) <= 0) { m.phase = 'over'; ev.push({ kind: 'over' }); }
+    if ((so.wait -= dt) <= 0) m.phase = 'over';
   }
   return ev;
 }

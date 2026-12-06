@@ -29,7 +29,7 @@ const STYLE = { id: 'match3d', css: `
 .m3-bug .bar { margin: 5px 18px 0; height: 3px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; }
 .m3-bug .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, ${ACCENT}, ${PURPLE}); }
 .m3-flash { position: absolute; left: 50%; top: 24%; transform: translate(-50%, -50%) scale(.9); font: 800 44px ${MONO}; letter-spacing: .24em; color: ${ACCENT};
-  text-shadow: 0 0 30px rgba(62,230,196,.55); opacity: 0; transition: opacity .25s, transform .35s cubic-bezier(.2,1.4,.4,1); pointer-events: none; z-index: 2; white-space: nowrap; }
+  text-shadow: 0 0 30px rgba(62,230,196,.55); opacity: 0; transition: opacity .25s, transform .35s cubic-bezier(.2,1.4,.4,1); pointer-events: none; z-index: 2; width: max-content; max-width: calc(100% - 32px); text-align: center; }
 .m3-flash.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 .m3-flash.bad { color: #ff8a3d; text-shadow: 0 0 30px rgba(255,138,61,.5); }
 .m3-ctl { position: absolute; left: 16px; bottom: 16px; width: 356px; max-width: calc(100% - 32px); padding: 14px 14px 12px; border-radius: 16px; z-index: 2;
@@ -48,6 +48,7 @@ const STYLE = { id: 'match3d', css: `
 .m3-hint { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 2; display: none; padding: 8px 14px; border-radius: 999px; font: 600 12px ${MONO};
   letter-spacing: .06em; color: ${INK}; background: rgba(10,13,20,.84); border: 1px solid rgba(62,230,196,.4); white-space: nowrap; pointer-events: none; }
 .m3-hint.on { display: block; }
+.m3-hint kbd { font: 700 11px ${MONO}; padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(62,230,196,.5); color: ${ACCENT}; margin: 0 2px; }
 .m3-so { position: absolute; left: 16px; top: 66px; z-index: 2; display: none; padding: 8px 12px; border-radius: 12px; font: 700 11px ${MONO}; letter-spacing: .12em; color: ${INK};
   background: rgba(10,13,20,.84); border: 1px solid rgba(255,255,255,.1); backdrop-filter: blur(8px); }
 .m3-so.on { display: grid; grid-template-columns: auto auto; gap: 6px 10px; align-items: center; }
@@ -56,7 +57,6 @@ const STYLE = { id: 'match3d', css: `
 .m3-so i { width: 11px; height: 11px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.3); }
 .m3-so i.goal { background: ${ACCENT}; box-shadow: none; }
 .m3-so i.miss { background: #ff4d5e; box-shadow: none; }
-.m3-hint kbd { font: 700 11px ${MONO}; padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(62,230,196,.5); color: ${ACCENT}; margin: 0 2px; }
 .m3-load { position: absolute; inset: 0; display: grid; place-items: center; color: ${DIM}; font-size: 12px; letter-spacing: .14em; z-index: 4; background: #05070b; transition: opacity .4s; text-align: center; }
 .m3-load b { display: block; width: 180px; height: 2px; margin: 12px auto 0; background: rgba(255,255,255,.08); position: relative; overflow: hidden; }
 .m3-load b i { position: absolute; inset: 0; width: 0; background: ${ACCENT}; transition: width .2s; }
@@ -426,7 +426,7 @@ export function mount(body, api, mode = 'team') {
     if (m.pen) { you = m.pen.team === 0 ? m.pen.taker : m.pen.keeper; return; }
     if (keeper) { you = m.players.find(p => p.team === 0 && p.role === 'keeper'); return; }
     switchCool = Math.max(0, switchCool - dt);
-    if (you.off || you.role === 'keeper') { you = nearestMate(); switchCool = 0.6; return; }
+    if (you.off || you.role === 'keeper') { you = nearestMate() || m.players.find(p => p.team === 0 && p.role !== 'keeper'); switchCool = 0.6; return; }
     if (m.pass?.to && m.pass.from === you && m.pass.to.team === 0 && m.pass.to.role !== 'keeper') { you = m.pass.to; switchCool = 0.8; return; }
     if (m.owner && m.owner.team === 0 && m.owner.role !== 'keeper') { you = m.owner; return; }
     if (switchCool > 0 || m.owner === you) return;
@@ -467,9 +467,10 @@ export function mount(body, api, mode = 'team') {
       if (e.kind === 'kick') {
         say(e.result === 'goal' ? (e.team ? 'GOAL BOTS' : 'GOAL') : e.result === 'saved' ? 'SAVED' : 'MISSED', (e.result === 'goal') === (e.team === 1));
         arena.stadium.sees(e.result === 'goal' ? 'goal' : 'save', e.result === 'goal' ? e.team : 1 - e.team);
-        if (e.result === 'goal') arena.stadium.goal(e.team, m.ball.y, m.ball.z);
+        if (e.result === 'goal') arena.stadium.goal(m.so.goal > 0 ? 0 : 1, m.ball.y, m.ball.z);
       }
       if (e.kind === 'shootout') { say(`${NAMES[e.winner]} WIN`, e.winner === 1); arena.stadium.sees('goal', e.winner); celebrate = 6; }
+      if (e.kind === 'save' && m.so) continue;
       if (e.kind === 'goal' || e.kind === 'shot' || e.kind === 'save') arena.stadium.sees(e.kind, e.kind === 'goal' ? e.team : e.by.team);
       if (e.kind === 'goal') {
         const ours = e.team === 0;
@@ -480,7 +481,7 @@ export function mount(body, api, mode = 'team') {
       }
       if (e.kind === 'save' && e.by.team === 0) { if (keeper) { stats.saves++; if (e.held) stats.catches++; } say('SAVED'); }
       else if (e.kind === 'save') say('SAVED', true);
-      if (e.by && e.by.team === 0 && (keeper ? e.by === you : true)) {
+      if (e.by && e.by.team === 0 && (keeper ? e.by === you : true) && !m.so) {
         if (e.kind === 'shot') stats.shots++;
         if (e.kind === 'pass') stats.passes++;
         if (e.kind === 'tackle' && e.won) stats.tackles++;
@@ -570,9 +571,9 @@ export function mount(body, api, mode = 'team') {
       left = Math.max(0, left - dt);
       acc += dt;
       let n = 0;
-      while (acc >= DT && n++ < 12) { acc -= DT; follow(DT); const evs = stepMatch(m, Math.random, auto ? null : control()); rec?.step(m, evs); onEvents(evs); }
+      while (acc >= DT && n++ < 12) { acc -= DT; follow(DT); const evs = stepMatch(m, Math.random, auto ? null : control()); if (!m.so) rec?.step(m, evs); onEvents(evs); }
       offerSaves();
-      if (left <= 0 && !m.so && !over) { if (m.score[0] === m.score[1]) { startShootout(m, Math.random); say('PENALTIES'); fadeT = 0.5; } else finish(); }
+      if (left <= 0 && !m.so && !over) { if (m.score[0] === m.score[1]) { startShootout(m, Math.random); say('PENALTIES'); fadeT = 0.5; offsideCall = null; } else finish(); }
       if (m.so && m.phase === 'over') finish();
     }
     celebrate = Math.max(0, celebrate - dt); arena.stadium.cheer = Math.min(1, celebrate / 2);

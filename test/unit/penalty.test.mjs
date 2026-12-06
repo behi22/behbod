@@ -95,11 +95,12 @@ test('taking ours: the aim moves on the goal mouth, nothing happens until shoot,
   m.pen.aim = { y: -1.8, z: 1.6 };
   const spot = { x: m.ball.x, y: m.ball.y };
   let at = null, struck = null;
-  run(m, rand, 3, (m) => ctl(t, { shoot: true }), (m, e) => { if (!struck && e.some(x => x.kind === 'shot')) { struck = { x: m.ball.x, y: m.ball.y, tx: t.x }; } if (struck && !at && m.ball.x >= HALF - 0.05) at = { y: m.ball.y, z: m.ball.z }; return at || e.some(x => x.kind === 'save'); });
+  run(m, rand, 3, (m) => ctl(t, { shoot: true }), (m, e) => { if (!struck && e.some(x => x.kind === 'shot')) { struck = { x: m.ball.x, y: m.ball.y, tx: t.x, shot: { ...m.pen.shot } }; } if (struck && !at && m.ball.x >= HALF - 0.05) at = { y: m.ball.y, z: m.ball.z }; return at || e.some(x => x.kind === 'save'); });
   assert.ok(struck, 'struck');
   assert.ok(Math.abs(struck.x - spot.x) < 0.3 && Math.abs(struck.y) < 0.1, 'from the spot');
   assert.ok(struck.tx < spot.x - 0.2, 'the taker behind the ball as it goes');
-  if (at) assert.ok(Math.abs(at.y + 1.8) < 0.3 && Math.abs(at.z - 1.6) < 0.3, `on the aim, a little off: ${JSON.stringify(at)}`);
+  assert.ok(Math.abs(struck.shot.y + 1.8) < 0.3 && Math.abs(struck.shot.z - 1.6) < 0.3, `struck at the aim, a little off: ${JSON.stringify(struck.shot)}`);
+  if (at) assert.ok(Math.abs(at.y + 1.8) < 0.3 && Math.abs(at.z - 1.6) < 0.3, `and there at the line: ${JSON.stringify(at)}`);
 });
 
 test('keeping theirs: along the line and never off it before the kick; a dive the way held, high with up, low with back', () => {
@@ -147,9 +148,11 @@ test('the bot keeper reads or guesses: corners mostly beaten, some saved; down t
 test('a penalty is over once anyone else touches it, and bots alone still take and keep them', () => {
   let goals = 0, saves = 0, done = 0;
   for (let i = 0; i < 60; i++) {
-    const { m, rand } = penaltyFor(i % 2, 300 + i);
+    const { m, rand } = penaltyFor(i % 2, 300 + i), pen = m.pen;
     const ev = run(m, rand, 12, () => null, m => !m.pen);
     if (!m.pen) done++;
+    // A save is a touch by the keeper: over there and then, not at the 1.5 s cap.
+    if (ev.some(e => e.kind === 'save')) assert.ok(m.clock - pen.kickAt < 1.4, `over at ${(m.clock - pen.kickAt).toFixed(2)} s`);
     if (ev.some(e => e.kind === 'goal')) goals++;
     if (ev.some(e => e.kind === 'save')) saves++;
   }

@@ -37,16 +37,23 @@ function shootout(seed, each = () => null) {
 }
 
 test('five bot shootouts: at the home end, turns kept, the other side\'s keeper in that goal, the rest in the centre circle, the score untouched, a winner', () => {
+  let divesAfter = 0;
   for (const seed of [1, 2, 3, 4, 5]) {
     const m = newMatch(), rand = seeded(seed);
     for (let i = 0; i < 10 / DT; i++) stepMatch(m, rand);
     m.score = [2, 2];
     startShootout(m, rand);
     let kicks = 0, wrong = [], last = null;
+    const kept = new Set();
     for (let t = 0; t < 240 && m.phase !== 'over'; t += DT) {
+      const pen0 = m.pen, still = !pen0?.keeper.act;
       for (const e of stepMatch(m, rand)) {
         if (e.kind === 'kick') { kicks++; assert.notEqual(e.team, last, 'turns kept'); last = e.team; }
       }
+      // Every keeper able to save as the ball goes (none still cooling from a kick or a parry), and the bot keeper's
+      // guess played out after the kick as before it.
+      if (pen0?.kickAt != null && !kept.has(pen0)) { kept.add(pen0); if (pen0.keeper.cool) wrong.push('keeper cooling'); }
+      if (pen0?.kickAt != null && still && pen0.keeper.act?.kind === 'dive') divesAfter++;
       const pen = m.pen;
       if (!pen || m.phase !== 'set' || !pen.go) continue;
       // As each kick is taken: the ball on the home end's spot, the keeper on that line, the other keeper by the area,
@@ -54,7 +61,7 @@ test('five bot shootouts: at the home end, turns kept, the other side\'s keeper 
       if (Math.abs(m.ball.x - (HALF - SPOT)) > 1e-9) wrong.push('ball');
       if (pen.keeper.team === pen.team || Math.abs(pen.keeper.x - (HALF - 0.35)) > 0.1 || keeperFaces(pen.keeper) !== -1) wrong.push('keeper');
       for (const p of m.players) if (p !== pen.taker && p !== pen.keeper) {
-        if (p.role === 'keeper' ? Math.hypot(p.x - (HALF - 0.2), p.y - (GOAL_W / 2 + 6)) > 0.6 : Math.hypot(p.x, p.y) > 4.5) wrong.push(`${p.id} at ${p.x.toFixed(1)},${p.y.toFixed(1)}`);
+        if (p.role === 'keeper' ? Math.hypot(p.x - (HALF - 0.2), p.y - (GOAL_W / 2 + 6 + (p.team ? 1.3 : 0))) > 0.6 : Math.hypot(p.x, p.y) > 4.5) wrong.push(`${p.id} at ${p.x.toFixed(1)},${p.y.toFixed(1)}`);
       }
     }
     assert.equal(m.phase, 'over', `seed ${seed} ended`);
@@ -65,6 +72,23 @@ test('five bot shootouts: at the home end, turns kept, the other side\'s keeper 
     assert.ok(m.so.winner === 0 ? t.you > t.them : t.them > t.you);
     assert.ok(m.players.every(p => p.guard === undefined), 'keepers back to their own goals');
   }
+  assert.ok(divesAfter > 10, `${divesAfter} dives after the kick`);
+});
+
+test('keeping theirs in the shootout: into the middle of the goal from by the area, and a dive after the kick as in a match', () => {
+  const at = new Map(), dives = new Set();
+  shootout(7, m => {
+    const pen = m.pen;
+    if (!pen) return null;
+    if (pen.team === 0) return { player: pen.taker, mx: 0, my: 0, shoot: true };
+    const k = pen.keeper;
+    if (pen.kickAt != null && !at.has(pen)) at.set(pen, +k.y.toFixed(2));
+    if (k.act?.kind === 'dive') dives.add(pen);
+    return { player: k, mx: 0, my: 0, save: pen.kickAt != null && !k.act };
+  });
+  assert.ok(at.size >= 3, `${at.size} kept`);
+  assert.ok([...at.values()].every(y => Math.abs(y) < 0.3), `in the middle at the kick: ${[...at.values()]}`);
+  assert.ok([...at.keys()].every(p => dives.has(p)), `dived after the kick in ${dives.size} of ${at.size}`);
 });
 
 test('a keeper in the far goal faces out of it and dives exactly as its own keeper does, mirrored; in normal play nothing changes', () => {

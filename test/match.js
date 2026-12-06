@@ -80,6 +80,19 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       }
       return out;
     });
+    // The card held up shows its face to the card camera, side on, and still to the player in front of him.
+    const face = await page.evaluate(async () => {
+      const THREE = await import('three');
+      const f = __m3d.officials()[0], card = f.root.getObjectByName('card'), n = new THREE.Vector3();
+      const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, team: 0, role: 'official', job: 'ref', act: null };
+      for (let i = 0; i < 30; i++) f.update(p, 1 / 60);
+      p.act = { kind: 'card', t: 0, dur: 1.8, card: 'yellow' };
+      for (let t = 0; t <= 0.9; t += 1 / 60) { p.act.t = t; f.update(p, 1 / 60); }
+      f.root.rotation.y = Math.PI / 2; f.root.updateMatrixWorld(true);
+      card.getWorldDirection(n);
+      return { side: Math.abs(n.z), front: Math.abs(n.x) };
+    });
+    check('the referee\'s card faces the card camera (side on) and the player', face.side >= 0.7 && face.front >= 0.3, JSON.stringify(face));
     for (const x of r) check(`player ${x.who} ${x.kind}: on the grass`, x.sink >= -SINK && x.float <= FLOAT && x.pop <= POP && (!x.lyingHips || x.lyingHips < 0.32), `lowest ${(x.sink * 1000).toFixed(1)} mm, highest while grounded ${(x.float * 1000).toFixed(1)} mm, correction moved at most ${(x.pop * 100).toFixed(1)} cm in a frame${x.maxAir ? `, up to ${(x.maxAir * 100).toFixed(0)} cm in the air` : ''}${x.lyingHips ? `, hips ${(x.lyingHips * 100).toFixed(0)} cm up lying down` : ''}`);
   }
 
@@ -393,6 +406,13 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     await give(phone, 1);
     await until(phone, 'M.m.phase === "set" && M.m.pen', 400);
     const save = await state(phone);
+    const fit = [];
+    for (const t of ['SECOND YELLOW · RED', 'YELLOW CARD · PENALTY', 'BOTS WIN']) {
+      await phone.evaluate(t => { const f = document.querySelector('.m3-flash'); f.textContent = t; f.classList.add('on'); }, t);
+      await phone.waitForTimeout(600);
+      fit.push(await phone.evaluate(t => { const r = document.querySelector('.m3-flash').getBoundingClientRect(); return { t, left: Math.round(r.left), right: Math.round(r.right) }; }, t));
+    }
+    check('on a phone the longest calls fit the screen', fit.every(f => f.left >= 0 && f.right <= 390), JSON.stringify(fit));
     check('on a phone in goal: the pad is SAVE, CALL and LONG; SHOOT alone to take ours; SAVE alone to keep theirs', normal.pad.join() === 'SAVE,CALL,LONG' && take.pad.join() === 'SHOOT' && save.pad.join() === 'SAVE' && take.you === 'taker' && save.you === 'keeper', JSON.stringify({ normal: normal.pad, take: take.pad, save: save.pad, hint: take.hint }));
     await phone.close();
   }
@@ -417,6 +437,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
         }
       }
       out.card = document.querySelector('.m3-end h4')?.textContent;
+      out.stats = [...document.querySelectorAll('.m3-end .stats div')].map(d => d.textContent);
       out.at = out.at.length;
       return out;
     });
@@ -424,6 +445,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     check('full time level: PENALTIES, then every kick at the home end with the other side\'s keeper on that line', r.flash === 'PENALTIES' && r.so && k.length >= 6 && k.every(q => q.goal === 20 && q.team !== q.kickTeam && Math.abs(q.x - 19.65) < 0.15), JSON.stringify(k));
     check('the tracker shows every kick; at the end the winners cheer, the losers are bent double, the camera on the winners', !!r.end && r.end.dots === r.end.kicks && r.end.acts.every(a => a.endsWith(a.startsWith(`${r.end.winner}:`) ? 'cheer' : 'dejected')) && Math.abs(r.end.cam[0] - (r.end.winner ? 1.1 : -1.1)) < 3, JSON.stringify(r.end));
     check('and the end card names the winners and the penalties', /^(BEHI|BOTS) WIN \d+-\d+ ON PENALTIES$/.test(r.card || '') && r.card.startsWith(r.end.winner ? 'BOTS' : 'BEHI'), r.card);
+    check('its numbers are the match\'s: no shootout kick counted as a shot', r.stats.join() === '0GOALS,0SHOTS,0PASSES,0TACKLES', r.stats.join());
   }
   check('no errors in the page', !errs.length, errs.slice(0, 3).join(' | '));
   await browser.close();

@@ -45,7 +45,7 @@ export function makeTvMatch({ texture, at, normal, fps = () => 10, head = () => 
       const mine = head();
       drawTvMatch(g, c.width, c.height, m, cam, {
         kits: pairKits(homeKitId(), awayKitId()), minute: minute(), banner: bannerLeft > 0 ? banner : '',
-        heads: m.players.map(p => (p.team === 0 && p.num === 22 ? mine : p.team ? 'tv' : 'visor')),
+        heads: m.squad.map(p => (p.team === 0 && p.num === 22 ? mine : p.team ? 'tv' : 'visor')),
       });
       texture.needsUpdate = true;
     },

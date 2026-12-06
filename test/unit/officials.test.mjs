@@ -140,3 +140,19 @@ test('ten bot matches: the officials off the pitch in play (but on the way back 
   assert.ok(pct(gaps.ref, 0.75) < 2, `referee ${pct(gaps.ref, 0.5).toFixed(2)} m off the ball half the time, ${pct(gaps.ref, 0.75).toFixed(2)} three quarters`);
   assert.ok(pct(gaps.line, 0.75) < 1, `assistants ${pct(gaps.line, 0.5).toFixed(2)} m off the line half the time, ${pct(gaps.line, 0.75).toFixed(2)} three quarters`);
 });
+
+test('someone standing where the referee would stop: he goes round him, shows the card, and play goes on', () => {
+  const m = fromBehind(3);
+  let placed = false;
+  // Once the card is due: one of theirs standing on the spot 1.3 m from the booked player, the referee coming straight at it.
+  const { shows, ev } = untilShown(m, 12, m => {
+    if (placed || !m.toShow.length) return;
+    placed = true;
+    const t = m.squad[8], r = m.officials[0];
+    Object.assign(t, { vx: 0, vy: 0 });
+    Object.assign(m.squad[9], { x: t.x, y: t.y + 1.3, vx: 0, vy: 0 });
+    Object.assign(r, { x: t.x, y: t.y + 2.4, vx: 0, vy: 0 });
+  });
+  assert.equal(shows.length, 1);
+  assert.ok(m.toShow.length === 0 && ev.some(e => e.kind === 'freekick'), 'play goes on');
+});
