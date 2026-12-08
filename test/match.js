@@ -22,10 +22,10 @@ const ONLY = process.argv[2] || 'moves,matches,controls,bodies,officials,crowd,p
 const want = part => ONLY.split(',').includes(part);
 const SINK = 0.003, FLOAT = 0.003, POP = 0.04;
 // Every keyed move: [kind, dive side, dive height, the hand an official holds his flag in]; who makes which.
-const MOVES = [['pass'], ['shoot'], ['cross'], ['tackle'], ['header'], ['slide'], ['throw'], ['punt'], ['fall'], ['booked'], ['protest'], ['cheer'], ['dejected'], ['fist'], ['clap'], ['hips'], ['hands'],
+const MOVES = [['pass'], ['shoot'], ['cross'], ['tackle'], ['header'], ['slide'], ['throw'], ['punt'], ['fall'], ['booked'], ['protest'], ['cheer'], ['dejected'], ['fist'], ['clap'], ['hips'], ['hands'], ['wave'], ['kneel'],
   ...[0, 0.5, 1].flatMap(lift => [['dive', 1, lift], ['dive', -1, lift]]), ['whistle'], ['advantage'], ['card'], ['flag', 0, 0, 'r'], ['flag', 0, 0, 'l'], ['swap', 0, 0, 'r']];
 // Moves made standing still: whoever makes one must not slide over the grass while he does.
-const STANDING = ['booked', 'protest', 'cheer', 'dejected', 'fist', 'clap', 'hips', 'hands', 'card', 'flag'];
+const STANDING = ['booked', 'protest', 'cheer', 'dejected', 'fist', 'clap', 'hips', 'hands', 'wave', 'kneel', 'card', 'flag'];
 const KIND = { keeper: ['dive', 'throw', 'punt'], outfield: ['cross', 'tackle', 'header', 'slide', 'booked', 'protest'], official: ['whistle', 'advantage', 'card', 'flag', 'swap'] };
 let fails = 0;
 const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name}${detail ? ': ' + detail : ''} ${ok ? 'PASS' : 'FAIL'}`); };
@@ -536,32 +536,39 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
   }
   if (want('shootout')) {
     // Full time level: the shootout, played out by the bots. Each kick at the home end with the other side's keeper in
-    // that goal, a dot a kick on the tracker, and at the end the winners cheering, the losers bent double, the camera on
-    // the winners and the end card naming them.
+    // that goal, a dot a kick on the tracker, the toss saying who kicks first, and at the end the winners celebrating
+    // round their hero, the losers in their own ways, the camera on the winners, then the losers, and the end card.
     await page.goto(`${BASE}/dev/match3d.html?g=match-team`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
     const r = await page.evaluate(() => {
       const M = __m3d; let seed = 21; Math.random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
       M.pause(); M.auto = true; M.m.score = [1, 1]; M.left = 0.01;
       M.frame(1 / 30);
-      const out = { flash: document.querySelector('.m3-flash').textContent, so: !!M.m.so, at: [], keepers: [], end: null };
+      const out = { flash: document.querySelector('.m3-flash').textContent, so: !!M.m.so, at: [], keepers: [], end: null, toss: null, moves: {} };
       for (let i = 0; i < 9000 && !document.querySelector('.m3-end'); i++) {
         M.frame(1 / 30);
         const m = M.m, pen = m.pen;
+        const t = document.querySelector('.m3-toss.on');
+        if (t && !out.toss) out.toss = { text: t.lastChild.textContent, first: m.so.first, kicks: m.so.st.kicks.length };
+        if (m.so?.state === 'done') for (const p of m.players) if (p.act) (out.moves[p.team === m.so.winner ? 'won' : 'lost'] ||= new Set()).add(p.act.kind);
+        if (m.so?.state === 'done' && m.so.wait > 4 && m.so.wait < 4.2 && !out.mid) { const c = M.camera.position; out.mid = { cam: [c.x, -c.z].map(v => +v.toFixed(1)), hero: [m.so.hero.x, m.so.hero.y].map(v => +v.toFixed(1)) }; }
         if (pen && pen.kickAt !== null && m.so?.state === 'flight' && !out.at.includes(pen)) { out.at.push(pen); out.keepers.push({ team: pen.keeper.team, kickTeam: pen.team, x: +pen.keeper.x.toFixed(2), goal: pen.goal }); }
-        if (m.so?.state === 'done' && m.so.wait < 3.5 && !out.end) {
+        if (m.so?.state === 'done' && m.so.wait < 1 && !out.end) {
           const c = M.camera.position;
           out.end = { winner: m.so.winner, acts: m.players.map(p => `${p.team}:${p.act?.kind || '-'}`), dots: document.querySelectorAll('.m3-so i.goal, .m3-so i.miss').length, kicks: m.so.st.kicks.length, cam: [c.x, c.y, -c.z].map(v => +v.toFixed(1)) };
         }
       }
       out.card = document.querySelector('.m3-end h4')?.textContent;
       out.stats = [...document.querySelectorAll('.m3-end .stats div')].map(d => d.textContent);
-      out.at = out.at.length;
+      out.at = out.at.length; out.moves = Object.fromEntries(Object.entries(out.moves).map(([k, v]) => [k, [...v]]));
       return out;
     });
     const k = r.keepers;
     check('full time level: PENALTIES, then every kick at the home end with the other side\'s keeper on that line', r.flash === 'PENALTIES' && r.so && k.length >= 6 && k.every(q => q.goal === 20 && q.team !== q.kickTeam && Math.abs(q.x - 19.65) < 0.15), JSON.stringify(k));
-    check('the tracker shows every kick; at the end the winners cheer, the losers are bent double, the camera on the winners', !!r.end && r.end.dots === r.end.kicks && r.end.acts.every(a => a.endsWith(a.startsWith(`${r.end.winner}:`) ? 'cheer' : 'dejected')) && Math.abs(r.end.cam[0] - (r.end.winner ? 1.1 : -1.1)) < 3, JSON.stringify(r.end));
+    check('the toss before the first kick says who kicks first', !!r.toss && r.toss.kicks === 0 && r.toss.text === `${r.toss.first === 'you' ? 'BEHI FC' : 'BOTS'} KICK FIRST`, JSON.stringify(r.toss));
+    check('the tracker shows every kick; at the end the winners celebrate round their hero in at least three ways, the losers in at least three of their own, the camera on the winners and then the losers', !!r.end && r.end.dots === r.end.kicks
+      && r.moves.won?.length >= 3 && r.moves.won.every(k => ['cheer', 'fist', 'wave', 'clap'].includes(k)) && r.moves.lost?.length >= 3 && r.moves.lost.every(k => ['kneel', 'hands', 'hips', 'dejected'].includes(k))
+      && !!r.mid && Math.abs(r.mid.cam[0] - r.mid.hero[0]) < 3 && r.end.cam[0] < 10, JSON.stringify({ end: r.end, moves: r.moves, mid: r.mid }));
     check('and the end card names the winners and the penalties', /^(BEHI|BOTS) WIN \d+-\d+ ON PENALTIES$/.test(r.card || '') && r.card.startsWith(r.end.winner ? 'BOTS' : 'BEHI'), r.card);
     check('its numbers are the match\'s: no shootout kick counted as a shot', r.stats.join() === '0GOALS,0SHOTS,0PASSES,0TACKLES', r.stats.join());
   }

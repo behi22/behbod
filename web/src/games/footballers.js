@@ -388,6 +388,24 @@ const MOVES = {
     { t: 1.5, b: { upperarm_l: [-60, 0, 118], upperarm_r: [-60, 0, -118], lowerarm_l: [-128], lowerarm_r: [-128], spine_01: [-2], neck_01: [-4] } },
     { t: 2, b: {} },
   ],
+  // Won: the right arm up waving to the fans, side to side, the left hand on the hip.
+  Wave: [
+    { t: 0, b: {} },
+    { t: 0.3, b: { upperarm_r: [-22, 0, -150], lowerarm_r: [-18], upperarm_l: [14, 0, 34], lowerarm_l: [-96], neck_01: [-12] } },
+    { t: 0.6, b: { upperarm_r: [-22, 0, -132], lowerarm_r: [-30], upperarm_l: [14, 0, 34], lowerarm_l: [-96], neck_01: [-12] } },
+    { t: 0.9, b: { upperarm_r: [-22, 0, -152], lowerarm_r: [-14], upperarm_l: [14, 0, 34], lowerarm_l: [-96], neck_01: [-12] } },
+    { t: 1.2, b: { upperarm_r: [-22, 0, -132], lowerarm_r: [-30], upperarm_l: [14, 0, 34], lowerarm_l: [-96], neck_01: [-12] } },
+    { t: 1.8, b: {} },
+  ],
+  // Lost: down onto the knees, sitting back on the heels, hands on the thighs, head down; a while there, then up.
+  Kneel: [
+    { t: 0, b: {} },
+    { t: 0.35, stand: false, b: { spine_01: [26], spine_02: [8], neck_01: [-6], thigh_l: [-22], thigh_r: [-12], calf_l: [76], calf_r: [72], foot_l: [16], foot_r: [16], upperarm_l: [-30, 0, 18], upperarm_r: [-30, 0, -18], lowerarm_l: [-30], lowerarm_r: [-30] }, hips: [0, -0.1, 0.06] },
+    { t: 0.7, stand: false, b: { spine_01: [30], spine_02: [10], neck_01: [28], thigh_l: [-8], thigh_r: [-8], calf_l: [104], calf_r: [104], foot_l: [30], foot_r: [30], upperarm_l: [-26, 0, 14], upperarm_r: [-26, 0, -14], lowerarm_l: [-36], lowerarm_r: [-36] }, hips: [0, -0.39, 0.06] },
+    { t: 2.5, stand: false, b: { spine_01: [32], spine_02: [10], neck_01: [32], thigh_l: [-8], thigh_r: [-8], calf_l: [104], calf_r: [104], foot_l: [30], foot_r: [30], upperarm_l: [-26, 0, 14], upperarm_r: [-26, 0, -14], lowerarm_l: [-36], lowerarm_r: [-36] }, hips: [0, -0.39, 0.06] },
+    { t: 2.85, stand: false, b: { spine_01: [30], spine_02: [8], thigh_l: [-40], calf_l: [90], thigh_r: [-4], calf_r: [100], foot_r: [26], upperarm_l: [-30, 0, 20], upperarm_r: [-30, 0, -20] }, hips: [0, -0.21, 0.05] },
+    { t: 3.2, b: {} },
+  ],
   // A shootout lost: bent over, hands on the knees, head down.
   Dejected: [
     { t: 0, b: {} },
@@ -583,14 +601,14 @@ export function makeSquadKit(src, { heads = { 0: 'visor', 1: 'tv' }, cut = 'shor
   return { body, material, clips, gltf, heads, numberAt, faces, grips };
 }
 
-const ONCE = new Set(['Cheer', 'Fist', 'Clap', 'Hips', 'Hands', 'Throw', 'Pass', 'Shoot', 'Cross', 'Tackle', 'Header', 'Slide_Start', 'Fall', 'Booked', 'Protest', 'Whistle', 'Advantage', 'Card', 'Flag_R', 'Flag_L', 'Swap', 'Dejected', ...DIVE_LIFTS.flatMap(l => [`Dive${l}_L`, `Dive${l}_R`])]);
+const ONCE = new Set(['Cheer', 'Fist', 'Clap', 'Hips', 'Hands', 'Wave', 'Kneel', 'Throw', 'Pass', 'Shoot', 'Cross', 'Tackle', 'Header', 'Slide_Start', 'Fall', 'Booked', 'Protest', 'Whistle', 'Advantage', 'Card', 'Flag_R', 'Flag_L', 'Swap', 'Dejected', ...DIVE_LIFTS.flatMap(l => [`Dive${l}_L`, `Dive${l}_R`])]);
 // Moves of the arms and body only: the legs go on walking or running under them, or stay set in a keeper's crouch.
-const UPPER = new Set(['Whistle', 'Advantage', 'Swap', 'Fist', 'Clap', 'Hips', 'Hands']);
+const UPPER = new Set(['Whistle', 'Advantage', 'Swap', 'Fist', 'Clap', 'Hips', 'Hands', 'Wave']);
 const LEGS = /^(pelvis|thigh|calf|foot|ball)/;
 // The sim's actions and the clip each plays (the slide is the library's own, start then out).
 const ACT_CLIP = { pass: 'Pass', shoot: 'Shoot', cross: 'Cross', tackle: 'Tackle', header: 'Header', throw: 'Throw', punt: 'Shoot', slide: 'Slide_Start', fall: 'Fall',
   booked: 'Booked', protest: 'Protest', whistle: 'Whistle', advantage: 'Advantage', card: 'Card', swap: 'Swap', cheer: 'Cheer', dejected: 'Dejected',
-  fist: 'Fist', clap: 'Clap', hips: 'Hips', hands: 'Hands' };
+  fist: 'Fist', clap: 'Clap', hips: 'Hips', hands: 'Hands', wave: 'Wave', kneel: 'Kneel' };
 const clipFor = act => (act.kind === 'flag' ? `Flag_${(act.hand || 'r').toUpperCase()}` : ACT_CLIP[act.kind]);
 
 // A hand's own frame, from its fingers as my idle holds them: kx toward the curled fingers, ky along the hand, kz out of

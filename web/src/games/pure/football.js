@@ -35,6 +35,8 @@ export const ACTS = {
   cheer: { dur: 1.8, at: Infinity }, dejected: { dur: 3.5, at: Infinity },
   // A kick watched: a fist pumped, applause, hands to the hips, hands on the head.
   fist: { dur: 1.4, at: Infinity }, clap: { dur: 1.6, at: Infinity }, hips: { dur: 2.2, at: Infinity }, hands: { dur: 2, at: Infinity },
+  // A shootout's end: a wave up to the fans; down on the knees.
+  wave: { dur: 1.8, at: Infinity }, kneel: { dur: 3.2, at: Infinity },
   // The booked player's protest and his teammates' word with the referee, and the officials': the whistle, advantage,
   // the card from the pocket and held up (the player reacts as it goes up), the assistant's flag raised for offside and
   // passed to his other hand halfway through a swap.
@@ -42,7 +44,7 @@ export const ACTS = {
   card: { dur: 1.8, at: 0.6 }, flag: { dur: 2.6, at: Infinity }, swap: { dur: 0.7, at: 0.35 },
 };
 // Moves made standing: whoever makes one stops for it and stays put until it is over.
-const STAND = new Set(['booked', 'protest', 'cheer', 'dejected', 'fist', 'clap', 'hips', 'hands']);
+const STAND = new Set(['booked', 'protest', 'cheer', 'dejected', 'fist', 'clap', 'hips', 'hands', 'wave', 'kneel']);
 // A reaction a moment from now (each player his own moment, so a side never moves as one).
 function cue(m, p, kind, delay) { p.cue = { kind, at: m.clock + delay }; }
 function cued(m, p) { const c = p.cue; if (!c || m.clock < c.at) return; if (!p.act && !p.down) { start(p, c.kind); p.cue = null; } else if (m.clock > c.at + 3) p.cue = null; }
@@ -1204,9 +1206,9 @@ function react(m, pen, result) {
 const KICK_ORDER = [[22, 10, 5, 4, 1], [9, 11, 6, 3, 1]], SO_GOAL = HALF;
 export function startShootout(m, rand) {
   const order = [0, 1].map(team => m.players.filter(p => p.team === team).sort((a, b) => KICK_ORDER[team].indexOf(a.num) - KICK_ORDER[team].indexOf(b.num)));
-  m.so = { st: newShootout(), first: rand() < 0.5 ? 'you' : 'them', order, taken: [0, 0], goal: SO_GOAL, state: 'walk', wait: 3, turn: null, winner: null };
+  m.so = { st: newShootout(), first: rand() < 0.5 ? 'you' : 'them', order, taken: [0, 0], goal: SO_GOAL, state: 'walk', wait: 3, turn: null, winner: null, hero: null };
   Object.assign(m, { phase: 'shootout', owner: null, hands: false, shot: null, pass: null, set: null, pen: null, adv: null, next: null, watch: null, call: null });
-  for (const p of m.players) { p.act = null; p.down = 0; p.cool = 0; }
+  for (const p of m.players) { p.act = null; p.down = 0; p.cool = 0; p.plan = null; p.cue = null; }
   Object.assign(m.ball, makeBall(), { x: SO_GOAL - SPOT, y: 0 });
   if (m.officials[0].act?.kind !== 'card') start(m.officials[0], 'whistle');
 }
@@ -1217,6 +1219,48 @@ function lineUp(m, p) {
   const mates = m.players.filter(q => q.team === p.team && q.role !== 'keeper'), i = Math.max(0, mates.indexOf(p));
   p.tx = (p.team ? 1 : -1) * 1.1; p.ty = (i - (mates.length - 1) / 2) * 1.4; p.want = JOG;
 }
+// The end, FINALE seconds of it: the winners run to their hero (their keeper when the last kick was the losers', or the
+// winners' last taker) and celebrate round him, each to his own place in the ring, at his own pace and moment, and his
+// own run of moves (the hero too). The losers stay in ones and twos: one down on his knees where he stands, one with his
+// hands on his head, two walking off together away from that end, their keeper down by his goal or bent double.
+const FINALE = 8, GLADDER = ['cheer', 'fist', 'wave', 'clap'];
+function finale(m, last) {
+  const so = m.so, won = m.players.filter(p => p.team === so.winner), lost = m.players.filter(p => p.team !== so.winner);
+  const hero = last && last.team === so.winner ? last.taker : won.find(p => p.role === 'keeper') || won[0];
+  so.hero = hero;
+  const ring = won.filter(p => p !== hero), home = Math.atan2(-hero.y, -hero.x);
+  hero.plan = { x: hero.x, y: hero.y, want: 0, moves: hero.role === 'keeper' ? ['fist', 'cheer', 'wave'] : ['cheer', 'fist', 'wave'], next: m.clock + 0.2, i: 0 };
+  ring.forEach((p, i) => {
+    const a = home + (i - (ring.length - 1) / 2) * 1.1, r = 1.5 + (i % 2) * 0.35;
+    p.plan = { x: clamp(hero.x + Math.cos(a) * r, -HALF + 0.6, HALF - 0.6), y: clamp(hero.y + Math.sin(a) * r, -WIDE + 0.6, WIDE - 0.6), want: 5.6 + (p.id % 3) * 0.4, go: m.clock + 0.15 + i * 0.3,
+      moves: GLADDER.slice(i % 4).concat(GLADDER.slice(0, i % 4)), next: 0, i: 0 };
+  });
+  // Two of those in the circle walk off side by side, away from the shootout's end; the others stay where they are.
+  const out = lost.filter(p => p.role !== 'keeper').sort((u, v) => Math.abs(u.x) - Math.abs(v.x)), keeper = lost.find(p => p.role === 'keeper');
+  const two = out.slice(1, 3), mid = two.length === 2 && { x: (two[0].x + two[1].x) / 2 - Math.sign(so.goal) * 5, y: (two[0].y + two[1].y) / 2 };
+  out.forEach((p, k) => {
+    const i = k === 0 ? 0 : k > 2 ? 1 : k + 1;
+    p.plan = mid && i >= 2
+      ? { x: clamp(mid.x, -HALF + 1, HALF - 1), y: clamp(mid.y, -WIDE + 1.6, WIDE - 1.6) + (i === 2 ? -0.55 : 0.55), want: 1.4, go: m.clock + 1.1, moves: ['hips'], next: 0, i: 0 }
+      : { x: p.x, y: p.y, want: 0, moves: [i % 2 ? 'hands' : 'kneel', i % 2 ? 'hips' : 'hands'], next: m.clock + 0.5 + i * 0.7, i: 0 };
+  });
+  if (keeper) keeper.plan = { x: keeper.x, y: keeper.y, want: 0, moves: [keeper.x > HALF - 3 ? 'kneel' : 'dejected'], next: m.clock + 0.9, i: 0 };
+}
+// One player through the end: to his place once his moment comes, then his moves, one after another with a breath
+// between.
+function celebrate(m, p) {
+  const c = p.plan;
+  if (!c) { p.tx = p.x; p.ty = p.y; p.want = 0; return; }
+  const going = c.go === undefined || m.clock >= c.go;
+  p.tx = going ? c.x : p.x; p.ty = going ? c.y : p.y; p.want = c.want;
+  if (Math.hypot(p.x - c.x, p.y - c.y) > 0.35 || Math.hypot(p.vx, p.vy) > 0.3 || p.act || p.down) return;
+  // A breath on getting there, his own length.
+  if (!c.there) { c.there = true; c.next = Math.max(c.next, m.clock + 0.1 + (p.id % 5) * 0.13); }
+  if (m.clock < c.next || c.i >= c.moves.length * 2) return;
+  start(p, c.moves[c.i++ % c.moves.length]);
+  c.next = m.clock + ACTS[p.act.kind].dur + 0.25 + (p.id % 4) * 0.15;
+}
+
 // The next kick: its side's taker to the spot, the other side's keeper into the shootout's goal.
 function shootoutKick(m) {
   const so = m.so, turn = nextTurn(so.st, so.first), team = turn === 'you' ? 0 : 1, taker = so.order[team][so.taken[team]++ % so.order[team].length];
@@ -1234,8 +1278,9 @@ function stepShootout(m, rand, ev) {
   for (const p of m.players) {
     p.cool = Math.max(0, p.cool - dt); p.down = Math.max(0, p.down - dt);
     cued(m, p);
-    if (p.role === 'keeper') soWait(m, p); else lineUp(m, p);
-    p.want = so.state === 'walk' ? (p.role === 'keeper' ? RUN : JOG) : WALK;
+    if (so.state === 'done') celebrate(m, p);
+    else if (p.role === 'keeper') soWait(m, p); else lineUp(m, p);
+    if (so.state !== 'done') p.want = so.state === 'walk' ? (p.role === 'keeper' ? RUN : JOG) : WALK;
     if (p.act?.kind === 'dive') { p.vx = 0; p.vy = p.act.side * diveSpeed(p.act); } else walk(p, dt);
     p.x += p.vx * dt; p.y += p.vy * dt;
     look(p, b, dt);
@@ -1252,14 +1297,12 @@ function stepShootout(m, rand, ev) {
     if ((so.wait -= dt) > 0) return ev;
     const end = outcome(so.st);
     if (!end) { shootoutKick(m); return ev; }
-    so.winner = end === 'win' ? 0 : 1; so.state = 'done'; so.wait = 6; m.pen = null;
+    so.winner = end === 'win' ? 0 : 1; so.state = 'done'; so.wait = FINALE;
     for (const k of m.players) k.guard = undefined;
+    finale(m, m.pen); m.pen = null;
     ev.push({ kind: 'shootout', winner: so.winner });
     start(m.officials[0], 'whistle');
   }
-  if (so.state === 'done') {
-    for (const p of m.players) if (!p.act) start(p, p.team === so.winner ? 'cheer' : 'dejected');
-    if ((so.wait -= dt) <= 0) m.phase = 'over';
-  }
+  if (so.state === 'done' && (so.wait -= dt) <= 0) m.phase = 'over';
   return ev;
 }

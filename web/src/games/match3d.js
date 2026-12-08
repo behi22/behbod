@@ -51,7 +51,17 @@ const STYLE = { id: 'match3d', css: `
   letter-spacing: .06em; color: ${INK}; background: rgba(10,13,20,.84); border: 1px solid rgba(62,230,196,.4); white-space: nowrap; pointer-events: none; }
 .m3-hint.on { display: block; }
 .m3-power { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); z-index: 2; width: 180px; height: 8px; border-radius: 8px; background: rgba(10,13,20,.8); box-shadow: 0 0 0 1px rgba(255,255,255,.14); overflow: hidden; display: none; }
-.m3-power.on { display: block; } .m3-power i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, ${ACCENT}, #ffd34d 70%, #ff8a3d); }
+.m3-power.on { display: block; }
+.m3-toss { position: absolute; left: 50%; top: 34%; transform: translate(-50%, -50%); z-index: 3; display: none; flex-direction: column; align-items: center; gap: 16px; pointer-events: none; }
+.m3-toss.on { display: flex; animation: m3toss 3s ease forwards; }
+.m3-toss .coin { width: 68px; height: 68px; position: relative; transform-style: preserve-3d; animation: m3flip 1.3s cubic-bezier(.2,.7,.3,1) forwards; }
+.m3-toss .coin i { position: absolute; inset: 0; border-radius: 50%; backface-visibility: hidden; background: linear-gradient(135deg, var(--a) 0 58%, var(--b) 58% 100%); box-shadow: inset 0 0 0 3px rgba(255,255,255,.75), 0 8px 22px rgba(0,0,0,.45); }
+.m3-toss .coin i.back { transform: rotateY(180deg); }
+.m3-toss b { font: 800 30px ${MONO}; letter-spacing: .22em; color: var(--c); text-shadow: 0 0 26px var(--g); opacity: 0; animation: m3text .5s 1.05s ease forwards; white-space: nowrap; }
+@keyframes m3toss { 0% { opacity: 0; transform: translate(-50%, -42%) scale(.92); } 10% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 86% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes m3flip { 0% { transform: translateY(0) rotateY(0); } 45% { transform: translateY(-46px) rotateY(calc(var(--end) * .6)); } 100% { transform: translateY(0) rotateY(var(--end)); } }
+@keyframes m3text { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .m3-toss.on, .m3-toss .coin, .m3-toss b { animation: none; opacity: 1; } .m3-toss .coin { transform: rotateY(var(--end)); } } .m3-power i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, ${ACCENT}, #ffd34d 70%, #ff8a3d); }
 .m3-hint kbd { font: 700 11px ${MONO}; padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(62,230,196,.5); color: ${ACCENT}; margin: 0 2px; }
 .m3-so { position: absolute; left: 16px; top: 66px; z-index: 2; display: none; padding: 8px 12px; border-radius: 12px; font: 700 11px ${MONO}; letter-spacing: .12em; color: ${INK};
   background: rgba(10,13,20,.84); border: 1px solid rgba(255,255,255,.1); backdrop-filter: blur(8px); }
@@ -108,7 +118,7 @@ const STYLE = { id: 'match3d', css: `
 .m3-seg button { font: 600 11px ${MONO}; letter-spacing: .06em; color: ${DIM}; background: none; border: 0; padding: 6px 11px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
 .m3-seg button[aria-pressed="true"] { color: #05070b; background: ${ACCENT}; }
 .m3-seg .lab { align-self: center; font-size: 10px; color: ${DIM}; letter-spacing: .14em; padding: 0 8px 0 6px; }
-@media (pointer: coarse) { .m3-pad { display: block; } .m3-ctl { display: none; } .m3-pill { display: none !important; } .m3-hint { bottom: 160px; } .m3-power { bottom: 200px; } }
+@media (pointer: coarse) { .m3-pad { display: block; } .m3-ctl { display: none; } .m3-pill { display: none !important; } .m3-hint { bottom: 160px; } .m3-power { bottom: 200px; } .m3-toss b { font-size: 20px; } }
 @media (max-width: 640px) { .m3-so { left: 10px; top: 58px; } .m3-bug { left: 10px; top: 10px; font-size: 12px; } .m3-bug .row { height: 32px; } .m3-bug .t { padding: 0 8px; } .m3-flash { font-size: 30px; }
   .m3-rinfo { display: none; } .m3-rtag { left: 10px; top: 10px; } }
 ` };
@@ -290,7 +300,7 @@ export function mount(body, api, mode = 'team') {
   const progress = v => { bar.style.width = `${Math.round(v * 100)}%`; };
 
   let arena = null, m = null, you = null, ready = false, raf = 0, last = performance.now(), acc = 0, left = TIME, over = false, destroyed = false, paused = false, auto = false;
-  let rec = null, kept = 0, camMode = 'close', flashT = 0, fadeT = 0, celebrate = 0, scorer = null, stats = null, card = null, ctlOpen = true, moved = 0, switchCool = 0, cardsShown = '', penWas = null, keepWas = false, soShown = '';
+  let rec = null, kept = 0, camMode = 'close', flashT = 0, fadeT = 0, celebrate = 0, scorer = null, stats = null, card = null, ctlOpen = true, moved = 0, switchCool = 0, cardsShown = '', penWas = null, keepWas = false, soShown = '', soFrom = null;
   const cam = { pos: new THREE.Vector3(0, 9, 20), look: new THREE.Vector3(), keeper: mode === 'keeper' };
   const keys = new Set(), pulses = new Set(), held = { pass: false, shoot: false, cross: false, save: false }, down = new Set(), stick = { x: 0, y: 0 };
 
@@ -328,6 +338,14 @@ export function mount(body, api, mode = 'team') {
   padFor(null);
   // What to press in a penalty, on a computer and on a phone, and the power held for one I take.
   const hint = h('div', { class: 'm3-hint', role: 'status' }), power = h('div', { class: 'm3-power', role: 'meter', 'aria-label': 'Power' }, h('i'));
+  // Who kicks first in a shootout: a coin in both sides' colours spun, landing on theirs, and their name.
+  const toss = h('div', { class: 'm3-toss', role: 'status' }, h('div', { class: 'coin' }, h('i', { style: `--a:${kits.home.shirt};--b:${kits.home.trim}` }), h('i', { class: 'back', style: `--a:${kits.away.shirt};--b:${kits.away.trim}` })), h('b'));
+  function showToss(first) {
+    toss.style.setProperty('--end', first === 0 ? '1080deg' : '1260deg');
+    toss.style.setProperty('--c', first === 0 ? ACCENT : '#ff9a52'); toss.style.setProperty('--g', first === 0 ? 'rgba(62,230,196,.5)' : 'rgba(255,154,82,.5)');
+    toss.lastChild.textContent = `${first === 0 ? 'BEHI FC' : 'BOTS'} KICK FIRST`;
+    toss.classList.remove('on'); void toss.offsetWidth; toss.classList.add('on');
+  }
   // The shootout's kicks so far: a dot for each of five a side (more in sudden death), filled for a goal, red for a miss.
   const soEl = h('div', { class: 'm3-so', role: 'status', 'aria-label': 'Penalties' });
   function drawShootout() {
@@ -342,7 +360,7 @@ export function mount(body, api, mode = 'team') {
   }
   const HINTS = phone ? { take: 'Drag to aim, hold SHOOT for power, let go', keep: 'Drag along your line, SAVE with a way to dive' }
     : { take: '<kbd>WASD</kbd> aim, hold <kbd>K</kbd> for power, let go', keep: '<kbd>A</kbd><kbd>D</kbd> along your line <kbd>Space</kbd> and a way to dive' };
-  if (!replay) stage.append(bug, ctl, pill, pad, hint, power, soEl);
+  if (!replay) stage.append(bug, ctl, pill, pad, hint, power, soEl, toss);
   stage.append(load);
   {
     let id = null, cx = 0, cy = 0;
@@ -423,7 +441,7 @@ export function mount(body, api, mode = 'team') {
   function start() {
     card?.remove(); card = null;
     if (m.clock > 0) { Object.assign(m, newMatch({ kickoff: keeper ? 1 : 0 })); m.level = level; you = keeper ? m.players.find(p => p.team === 0 && p.role === 'keeper') : m.players.find(p => p.team === 0 && p.num === 22); }
-    left = TIME; over = false; cardsShown = null; penWas = null; keepWas = false; soShown = ''; stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
+    left = TIME; over = false; cardsShown = null; penWas = null; keepWas = false; soShown = ''; soFrom = null; toss.classList.remove('on'); stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
     // In goal, each save is filmed and offered as my save of the week (kept only when it is my best this week).
     rec = keeper ? makeRecorder({ length: TIME }) : null; kept = 0;
     showCtl(true);
@@ -519,7 +537,12 @@ export function mount(body, api, mode = 'team') {
     // The shootout: the walk to the centre circle wide; at the end, on the winners.
     const so = m.so;
     if (so?.state === 'walk') return { mode: 'wide', at: { x: 0, y: 0 } };
-    if (so?.state === 'done') return { mode: 'card', at: { x: so.winner ? 1.1 : -1.1, y: 0, nx: 0, ny: -1 } };
+    // The end: on the winners round their hero, then on the losers.
+    if (so?.state === 'done') {
+      const losers = m.players.filter(p => p.team !== so.winner && p.role !== 'keeper'), n = losers.length;
+      const at = so.wait > 3.5 || !n ? so.hero : { x: losers.reduce((a, p) => a + p.x, 0) / n, y: losers.reduce((a, p) => a + p.y, 0) / n };
+      return { mode: 'card', at: { x: at.x, y: at.y, nx: 0, ny: -1 } };
+    }
     const job = m.phase !== 'play' && m.toShow[0], r = m.officials[0];
     if (job) {
       const p = job.who, d = Math.hypot(r.x - p.x, r.y - p.y) || 1, s = r.x > p.x ? 1 : -1;
@@ -591,7 +614,9 @@ export function mount(body, api, mode = 'team') {
       let n = 0;
       while (acc >= DT && n++ < 12) { acc -= DT; follow(DT); const evs = stepMatch(m, Math.random, auto ? null : control()); if (!m.so) rec?.step(m, evs); onEvents(evs); }
       offerSaves();
-      if (left <= 0 && !m.so && !over) { if (m.score[0] === m.score[1]) { startShootout(m, Math.random); say('PENALTIES'); fadeT = 0.5; } else finish(); }
+      if (left <= 0 && !m.so && !over) { if (m.score[0] === m.score[1]) { startShootout(m, Math.random); say('PENALTIES'); fadeT = 0.5; soFrom = m.clock; } else finish(); }
+      // The toss shown once PENALTIES has gone.
+      if (m.so && soFrom !== null && m.clock - soFrom > 1.7) { soFrom = null; showToss(m.so.first === 'you' ? 0 : 1); }
       if (m.so && m.phase === 'over') finish();
     }
     celebrate = Math.max(0, celebrate - dt); arena.stadium.cheer = Math.min(1, celebrate / 2);

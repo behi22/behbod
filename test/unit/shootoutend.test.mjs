@@ -1,0 +1,45 @@
+// A shootout's end in the 3D match: the winners run to their hero and celebrate round him, each his own way and in his
+// own time; the losers stay in ones and twos, two of them walking off together; nobody walks into anybody, and nobody
+// moves over the grass while making a move standing.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { newMatch, stepMatch, startShootout, minApart, DT } from '../../web/src/games/pure/football.js';
+
+const seeded = s => () => ((s = (s * 16807) % 2147483647) / 2147483647);
+const GLAD = ['cheer', 'fist', 'wave', 'clap'], SORRY = ['kneel', 'hands', 'hips', 'dejected'];
+
+test('five bot shootouts to the end: winners round their hero with their own moves and moments, losers in ones and twos, nobody inside anybody, nobody sliding', () => {
+  for (let n = 0; n < 5; n++) {
+    const m = newMatch(), rand = seeded(40 + n * 13);
+    m.score = [1, 1];
+    startShootout(m, rand);
+    for (let i = 0; i < 200 / DT && m.so.state !== 'done'; i++) stepMatch(m, rand);
+    assert.equal(m.so.state, 'done', `${n}: a winner`);
+    const hero = m.so.hero, from = new Map(m.players.map(p => [p, { x: p.x, y: p.y }])), starts = [];
+    let inside = 0, sliding = 0;
+    while (m.phase !== 'over') {
+      stepMatch(m, rand);
+      for (const p of m.players) {
+        // Moves started at the end (not a reaction to the last kick still going).
+        if (p.act && p.act.t < 0.05 && [...GLAD, ...SORRY].includes(p.act.kind) && !starts.some(s => s.p === p && s.act === p.act)) starts.push({ p, act: p.act, kind: p.act.kind, at: m.clock, won: p.team === m.so.winner });
+        if (p.act && [...GLAD, ...SORRY].includes(p.act.kind) && p.act.t > 0.2) sliding = Math.max(sliding, Math.hypot(p.vx, p.vy));
+      }
+      for (let i = 0; i < m.players.length; i++) for (let j = i + 1; j < m.players.length; j++) { const p = m.players[i], q = m.players[j]; inside = Math.max(inside, minApart(p, q) - Math.hypot(p.x - q.x, p.y - q.y)); }
+    }
+    const won = m.players.filter(p => p.team === m.so.winner), lost = m.players.filter(p => p.team !== m.so.winner);
+    const wonMoves = starts.filter(s => s.won), lostMoves = starts.filter(s => !s.won);
+    assert.ok(won.every(p => p === hero || Math.hypot(p.x - hero.x, p.y - hero.y) < 2.5), `${n}: winners round the hero`);
+    assert.ok(new Set(wonMoves.map(s => s.kind)).size >= 3 && wonMoves.every(s => GLAD.includes(s.kind)), `${n}: ${wonMoves.map(s => s.kind)}`);
+    const firsts = won.map(p => wonMoves.find(s => s.p === p)?.at).filter(t => t !== undefined).sort((a, b) => a - b);
+    assert.ok(firsts.length === won.length && new Set(firsts.map(t => t.toFixed(3))).size === firsts.length, `${n}: each winner his own moment ${firsts}`);
+    const firstKinds = won.map(p => wonMoves.find(s => s.p === p)?.kind);
+    assert.ok(new Set(firstKinds).size >= 3, `${n}: not all the same move first ${firstKinds}`);
+    assert.ok(new Set(lostMoves.map(s => s.kind)).size >= 3 && lostMoves.every(s => SORRY.includes(s.kind)), `${n}: ${lostMoves.map(s => s.kind)}`);
+    const walked = lost.filter(p => Math.hypot(p.x - from.get(p).x, p.y - from.get(p).y) > 3);
+    assert.ok(walked.length === 2 && Math.hypot(walked[0].x - walked[1].x, walked[0].y - walked[1].y) < 1.6, `${n}: two walking off together`);
+    // Their spacing (60 cm of feet apart, more for the lean of a run) kept to within 4 cm as two sprint side by side to
+    // the hero; the drawn bodies themselves are checked in test/match.js.
+    assert.ok(inside < 0.04, `${n}: ${(inside * 100).toFixed(1)} cm inside another's spacing`);
+    assert.ok(sliding < 0.05, `${n}: moving at ${sliding.toFixed(2)} m/s in a standing move`);
+  }
+});
