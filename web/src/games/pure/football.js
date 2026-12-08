@@ -583,7 +583,7 @@ function play(m, rand, control) {
   }
   if (m.phase === 'set') return stepSet(m, rand, control, ev);
   if (m.phase === 'pen') return stepPenalty(m, rand, ev, control);
-  if (m.phase === 'shootout') return stepShootout(m, rand, ev);
+  if (m.phase === 'shootout') return stepShootout(m, ev);
   for (const p of m.players) { p.cool = Math.max(0, p.cool - dt); p.down = Math.max(0, p.down - dt); p.think -= dt; }
 
   // Decide.
@@ -1273,7 +1273,7 @@ function shootoutKick(m) {
 // once his reaction is over, the ball rolling on off any body. Then the next kick, and at the end the winners
 // celebrating, the losers down, until the whistle.
 const WALK = 1.6;
-function stepShootout(m, rand, ev) {
+function stepShootout(m, ev) {
   const dt = DT, so = m.so, b = m.ball;
   for (const p of m.players) {
     p.cool = Math.max(0, p.cool - dt); p.down = Math.max(0, p.down - dt);
