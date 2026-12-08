@@ -243,6 +243,14 @@ function poseClip(name, rig, base, keys) {
 
 // The keyed moves. Right-footed. +x swings a leg or an arm back (and bends a knee), -x forward; z tilts toward the
 // player's left. Times in seconds, matching the actions' contact moments in pure/football.js.
+// A move for the other side: each bone's turn on its twin, turned the other way.
+const mirror = keys => keys.map(k => ({ t: k.t, stand: k.stand, hips: k.hips && [-k.hips[0], k.hips[1], k.hips[2]], b: Object.fromEntries(Object.entries(k.b).map(([n, v]) => {
+  const other = n.endsWith('_l') ? n.slice(0, -2) + '_r' : n.endsWith('_r') ? n.slice(0, -2) + '_l' : n;
+  return [other, [v[0], -(v[1] || 0), -(v[2] || 0)]];
+})) }));
+// The wrist bent back as the card or the flag goes up, so what sticks out of the fist above the thumb points up; and
+// forward as the flag points out level, so it carries on along the arm.
+const CARD_WRIST = -60, FLAG_WRIST = -60, FLAG_LEVEL = 70;
 const READY = { thigh_l: [-28, 6], thigh_r: [-28, -6], calf_l: [52], calf_r: [52], foot_l: [-22], foot_r: [-22], spine_01: [18], spine_02: [8], upperarm_l: [-40, 0, 28], upperarm_r: [-40, 0, -28], lowerarm_l: [-38], lowerarm_r: [-38], hips: [0, -0.13, 0] };
 const MOVES = {
   Pass: [
@@ -313,9 +321,18 @@ const MOVES = {
   // Booked: arms out, palms up, the protest.
   Booked: [
     { t: 0, b: {} },
-    { t: 0.25, b: { upperarm_l: [-40, 0, 50], upperarm_r: [-40, 0, -50], lowerarm_l: [-45], lowerarm_r: [-45], spine_01: [-6], neck_01: [-8] } },
-    { t: 0.9, b: { upperarm_l: [-46, 0, 44], upperarm_r: [-46, 0, -44], lowerarm_l: [-55], lowerarm_r: [-55], spine_01: [-4], neck_01: [-4] } },
-    { t: 1.3, b: {} },
+    { t: 0.22, b: { upperarm_l: [-40, 0, 50], upperarm_r: [-40, 0, -50], lowerarm_l: [-45], lowerarm_r: [-45], spine_01: [-6], neck_01: [-8] } },
+    { t: 0.8, b: { upperarm_l: [-46, 0, 44], upperarm_r: [-46, 0, -44], lowerarm_l: [-55], lowerarm_r: [-55], spine_01: [-4], neck_01: [-4] } },
+    { t: 1.1, b: {} },
+  ],
+  // A teammate's word with the referee: a hand on the hip, the other arm out to him, palm up, twice.
+  Protest: [
+    { t: 0, b: {} },
+    { t: 0.3, b: { upperarm_r: [-50, 0, -22], lowerarm_r: [-40], upperarm_l: [14, 0, 34], lowerarm_l: [-96], spine_01: [4], neck_01: [-6] } },
+    { t: 0.62, b: { upperarm_r: [-34, 0, -30], lowerarm_r: [-58], upperarm_l: [14, 0, 34], lowerarm_l: [-96], spine_01: [2], neck_01: [-2] } },
+    { t: 0.95, b: { upperarm_r: [-54, 0, -20], lowerarm_r: [-36], upperarm_l: [14, 0, 34], lowerarm_l: [-96], spine_01: [5], neck_01: [-7] } },
+    { t: 1.3, b: { upperarm_r: [-30, 0, -24], lowerarm_r: [-50], upperarm_l: [12, 0, 30], lowerarm_l: [-90], spine_01: [2] } },
+    { t: 1.6, b: {} },
   ],
   // The referee: the whistle to his mouth; advantage, both arms swept forward; the card held up high to the player.
   Whistle: [
@@ -330,11 +347,13 @@ const MOVES = {
     { t: 0.8, b: { upperarm_l: [-104, 0, 6], upperarm_r: [-104, 0, -6], lowerarm_l: [8], lowerarm_r: [8], spine_01: [4] } },
     { t: 1.1, b: {} },
   ],
+  // The card: the hand to his back pocket, the card out, up high beside his head to the player, held, and back.
   Card: [
     { t: 0, b: {} },
-    { t: 0.2, b: { upperarm_r: [-60, 0, -40], lowerarm_r: [-30] } },
-    { t: 0.45, b: { upperarm_r: [-20, 0, -165], lowerarm_r: [-5], upperarm_l: [-10, 0, 12], spine_01: [-4] } },
-    { t: 1.35, b: { upperarm_r: [-20, 0, -165], lowerarm_r: [-5], upperarm_l: [-10, 0, 12], spine_01: [-4] } },
+    { t: 0.28, b: { upperarm_r: [36, 0, -16], lowerarm_r: [-44], spine_01: [0, -8] } },
+    { t: 0.6, b: { upperarm_r: [-24, 0, -146], lowerarm_r: [-8], hand_r: [CARD_WRIST], upperarm_l: [-8, 0, 14], spine_01: [-4] } },
+    { t: 1.3, b: { upperarm_r: [-24, 0, -146], lowerarm_r: [-8], hand_r: [CARD_WRIST], upperarm_l: [-8, 0, 14], spine_01: [-4] } },
+    { t: 1.55, b: { upperarm_r: [36, 0, -16], lowerarm_r: [-44], spine_01: [0, -8] } },
     { t: 1.8, b: {} },
   ],
   // A shootout lost: bent over, hands on the knees, head down.
@@ -344,16 +363,25 @@ const MOVES = {
     { t: 3, b: { spine_01: [36], spine_02: [12], neck_01: [24], thigh_l: [-26], thigh_r: [-26], calf_l: [38], calf_r: [38], upperarm_l: [-52, 0, 12], upperarm_r: [-52, 0, -12], lowerarm_l: [-8], lowerarm_r: [-8] }, hips: [0, -0.07, -0.06] },
     { t: 3.5, b: {} },
   ],
-  // The assistant: the flag straight up, held, then out level across the pitch, then down.
-  Flag: [
+  // The assistant: the flag up, the arm straight beside his head (never over it), held, then out level to the pitch,
+  // then down. This is the right hand's; the left's is it mirrored.
+  Flag_R: [
     { t: 0, b: {} },
-    { t: 0.2, b: { upperarm_r: [-10, 0, -172], lowerarm_r: [0] } },
-    { t: 1.3, b: { upperarm_r: [-10, 0, -172], lowerarm_r: [0] } },
-    { t: 1.6, b: { upperarm_r: [-88, 0, -6], lowerarm_r: [0] } },
-    { t: 2.3, b: { upperarm_r: [-88, 0, -6], lowerarm_r: [0] } },
+    { t: 0.25, b: { upperarm_r: [-14, 0, -148], lowerarm_r: [-4], hand_r: [FLAG_WRIST] } },
+    { t: 1.3, b: { upperarm_r: [-14, 0, -148], lowerarm_r: [-4], hand_r: [FLAG_WRIST] } },
+    { t: 1.6, b: { upperarm_r: [-86, 0, -8], lowerarm_r: [-4], hand_r: [FLAG_LEVEL] } },
+    { t: 2.3, b: { upperarm_r: [-86, 0, -8], lowerarm_r: [-4], hand_r: [FLAG_LEVEL] } },
     { t: 2.6, b: {} },
   ],
+  // The flag passed across to the other hand, in front of him at the waist.
+  Swap: [
+    { t: 0, b: {} },
+    { t: 0.32, b: { upperarm_l: [-40, 0, -12], upperarm_r: [-40, 0, 12], lowerarm_l: [-50], lowerarm_r: [-50] } },
+    { t: 0.38, b: { upperarm_l: [-40, 0, -12], upperarm_r: [-40, 0, 12], lowerarm_l: [-50], lowerarm_r: [-50] } },
+    { t: 0.7, b: {} },
+  ],
 };
+MOVES.Flag_L = mirror(MOVES.Flag_R);
 // The dive to the keeper's left (z+): pushed off, stretched out with the hands to the ball (the top arm swung forward
 // and up past the face, never through the head or across the chest), down on the side, then up again. `lift` is how
 // high it flies (DIVE_LIFTS): 0 skims the grass, 0.5 flies flat at the waist, 1 flies slanted up at the top corner.
@@ -374,10 +402,6 @@ function diveKeys(lift, right = false) {
     { t: 1.5, b: READY, hips: READY.hips },
   ];
 }
-const mirror = keys => keys.map(k => ({ t: k.t, stand: k.stand, hips: k.hips && [-k.hips[0], k.hips[1], k.hips[2]], b: Object.fromEntries(Object.entries(k.b).map(([n, v]) => {
-  const other = n.endsWith('_l') ? n.slice(0, -2) + '_r' : n.endsWith('_r') ? n.slice(0, -2) + '_l' : n;
-  return [other, [v[0], -(v[1] || 0), -(v[2] || 0)]];
-})) }));
 
 // The faces on the screen heads, drawn as the house draws mine: the TV's eyes that blink and its mouth on a dark
 // screen with scan lines, the emoji's yellow smile. One picture per head and colour, shared by everyone wearing it,
@@ -395,23 +419,40 @@ function makeFaces() {
       g.fillStyle = 'rgba(0,0,0,.28)'; for (let y = 0; y < 256; y += 4) g.fillRect(0, y, 256, 2);
     } else {
       g.fillStyle = '#0d1117'; g.fillRect(0, 0, 256, 256);
-      g.strokeStyle = f.colour; g.lineWidth = 16; g.lineCap = 'round'; g.beginPath();
-      if (beat === 1) { g.moveTo(70, 104); g.lineTo(108, 104); } else { g.moveTo(70, 112); g.quadraticCurveTo(89, 84, 108, 112); }
-      if (blink) { g.moveTo(148, 104); g.lineTo(186, 104); } else { g.moveTo(148, 112); g.quadraticCurveTo(167, 84, 186, 112); }
-      g.moveTo(80, 160); g.quadraticCurveTo(128, beat === 3 ? 176 : 206, 176, 160); g.stroke();
+      g.strokeStyle = f.colour; g.fillStyle = f.colour; g.lineWidth = 16; g.lineCap = 'round'; g.beginPath();
+      if (f.mood === 'whistle') {
+        // Blowing: eyes squeezed shut, cheeks out round the whistle.
+        g.moveTo(70, 104); g.quadraticCurveTo(89, 120, 108, 104); g.moveTo(148, 104); g.quadraticCurveTo(167, 120, 186, 104); g.stroke();
+        g.beginPath(); g.arc(128, 172, 16, 0, Math.PI * 2); g.stroke();
+      } else if (f.mood === 'stern') {
+        // A card: brows down to the middle, a flat mouth.
+        g.moveTo(66, 84); g.lineTo(108, 98); g.moveTo(190, 84); g.lineTo(148, 98);
+        g.moveTo(82, 122); g.lineTo(100, 122); g.moveTo(156, 122); g.lineTo(174, 122);
+        g.moveTo(92, 172); g.lineTo(164, 172); g.stroke();
+      } else if (f.mood === 'sharp') {
+        // The flag up: wide eyes on the play, mouth set.
+        g.stroke(); g.beginPath(); g.arc(89, 108, 15, 0, Math.PI * 2); g.arc(167, 108, 15, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.moveTo(100, 172); g.lineTo(156, 172); g.stroke();
+      } else {
+        if (beat === 1) { g.moveTo(70, 104); g.lineTo(108, 104); } else { g.moveTo(70, 112); g.quadraticCurveTo(89, 84, 108, 112); }
+        if (blink) { g.moveTo(148, 104); g.lineTo(186, 104); } else { g.moveTo(148, 112); g.quadraticCurveTo(167, 84, 186, 112); }
+        g.moveTo(80, 160); g.quadraticCurveTo(128, beat === 3 ? 176 : 206, 176, 160); g.stroke();
+      }
     }
     f.tex.needsUpdate = true;
   }
   return {
-    // The screen material for a head: 'tv' or 'emoji', in a colour (the house's teal, or a side's own).
-    material(kind, colour) {
-      const key = kind + colour;
+    // The screen material for a head: 'tv' or 'emoji', in a colour (the house's teal, or a side's own); `own` gives one
+    // wearer a face of his own, whose look (`mood`) he sets.
+    material(kind, colour, own = '') {
+      const key = kind + colour + own;
       if (!made.has(key)) {
         const c = document.createElement('canvas'); c.width = c.height = 256;
         const tex = new THREE.CanvasTexture(c); tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace;
-        const f = { kind, colour, dark: kind === 'tv' ? '#061214' : '#0d1117', g: c.getContext('2d'), tex, last: -1, phase: made.size * 1700,
+        const f = { kind, colour, mood: '', dark: kind === 'tv' ? '#061214' : '#0d1117', g: c.getContext('2d'), tex, last: -1, phase: made.size * 1700,
           mat: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 1.4, roughness: 0.15, side: THREE.DoubleSide }) };
         f.mat.name = 'M_Screen_' + key;
+        f.mat.userData.face = f;
         draw(f, 0); made.set(key, f);
       }
       return made.get(key).mat;
@@ -492,54 +533,78 @@ export function makeSquadKit(src, { heads = { 0: 'visor', 1: 'tv' }, cut = 'shor
   const feet = ['foot_l', 'foot_r', 'ball_l', 'ball_r', 'ball_leaf_l', 'ball_leaf_r'].filter(n => bones[n]).map(n => [n, bones[n].getWorldPosition(new THREE.Vector3()).y / rig.scale.y]);
   const base = { q: Object.fromEntries(order.map(b => [b.name, b.quaternion.clone()])), pelvisPos: bones.pelvis.position.clone(), feet };
   const R = { bones, order, root: rig };
+  const grips = { l: gripFrame(bones, 'l'), r: gripFrame(bones, 'r') };
   const clips = [...gltf.animations.filter(c => c.name !== 'SitPoses'), ...extra];
-  for (const [n, keys] of Object.entries(MOVES)) clips.push(poseClip(n, R, base, keys.map(k => ({ ...k, hips: k.hips || k.b.hips }))));
+  // The run cycles' legs on their own, to go on under a move of the arms (UPPER).
+  for (const [n] of LOCO) { const c = clips.find(c => c.name === n); clips.push(new THREE.AnimationClip(`${n}_Legs`, c.duration, c.tracks.filter(t => LEGS.test(t.name)))); }
+  for (const [n, keys] of Object.entries(MOVES)) {
+    const c = poseClip(n, R, base, keys.map(k => ({ ...k, hips: k.hips || k.b.hips })));
+    if (UPPER.has(n)) c.tracks = c.tracks.filter(t => !LEGS.test(t.name));
+    clips.push(c);
+  }
   for (const lift of DIVE_LIFTS) clips.push(poseClip(`Dive${lift}_L`, R, base, diveKeys(lift)), poseClip(`Dive${lift}_R`, R, base, mirror(diveKeys(lift, true))));
   const faces = makeFaces();
   // Where my 22 sits on my back, for the others' numbers.
   let numberAt = null;
   gltf.scene.traverse(o => { if (!numberAt && o.isSkinnedMesh && (o.name === 'V3_kit_22' || o.parent?.name === 'V3_kit_22')) { o.geometry.computeBoundingBox(); numberAt = o.geometry.boundingBox.getCenter(new THREE.Vector3()); numberAt.z = o.geometry.boundingBox.min.z - 0.004; } });
-  return { body, material, clips, gltf, heads, numberAt, faces };
+  return { body, material, clips, gltf, heads, numberAt, faces, grips };
 }
 
-const ONCE = new Set(['Cheer', 'Throw', 'Pass', 'Shoot', 'Cross', 'Tackle', 'Header', 'Slide_Start', 'Fall', 'Booked', 'Whistle', 'Advantage', 'Card', 'Flag', 'Dejected', ...DIVE_LIFTS.flatMap(l => [`Dive${l}_L`, `Dive${l}_R`])]);
+const ONCE = new Set(['Cheer', 'Throw', 'Pass', 'Shoot', 'Cross', 'Tackle', 'Header', 'Slide_Start', 'Fall', 'Booked', 'Protest', 'Whistle', 'Advantage', 'Card', 'Flag_R', 'Flag_L', 'Swap', 'Dejected', ...DIVE_LIFTS.flatMap(l => [`Dive${l}_L`, `Dive${l}_R`])]);
+// Moves of the arms and body only: the legs go on walking or running under them.
+const UPPER = new Set(['Whistle', 'Advantage', 'Swap']);
+const LEGS = /^(pelvis|thigh|calf|foot|ball)/;
 // The sim's actions and the clip each plays (the slide is the library's own, start then out).
 const ACT_CLIP = { pass: 'Pass', shoot: 'Shoot', cross: 'Cross', tackle: 'Tackle', header: 'Header', throw: 'Throw', punt: 'Shoot', slide: 'Slide_Start', fall: 'Fall',
-  booked: 'Booked', whistle: 'Whistle', advantage: 'Advantage', card: 'Card', flag: 'Flag', cheer: 'Cheer', dejected: 'Dejected' };
+  booked: 'Booked', protest: 'Protest', whistle: 'Whistle', advantage: 'Advantage', card: 'Card', swap: 'Swap', cheer: 'Cheer', dejected: 'Dejected' };
+const clipFor = act => (act.kind === 'flag' ? `Flag_${(act.hand || 'r').toUpperCase()}` : ACT_CLIP[act.kind]);
 
-// What an official holds in his right hand: the assistant's flag (red and yellow quarters on a pole along the forearm)
-// or the referee's card (shown only while he holds it up, yellow or red). Placed on the hand as it sits in the model's
-// own pose, so it follows the hand; the flag's cloth is hung each frame (hangCloth).
+// A hand's own frame, from its fingers as my idle holds them: kx toward the curled fingers, ky along the hand, kz out of
+// the thumb side, in metres, as a matrix from that frame into the hand bone's.
+function gripFrame(bones, side) {
+  const hand = bones[`hand_${side}`], inv = hand.matrixWorld.clone().invert(), s = new THREE.Vector3().setFromMatrixScale(hand.matrixWorld).x;
+  const at = n => bones[`${n}_${side}`].getWorldPosition(new THREE.Vector3()).applyMatrix4(inv).multiplyScalar(s);
+  const i1 = at('index_01'), i3 = at('index_03'), p1 = at('pinky_01');
+  const ky = i1.clone().add(p1).normalize(), kz = i1.clone().sub(p1);
+  kz.addScaledVector(ky, -kz.dot(ky)).normalize();
+  const kx = new THREE.Vector3().crossVectors(ky, kz);
+  if (kx.dot(i3.sub(i1)) < 0) kx.negate();
+  return new THREE.Matrix4().makeBasis(kx, ky, kz).premultiply(new THREE.Matrix4().makeScale(1 / s, 1 / s, 1 / s));
+}
+// What an official holds: the assistant's flag (red and yellow quarters on a pole), its pole through his fist and out
+// above his thumb, or the referee's card (shown only while it is out of his pocket, yellow or red), its end held in his
+// fist and the rest out of the thumb side. Both sit in the hand's frame (gripFrame), clear of the fingers; the flag's
+// cloth is hung each frame (hangCloth).
 let flagTex = null;
-function propFor(kind, skel) {
-  const at = bindPoints(skel), hand = at.hand_r, along = hand.clone().sub(at.lowerarm_r).normalize();
-  const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), along), g = new THREE.Group();
+const POLE_TILT = 30 * THREE.MathUtils.DEG2RAD;
+function propFor(kind, frame) {
+  const g = new THREE.Group();
   if (kind === 'flag') {
     if (!flagTex) {
       const c = document.createElement('canvas'); c.width = c.height = 64;
       const x = c.getContext('2d'); x.fillStyle = '#ffd400'; x.fillRect(0, 0, 64, 64); x.fillStyle = '#e0182d'; x.fillRect(0, 0, 32, 32); x.fillRect(32, 32, 32, 32);
       flagTex = new THREE.CanvasTexture(c); flagTex.colorSpace = THREE.SRGBColorSpace;
     }
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.56, 8), new THREE.MeshStandardMaterial({ color: '#1a1a1e', roughness: 0.5 }));
-    pole.position.y = 0.23;
+    // The staff's own y runs up the pole from where the fist holds it.
+    const staff = new THREE.Group();
+    staff.position.set(0.01, 0.085, 0); staff.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, Math.sin(POLE_TILT), Math.cos(POLE_TILT)));
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.0065, 0.56, 8), new THREE.MeshStandardMaterial({ color: '#1a1a1e', roughness: 0.5 }));
+    pole.position.y = 0.2;
     const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.26), new THREE.MeshStandardMaterial({ map: flagTex, side: THREE.DoubleSide, roughness: 0.8 }));
     cloth.name = 'cloth';
-    g.add(pole, cloth);
+    staff.add(pole, cloth); g.add(staff);
   } else {
-    const card = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.005), new THREE.MeshStandardMaterial({ color: '#ffd34d', emissive: '#ffd34d', emissiveIntensity: 0.35, roughness: 0.4 }));
-    // Turned 60 degrees about the forearm: its face to the card camera, side on, and still to the player.
-    card.position.y = 0.1; card.rotation.y = Math.PI / 3; card.name = 'card';
+    const card = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.08, 0.11), new THREE.MeshStandardMaterial({ color: '#ffd34d', emissive: '#ffd34d', emissiveIntensity: 0.35, roughness: 0.4 }));
+    card.position.set(0.042, 0.09, 0.1); card.name = 'card';
     g.add(card);
   }
-  for (const o of g.children) o.castShadow = true;
-  g.position.copy(hand).addScaledVector(along, 0.05); g.quaternion.copy(turn);
-  g.updateMatrix();
-  const i = skel.bones.findIndex(b => b.name === 'hand_r');
-  g.matrix.premultiply(new THREE.Matrix4().copy(skel.boneInverses[i])); g.matrixAutoUpdate = false;
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  g.matrixAutoUpdate = false; g.matrix.copy(frame);
   return g;
 }
 
-const _pole = new THREE.Vector3(), _out = new THREE.Vector3(), _n = new THREE.Vector3(), _pq = new THREE.Quaternion(), _basis = new THREE.Matrix4();
+const _pole = new THREE.Vector3(), _out = new THREE.Vector3(), _n = new THREE.Vector3(), _pq = new THREE.Quaternion(), _turn = new THREE.Quaternion(), _basis = new THREE.Matrix4(), _inv = new THREE.Matrix4();
+const FLAG_DOWN = 50 * THREE.MathUtils.DEG2RAD, FLAG_OUT_L = 30 * THREE.MathUtils.DEG2RAD;
 // The flag's cloth hangs off the pole to his right, so it shows from in front and behind (the broadcast's views) with
 // the pole down by his side, straight up or held out level.
 function hangCloth(cloth, root) {
@@ -575,7 +640,7 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
     if (!parts.includes(n)) { o.removeFromParent(); continue; }
     o.castShadow = true; o.frustumCulled = false; o.bind(skeleton, o.bindMatrix); heads.push(o);
     const mn = o.material.name;
-    if (/Screen/.test(mn)) o.material = squad.faces.material(/TV/.test(mn) ? 'tv' : 'emoji', /TV/.test(mn) ? kit.face || '#3ee6c4' : '#ffd34d');
+    if (/Screen/.test(mn)) o.material = squad.faces.material(/TV/.test(mn) ? 'tv' : 'emoji', /TV/.test(mn) ? kit.face || '#3ee6c4' : '#ffd34d', prop || '');
     else if (visor === 'red' && /^M_Visor/.test(mn)) { o.material = o.material.clone(); if (mn === 'M_Visor') o.material.color.set('#ff2a20'); o.material.emissive?.set('#ff2a20'); }
   }
   for (const g of [...host.children]) if (g.isGroup && !g.children.length) g.removeFromParent();
@@ -593,11 +658,16 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
     plate.matrixAutoUpdate = false; plate.matrix.multiplyMatrices(inv, at);
     spine.add(plate);
   }
-  const held = prop && propFor(prop, skel), card = held?.getObjectByName('card'), cloth = held?.getObjectByName('cloth');
+  // The prop in the right hand, the flag going to whichever hand the assistant holds it in.
+  const held = prop && propFor(prop, squad.grips.r), card = held?.getObjectByName('card'), cloth = held?.getObjectByName('cloth');
+  // An official's face of his own shows what he is doing: blowing the whistle, stern with a card, sharp with the flag.
+  const face = prop && heads.map(o => o.material.userData.face).find(Boolean);
+  let heldIn = 'r';
+  const turned = { bone: null, q: new THREE.Quaternion() };
   if (held) bones.hand_r.add(held);
   const mixer = new THREE.AnimationMixer(root), acts = {};
   for (const c of squad.clips) { const a = mixer.clipAction(c); acts[c.name] = a; a.play(); a.setEffectiveWeight(0); if (ONCE.has(c.name)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } }
-  for (const [n] of LOCO) acts[n].timeScale = 0;
+  for (const [n] of LOCO) { acts[n].timeScale = 0; acts[`${n}_Legs`].timeScale = 0; }
   let phase = Math.random(), oneShot = null, shotLeft = 0, lastAct = null, layer = 1, lastKind = null, hold = 0, exiting = false;
   const weight = new Map(Object.values(acts).map(a => [a, 0]));
   const headRest = bones.Head.scale.clone(), contact = [mesh, ...heads];
@@ -618,10 +688,10 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
         lastAct = act;
         // A dive to +y is to his left facing +x, to his right facing back the other way.
         if (act.kind === 'dive') play(`Dive${act.lift}_${(act.side > 0) === (keeperFaces(p) > 0) ? 'L' : 'R'}`);
-        else if (ACT_CLIP[act.kind]) {
-          const clip = acts[ACT_CLIP[act.kind]].getClip();
+        else if (clipFor(act)) {
+          const clip = acts[clipFor(act)].getClip();
           // The library's throw is slower than the sim's: played faster to match.
-          play(ACT_CLIP[act.kind], act.kind === 'throw' ? clip.duration / act.dur : 1);
+          play(clipFor(act), act.kind === 'throw' ? clip.duration / act.dur : 1);
           // The slide holds its low moment (sitting on the hip, leg out) until the slide is over.
           if (act.kind === 'slide') hold = 0.3;
         }
@@ -630,18 +700,26 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
       // The slide is held at its low moment while it lasts; then the player gets up off the grass at an easy pace.
       if (hold && oneShot && oneShot.time >= hold) oneShot.paused = true;
       if (!act && lastAct) { if (hold && oneShot) exiting = true; hold = 0; lastAct = null; }
-      if (ctx.celebrate && !oneShot) play('Cheer');
-      if (card) { card.visible = act?.kind === 'card' && act.t > 0.12 && act.t < act.dur - 0.3; card.material.color.set(act?.card === 'red' ? '#ff3b4d' : '#ffd34d'); card.material.emissive.copy(card.material.color); }
+      if (ctx.celebrate && !oneShot && s < 0.5) play('Cheer');
+      // The card is out of his pocket between his hand getting there and going back.
+      if (card) { card.visible = act?.kind === 'card' && act.t > 0.28 && act.t < 1.55; card.material.color.set(act?.card === 'red' ? '#ff3b4d' : '#ffd34d'); card.material.emissive.copy(card.material.color); }
+      if (face) face.mood = act?.kind === 'whistle' ? 'whistle' : act?.kind === 'card' ? 'stern' : act?.kind === 'flag' ? 'sharp' : '';
+      if (cloth && (p.hand || 'r') !== heldIn) { heldIn = p.hand || 'r'; bones[`hand_${heldIn}`].add(held); held.matrix.copy(squad.grips[heldIn]); }
       shotLeft -= dt;
       if (oneShot && !exiting && !hold && shotLeft <= 0) oneShot = null;
       layer += ((!oneShot || exiting ? 1 : 0) - layer) * Math.min(1, dt * (exiting ? 3.2 : 14));
       if (exiting && layer > 0.98) { oneShot = null; exiting = false; }
-      // The stride holds still while a move takes over, or the leg still swinging under it dips into the grass.
-      if (!oneShot || exiting) phase += dt * strideRate(Math.min(s, 6));
+      // The stride holds still while a move takes over, or the leg still swinging under it dips into the grass; under a
+      // move of the arms the legs go on with it.
+      const upper = !!oneShot && UPPER.has(oneShot.getClip().name);
+      if (!oneShot || exiting || upper) phase += dt * strideRate(Math.min(s, 6));
       const target = new Map();
       const loco = blendWeights(LOCO, Math.min(s, 5.6));
       const ready = keeper && !p.down && s < 2.2 && !ctx.celebrate;
-      for (const [n, w] of loco) target.set(acts[n], w * layer * (ready ? Math.max(0, (s - 1) / 1.2) : 1));
+      for (const [n, w] of loco) {
+        target.set(acts[n], w * layer * (ready ? Math.max(0, (s - 1) / 1.2) : 1));
+        if (upper) target.set(acts[`${n}_Legs`], w * (1 - layer));
+      }
       if (ready) target.set(acts.Ready, layer * (1 - Math.max(0, (s - 1) / 1.2)));
       if (oneShot) target.set(oneShot, 1 - layer + (target.get(oneShot) || 0));
       let sum = 0;
@@ -649,17 +727,30 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
         const goal = target.get(a) || 0, v = a === oneShot ? Math.max(goal, 1 - layer) : w + (goal - w) * Math.min(1, dt * 12);
         weight.set(a, v); sum += v;
       }
-      for (const [n] of LOCO) acts[n].time = (phase % 1) * acts[n].getClip().duration;
+      for (const [n] of LOCO) acts[n].time = acts[`${n}_Legs`].time = (phase % 1) * acts[n].getClip().duration;
       const k = sum > 1e-6 && sum < 1 ? 1 / sum : 1;
       for (const [a, v] of weight) a.setEffectiveWeight(v * k);
+      // The mixer writes a bone only when its value changes: last frame's turn of the wrist is undone first.
+      if (turned.bone) { turned.bone.quaternion.copy(turned.q); turned.bone = null; }
       mixer.update(dt);
       bones.Head.scale.copy(headRest).multiplyScalar(HEAD_SIZE);
+      // The flag carried down by his side: the wrist turned so the pole points down and ahead, not out like a lance
+      // (eased out as a move takes the arm).
+      if (cloth && layer > 0.01) {
+        const hand = bones[`hand_${heldIn}`];
+        root.position.y = 0; root.updateMatrixWorld(true);
+        _n.set(1, 0, 0).transformDirection(root.matrixWorld).transformDirection(_inv.copy(hand.parent.matrixWorld).invert());
+        turned.bone = hand; turned.q.copy(hand.quaternion);
+        hand.quaternion.premultiply(_turn.setFromAxisAngle(_n, FLAG_DOWN * layer));
+        // My idle holds the left hand turned in: that pole is swung out to his side as well.
+        if (heldIn === 'l') hand.quaternion.premultiply(_turn.setFromAxisAngle(_n.set(0, 1, 0).transformDirection(_inv), FLAG_OUT_L * layer));
+      }
       // On the grass: the lowest point of the body as posed now is put on the ground (lifted out of it or brought down
       // to it), except while a jump or a dive is in the air, when it may only be lifted out.
       root.position.y = 0; root.updateMatrixWorld(true); skeleton.update();
       if (cloth) hangCloth(cloth, root);
       const low = lowestPoint(contact);
-      const goal = p.act ? (airborne(p.act) ? 0 : 1) : 1 - THREE.MathUtils.smoothstep(Math.hypot(p.vx, p.vy), 1.8, 3);
+      const goal = p.act && !upper ? (airborne(p.act) ? 0 : 1) : 1 - THREE.MathUtils.smoothstep(Math.hypot(p.vx, p.vy), 1.8, 3);
       gw += Math.sign(goal - gw) * Math.min(Math.abs(goal - gw), dt * 8);
       lift = Math.max(0, -low) + gw * Math.min(0, -low);
       root.position.y = lift;

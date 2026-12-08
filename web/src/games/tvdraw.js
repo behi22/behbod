@@ -82,7 +82,7 @@ function ground(w, h, kits) {
 // they wear, and an assistant's flag or the referee's card in the hand.
 function player(g, at, p, kit, head, t, you) {
   const s = at.s * 0.92, x = at.x, y = at.y, a = p.act, run = Math.hypot(p.vx, p.vy);
-  const face = Math.cos(p.face), away = Math.sin(p.face), stride = Math.sin(t * (6 + run * 1.6) + (p.num || p.half || 0)) * Math.min(1, run / 3);
+  const face = Math.cos(p.face), away = Math.sin(p.face), stride = Math.sin(t * (6 + run * 1.6) + (p.num || (p.job === 'line' ? 1 : 0))) * Math.min(1, run / 3);
   g.save();
   // Shadows: two soft ovals cast away from the floodlights.
   g.fillStyle = 'rgba(0,0,0,.28)';
@@ -116,24 +116,47 @@ function player(g, at, p, kit, head, t, you) {
   g.fillStyle = kit.shorts; g.fillRect(x - 0.21 * s, base - 0.9 * s, 0.42 * s, 0.26 * s);
   g.fillStyle = kit.shirt; g.beginPath(); g.roundRect(x - 0.24 * s, base - 1.42 * s, 0.48 * s, 0.56 * s, 0.08 * s); g.fill();
   g.fillStyle = kit.trim; g.fillRect(x - 0.24 * s, base - 0.92 * s, 0.48 * s, 0.05 * s); g.fillRect(x - 0.08 * s, base - 1.43 * s, 0.16 * s, 0.04 * s);
-  const up = a && ['throw', 'flag', 'card'].includes(a.kind), arm = up ? -0.5 : stride * 0.15;
-  g.strokeStyle = kit.shirt; g.lineWidth = 0.1 * s;
-  for (const side of [-1, 1]) { g.beginPath(); g.moveTo(x + side * 0.24 * s, base - 1.36 * s); g.lineTo(x + (side * 0.33 - side * arm * 0.4) * s, base - (1.0 + (side > 0 && up ? 0.6 : 0)) * s); g.stroke(); }
-  const hx = x + (0.33 - arm * 0.4) * s, hy = base - (1.0 + (up ? 0.6 : 0)) * s;
-  if (p.job === 'line') {
-    const fy = up ? hy - 0.3 * s : hy + 0.05 * s, q = 0.1 * s;
-    g.fillStyle = '#ffd400'; g.fillRect(hx, fy, 2 * q, 1.6 * q); g.fillStyle = '#e0182d'; g.fillRect(hx, fy, q, 0.8 * q); g.fillRect(hx + q, fy + 0.8 * q, q, 0.8 * q);
+  // Arms: swinging with the stride; one up beside the head for the flag or the card, out level as the flag points, both
+  // up for a throw. The assistant holds his flag in the hand toward the play (his right on screen with his back to us).
+  const lineHand = p.job === 'line' ? ((p.hand || 'r') === 'r') === (away >= 0) ? 1 : -1 : 1;
+  const raised = a && ((a.kind === 'flag' && a.t < 1.4) || (a.kind === 'card' && a.t > 0.3 && a.t < 1.5) || a.kind === 'throw'), level = a?.kind === 'flag' && a.t >= 1.4 && a.t < 2.4;
+  const upSide = a?.kind === 'flag' ? lineHand : 1, arm = stride * 0.15;
+  g.strokeStyle = kit.shirt; g.lineWidth = 0.1 * s; g.lineCap = 'round';
+  const hands = {};
+  for (const side of [-1, 1]) {
+    const sx = x + side * 0.24 * s, sy = base - 1.36 * s;
+    const lift = (raised && (side === upSide || a.kind === 'throw')) ? 'up' : level && side === upSide ? 'level' : '';
+    const hx = lift === 'up' ? x + side * 0.36 * s : lift === 'level' ? x + side * 0.62 * s : x + (side * 0.33 - side * arm * 0.4) * s;
+    const hy = lift === 'up' ? base - 1.95 * s : lift === 'level' ? base - 1.36 * s : base - 1.0 * s;
+    g.beginPath(); g.moveTo(sx, sy); g.lineTo(hx, hy); g.stroke();
+    hands[side] = { x: hx, y: hy, lift };
   }
-  if (a?.kind === 'card' && a.t > 0.12) { g.fillStyle = a.card === 'red' ? '#ff3b4d' : '#ffd34d'; g.fillRect(hx - 0.06 * s, hy - 0.2 * s, 0.12 * s, 0.17 * s); }
-  if (p.role === 'keeper') { g.fillStyle = '#e9ecf2'; for (const side of [-1, 1]) g.fillRect(x + side * 0.34 * s - 0.05 * s, base - 1.02 * s, 0.1 * s, 0.1 * s); }
+  if (p.job === 'line') {
+    // The pole from his fist, up when raised, out along his arm when level, down by his leg otherwise; the cloth at its end.
+    const hd = hands[lineHand], q = 0.1 * s, dir = hd.lift === 'up' ? [0.15 * lineHand, -1] : hd.lift === 'level' ? [1 * lineHand, -0.25] : [0.35 * lineHand, 0.9];
+    const len = 0.5 * s, tx = hd.x + dir[0] * len, ty = hd.y + dir[1] * len;
+    g.strokeStyle = '#1a1a1e'; g.lineWidth = Math.max(1, 0.03 * s); g.beginPath(); g.moveTo(hd.x, hd.y); g.lineTo(tx, ty); g.stroke();
+    const fx = tx - (lineHand > 0 ? 0 : 2 * q), fy = ty - (hd.lift === 'up' ? 0 : 0.8 * q);
+    g.fillStyle = '#ffd400'; g.fillRect(fx, fy, 2 * q, 1.6 * q); g.fillStyle = '#e0182d'; g.fillRect(fx, fy, q, 0.8 * q); g.fillRect(fx + q, fy + 0.8 * q, q, 0.8 * q);
+  }
+  if (a?.kind === 'card' && a.t > 0.3 && a.t < 1.5) { const hd = hands[1]; g.fillStyle = a.card === 'red' ? '#ff3b4d' : '#ffd34d'; g.fillRect(hd.x - 0.06 * s, hd.y - 0.2 * s, 0.12 * s, 0.17 * s); g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(hd.x - 0.06 * s, hd.y - 0.04 * s, 0.12 * s, 0.03 * s); }
+  if (p.role === 'keeper') { g.fillStyle = '#e9ecf2'; for (const side of [-1, 1]) g.fillRect(hands[side].x - 0.05 * s, hands[side].y - 0.02 * s, 0.1 * s, 0.1 * s); }
   // The number on the back when they face away, up the pitch.
   if (p.num && away > 0.6 && s > 14) { g.fillStyle = kit.ink; g.font = `800 ${Math.round(0.26 * s)}px ${MONO}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(p.num), x, base - 1.15 * s); }
-  drawHead(g, x, base - 1.62 * s, s, head, kit);
+  drawHead(g, x, base - 1.62 * s, s, head, kit, away > 0.6);
   g.restore();
 }
-// The heads, small: a TV with its face, my visor helmet with its glowing face, the hood head's black with its eyes.
-function drawHead(g, x, y, s, head, kit) {
+// The heads, small: a TV with its face, my visor helmet with its glowing face, the hood head's black with its eyes, the
+// officials' emoji; from behind (`back`), only the back of each.
+function drawHead(g, x, y, s, head, kit, back = false) {
   const r = 0.2 * s;
+  if (back) {
+    g.fillStyle = head === 'hood' ? '#05060a' : head === 'tv' ? '#c9c6be' : '#e2dfd8';
+    if (head === 'tv') g.fillRect(x - r * 1.15, y - r, r * 2.3, r * 1.9); else { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); }
+    if (head === 'emoji') { g.strokeStyle = '#9aa0ab'; g.lineWidth = Math.max(1, r * 0.08); g.beginPath(); g.arc(x, y, r * 0.86, 0, Math.PI * 2); g.stroke(); }
+    if (head === 'tv') { g.strokeStyle = '#4c515c'; g.lineWidth = Math.max(1, r * 0.1); g.beginPath(); g.moveTo(x - r * 0.4, y - r); g.lineTo(x - r * 0.8, y - r * 1.6); g.moveTo(x + r * 0.4, y - r); g.lineTo(x + r * 0.8, y - r * 1.6); g.stroke(); }
+    return;
+  }
   if (head === 'tv') {
     g.fillStyle = '#d6d3cb'; g.fillRect(x - r * 1.15, y - r, r * 2.3, r * 1.9);
     g.fillStyle = '#061214'; g.fillRect(x - r * 0.9, y - r * 0.75, r * 1.8, r * 1.4);
@@ -142,11 +165,20 @@ function drawHead(g, x, y, s, head, kit) {
   } else if (head === 'hood') {
     g.fillStyle = '#05060a'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
     g.fillStyle = ACCENT; g.fillRect(x - r * 0.5, y - r * 0.15, r * 0.3, r * 0.18); g.fillRect(x + r * 0.2, y - r * 0.15, r * 0.3, r * 0.18);
+  } else if (head === 'emoji') {
+    // The officials' emoji head: its round shell and ring, the dark screen, the yellow smile.
+    g.fillStyle = '#e7e4dd'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#9aa0ab'; g.lineWidth = Math.max(1, r * 0.08); g.beginPath(); g.arc(x, y, r * 0.86, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#0d1117'; g.beginPath(); g.arc(x, y + r * 0.02, r * 0.76, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#ffd34d'; g.lineWidth = Math.max(1, r * 0.13); g.lineCap = 'round'; g.beginPath();
+    g.moveTo(x - r * 0.42, y - r * 0.12); g.quadraticCurveTo(x - r * 0.28, y - r * 0.34, x - r * 0.14, y - r * 0.12);
+    g.moveTo(x + r * 0.14, y - r * 0.12); g.quadraticCurveTo(x + r * 0.28, y - r * 0.34, x + r * 0.42, y - r * 0.12);
+    g.moveTo(x - r * 0.34, y + r * 0.2); g.quadraticCurveTo(x, y + r * 0.56, x + r * 0.34, y + r * 0.2); g.stroke();
   } else {
-    // The visor helmet (also standing in for the emoji and toy heads at this size).
+    // The visor helmet (also standing in for the toy head at this size).
     g.fillStyle = '#e7e4dd'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#05070b'; g.beginPath(); g.ellipse(x, y + r * 0.05, r * 0.78, r * 0.48, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = head === 'emoji' ? '#ffd34d' : ACCENT; g.fillRect(x - r * 0.45, y - r * 0.05, r * 0.25, r * 0.12); g.fillRect(x + r * 0.2, y - r * 0.05, r * 0.25, r * 0.12);
+    g.fillStyle = ACCENT; g.fillRect(x - r * 0.45, y - r * 0.05, r * 0.25, r * 0.12); g.fillRect(x + r * 0.2, y - r * 0.05, r * 0.25, r * 0.12);
   }
 }
 

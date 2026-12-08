@@ -24,14 +24,16 @@ const STYLE = { id: 'match3d', css: `
 .m3-bug .kit { width: 14px; height: 14px; border-radius: 4px; flex: none; background: linear-gradient(135deg, var(--a) 0 58%, var(--b) 58% 100%); box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
 .m3-bug .s { padding: 5px 13px; border-radius: 999px; background: rgba(62,230,196,.13); color: ${ACCENT}; font-size: 15px; letter-spacing: .14em; }
 .m3-bug .ck { margin-left: 4px; padding: 0 12px; height: 100%; display: flex; align-items: center; border-left: 1px solid rgba(255,255,255,.1); color: #cfd6e2; font-weight: 500; min-width: 54px; justify-content: center; }
-.m3-bug .cards { display: inline-flex; gap: 3px; margin: 0 2px; } .m3-bug .cards:empty { display: none; }
-.m3-bug .cards i { width: 7px; height: 10px; border-radius: 1.5px; background: #ffd34d; box-shadow: 0 0 0 1px rgba(0,0,0,.4); } .m3-bug .cards i.red { background: #ff4d5e; }
+.m3-bug .cards { display: inline-flex; gap: 4px; margin: 0 2px; } .m3-bug .cards:empty { display: none; }
+.m3-bug .cards i { width: 12px; height: 16px; border-radius: 2px; background: #ffd34d; color: #1a1406; font: 800 9px/16px ${MONO}; letter-spacing: 0; text-align: center; font-style: normal; box-shadow: 0 0 0 1px rgba(0,0,0,.45); }
+.m3-bug .cards i.red { background: #ff4d5e; color: #2a0508; } .m3-bug .cards i.second { box-shadow: 0 0 0 1px rgba(0,0,0,.45), -3px -3px 0 -1px #ffd34d; margin-left: 3px; }
 .m3-bug .bar { margin: 5px 18px 0; height: 3px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; }
 .m3-bug .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, ${ACCENT}, ${PURPLE}); }
 .m3-flash { position: absolute; left: 50%; top: 24%; transform: translate(-50%, -50%) scale(.9); font: 800 44px ${MONO}; letter-spacing: .24em; color: ${ACCENT};
   text-shadow: 0 0 30px rgba(62,230,196,.55); opacity: 0; transition: opacity .25s, transform .35s cubic-bezier(.2,1.4,.4,1); pointer-events: none; z-index: 2; width: max-content; max-width: calc(100% - 32px); text-align: center; }
 .m3-flash.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 .m3-flash.bad { color: #ff8a3d; text-shadow: 0 0 30px rgba(255,138,61,.5); }
+.m3-flash.yellow { color: #ffd34d; text-shadow: 0 0 30px rgba(255,211,77,.55); } .m3-flash.red { color: #ff4d5e; text-shadow: 0 0 30px rgba(255,77,94,.55); }
 .m3-ctl { position: absolute; left: 16px; bottom: 16px; width: 356px; max-width: calc(100% - 32px); padding: 14px 14px 12px; border-radius: 16px; z-index: 2;
   background: rgba(10,13,20,.8); border: 1px solid rgba(255,255,255,.1); backdrop-filter: blur(8px); transition: opacity .3s, transform .4s cubic-bezier(.2,.8,.2,1); }
 .m3-ctl.off { opacity: 0; transform: translateY(10px) scale(.98); pointer-events: none; }
@@ -164,7 +166,7 @@ async function makeArena(stage, canvas, { phone, kits, progress, keeper = false 
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.56, 40), new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false }));
   ring.rotation.x = -Math.PI / 2; ring.renderOrder = 3; scene.add(ring);
   // An offside call on the grass: the line the ball was played on, the gap he stood past it shaded, a ring on him.
-  const flat = (geo, colour) => { const o = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0, depthWrite: false, toneMapped: false })); o.rotation.x = -Math.PI / 2; o.position.y = 0.016; o.renderOrder = 2; o.visible = false; scene.add(o); return o; };
+  const flat = (geo, colour) => { const o = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0, depthWrite: false, toneMapped: false })); o.rotation.x = -Math.PI / 2; o.position.y = 0.016; o.renderOrder = 2; o.visible = false; o.name = 'offside call'; scene.add(o); return o; };
   const callLine = flat(new THREE.PlaneGeometry(0.08, WIDE * 2), '#f4f6fb'), callGap = flat(new THREE.PlaneGeometry(1, WIDE * 2), '#ff8a3d'), callRing = flat(new THREE.RingGeometry(0.46, 0.58, 40), '#ff8a3d');
   let callShown = 0;
   // Where a penalty I take is aimed: a ring on the goal mouth, facing me.
@@ -200,9 +202,11 @@ async function makeArena(stage, canvas, { phone, kits, progress, keeper = false 
       squad.faces.tick(performance.now());
       stadium.update(performance.now() / 1000, dt, sim.ball);
     },
-    // The offside call (`call`: { x, was, by } in metres along the pitch, or null), faded in and out.
-    drawCall(call, dt) {
-      callShown = Math.max(0, Math.min(1, callShown + (call ? dt : -dt) * 4));
+    // The offside call while play is stopped for it (`call`: { x, was, by } in metres along the pitch, or null), faded
+    // in, and out over the stop's last moments (`wait`) so it is gone when play goes on.
+    drawCall(call, wait, dt) {
+      const goal = call ? Math.min(1, wait / 0.3) : 0;
+      callShown = goal < callShown ? goal : Math.min(goal, callShown + dt * 4);
       for (const o of [callLine, callGap, callRing]) { o.visible = callShown > 0; o.material.opacity = callShown * (o === callGap ? 0.32 : 0.95); }
       if (!call) return;
       callLine.position.x = call.x;
@@ -284,14 +288,15 @@ export function mount(body, api, mode = 'team') {
   const progress = v => { bar.style.width = `${Math.round(v * 100)}%`; };
 
   let arena = null, m = null, you = null, ready = false, raf = 0, last = performance.now(), acc = 0, left = TIME, over = false, destroyed = false, paused = false, auto = false;
-  let rec = null, kept = 0, camMode = 'close', flashT = 0, fadeT = 0, celebrate = 0, scorer = null, stats = null, card = null, ctlOpen = true, moved = 0, switchCool = 0, offsideCall = null, penOn = false, penView = null, soShown = '';
+  let rec = null, kept = 0, camMode = 'close', flashT = 0, fadeT = 0, celebrate = 0, scorer = null, stats = null, card = null, ctlOpen = true, moved = 0, switchCool = 0, cardsShown = '', penOn = false, penView = null, soShown = '';
   const cam = { pos: new THREE.Vector3(0, 9, 20), look: new THREE.Vector3(), keeper: mode === 'keeper' };
   const keys = new Set(), pulses = new Set(), held = { pass: false, shoot: false, cross: false, save: false }, stick = { x: 0, y: 0 };
 
   // ---------- the match's screen: score bug, controls card, touch pad ----------
   const chip = kt => h('span', { class: 'kit', style: `--a:${kt.shirt};--b:${kt.trim}` });
   const scoreEl = h('span', { class: 's', text: '0 : 0' }), clockEl = h('span', { class: 'ck', text: "0'" }), timeBar = h('i');
-  // Each side's cards beside its name: a yellow for each booking, a red for each sending off.
+  // Each side's cards beside its name, one for each player booked with his number on it: yellow, or red (a second
+  // yellow shows the yellow behind it).
   const cardsEl = [h('span', { class: 'cards', 'aria-label': `${NAMES[0]} cards` }), h('span', { class: 'cards', 'aria-label': `${NAMES[1]} cards` })];
   const bug = h('div', { class: 'm3-bug', role: 'status', 'aria-live': 'polite' },
     h('div', { class: 'row' }, h('span', { class: 't' }, chip(kits.home), NAMES[0], cardsEl[0]), scoreEl, h('span', { class: 't' }, cardsEl[1], NAMES[1], chip(kits.away)), clockEl),
@@ -346,7 +351,18 @@ export function mount(body, api, mode = 'team') {
     joy.addEventListener('pointerup', end); joy.addEventListener('pointercancel', end);
   }
   function showCtl(v) { ctlOpen = v; ctl.classList.toggle('off', !v); pill.classList.toggle('on', !v); moved = 0; }
-  function say(text, bad = false) { flash.textContent = text; flash.classList.toggle('bad', bad); flash.classList.add('on'); flashT = 1.6; }
+  // A call across the screen: in our colour, orange when it goes against us, a card's in its own.
+  function say(text, tone = '') { flash.textContent = text; for (const t of ['bad', 'yellow', 'red']) flash.classList.toggle(t, tone === t || (tone === true && t === 'bad')); flash.classList.add('on'); flashT = 1.6; }
+  function drawCards() {
+    const key = m.cards.map(c => c.id + c.card).join();
+    if (key === cardsShown) return;
+    cardsShown = key;
+    cardsEl.forEach((el, team) => {
+      const mine = m.cards.filter(c => c.team === team);
+      el.replaceChildren(...mine.map(c => h('i', { class: c.card === 'red' ? (c.second ? 'red second' : 'red') : '', text: String(c.num) })));
+      el.setAttribute('aria-label', `${NAMES[team]} cards: ${mine.map(c => `${c.num} ${c.second ? 'second yellow, red' : c.card}`).join(', ') || 'none'}`);
+    });
+  }
   const release = () => { keys.clear(); for (const n of Object.keys(held)) held[n] = false; stick.x = stick.y = 0; };
   addEventListener('blur', release);
 
@@ -405,8 +421,7 @@ export function mount(body, api, mode = 'team') {
   function start() {
     card?.remove(); card = null;
     if (m.clock > 0) { Object.assign(m, newMatch({ kickoff: keeper ? 1 : 0 })); m.level = level; you = keeper ? m.players.find(p => p.team === 0 && p.role === 'keeper') : m.players.find(p => p.team === 0 && p.num === 22); }
-    left = TIME; over = false; offsideCall = null; penOn = false; penView = null; soShown = ''; stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
-    for (const c of cardsEl) c.replaceChildren();
+    left = TIME; over = false; cardsShown = null; penOn = false; penView = null; soShown = ''; stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
     // In goal, each save is filmed and offered as my save of the week (kept only when it is my best this week).
     rec = keeper ? makeRecorder({ length: TIME }) : null; kept = 0;
     showCtl(true);
@@ -457,12 +472,8 @@ export function mount(body, api, mode = 'team') {
       // The referee's calls: advantage played on, the whistle for a free kick or a penalty, a card, a sending off.
       if (e.kind === 'foul' && e.advantage) say('ADVANTAGE');
       if (e.kind === 'whistle') say(e.for === 'penalty' ? 'PENALTY' : 'FOUL', e.team !== 0);
-      if (e.kind === 'offside') { say('OFFSIDE', e.by.team === 0); const d = e.by.team ? -1 : 1; offsideCall = { x: e.line * d, was: e.was * d, by: e.by }; }
-      if (e.kind === 'foul' && e.card) {
-        cardsEl[e.by.team].append(h('i', { class: e.card === 'red' ? 'red' : '' }));
-        if (e.card === 'red' && e.second) cardsEl[e.by.team].querySelectorAll('i:not(.red)')[0]?.remove();
-        say((e.card === 'red' ? (e.second ? 'SECOND YELLOW · RED' : 'RED CARD') : 'YELLOW CARD') + (e.penalty && !e.advantage ? ' · PENALTY' : ''), e.by.team === 0);
-      }
+      if (e.kind === 'offside') say('OFFSIDE', e.by.team === 0);
+      if (e.kind === 'foul' && e.card) say((e.card === 'red' ? (e.second ? 'SECOND YELLOW · RED' : 'RED CARD') : 'YELLOW CARD') + (e.penalty && !e.advantage ? ' · PENALTY' : ''), e.card);
       if (e.kind === 'abandoned') { say('ABANDONED', e.team === 0); finish(e.team); }
       if (e.kind === 'kick') {
         say(e.result === 'goal' ? (e.team ? 'GOAL BOTS' : 'GOAL') : e.result === 'saved' ? 'SAVED' : 'MISSED', (e.result === 'goal') === (e.team === 1));
@@ -495,7 +506,7 @@ export function mount(body, api, mode = 'team') {
   // with a player sent off as he walks off.
   function view() {
     if (replay) return { mode: camMode, at: ractors.ball };
-    if (offsideCall && m.phase === 'stop') return { mode: 'line', at: { x: offsideCall.x, y: 0 } };
+    if (m.call && m.phase === 'stop') return { mode: 'line', at: { x: m.call.x, y: 0 } };
     if (m.pen) return (penView = { mode: m.pen.team === 0 ? 'spot' : 'keep', at: { x: m.pen.goal, y: 0 } });
     // The shootout: the walk to the centre circle wide; after a kick the view stays on it; at the end, on the winners.
     const so = m.so;
@@ -573,7 +584,7 @@ export function mount(body, api, mode = 'team') {
       let n = 0;
       while (acc >= DT && n++ < 12) { acc -= DT; follow(DT); const evs = stepMatch(m, Math.random, auto ? null : control()); if (!m.so) rec?.step(m, evs); onEvents(evs); }
       offerSaves();
-      if (left <= 0 && !m.so && !over) { if (m.score[0] === m.score[1]) { startShootout(m, Math.random); say('PENALTIES'); fadeT = 0.5; offsideCall = null; } else finish(); }
+      if (left <= 0 && !m.so && !over) { if (m.score[0] === m.score[1]) { startShootout(m, Math.random); say('PENALTIES'); fadeT = 0.5; } else finish(); }
       if (m.so && m.phase === 'over') finish();
     }
     celebrate = Math.max(0, celebrate - dt); arena.stadium.cheer = Math.min(1, celebrate / 2);
@@ -583,7 +594,6 @@ export function mount(body, api, mode = 'team') {
     const minute = Math.min(90, Math.floor(((TIME - left) / TIME) * 90));
     { const t = m.owner === you ? (keeper ? 'THROW' : 'PASS') : (keeper ? 'CALL' : 'SWITCH'); if (passBtn.textContent !== t) passBtn.textContent = t; }
     scoreEl.textContent = `${m.score[0]} : ${m.score[1]}`; clockEl.textContent = `${minute}'`; timeBar.style.width = `${((TIME - left) / TIME) * 100}%`;
-    if (m.phase === 'play') offsideCall = null;
     // My penalty: taking it, the aim ring and what to press until the kick; keeping it, what to press until the kick.
     const role = !over && !auto && m.pen ? (m.pen.team === 0 ? 'take' : 'keep') : null, before = m.phase === 'set' && role;
     // A cut when a penalty ends, and in a shootout when each kick is set.
@@ -595,7 +605,8 @@ export function mount(body, api, mode = 'team') {
     if (before && hint.dataset.role !== before) { hint.dataset.role = before; hint.innerHTML = HINTS[before]; }
     padFor(role);
     arena.sync(m, dt, over ? null : you, m.phase === 'goal' ? scorer : null);
-    arena.drawCall(offsideCall, dt);
+    arena.drawCall(m.phase === 'stop' ? m.call : null, m.wait, dt);
+    drawCards();
     aim(dt, fadeT > 0.2);
   }
   // The bots playing for the tests (auto) make no saves of mine.

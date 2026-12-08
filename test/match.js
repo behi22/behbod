@@ -14,13 +14,19 @@
 // aimed) and keep theirs (the camera behind my goal, Space with a way dives that way), and on a phone the pad shows
 // only the button the penalty needs. And the shootout a draw goes to: at the home end, our keeper diving there as drawn,
 // the tracker, the winners and losers, and the end card.
-//   LOFT_URL=http://127.0.0.1:8852 node test/match.js [parts]   parts: moves, matches, controls, bodies, crowd, penalty, shootout (all by default)
+//   LOFT_URL=http://127.0.0.1:8852 node test/match.js [parts]   parts: moves, matches, controls, bodies, officials, crowd, penalty, shootout (all by default)
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
-const ONLY = process.argv[2] || 'moves,matches,controls,bodies,crowd,penalty,shootout';
+const ONLY = process.argv[2] || 'moves,matches,controls,bodies,officials,crowd,penalty,shootout';
 const want = part => ONLY.split(',').includes(part);
 const SINK = 0.003, FLOAT = 0.003, POP = 0.04;
+// Every keyed move: [kind, dive side, dive height, the hand an official holds his flag in]; who makes which.
+const MOVES = [['pass'], ['shoot'], ['cross'], ['tackle'], ['header'], ['slide'], ['throw'], ['punt'], ['fall'], ['booked'], ['protest'], ['cheer'], ['dejected'],
+  ...[0, 0.5, 1].flatMap(lift => [['dive', 1, lift], ['dive', -1, lift]]), ['whistle'], ['advantage'], ['card'], ['flag', 0, 0, 'r'], ['flag', 0, 0, 'l'], ['swap', 0, 0, 'r']];
+// Moves made standing still: whoever makes one must not slide over the grass while he does.
+const STANDING = ['booked', 'protest', 'cheer', 'dejected', 'card', 'flag'];
+const KIND = { keeper: ['dive', 'throw', 'punt'], outfield: ['cross', 'tackle', 'header', 'slide', 'booked', 'protest'], official: ['whistle', 'advantage', 'card', 'flag', 'swap'] };
 let fails = 0;
 const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name}${detail ? ': ' + detail : ''} ${ok ? 'PASS' : 'FAIL'}`); };
 
@@ -36,19 +42,18 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
 
   if (want('moves')) {
     // Every move from its start to its end and a little after, a sixtieth of a second at a time, for each kind of player.
-    const r = await page.evaluate(async () => {
+    const r = await page.evaluate(async ([MOVES, KIND]) => {
       const { airborne } = await import('/src/games/footballers.js');
       const M = __m3d, fs = [...M.players(), ...M.officials()], out = [];
-      const moves = [['pass', 0.42], ['shoot', 0.62], ['cross', 0.6], ['tackle', 0.48], ['header', 0.5], ['slide', 1.25], ['throw', 0.9], ['punt', 0.8], ['fall', 1.2], ['booked', 1.3], ['cheer', 1.8], ['dejected', 3.5],
-        ...[0, 0.5, 1].flatMap(lift => [['dive', 1.5, 1, lift], ['dive', 1.5, -1, lift]]), ['whistle', 0.9], ['advantage', 1.1], ['card', 1.8], ['flag', 2.6]];
+      const { ACTS } = await import('/src/games/pure/football.js'), moves = MOVES.map(([kind, ...rest]) => [kind, ACTS[kind].dur, ...rest]);
       for (const who of [3, 0, 8, 5, 10, 11]) {
         const f = fs[who], keeperP = who === 0 || who === 5, officialP = who >= 10;
-        for (const [kind, dur, side, lift] of moves) {
-          const keeperMove = ['dive', 'throw', 'punt'].includes(kind), outfieldMove = ['cross', 'tackle', 'header', 'slide', 'booked'].includes(kind), officialMove = ['whistle', 'advantage', 'card', 'flag'].includes(kind);
+        for (const [kind, dur, side, lift, hand] of moves) {
+          const keeperMove = KIND.keeper.includes(kind), outfieldMove = KIND.outfield.includes(kind), officialMove = KIND.official.includes(kind);
           if (officialP !== officialMove || (keeperP && outfieldMove) || (!keeperP && keeperMove)) continue;
-          const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, team: who < 5 ? 0 : 1, role: keeperP ? 'keeper' : 'fwd', act: null };
+          const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, team: who < 5 ? 0 : 1, role: keeperP ? 'keeper' : 'fwd', act: null, hand: hand || 'r' };
           for (let i = 0; i < 20; i++) f.update(p, 1 / 60);
-          p.act = { kind, t: 0, dur, side: side || 1, lift: lift || 0, card: 'yellow' };
+          p.act = { kind, t: 0, dur, side: side || 1, lift: lift || 0, card: 'yellow', hand: hand || 'r', to: hand === 'r' ? 'l' : 'r' };
           let worstSink = 0, worstFloat = 0, pop = 0, prev = f.lift, maxAir = 0, lyingHips = 0, wasAir = false;
           for (let t = 0; t <= dur + 0.5; t += 1 / 60) {
             if (p.act) p.act.t = t;
@@ -62,7 +67,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
             // Landed from a dive, the keeper lies on the grass: hips low, not propped up on an arm.
             if (kind === 'dive' && t > 0.66 && t < 0.95) lyingHips = Math.max(lyingHips, f.hipHeight());
           }
-          out.push({ who, kind: kind + (kind === 'dive' ? ` lift ${lift}` + (side > 0 ? ' left' : ' right') : ''), sink: worstSink, float: worstFloat, pop, maxAir, lyingHips });
+          out.push({ who, kind: kind + (kind === 'dive' ? ` lift ${lift}` + (side > 0 ? ' left' : ' right') : '') + (kind === 'flag' ? ` ${hand}` : ''), sink: worstSink, float: worstFloat, pop, maxAir, lyingHips });
         }
         // Running, from standing to a sprint and back.
         const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, team: who < 5 ? 0 : 1, role: keeperP ? 'keeper' : 'fwd', act: null };
@@ -79,7 +84,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
         out.push({ who, kind: 'run (lowest in each stride)', sink: worstSink, float: worstFloat, pop, maxAir });
       }
       return out;
-    });
+    }, [MOVES, KIND]);
     // The card held up shows its face to the card camera, side on, and still to the player in front of him.
     const face = await page.evaluate(async () => {
       const THREE = await import('three');
@@ -89,7 +94,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       p.act = { kind: 'card', t: 0, dur: 1.8, card: 'yellow' };
       for (let t = 0; t <= 0.9; t += 1 / 60) { p.act.t = t; f.update(p, 1 / 60); }
       f.root.rotation.y = Math.PI / 2; f.root.updateMatrixWorld(true);
-      card.getWorldDirection(n);
+      n.set(1, 0, 0).transformDirection(card.matrixWorld);
       return { side: Math.abs(n.z), front: Math.abs(n.x) };
     });
     check('the referee\'s card faces the card camera (side on) and the player', face.side >= 0.7 && face.front >= 0.3, JSON.stringify(face));
@@ -131,10 +136,10 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     // through every move and two whole matches.
     await page.goto(`${BASE}/dev/match3d.html?g=match-team`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
-    const r = await page.evaluate(async () => {
+    const r = await page.evaluate(async ([MOVES, KIND, STANDING]) => {
       const THREE = await import('three'), M = __m3d; M.pause();
       const fs = [...M.players(), ...M.officials()], v = new THREE.Vector3();
-      const BONE = { head: 'Head', hand_l: 'hand_l', hand_r: 'hand_r', arm_l: 'lowerarm_l', arm_r: 'lowerarm_r' };
+      const BONE = { head: 'Head', hand_l: 'hand_l', hand_r: 'hand_r', arm_l: 'lowerarm_l', arm_r: 'lowerarm_r', upper_l: 'upperarm_l', upper_r: 'upperarm_r' };
       // Where a part sits on its bone, from the vertices that hang mostly on it, worked out once in the idle pose.
       const parts = fs.map(f => {
         const out = {}, meshes = [f.mesh, ...f.heads];
@@ -172,26 +177,34 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       const self = (f, i, tag) => {
         f.root.updateMatrixWorld(true);
         const P = parts[i], head = where(f, 'head', P), [c0, c1] = chest(f);
-        for (const h of ['hand_l', 'hand_r', 'arm_l', 'arm_r']) {
+        for (const h of ['hand_l', 'hand_r', 'arm_l', 'arm_r', 'upper_l', 'upper_r']) {
           const at = where(f, h, P);
           note('self', at.distanceTo(head) - P.head.r - P[h].r, `${tag} ${h} into the head`);
           if (h.startsWith('hand')) note('self', segDist(at, c0, c1) - CHEST - P[h].r, `${tag} ${h} into the chest`);
         }
+        // What an official holds: the flag's pole and the card (as a line down its middle, half its width round it).
+        const card = f.root.getObjectByName('card'), cloth = f.root.getObjectByName('cloth');
+        const held = card?.visible ? [card, 0.055, 0.04] : cloth ? [cloth.parent.children[0], 0.28, 0.0065] : null;
+        if (held) {
+          const [o, half, r] = held, axis = o === card ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+          const a = axis.clone().multiplyScalar(-half).applyMatrix4(o.matrixWorld), b = axis.clone().multiplyScalar(half).applyMatrix4(o.matrixWorld);
+          note('self', segDist(head, a, b) - P.head.r - r, `${tag} ${o === card ? 'card' : 'flag'} into the head`);
+          note('self', Math.min(segDist(c0, a, b), segDist(c1, a, b), segDist(c0.clone().lerp(c1, 0.5), a, b)) - CHEST - r, `${tag} ${o === card ? 'card' : 'flag'} into the chest`);
+        }
       };
       // Every move, frame by frame, on an outfield player and a keeper.
-      const moves = [['pass', 0.42], ['shoot', 0.62], ['cross', 0.6], ['tackle', 0.48], ['header', 0.5], ['slide', 1.25], ['throw', 0.9], ['punt', 0.8], ['fall', 1.2], ['booked', 1.3], ['cheer', 1.8], ['dejected', 3.5], ...[0, 0.5, 1].flatMap(lift => [['dive', 1.5, 1, lift], ['dive', 1.5, -1, lift]]),
-        ['whistle', 0.9], ['advantage', 1.1], ['card', 1.8], ['flag', 2.6]];
+      const { ACTS } = await import('/src/games/pure/football.js'), moves = MOVES.map(([kind, ...rest]) => [kind, ACTS[kind].dur, ...rest]);
       for (const who of [3, 0, 10, 11]) {
         const f = fs[who], keeperP = who === 0, officialP = who >= 10;
-        for (const [kind, dur, side, lift] of moves) {
-          const keeperMove = ['dive', 'throw', 'punt'].includes(kind), outfieldMove = ['cross', 'tackle', 'header', 'slide', 'booked'].includes(kind), officialMove = ['whistle', 'advantage', 'card', 'flag'].includes(kind);
+        for (const [kind, dur, side, lift, hand] of moves) {
+          const keeperMove = KIND.keeper.includes(kind), outfieldMove = KIND.outfield.includes(kind), officialMove = KIND.official.includes(kind);
           if (officialP !== officialMove || (keeperP && outfieldMove) || (!keeperP && keeperMove)) continue;
-          const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, team: 0, role: keeperP ? 'keeper' : 'fwd', act: null };
+          const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, team: 0, role: keeperP ? 'keeper' : 'fwd', act: null, hand: hand || 'r' };
           for (let i = 0; i < 20; i++) f.update(p, 1 / 60);
-          p.act = { kind, t: 0, dur, side: side || 1, lift: lift || 0, card: 'yellow' };
+          p.act = { kind, t: 0, dur, side: side || 1, lift: lift || 0, card: 'yellow', hand: hand || 'r', to: hand === 'r' ? 'l' : 'r' };
           for (let t = 0; t <= dur + 0.3; t += 1 / 60) {
             if (p.act) p.act.t = t; if (t > dur) p.act = null; f.update(p, 1 / 60);
-            self(f, who, `${officialP ? 'official' : keeperP ? 'keeper' : 'player'} ${kind}${kind === 'dive' ? ` lift ${lift}` + (side > 0 ? ' left' : ' right') : ''} t=${t.toFixed(2)}`);
+            self(f, who, `${officialP ? 'official' : keeperP ? 'keeper' : 'player'} ${kind}${kind === 'dive' ? ` lift ${lift}` + (side > 0 ? ' left' : ' right') : ''}${hand ? ` ${hand}` : ''} t=${t.toFixed(2)}`);
           }
         }
         const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, team: 0, role: keeperP ? 'keeper' : 'fwd', act: null };
@@ -229,46 +242,137 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
           }
         }
       }
-      // Two whole matches, every fourth frame.
-      let seed = 99; Math.random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      // One look at everything on the pitch now: each body against itself, every two near each other, the loose ball;
+      // and in the scenes made here, the feet of anyone making a move made standing (a reaction, a celebration, the
+      // card, the flag) followed: a foot down a sixth of a second or more must not go over the grass faster than 1 m/s
+      // (a body carried along on still feet slides). Running and walking themselves are not judged here: a start from
+      // standing and a kick made running still slip (see the round's notes).
       let reads = 0;
-      for (let game = 0; game < 2; game++) {
-        M.restart(); M.auto = true; M.left = 9999;
-        for (let i = 0; i < 180 * 30; i++) {
-          M.frame(1 / 30);
-          if (i % 4 || M.m.phase !== 'play') continue;
-          reads++;
-          const ps = [...M.m.squad, ...M.m.officials], b = M.m.ball;
-          const heads = fs.map((f, j) => where(f, 'head', parts[j])), chests = fs.map(chest);
-          fs.forEach((f, j) => { const a = ps[j].act; self(f, j, `match ${ps[j].role} ${a ? `${a.kind}${a.kind === 'dive' ? ` lift ${a.lift}` + (a.side > 0 ? ' +' : ' -') + ` team ${ps[j].team}` : ''} t=${a.t.toFixed(2)}` : 'running'} at ${Math.hypot(ps[j].vx, ps[j].vy).toFixed(1)} m/s`); });
-          for (let a = 0; a < fs.length; a++) for (let c = a + 1; c < fs.length; c++) {
-            if (Math.hypot(ps[a].x - ps[c].x, ps[a].y - ps[c].y) > 2.5) continue;
-            const ra = parts[a].head.r, rc = parts[c].head.r, tag = `(${ps[a].act?.kind || "-"} / ${ps[c].act?.kind || "-"}, ${Math.hypot(ps[a].x - ps[c].x, ps[a].y - ps[c].y).toFixed(2)} m apart on the pitch, roots ${f2(fs[a].root.position, fs[c].root.position)})`;
-            note('pair', heads[a].distanceTo(heads[c]) - ra - rc, `heads of ${a} and ${c} ${tag}`);
-            note('pair', segDist(heads[a], ...chests[c]) - ra - CHEST, `head of ${a} into ${c}'s chest ${tag}`);
-            note('pair', segDist(heads[c], ...chests[a]) - rc - CHEST, `head of ${c} into ${a}'s chest ${tag}`);
-            const [a0, a1] = chests[a], [c0, c1] = chests[c];
-            note('pair', Math.min(segDist(a0, c0, c1), segDist(a1, c0, c1), segDist(c0, a0, a1), segDist(c1, a0, a1)) - 2 * CHEST, `chests of ${a} and ${c} ${tag}`);
+      const feet = { worst: 0, what: '' }, down = new Map();
+      const look = (scene, every, footing = true) => {
+        const ps = [...M.m.squad, ...M.m.officials], b = M.m.ball;
+        if (footing) fs.forEach((f, j) => {
+          if (!STANDING.includes(ps[j].act?.kind)) { down.delete(`${j}l`); down.delete(`${j}r`); return; }
+          f.root.updateMatrixWorld(true);
+          for (const k of ['l', 'r']) {
+            const at = f.bones[`ball_${k}`].getWorldPosition(new THREE.Vector3()), key = `${j}${k}`, a = ps[j].act;
+            const was = down.get(key), sliding = a && ['slide', 'dive', 'fall'].includes(a.kind);
+            // Put in place (a kickoff, a restart in a test) is no step: followed afresh.
+            if (was && Math.hypot(at.x - was.to.x, at.z - was.to.z) > 0.4) { down.delete(key); continue; }
+            if (at.y < 0.018 && !sliding) { if (was) { was.n++; was.to = at; was.t1 = M.m.clock; } else down.set(key, { from: at, to: at, n: 1, t0: M.m.clock, t1: M.m.clock }); continue; }
+            down.delete(key);
+            if (was && was.n >= 5 && was.t1 > was.t0) {
+              const v = Math.hypot(was.to.x - was.from.x, was.to.z - was.from.z) / (was.t1 - was.t0);
+              if (v > feet.worst) { feet.worst = +v.toFixed(2); feet.what = `${scene}: ${j} ${ps[j].role} foot ${k} down ${was.n} frames (${ps[j].act?.kind || 'no move'}) at ${Math.hypot(ps[j].vx, ps[j].vy).toFixed(1)} m/s`; }
+            }
           }
-          if (!M.m.hands) {
-            const bp = new THREE.Vector3(b.x, b.z, -b.y);
-            fs.forEach((f, j) => {
-              if (M.m.owner === ps[j] || j >= 10) return;
-              note('ball', bp.distanceTo(heads[j]) - parts[j].head.r - 0.11, `ball into ${j}'s head (${ps[j].act?.kind || '-'})`);
-              note('ball', segDist(bp, ...chests[j]) - CHEST - 0.11, `ball into ${j}'s chest (${ps[j].act?.kind || '-'})`);
-            });
-          }
+        });
+        if (!every) return;
+        reads++;
+        const heads = fs.map((f, j) => where(f, 'head', parts[j])), chests = fs.map(chest);
+        fs.forEach((f, j) => { const a = ps[j].act; self(f, j, `${scene} ${ps[j].role} ${a ? `${a.kind}${a.kind === 'dive' ? ` lift ${a.lift}` + (a.side > 0 ? ' +' : ' -') + ` team ${ps[j].team}` : ''} t=${a.t.toFixed(2)}` : 'running'} at ${Math.hypot(ps[j].vx, ps[j].vy).toFixed(1)} m/s`); });
+        for (let a = 0; a < fs.length; a++) for (let c = a + 1; c < fs.length; c++) {
+          if (Math.hypot(ps[a].x - ps[c].x, ps[a].y - ps[c].y) > 2.5) continue;
+          const ra = parts[a].head.r, rc = parts[c].head.r, tag = `(${scene} ${M.m.phase}, ${ps[a].act?.kind || "-"} / ${ps[c].act?.kind || "-"}, ${Math.hypot(ps[a].x - ps[c].x, ps[a].y - ps[c].y).toFixed(2)} m apart on the pitch, roots ${f2(fs[a].root.position, fs[c].root.position)})`;
+          note('pair', heads[a].distanceTo(heads[c]) - ra - rc, `heads of ${a} and ${c} ${tag}`);
+          note('pair', segDist(heads[a], ...chests[c]) - ra - CHEST, `head of ${a} into ${c}'s chest ${tag}`);
+          note('pair', segDist(heads[c], ...chests[a]) - rc - CHEST, `head of ${c} into ${a}'s chest ${tag}`);
+          const [a0, a1] = chests[a], [c0, c1] = chests[c];
+          note('pair', Math.min(segDist(a0, c0, c1), segDist(a1, c0, c1), segDist(c0, a0, a1), segDist(c1, a0, a1)) - 2 * CHEST, `chests of ${a} and ${c} ${tag}`);
         }
+        if (!M.m.hands) {
+          const bp = new THREE.Vector3(b.x, b.z, -b.y);
+          fs.forEach((f, j) => {
+            if (M.m.owner === ps[j] || j >= 10) return;
+            note('ball', bp.distanceTo(heads[j]) - parts[j].head.r - 0.11, `ball into ${j}'s head (${ps[j].act?.kind || '-'})`);
+            note('ball', segDist(bp, ...chests[j]) - CHEST - 0.11, `ball into ${j}'s chest (${ps[j].act?.kind || '-'})`);
+          });
+        }
+      };
+      let seed = 99; Math.random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      // Two whole matches, every fourth frame (and every frame for the feet), stops and set pieces as well as play.
+      for (let game = 0; game < 2; game++) {
+        M.restart(); M.auto = true; M.left = 9999; down.clear();
+        for (let i = 0; i < 180 * 30; i++) { M.frame(1 / 30); if (i % 4 === 0) look('match', true, false); }
       }
-      return { dive, worst, each: Object.entries(each).sort((a, b) => a[1] - b[1]).slice(0, 14), reads, radii: Object.fromEntries(Object.entries(parts[0]).map(([k, x]) => [k, +x.r.toFixed(3)])) };
-    });
+      // A yellow and a red, frame by frame: the referee's walk and the card, everyone turning to it, the booked player's
+      // teammates having their word, the red running off.
+      for (const scene of ['yellow', 'red']) {
+        M.restart(); M.auto = true; M.left = 9999; down.clear();
+        const m = M.m, ps = m.squad, place = (p, x, y, face = 0) => Object.assign(p, { x, y, face, vx: 0, vy: 0, act: null, tx: x, ty: y, think: 0.4 });
+        place(ps[3], 4, 3); place(ps[8], scene === 'red' ? 2.6 : 2.9, 3); place(ps[4], 6, 1); place(ps[9], 6.5, 5.5); place(ps[6], 3, 6);
+        Object.assign(m, { owner: ps[3], last: ps[3], pass: null, shot: null });
+        Object.assign(m.ball, { x: 4.5, y: 3.05, z: 0.11, vx: 0, vy: 0, vz: 0 });
+        if (scene === 'red') { ps[8].vx = 6; ps[8].act = { kind: 'slide', t: 0.05, dur: 1.25, at: 0.25 }; }
+        else { Object.assign(ps[8], { vx: 3.2, tx: 9, want: 6.4 }); ps[8].act = { kind: 'tackle', t: 0.195, dur: 0.48, at: 0.2 }; }
+        for (let i = 0; i < 12 * 30 && !(i > 30 && M.m.phase === 'play'); i++) { M.frame(1 / 30); look(scene, true); }
+      }
+      return { dive, worst, feet, each: Object.entries(each).sort((a, b) => a[1] - b[1]).slice(0, 14), reads, radii: Object.fromEntries(Object.entries(parts[0]).map(([k, x]) => [k, +x.r.toFixed(3)])) };
+    }, [MOVES, KIND, STANDING]);
     const TOL = 0.01;
     check(`no hand or forearm inside its own head or chest, in any move or match (part sizes ${JSON.stringify(r.radii)})`, r.worst.self.d >= -TOL, JSON.stringify(r.worst.self));
     check(`no player's head or chest inside another's (${r.reads} readings)`, r.worst.pair.d >= -TOL, JSON.stringify(r.worst.pair));
     check('a loose ball never inside a head or a chest', r.worst.ball.d >= -TOL, JSON.stringify(r.worst.ball));
+    check('no foot slides: a foot down on the grass stays put (under 1 m/s over a stance) for anyone making a move made standing, through the cards and the red running off', r.feet.worst < 1, JSON.stringify(r.feet));
     check("a diving keeper's drawn head and chest inside the body the ball meets", r.dive.body.d <= 0.02, JSON.stringify(r.dive.body));
     check('its drawn gloves touching its arms, and its hands within 12 cm of the drawn ones, until he gets up', r.dive.hands.d <= 2 * 0.037 && r.dive.reach.d <= 0.12, `${JSON.stringify(r.dive.hands)} ${JSON.stringify(r.dive.reach)}`);
     if (r.each.length) console.log('still going in: ' + r.each.map(([k, d]) => `${k} ${(d * 100).toFixed(0)} cm`).join(' | '));
+  }
+  if (want('officials')) {
+    // Two officials: the referee on the far touchline, the assistant on the near one. Ours offside: the call drawn on
+    // the grass while play is stopped for it, and gone before the free kick is set.
+    await page.goto(`${BASE}/dev/match3d.html?g=match-team`, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
+    const r = await page.evaluate(() => {
+      const M = __m3d; M.pause();
+      const m = M.m, ps = m.squad, R = 0.11, place = (p, x, y, face = 0) => Object.assign(p, { x, y, face, vx: 0, vy: 0, act: null, tx: x, ty: y, think: 0.4 });
+      place(ps[0], -16, 0); place(ps[1], -6, -5); place(ps[2], -6, 5); place(ps[3], 4, 2.5, Math.atan2(6, 8.5)); place(ps[4], 12.5, 8.5);
+      place(ps[5], 19.6, 0, Math.PI); place(ps[6], 10.5, -1.5, Math.PI); place(ps[7], 10.5, 1.5, Math.PI); place(ps[8], 2, -5, Math.PI); place(ps[9], 0.5, 4, Math.PI);
+      Object.assign(m, { owner: ps[3], last: ps[3], pass: null, shot: null, watch: null });
+      Object.assign(m.ball, { x: 4.5, y: 2.85, z: R, vx: 0, vy: 0, vz: 0 });
+      ps[3].act = { kind: 'pass', t: 0, dur: 0.42, at: 0.17, ax: 0, ay: 0 };
+      const calls = []; M.scene.traverse(o => { if (o.name === 'offside call') calls.push(o); });
+      const seen = { stop: 0, other: 0, called: false, phases: new Set() };
+      for (let i = 0; i < 9 * 30; i++) {
+        M.frame(1 / 30);
+        if (M.m.call) seen.called = true;
+        const shown = calls.some(o => o.visible && o.material.opacity > 0.01);
+        if (shown) { seen[M.m.phase === 'stop' ? 'stop' : 'other']++; seen.phases.add(M.m.phase); }
+      }
+      const [ref, line] = M.m.officials;
+      return { ...seen, phases: [...seen.phases], drawn: M.officials().length, calls: calls.length, ref: ref.y, line: line.y };
+    });
+    check('two officials drawn: the referee on the far touchline, the assistant on the near one', r.drawn === 2 && r.ref > 12 && r.line < -12, JSON.stringify({ drawn: r.drawn, ref: r.ref, line: r.line }));
+    check('the offside call drawn while play is stopped for it, and gone before the free kick', r.called && r.stop > 20 && r.other === 0, JSON.stringify(r));
+    // The cards: the call in the card's own colour, and each booked player's card with his number on the score bug, a
+    // second yellow turning his card red.
+    const cards = [];
+    for (const scene of ['yellow', 'second', 'red']) {
+      await page.goto(`${BASE}/dev/match3d.html?g=match-team`, { waitUntil: 'load' });
+      await page.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
+      cards.push(await page.evaluate(scene => {
+        const M = __m3d; M.pause();
+        const m = M.m, ps = m.squad, place = (p, x, y, face = 0) => Object.assign(p, { x, y, face, vx: 0, vy: 0, act: null, tx: x, ty: y, think: 0.4 });
+        // Our 4 already booked, and in the second their 9 too.
+        m.booked[ps[1].id] = true; m.cards.push({ id: ps[1].id, team: 0, num: 4, card: 'yellow', second: false });
+        if (scene === 'second') { m.booked[ps[8].id] = true; m.cards.push({ id: ps[8].id, team: 1, num: 9, card: 'yellow', second: false }); }
+        place(ps[3], 4, 3); place(ps[8], scene === 'red' ? 2.6 : 2.9, 3);
+        Object.assign(m, { owner: ps[3], last: ps[3], pass: null, shot: null });
+        Object.assign(m.ball, { x: 4.5, y: 3.05, z: 0.11, vx: 0, vy: 0, vz: 0 });
+        if (scene === 'red') { ps[8].vx = 6; ps[8].act = { kind: 'slide', t: 0.05, dur: 1.25, at: 0.25 }; } else { ps[8].vx = 3.2; ps[8].act = { kind: 'tackle', t: 0.195, dur: 0.48, at: 0.2 }; }
+        let flash = null;
+        for (let i = 0; i < 20; i++) { M.frame(1 / 30); const f = document.querySelector('.m3-flash.on'); if (f && !flash) flash = { text: f.textContent, cls: f.className, colour: getComputedStyle(f).color }; }
+        const side = el => [...el.querySelectorAll('i')].map(i => `${i.className || 'yellow'} ${i.textContent}`);
+        const els = document.querySelectorAll('.m3-bug .cards');
+        return { scene, flash, ours: side(els[0]), theirs: side(els[1]), label: els[1].getAttribute('aria-label') };
+      }, scene));
+    }
+    const [y, sec, red] = cards;
+    check('YELLOW CARD in yellow, RED CARD and a second yellow in red', y.flash?.text === 'YELLOW CARD' && /yellow/.test(y.flash.cls) && y.flash.colour === 'rgb(255, 211, 77)'
+      && red.flash?.text === 'RED CARD' && /red/.test(red.flash.cls) && sec.flash?.text === 'SECOND YELLOW · RED' && /red/.test(sec.flash.cls), JSON.stringify(cards.map(c => c.flash)));
+    check('the score bug: a card for each booked player with his number, both sides, a second yellow shown red with the yellow behind',
+      JSON.stringify(y.ours) === '["yellow 4"]' && JSON.stringify(y.theirs) === '["yellow 9"]' && JSON.stringify(sec.theirs) === '["red second 9"]' && JSON.stringify(red.theirs) === '["red 9"]' && /9 second yellow, red/.test(sec.label),
+      JSON.stringify(cards.map(c => [c.ours, c.theirs, c.label])));
   }
   if (want('crowd')) {
     // The crowd as drawn: each fan's pose numbers on the mesh follow the match. A goal stands its scorers' fans up and
