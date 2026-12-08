@@ -513,6 +513,38 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     const kick = await page.evaluate(() => { const M = __m3d, cams = []; for (let i = 0; i < 150 && !M.m.pen?.result; i++) { M.frame(1 / 30); if (!M.m.pen?.result) cams.push(+M.camera.position.x.toFixed(1)); } for (let i = 0; i < 20; i++) M.frame(1 / 30); return { during: [Math.min(...cams), Math.max(...cams)], after: +M.camera.position.x.toFixed(1), result: M.m.pen?.result }; });
     check('keeping theirs: I am our keeper, the camera low behind the taker as when I take one, the hint, and A with Space dives left as I see it (to his right)', at >= 0 && keep.you === 'keeper' && Math.abs(keep.cam[0] + 8.8) < 1 && keep.cam[1] < 2.5 && /dive/.test(keep.hint) && dive?.kind === 'dive' && dive.side === -1, JSON.stringify({ keep, dive }));
     check('the view stays behind the taker until the ball is dead, then cuts to my goal looking out at him', kick.during[0] > -10.5 && kick.during[1] < -7 && !!kick.result && kick.after < -20, JSON.stringify(kick));
+    // The view behind the taker, bots' penalties in a match and in a shootout: high while he walks up, down behind him
+    // only once he is at his mark, nobody close in front of it, and the keeper never hidden behind him.
+    const views = [];
+    for (const where of ['match', 'shootout']) {
+      await open(page, 'team');
+      views.push(await page.evaluate(async where => {
+        const THREE = await import('three'), M = __m3d, m = M.m, cam = M.camera, v = new THREE.Vector3(), fwd = new THREE.Vector3();
+        M.auto = true;
+        if (where === 'match') Object.assign(m, { phase: 'stop', wait: 0.05, next: { kind: 'penalty', team: 1, x: -14, y: 0 }, owner: null, pass: null, shot: null });
+        else { m.score = [1, 1]; M.left = 0.01; }
+        const out = { where, walkup: 0, low: 0, lowEarly: 0, close: null, covered: null };
+        for (let i = 0; i < 3000 && !m.pen?.result; i++) {
+          M.frame(1 / 30);
+          const pen = m.pen;
+          if (!pen || m.phase === 'shootout') continue;
+          const low = Math.abs(cam.position.y - 2) < 0.05;
+          if (!low) { out.walkup++; continue; }
+          out.low++;
+          if (!pen.atMark) out.lowEarly++;
+          cam.getWorldDirection(fwd);
+          const ndc = (x, y, z) => v.set(x, z, -y).project(cam);
+          for (const p of m.players) {
+            const depth = (p.x - cam.position.x) * fwd.x + (-p.y - cam.position.z) * fwd.z, at = ndc(p.x, p.y, 1.2);
+            if (depth > 0 && depth < 2.6 && Math.abs(at.x) < 1.05 && !out.close) out.close = { num: p.num, depth: +depth.toFixed(2), x: +at.x.toFixed(2) };
+          }
+          const t = pen.taker, k = pen.keeper, kc = ndc(k.x, k.y, 1.1).x, side = [ndc(t.x, t.y - 0.3, 1.2).x, ndc(t.x, t.y + 0.3, 1.2).x].sort((a, b) => a - b);
+          if (!pen.go && kc > side[0] - 0.02 && kc < side[1] + 0.02 && !out.covered) out.covered = { keeper: +kc.toFixed(2), taker: side.map(x => +x.toFixed(2)) };
+        }
+        return out;
+      }, where));
+    }
+    check('the penalty view waits high while the taker walks up, then comes down behind him at his mark: nobody close in front of it, the keeper never behind him (a match and a shootout)', views.every(w => w.walkup > 10 && w.low > 10 && !w.lowEarly && !w.close && !w.covered), JSON.stringify(views));
     // On a phone, playing in goal: the pad has SHOOT alone for ours and SAVE alone for theirs.
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     phone.on('pageerror', e => errs.push(e.message));
@@ -526,11 +558,15 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     const save = await state(phone);
     const fit = [];
     for (const t of ['SECOND YELLOW · RED', 'YELLOW CARD · PENALTY', 'BOTS WIN']) {
-      await phone.evaluate(t => { const f = document.querySelector('.m3-flash'); f.textContent = t; f.classList.add('on'); }, t);
+      await phone.evaluate(t => { const f = document.querySelector('.m3-flash'); f.textContent = t; f.classList.add('on'); f.classList.toggle('plate', t === 'BOTS WIN'); }, t);
       await phone.waitForTimeout(600);
       fit.push(await phone.evaluate(t => { const r = document.querySelector('.m3-flash').getBoundingClientRect(); return { t, left: Math.round(r.left), right: Math.round(r.right) }; }, t));
     }
-    check('on a phone the longest calls fit the screen', fit.every(f => f.left >= 0 && f.right <= 390), JSON.stringify(fit));
+    // The toss, on its plate, with the longest side's name.
+    await phone.evaluate(() => { const t = document.querySelector('.m3-toss'); t.lastChild.textContent = 'BEHI FC KICK FIRST'; t.classList.add('on'); });
+    await phone.waitForTimeout(1800);
+    fit.push(await phone.evaluate(() => { const t = document.querySelector('.m3-toss'), r = t.getBoundingClientRect(), b = t.lastChild.getBoundingClientRect(); return { t: 'toss', left: Math.round(Math.min(r.left, b.left)), right: Math.round(Math.max(r.right, b.right)), plate: getComputedStyle(t).backgroundColor }; }));
+    check('on a phone the longest calls and the toss fit the screen, the toss on its dark plate', fit.every(f => f.left >= 0 && f.right <= 390) && /rgba\(10, 13, 20/.test(fit.at(-1).plate), JSON.stringify(fit));
     check('on a phone in goal: the pad is SAVE, CALL and LONG; SHOOT alone to take ours; SAVE alone to keep theirs', normal.pad.join() === 'SAVE,CALL,LONG' && take.pad.join() === 'SHOOT' && save.pad.join() === 'SAVE' && take.you === 'taker' && save.you === 'keeper', JSON.stringify({ normal: normal.pad, take: take.pad, save: save.pad, hint: take.hint }));
     await phone.close();
   }
@@ -548,8 +584,9 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       for (let i = 0; i < 9000 && !document.querySelector('.m3-end'); i++) {
         M.frame(1 / 30);
         const m = M.m, pen = m.pen;
-        const t = document.querySelector('.m3-toss.on');
-        if (t && !out.toss) out.toss = { text: t.lastChild.textContent, first: m.so.first, kicks: m.so.st.kicks.length };
+        const t = document.querySelector('.m3-toss.on'), fl = document.querySelector('.m3-flash.on');
+        if (t && !out.toss) out.toss = { text: t.lastChild.textContent, first: m.so.first, kicks: m.so.st.kicks.length, plate: getComputedStyle(t).backgroundColor };
+        if (fl && /WIN$/.test(fl.textContent) && !out.result) out.result = { text: fl.textContent, plate: fl.classList.contains('plate') && getComputedStyle(fl).backgroundColor };
         if (m.so?.state === 'done') for (const p of m.players) if (p.act) (out.moves[p.team === m.so.winner ? 'won' : 'lost'] ||= new Set()).add(p.act.kind);
         if (m.so?.state === 'done' && m.so.wait > 4 && m.so.wait < 4.2 && !out.mid) { const c = M.camera.position; out.mid = { cam: [c.x, -c.z].map(v => +v.toFixed(1)), hero: [m.so.hero.x, m.so.hero.y].map(v => +v.toFixed(1)) }; }
         if (pen && pen.kickAt !== null && m.so?.state === 'flight' && !out.at.includes(pen)) { out.at.push(pen); out.keepers.push({ team: pen.keeper.team, kickTeam: pen.team, x: +pen.keeper.x.toFixed(2), goal: pen.goal }); }
@@ -565,7 +602,8 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     });
     const k = r.keepers;
     check('full time level: PENALTIES, then every kick at the home end with the other side\'s keeper on that line', r.flash === 'PENALTIES' && r.so && k.length >= 6 && k.every(q => q.goal === 20 && q.team !== q.kickTeam && Math.abs(q.x - 19.65) < 0.15), JSON.stringify(k));
-    check('the toss before the first kick says who kicks first', !!r.toss && r.toss.kicks === 0 && r.toss.text === `${r.toss.first === 'you' ? 'BEHI FC' : 'BOTS'} KICK FIRST`, JSON.stringify(r.toss));
+    check('the toss before the first kick says who kicks first, on its dark plate', !!r.toss && r.toss.kicks === 0 && r.toss.text === `${r.toss.first === 'you' ? 'BEHI FC' : 'BOTS'} KICK FIRST` && /rgba\(10, 13, 20/.test(r.toss.plate), JSON.stringify(r.toss));
+    check('the result flashes on its dark plate, clear of the boards', !!r.result && /rgba\(10, 13, 20/.test(r.result.plate || ''), JSON.stringify(r.result));
     check('the tracker shows every kick; at the end the winners celebrate round their hero in at least three ways, the losers in at least three of their own, the camera on the winners and then the losers', !!r.end && r.end.dots === r.end.kicks
       && r.moves.won?.length >= 3 && r.moves.won.every(k => ['cheer', 'fist', 'wave', 'clap'].includes(k)) && r.moves.lost?.length >= 3 && r.moves.lost.every(k => ['kneel', 'hands', 'hips', 'dejected'].includes(k))
       && !!r.mid && Math.abs(r.mid.cam[0] - r.mid.hero[0]) < 3 && r.end.cam[0] < 10, JSON.stringify({ end: r.end, moves: r.moves, mid: r.mid }));

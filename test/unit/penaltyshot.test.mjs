@@ -130,3 +130,18 @@ test('a shootout taker stands for his reaction, then walks back to the circle at
   assert.ok(movingInReaction < 0.05, `moved at ${movingInReaction.toFixed(2)} m/s in his reaction`);
   assert.ok(fastest > 0.5 && fastest <= 1.65, `walked back at up to ${fastest.toFixed(2)} m/s`);
 });
+
+test('the view behind the taker waits for him at his mark, and nobody else stands in the lane behind the spot where it looks from, in matches and shootouts (40 seeded)', () => {
+  for (let n = 0; n < 40; n++) {
+    const { m, rand } = n % 2 ? matchPen(500 + n) : shootoutPen(n % 4 === 0, 500 + n);
+    const pen = m.pen, t = pen.taker, mark = HALF - SPOT - 2.2, spot = HALF - SPOT;
+    let early = false, inLane = null;
+    for (let i = 0; i < 2400 && m.phase === 'set'; i++) {
+      stepMatch(m, rand);
+      if (pen.atMark && !early && Math.hypot(t.x - mark, t.y) > 0.4 && !pen.go) early = true;
+    }
+    assert.ok(pen.atMark && !early, `${n}: the view waited for him at his mark`);
+    for (const p of m.players) if (p !== t && p.role !== 'keeper' && p.x < spot && p.x > spot - 8 && Math.abs(p.y) < 2.7) inLane = { num: p.num, x: p.x, y: p.y };
+    assert.equal(inLane, null, `${n}: ${JSON.stringify(inLane)} in the lane behind the spot at the kick`);
+  }
+});

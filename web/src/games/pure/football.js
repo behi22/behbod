@@ -984,7 +984,12 @@ function setPlace(m, s, p, d) {
   }
   p.want = JOG;
   if (m.so) { lineUp(m, p); return; }
-  if (pen) { p.tx = b.x - d * (4.5 + (p.id % 5) * 0.4); p.ty = clamp(p.hy, -7, 7) * (p.team === s.team ? 0.9 : 0.7); return; }
+  if (pen) {
+    // Out of the lane behind the spot, where the taker's view is.
+    const y = clamp(p.hy, -7, 7) * (p.team === s.team ? 0.9 : 0.7);
+    p.tx = b.x - d * (4.5 + (p.id % 5) * 0.4); p.ty = Math.abs(y) < LANE + 0.3 ? (Math.sign(y) || (p.id % 2 ? 1 : -1)) * (LANE + 0.3 + (p.id % 3) * 0.7) : y;
+    return;
+  }
   const at = s.team === p.team ? 1 : -1;
   p.tx = clamp(p.hx + b.x * 0.5 + at * d * 2, -HALF + 2, HALF - 2); p.ty = p.hy * 0.8;
   const back = s.kind === 'freekick' ? 5 : 4;
@@ -995,7 +1000,7 @@ function setPlace(m, s, p, d) {
   } else p.tx = b.x - d * 4;
 }
 
-const RUN_UP = 2.2;
+const RUN_UP = 2.2, LANE = 2.7;
 // Where a person may aim a penalty: inside the posts and under the bar by a ball's width and a little; how long shoot is
 // held for full power; the pace at none and at full.
 const AIM_Y = GOAL_W / 2 - 0.22, AIM_LOW = 0.2, AIM_HIGH = GOAL_H - 0.18, CHARGE = 0.9, PACE = [12, 20];
@@ -1044,6 +1049,8 @@ function stepSet(m, rand, control, ev) {
   }
   separate(m);
   if (m.phase !== 'set') return ev;
+  // The taker at his mark and the keeper in the middle of his line (the view behind the taker waits for both).
+  if (pen && Math.hypot(t.x - bx, t.y - by) < 0.4 && (pen.inGoal || Math.hypot(pen.keeper.x - (pen.goal - d * 0.35), pen.keeper.y) < 0.3)) pen.atMark = true;
   if (pen) {
     penaltyKeeper(m);
     if (you === pen.keeper && control.save && !you.act && !you.down) saveDive(m, you, control, ev);
@@ -1107,7 +1114,7 @@ function penaltyAim(m, rand, you) {
 // A penalty to `team`, its taker and the goal it is taken at (the shootout's, or the one they attack).
 function newPen(m, team, taker, goal) {
   return { team, taker, keeper: m.players.find(p => p.team !== team && p.role === 'keeper'), goal, aim: { y: 0, z: GOAL_H / 2 }, power: 0, ask: false, go: false, inGoal: false,
-    shot: null, plan: null, kickAt: null, t: 0, saved: false, result: null, end: null };
+    shot: null, plan: null, kickAt: null, t: 0, saved: false, result: null, end: null, atMark: false };
 }
 // The kick: from the spot, at the shot decided; then the ball until it is dead (stepPenalty).
 function penaltyKick(m, ev) {

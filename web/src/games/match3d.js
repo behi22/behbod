@@ -33,6 +33,7 @@ const STYLE = { id: 'match3d', css: `
   text-shadow: 0 0 30px rgba(62,230,196,.55); opacity: 0; transition: opacity .25s, transform .35s cubic-bezier(.2,1.4,.4,1); pointer-events: none; z-index: 2; width: max-content; max-width: calc(100% - 32px); text-align: center; }
 .m3-flash.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 .m3-flash.bad { color: #ff8a3d; text-shadow: 0 0 30px rgba(255,138,61,.5); }
+.m3-flash.plate { padding: 10px 24px 10px calc(24px + .24em); border-radius: 14px; background: rgba(10,13,20,.86); border: 1px solid rgba(255,255,255,.12); box-shadow: 0 12px 40px rgba(0,0,0,.45); backdrop-filter: blur(8px); }
 .m3-flash.yellow { color: #ffd34d; text-shadow: 0 0 30px rgba(255,211,77,.55); } .m3-flash.red { color: #ff4d5e; text-shadow: 0 0 30px rgba(255,77,94,.55); }
 .m3-ctl { position: absolute; left: 16px; bottom: 16px; width: 356px; max-width: calc(100% - 32px); padding: 14px 14px 12px; border-radius: 16px; z-index: 2;
   background: rgba(10,13,20,.8); border: 1px solid rgba(255,255,255,.1); backdrop-filter: blur(8px); transition: opacity .3s, transform .4s cubic-bezier(.2,.8,.2,1); }
@@ -52,16 +53,18 @@ const STYLE = { id: 'match3d', css: `
 .m3-hint.on { display: block; }
 .m3-power { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); z-index: 2; width: 180px; height: 8px; border-radius: 8px; background: rgba(10,13,20,.8); box-shadow: 0 0 0 1px rgba(255,255,255,.14); overflow: hidden; display: none; }
 .m3-power.on { display: block; }
-.m3-toss { position: absolute; left: 50%; top: 34%; transform: translate(-50%, -50%); z-index: 3; display: none; flex-direction: column; align-items: center; gap: 16px; pointer-events: none; }
+.m3-toss { position: absolute; left: 50%; top: 32%; transform: translate(-50%, -50%); z-index: 3; display: none; flex-direction: column; align-items: center; gap: 12px; pointer-events: none;
+  padding: 26px 30px 18px calc(30px + .22em); border-radius: 18px; background: rgba(10,13,20,.86); border: 1px solid rgba(255,255,255,.12); box-shadow: 0 12px 40px rgba(0,0,0,.45); backdrop-filter: blur(8px); }
 .m3-toss.on { display: flex; animation: m3toss 3s ease forwards; }
-.m3-toss .coin { width: 68px; height: 68px; position: relative; transform-style: preserve-3d; animation: m3flip 1.3s cubic-bezier(.2,.7,.3,1) forwards; }
+.m3-toss .coin { width: 54px; height: 54px; position: relative; transform-style: preserve-3d; animation: m3flip 1.3s cubic-bezier(.2,.7,.3,1) forwards; }
 .m3-toss .coin i { position: absolute; inset: 0; border-radius: 50%; backface-visibility: hidden; background: linear-gradient(135deg, var(--a) 0 58%, var(--b) 58% 100%); box-shadow: inset 0 0 0 3px rgba(255,255,255,.75), 0 8px 22px rgba(0,0,0,.45); }
 .m3-toss .coin i.back { transform: rotateY(180deg); }
-.m3-toss b { font: 800 30px ${MONO}; letter-spacing: .22em; color: var(--c); text-shadow: 0 0 26px var(--g); opacity: 0; animation: m3text .5s 1.05s ease forwards; white-space: nowrap; }
+.m3-toss b { font: 800 28px ${MONO}; letter-spacing: .22em; color: var(--c); text-shadow: 0 0 18px var(--g); opacity: 0; animation: m3text .5s 1.05s ease forwards; white-space: nowrap; }
 @keyframes m3toss { 0% { opacity: 0; transform: translate(-50%, -42%) scale(.92); } 10% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 86% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes m3flip { 0% { transform: translateY(0) rotateY(0); } 45% { transform: translateY(-46px) rotateY(calc(var(--end) * .6)); } 100% { transform: translateY(0) rotateY(var(--end)); } }
+@keyframes m3flip { 0% { transform: translateY(0) rotateY(0); } 45% { transform: translateY(-14px) rotateY(calc(var(--end) * .6)); } 100% { transform: translateY(0) rotateY(var(--end)); } }
 @keyframes m3text { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .m3-toss.on, .m3-toss .coin, .m3-toss b { animation: none; opacity: 1; } .m3-toss .coin { transform: rotateY(var(--end)); } } .m3-power i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, ${ACCENT}, #ffd34d 70%, #ff8a3d); }
+@media (prefers-reduced-motion: reduce) { .m3-toss.on, .m3-toss .coin, .m3-toss b { animation: none; opacity: 1; } .m3-toss .coin { transform: rotateY(var(--end)); } }
+.m3-power i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, ${ACCENT}, #ffd34d 70%, #ff8a3d); }
 .m3-hint kbd { font: 700 11px ${MONO}; padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(62,230,196,.5); color: ${ACCENT}; margin: 0 2px; }
 .m3-so { position: absolute; left: 16px; top: 66px; z-index: 2; display: none; padding: 8px 12px; border-radius: 12px; font: 700 11px ${MONO}; letter-spacing: .12em; color: ${INK};
   background: rgba(10,13,20,.84); border: 1px solid rgba(255,255,255,.1); backdrop-filter: blur(8px); }
@@ -118,7 +121,7 @@ const STYLE = { id: 'match3d', css: `
 .m3-seg button { font: 600 11px ${MONO}; letter-spacing: .06em; color: ${DIM}; background: none; border: 0; padding: 6px 11px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
 .m3-seg button[aria-pressed="true"] { color: #05070b; background: ${ACCENT}; }
 .m3-seg .lab { align-self: center; font-size: 10px; color: ${DIM}; letter-spacing: .14em; padding: 0 8px 0 6px; }
-@media (pointer: coarse) { .m3-pad { display: block; } .m3-ctl { display: none; } .m3-pill { display: none !important; } .m3-hint { bottom: 160px; } .m3-power { bottom: 200px; } .m3-toss b { font-size: 20px; } }
+@media (pointer: coarse) { .m3-pad { display: block; } .m3-ctl { display: none; } .m3-pill { display: none !important; } .m3-hint { bottom: 160px; } .m3-power { bottom: 200px; } .m3-toss { padding: 20px 20px 14px calc(20px + .22em); } .m3-toss b { font-size: 19px; } }
 @media (max-width: 640px) { .m3-so { left: 10px; top: 58px; } .m3-bug { left: 10px; top: 10px; font-size: 12px; } .m3-bug .row { height: 32px; } .m3-bug .t { padding: 0 8px; } .m3-flash { font-size: 30px; }
   .m3-rinfo { display: none; } .m3-rtag { left: 10px; top: 10px; } }
 ` };
@@ -238,9 +241,10 @@ async function makeArena(stage, canvas, { phone, kits, progress, keeper = false 
 // The cameras. Low broadcast: near the touchline and low, following the ball along and across. Behind: you, looking up
 // the pitch. Goal: behind BEHI FC's goal, for the save of the week. Wide: the high broadcast. Line: high over the near
 // touchline square to an offside line, the whole width in view. Card: close and low, side on to a card being shown (from
-// `ball.nx, ny`, the near side of the referee and the player). Spot: low behind a penalty I take; keep: in my goal under
-// its roof, over my shoulder to the spot, for one I keep (both given the goal as `ball`). `ball`: the ball, or what the
-// camera is turned to.
+// `ball.nx, ny`, the near side of the referee and the player). Walkup: high over the near touchline square to a
+// penalty's spot as the taker walks to his mark; spot: low behind his mark, over his shoulder, taken or kept; keep: in
+// my goal under its roof, looking out to the spot, once one I kept is over (all three given the goal as `ball`).
+// `ball`: the ball, or what the camera is turned to.
 function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
   const k = snap ? 1 : 1 - Math.exp(-dt * 3), tmp = new THREE.Vector3();
   if (mode === 'close') {
@@ -265,10 +269,17 @@ function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
     state.look.lerp(tmp.set(ball.x, 1, -ball.y), k);
     camera.fov = phone ? 52 : 34;
   } else if (mode === 'spot' || mode === 'keep') {
+    // Behind the taker's mark and over his right shoulder, so the keeper stays in view beside him.
     const s = Math.sign(ball.x), spot = mode === 'spot';
-    state.pos.lerp(tmp.set(ball.x - s * (spot ? 11.2 : -0.6), spot ? 1.9 : 1.65, 0), k);
+    state.pos.lerp(tmp.set(ball.x - s * (spot ? 11.4 : -0.6), spot ? 2 : 1.65, spot ? s * 0.8 : 0), k);
     state.look.lerp(tmp.set(ball.x - s * (spot ? 0 : 6), 0.9, 0), k);
     camera.fov = spot ? (phone ? 62 : 40) : (phone ? 78 : 64);
+  } else if (mode === 'walkup') {
+    // High over the near touchline, square to the spot, so the taker walks across the view to his mark, never at it.
+    const s = Math.sign(ball.x);
+    state.pos.lerp(tmp.set(ball.x - s * 8, 7, 14), k);
+    state.look.lerp(tmp.set(ball.x - s * 8, 0.4, 0), k);
+    camera.fov = phone ? 60 : 42;
   } else if (mode === 'line') {
     state.pos.lerp(tmp.set(ball.x, 12, 24), k);
     state.look.lerp(tmp.set(ball.x, 0, 0), k);
@@ -300,7 +311,7 @@ export function mount(body, api, mode = 'team') {
   const progress = v => { bar.style.width = `${Math.round(v * 100)}%`; };
 
   let arena = null, m = null, you = null, ready = false, raf = 0, last = performance.now(), acc = 0, left = TIME, over = false, destroyed = false, paused = false, auto = false;
-  let rec = null, kept = 0, camMode = 'close', flashT = 0, fadeT = 0, celebrate = 0, scorer = null, stats = null, card = null, ctlOpen = true, moved = 0, switchCool = 0, cardsShown = '', penWas = null, keepWas = false, soShown = '', soFrom = null;
+  let rec = null, kept = 0, camMode = 'close', flashT = 0, fadeT = 0, celebrate = 0, scorer = null, stats = null, card = null, ctlOpen = true, moved = 0, switchCool = 0, cardsShown = '', penWas = null, penView = '', soShown = '', soFrom = null;
   const cam = { pos: new THREE.Vector3(0, 9, 20), look: new THREE.Vector3(), keeper: mode === 'keeper' };
   const keys = new Set(), pulses = new Set(), held = { pass: false, shoot: false, cross: false, save: false }, down = new Set(), stick = { x: 0, y: 0 };
 
@@ -372,7 +383,8 @@ export function mount(body, api, mode = 'team') {
   }
   function showCtl(v) { ctlOpen = v; ctl.classList.toggle('off', !v); pill.classList.toggle('on', !v); moved = 0; }
   // A call across the screen: in our colour, orange when it goes against us, a card's in its own.
-  function say(text, tone = '') { flash.textContent = text; for (const t of ['bad', 'yellow', 'red']) flash.classList.toggle(t, tone === t || (tone === true && t === 'bad')); flash.classList.add('on'); flashT = 1.6; }
+  // `plate`: on a dark plate, for the shootout's result, which lands over the boards.
+  function say(text, tone = '', plate = false) { flash.textContent = text; for (const t of ['bad', 'yellow', 'red']) flash.classList.toggle(t, tone === t || (tone === true && t === 'bad')); flash.classList.toggle('plate', plate); flash.classList.add('on'); flashT = 1.6; }
   function drawCards() {
     const key = m.cards.map(c => c.id + c.card).join();
     if (key === cardsShown) return;
@@ -441,7 +453,7 @@ export function mount(body, api, mode = 'team') {
   function start() {
     card?.remove(); card = null;
     if (m.clock > 0) { Object.assign(m, newMatch({ kickoff: keeper ? 1 : 0 })); m.level = level; you = keeper ? m.players.find(p => p.team === 0 && p.role === 'keeper') : m.players.find(p => p.team === 0 && p.num === 22); }
-    left = TIME; over = false; cardsShown = null; penWas = null; keepWas = false; soShown = ''; soFrom = null; toss.classList.remove('on'); stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
+    left = TIME; over = false; cardsShown = null; penWas = null; penView = ''; soShown = ''; soFrom = null; toss.classList.remove('on'); stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
     // In goal, each save is filmed and offered as my save of the week (kept only when it is my best this week).
     rec = keeper ? makeRecorder({ length: TIME }) : null; kept = 0;
     showCtl(true);
@@ -505,7 +517,7 @@ export function mount(body, api, mode = 'team') {
         arena.stadium.sees(e.result === 'goal' ? 'goal' : 'save', e.result === 'goal' ? e.team : 1 - e.team);
         if (e.result === 'goal') arena.stadium.goal(m.so.goal > 0 ? 0 : 1, m.ball.y, m.ball.z);
       }
-      if (e.kind === 'shootout') { say(`${NAMES[e.winner]} WIN`, e.winner === 1); arena.stadium.sees('goal', e.winner); celebrate = 6; }
+      if (e.kind === 'shootout') { say(`${NAMES[e.winner]} WIN`, e.winner === 1, true); arena.stadium.sees('goal', e.winner); celebrate = 6; }
       if (e.kind === 'save' && m.so) continue;
       if (e.kind === 'goal' || e.kind === 'shot' || e.kind === 'save') arena.stadium.sees(e.kind, e.kind === 'goal' ? e.team : e.by.team);
       if (e.kind === 'goal') {
@@ -532,8 +544,9 @@ export function mount(body, api, mode = 'team') {
   function view() {
     if (replay) return { mode: camMode, at: ractors.ball };
     if (m.call && m.phase === 'stop') return { mode: 'line', at: { x: m.call.x, y: 0 } };
-    // A penalty, taken or kept, from behind the taker until the ball is dead; then, one I kept, from my goal as he goes.
-    if (m.pen) return { mode: m.pen.result && m.pen.team === 1 ? 'keep' : 'spot', at: { x: m.pen.goal, y: 0 } };
+    // A penalty, taken or kept: high while the taker walks to his mark, then from behind him until the ball is dead;
+    // then, one I kept, from my goal as he goes.
+    if (m.pen) return { mode: penMode(), at: { x: m.pen.goal, y: 0 } };
     // The shootout: the walk to the centre circle wide; at the end, on the winners.
     const so = m.so;
     if (so?.state === 'walk') return { mode: 'wide', at: { x: 0, y: 0 } };
@@ -552,6 +565,7 @@ export function mount(body, api, mode = 'team') {
     if (going) return { mode: 'card', at: { x: going.x, y: going.y, nx: 0, ny: -1 } };
     return { mode: camMode, at: m.ball };
   }
+  const penMode = () => (!m.pen ? '' : m.pen.result && m.pen.team === 1 ? 'keep' : m.pen.atMark ? 'spot' : 'walkup');
   const aim = (dt, snap = false) => { const v = view(); aimCamera(arena.camera, v.mode, v.at, you, cam, dt, snap, phone); };
 
   // ---------- the replay ----------
@@ -628,10 +642,11 @@ export function mount(body, api, mode = 'team') {
     scoreEl.textContent = `${m.score[0]} : ${m.score[1]}`; clockEl.textContent = `${minute}'`; timeBar.style.width = `${((TIME - left) / TIME) * 100}%`;
     // My penalty: taking it, the aim ring and what to press until the kick; keeping it, what to press until the kick.
     const role = !over && !auto && m.pen && !m.pen.result ? (m.pen.team === 0 ? 'take' : 'keep') : null, before = m.phase === 'set' && role;
-    // A cut when a match's penalty is over, in a shootout when each kick is set, and to my goal's view after one I kept.
-    const keepView = !!(m.pen?.result && m.pen.team === 1);
-    if ((penWas && !m.pen && !m.so) || (m.pen && m.so && m.pen !== penWas) || keepView !== keepWas) fadeT = 0.5;
-    penWas = m.pen; keepWas = keepView;
+    // A cut when a match's penalty is over, in a shootout when each kick is set, and as its view changes (down behind
+    // the taker once he is at his mark; to my goal's view after one I kept).
+    const pv = penMode();
+    if ((penWas && !m.pen && !m.so) || (m.pen && m.so && m.pen !== penWas) || (m.pen && m.pen === penWas && pv !== penView)) fadeT = 0.5;
+    penWas = m.pen; penView = pv;
     power.classList.toggle('on', before === 'take' && m.pen.ask);
     if (before === 'take') power.firstChild.style.width = `${Math.round(m.pen.power * 100)}%`;
     arena.drawAim(before === 'take' && !m.pen.go ? m.pen.aim : null, m.pen?.goal ?? HALF);
