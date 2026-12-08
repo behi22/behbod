@@ -356,6 +356,38 @@ const MOVES = {
     { t: 1.55, b: { upperarm_r: [36, 0, -16], lowerarm_r: [-44], spine_01: [0, -8] } },
     { t: 1.8, b: {} },
   ],
+  // A kick watched, glad: the right fist pumped twice, the left arm out for balance.
+  Fist: [
+    { t: 0, b: {} },
+    { t: 0.22, b: { upperarm_r: [-30, 0, -30], lowerarm_r: [-110], upperarm_l: [-10, 0, 26], spine_01: [8], neck_01: [-6] } },
+    { t: 0.42, b: { upperarm_r: [-10, 0, -26], lowerarm_r: [-130], upperarm_l: [-8, 0, 24], spine_01: [12], neck_01: [-10] }, hips: [0, -0.04, 0] },
+    { t: 0.66, b: { upperarm_r: [-34, 0, -30], lowerarm_r: [-104], upperarm_l: [-10, 0, 26], spine_01: [6], neck_01: [-6] } },
+    { t: 0.88, b: { upperarm_r: [-8, 0, -26], lowerarm_r: [-130], upperarm_l: [-8, 0, 24], spine_01: [12], neck_01: [-10] }, hips: [0, -0.04, 0] },
+    { t: 1.4, b: {} },
+  ],
+  // Applause: the hands meeting in front of the chest, four times.
+  Clap: [
+    { t: 0, b: {} },
+    ...[0.25, 0.55, 0.85, 1.15].flatMap(t => [
+      { t, b: { upperarm_l: [-44, 0, 14], upperarm_r: [-44, 0, -14], lowerarm_l: [-62, -34], lowerarm_r: [-62, 34], neck_01: [-4] } },
+      { t: t + 0.13, b: { upperarm_l: [-44, 0, 24], upperarm_r: [-44, 0, -24], lowerarm_l: [-62, -20], lowerarm_r: [-62, 20], neck_01: [-4] } },
+    ]),
+    { t: 1.6, b: {} },
+  ],
+  // Hands to the hips, head dropping, a slow breath out.
+  Hips: [
+    { t: 0, b: {} },
+    { t: 0.35, b: { upperarm_l: [16, 0, 36], upperarm_r: [16, 0, -36], lowerarm_l: [-98], lowerarm_r: [-98], spine_01: [10], neck_01: [20] } },
+    { t: 1.6, b: { upperarm_l: [16, 0, 36], upperarm_r: [16, 0, -36], lowerarm_l: [-98], lowerarm_r: [-98], spine_01: [14], neck_01: [26] } },
+    { t: 2.2, b: {} },
+  ],
+  // Hands on the head, fingers laced on top, the head back: so near.
+  Hands: [
+    { t: 0, b: {} },
+    { t: 0.35, b: { upperarm_l: [-60, 0, 120], upperarm_r: [-60, 0, -120], lowerarm_l: [-128], lowerarm_r: [-128], spine_01: [-6], neck_01: [-10] } },
+    { t: 1.5, b: { upperarm_l: [-60, 0, 118], upperarm_r: [-60, 0, -118], lowerarm_l: [-128], lowerarm_r: [-128], spine_01: [-2], neck_01: [-4] } },
+    { t: 2, b: {} },
+  ],
   // A shootout lost: bent over, hands on the knees, head down.
   Dejected: [
     { t: 0, b: {} },
@@ -541,6 +573,7 @@ export function makeSquadKit(src, { heads = { 0: 'visor', 1: 'tv' }, cut = 'shor
     const c = poseClip(n, R, base, keys.map(k => ({ ...k, hips: k.hips || k.b.hips })));
     if (UPPER.has(n)) c.tracks = c.tracks.filter(t => !LEGS.test(t.name));
     clips.push(c);
+    if (n === 'Ready') clips.push(new THREE.AnimationClip('Ready_Legs', c.duration, c.tracks.filter(t => LEGS.test(t.name))));
   }
   for (const lift of DIVE_LIFTS) clips.push(poseClip(`Dive${lift}_L`, R, base, diveKeys(lift)), poseClip(`Dive${lift}_R`, R, base, mirror(diveKeys(lift, true))));
   const faces = makeFaces();
@@ -550,13 +583,14 @@ export function makeSquadKit(src, { heads = { 0: 'visor', 1: 'tv' }, cut = 'shor
   return { body, material, clips, gltf, heads, numberAt, faces, grips };
 }
 
-const ONCE = new Set(['Cheer', 'Throw', 'Pass', 'Shoot', 'Cross', 'Tackle', 'Header', 'Slide_Start', 'Fall', 'Booked', 'Protest', 'Whistle', 'Advantage', 'Card', 'Flag_R', 'Flag_L', 'Swap', 'Dejected', ...DIVE_LIFTS.flatMap(l => [`Dive${l}_L`, `Dive${l}_R`])]);
-// Moves of the arms and body only: the legs go on walking or running under them.
-const UPPER = new Set(['Whistle', 'Advantage', 'Swap']);
+const ONCE = new Set(['Cheer', 'Fist', 'Clap', 'Hips', 'Hands', 'Throw', 'Pass', 'Shoot', 'Cross', 'Tackle', 'Header', 'Slide_Start', 'Fall', 'Booked', 'Protest', 'Whistle', 'Advantage', 'Card', 'Flag_R', 'Flag_L', 'Swap', 'Dejected', ...DIVE_LIFTS.flatMap(l => [`Dive${l}_L`, `Dive${l}_R`])]);
+// Moves of the arms and body only: the legs go on walking or running under them, or stay set in a keeper's crouch.
+const UPPER = new Set(['Whistle', 'Advantage', 'Swap', 'Fist', 'Clap', 'Hips', 'Hands']);
 const LEGS = /^(pelvis|thigh|calf|foot|ball)/;
 // The sim's actions and the clip each plays (the slide is the library's own, start then out).
 const ACT_CLIP = { pass: 'Pass', shoot: 'Shoot', cross: 'Cross', tackle: 'Tackle', header: 'Header', throw: 'Throw', punt: 'Shoot', slide: 'Slide_Start', fall: 'Fall',
-  booked: 'Booked', protest: 'Protest', whistle: 'Whistle', advantage: 'Advantage', card: 'Card', swap: 'Swap', cheer: 'Cheer', dejected: 'Dejected' };
+  booked: 'Booked', protest: 'Protest', whistle: 'Whistle', advantage: 'Advantage', card: 'Card', swap: 'Swap', cheer: 'Cheer', dejected: 'Dejected',
+  fist: 'Fist', clap: 'Clap', hips: 'Hips', hands: 'Hands' };
 const clipFor = act => (act.kind === 'flag' ? `Flag_${(act.hand || 'r').toUpperCase()}` : ACT_CLIP[act.kind]);
 
 // A hand's own frame, from its fingers as my idle holds them: kx toward the curled fingers, ky along the hand, kz out of
@@ -716,10 +750,13 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
       const target = new Map();
       const loco = blendWeights(LOCO, Math.min(s, 5.6));
       const ready = keeper && !p.down && s < 2.2 && !ctx.celebrate;
+      // A keeper standing keeps his crouch under a move of the arms (his feet stay where they are).
+      const crouched = upper && keeper && !p.down && s < 1;
       for (const [n, w] of loco) {
         target.set(acts[n], w * layer * (ready ? Math.max(0, (s - 1) / 1.2) : 1));
-        if (upper) target.set(acts[`${n}_Legs`], w * (1 - layer));
+        if (upper && !crouched) target.set(acts[`${n}_Legs`], w * (1 - layer));
       }
+      if (crouched) target.set(acts.Ready_Legs, 1 - layer);
       if (ready) target.set(acts.Ready, layer * (1 - Math.max(0, (s - 1) / 1.2)));
       if (oneShot) target.set(oneShot, 1 - layer + (target.get(oneShot) || 0));
       let sum = 0;

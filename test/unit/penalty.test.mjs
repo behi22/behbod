@@ -84,13 +84,13 @@ function segGap(q, a, b) {
   return Math.hypot(q.x - a.x - dx * t, q.y - a.y - dy * t, q.z - a.z - dz * t);
 }
 
-test('taking ours: the aim moves on the goal mouth, nothing happens until shoot, then the run-up and the ball from the spot to the aim', () => {
+test('taking ours: the aim moves on the goal mouth (never outside the frame), nothing happens until shoot, then the run-up and the ball from the spot exactly to the aim', () => {
   const { m, rand } = penaltyFor(0), t = m.pen.taker;
   // Aim for the top right corner as he sees it (right is -y going +x), held for two seconds.
   const ev = run(m, rand, 2, m => ctl(t, { mx: 1, my: -1 }));
   assert.equal(m.phase, 'set', 'not taken without shoot');
   assert.ok(!ev.some(e => e.kind === 'shot'));
-  assert.ok(m.pen.aim.y <= -GOAL_W / 2 && m.pen.aim.z >= GOAL_H, JSON.stringify(m.pen.aim));
+  assert.ok(m.pen.aim.y <= -GOAL_W / 2 + 0.3 && m.pen.aim.y > -GOAL_W / 2 && m.pen.aim.z >= GOAL_H - 0.3 && m.pen.aim.z < GOAL_H, JSON.stringify(m.pen.aim));
   // Back to a spot inside the far post, high; then shoot.
   m.pen.aim = { y: -1.8, z: 1.6 };
   const spot = { x: m.ball.x, y: m.ball.y };
@@ -99,8 +99,8 @@ test('taking ours: the aim moves on the goal mouth, nothing happens until shoot,
   assert.ok(struck, 'struck');
   assert.ok(Math.abs(struck.x - spot.x) < 0.3 && Math.abs(struck.y) < 0.1, 'from the spot');
   assert.ok(struck.tx < spot.x - 0.2, 'the taker behind the ball as it goes');
-  assert.ok(Math.abs(struck.shot.y + 1.8) < 0.3 && Math.abs(struck.shot.z - 1.6) < 0.3, `struck at the aim, a little off: ${JSON.stringify(struck.shot)}`);
-  if (at) assert.ok(Math.abs(at.y + 1.8) < 0.3 && Math.abs(at.z - 1.6) < 0.3, `and there at the line: ${JSON.stringify(at)}`);
+  assert.ok(struck.shot.y === -1.8 && struck.shot.z === 1.6, `struck at the aim: ${JSON.stringify(struck.shot)}`);
+  if (at) assert.ok(Math.abs(at.y + 1.8) < 0.05 && Math.abs(at.z - 1.6) < 0.05, `and there at the line: ${JSON.stringify(at)}`);
 });
 
 test('keeping theirs: along the line and never off it before the kick; a dive the way held, high with up, low with back', () => {
@@ -129,30 +129,31 @@ test('a keeper who goes early: the bot taker rolls it the other way most of the 
   assert.ok(n > 150 && other / n > 0.6, `${other} of ${n} the other way`);
 });
 
-test('the bot keeper reads or guesses: corners mostly beaten, some saved; down the middle saved more often (300 seeded each)', () => {
-  const rate = aim => {
+test('the bot keeper reads or guesses: corners hit hard mostly beaten, some saved; down the middle, or soft, saved more often (300 seeded each)', () => {
+  const rate = (aim, power = 1) => {
     let saves = 0;
     for (let i = 0; i < 300; i++) {
       const { m, rand } = penaltyFor(0, 7 + i), t = m.pen.taker;
-      m.pen.aim = aim(i);
+      m.pen.aim = aim(i); m.pen.power = power;
       const ev = run(m, rand, 10, () => ctl(t, { shoot: true }), (m, e) => e.some(x => ['goal', 'save', 'goalkick', 'corner'].includes(x.kind)));
       if (ev.some(e => e.kind === 'save')) saves++;
     }
     return saves / 300;
   };
-  const corners = rate(i => ({ y: (i % 2 ? 1 : -1) * 1.9, z: i % 3 ? 0.4 : 1.6 })), middle = rate(() => ({ y: 0, z: 0.8 }));
-  assert.ok(corners > 0.05 && corners < 0.3, `corners saved ${corners}`);
+  const corner = i => ({ y: (i % 2 ? 1 : -1) * 1.9, z: i % 3 ? 0.4 : 1.6 }), corners = rate(corner), soft = rate(corner, 0), middle = rate(() => ({ y: 0, z: 0.8 }));
+  assert.ok(corners >= 0.03 && corners < 0.3, `corners saved ${corners}`);
   assert.ok(middle > corners, `middle ${middle} against corners ${corners}`);
+  assert.ok(soft > corners, `soft corners ${soft} against hard ${corners}`);
 });
 
-test('a penalty is over once anyone else touches it, and bots alone still take and keep them', () => {
+test('a penalty is decided when the ball is dead or the keeper gets to it, its view gone a moment later, and bots alone still take and keep them', () => {
   let goals = 0, saves = 0, done = 0;
   for (let i = 0; i < 60; i++) {
     const { m, rand } = penaltyFor(i % 2, 300 + i), pen = m.pen;
     const ev = run(m, rand, 12, () => null, m => !m.pen);
     if (!m.pen) done++;
-    // A save is a touch by the keeper: over there and then, not at the 1.5 s cap.
-    if (ev.some(e => e.kind === 'save')) assert.ok(m.clock - pen.kickAt < 1.4, `over at ${(m.clock - pen.kickAt).toFixed(2)} s`);
+    // A save decides it there and then (a ball held is the keeper's, one pushed away is live at once).
+    if (ev.some(e => e.kind === 'save')) assert.ok(pen.result === 'saved' && pen.end - pen.kickAt < 1.4, `decided at ${(pen.end - pen.kickAt).toFixed(2)} s`);
     if (ev.some(e => e.kind === 'goal')) goals++;
     if (ev.some(e => e.kind === 'save')) saves++;
   }

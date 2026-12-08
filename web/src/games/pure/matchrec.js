@@ -6,7 +6,7 @@
 import { newMatch, stepMatch, DT, HALF, WIDE, DIVE_LIFTS } from './football.js';
 
 export const HZ = 30, BEFORE = 2.6, AFTER = 1.4, KEY = 'loft.save';
-export const KINDS = ['', 'pass', 'cross', 'shoot', 'header', 'tackle', 'slide', 'dive', 'throw', 'punt', 'fall', 'booked', 'protest'];
+export const KINDS = ['', 'pass', 'cross', 'shoot', 'header', 'tackle', 'slide', 'dive', 'throw', 'punt', 'fall', 'booked', 'protest', 'cheer', 'fist', 'clap', 'hips', 'hands'];
 const r3 = v => Math.round(v * 1000) / 1000 || 0;
 
 // ---------- the week ----------

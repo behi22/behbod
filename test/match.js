@@ -22,10 +22,10 @@ const ONLY = process.argv[2] || 'moves,matches,controls,bodies,officials,crowd,p
 const want = part => ONLY.split(',').includes(part);
 const SINK = 0.003, FLOAT = 0.003, POP = 0.04;
 // Every keyed move: [kind, dive side, dive height, the hand an official holds his flag in]; who makes which.
-const MOVES = [['pass'], ['shoot'], ['cross'], ['tackle'], ['header'], ['slide'], ['throw'], ['punt'], ['fall'], ['booked'], ['protest'], ['cheer'], ['dejected'],
+const MOVES = [['pass'], ['shoot'], ['cross'], ['tackle'], ['header'], ['slide'], ['throw'], ['punt'], ['fall'], ['booked'], ['protest'], ['cheer'], ['dejected'], ['fist'], ['clap'], ['hips'], ['hands'],
   ...[0, 0.5, 1].flatMap(lift => [['dive', 1, lift], ['dive', -1, lift]]), ['whistle'], ['advantage'], ['card'], ['flag', 0, 0, 'r'], ['flag', 0, 0, 'l'], ['swap', 0, 0, 'r']];
 // Moves made standing still: whoever makes one must not slide over the grass while he does.
-const STANDING = ['booked', 'protest', 'cheer', 'dejected', 'card', 'flag'];
+const STANDING = ['booked', 'protest', 'cheer', 'dejected', 'fist', 'clap', 'hips', 'hands', 'card', 'flag'];
 const KIND = { keeper: ['dive', 'throw', 'punt'], outfield: ['cross', 'tackle', 'header', 'slide', 'booked', 'protest'], official: ['whistle', 'advantage', 'card', 'flag', 'swap'] };
 let fails = 0;
 const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name}${detail ? ': ' + detail : ''} ${ok ? 'PASS' : 'FAIL'}`); };
@@ -307,13 +307,20 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
         else { Object.assign(ps[8], { vx: 3.2, tx: 9, want: 6.4 }); ps[8].act = { kind: 'tackle', t: 0.195, dur: 0.48, at: 0.2 }; }
         for (let i = 0; i < 12 * 30 && !(i > 30 && M.m.phase === 'play'); i++) { M.frame(1 / 30); look(scene, true); }
       }
+      // A penalty in a match, and a whole shootout, played by the bots: the watchers, the reactions, the walk back.
+      for (const scene of ['penalty', 'shootout']) {
+        M.restart(); M.auto = true; M.left = 9999; down.clear();
+        if (scene === 'penalty') Object.assign(M.m, { phase: 'stop', wait: 0.05, next: { kind: 'penalty', team: 0, x: 14, y: 0 }, owner: null, pass: null, shot: null });
+        else { M.m.score = [1, 1]; M.left = 0.01; }
+        for (let i = 0; i < (scene === 'penalty' ? 14 : 150) * 30 && M.m.phase !== 'over' && !(scene === 'penalty' && i > 60 && M.m.phase === 'play' && !M.m.pen); i++) { M.frame(1 / 30); look(scene, i % 2 === 0); }
+      }
       return { dive, worst, feet, each: Object.entries(each).sort((a, b) => a[1] - b[1]).slice(0, 14), reads, radii: Object.fromEntries(Object.entries(parts[0]).map(([k, x]) => [k, +x.r.toFixed(3)])) };
     }, [MOVES, KIND, STANDING]);
     const TOL = 0.01;
     check(`no hand or forearm inside its own head or chest, in any move or match (part sizes ${JSON.stringify(r.radii)})`, r.worst.self.d >= -TOL, JSON.stringify(r.worst.self));
     check(`no player's head or chest inside another's (${r.reads} readings)`, r.worst.pair.d >= -TOL, JSON.stringify(r.worst.pair));
     check('a loose ball never inside a head or a chest', r.worst.ball.d >= -TOL, JSON.stringify(r.worst.ball));
-    check('no foot slides: a foot down on the grass stays put (under 1 m/s over a stance) for anyone making a move made standing, through the cards and the red running off', r.feet.worst < 1, JSON.stringify(r.feet));
+    check('no foot slides: a foot down on the grass stays put (under 1 m/s over a stance) for anyone making a move made standing, through the cards, the red running off, a penalty and a shootout', r.feet.worst < 1, JSON.stringify(r.feet));
     check("a diving keeper's drawn head and chest inside the body the ball meets", r.dive.body.d <= 0.02, JSON.stringify(r.dive.body));
     check('its drawn gloves touching its arms, and its hands within 12 cm of the drawn ones, until he gets up', r.dive.hands.d <= 2 * 0.037 && r.dive.reach.d <= 0.12, `${JSON.stringify(r.dive.hands)} ${JSON.stringify(r.dive.reach)}`);
     if (r.each.length) console.log('still going in: ' + r.each.map(([k, d]) => `${k} ${(d * 100).toFixed(0)} cm`).join(' | '));
@@ -481,13 +488,17 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     await page.evaluate(() => { for (let i = 0; i < 20; i++) __m3d.frame(1 / 30); });
     await key('KeyD', false, page); await key('KeyW', false, page);
     const aimed = await state(page);
-    await key('KeyK', true, page); await key('KeyK', false, page);
+    // K held for two thirds of a second (the power meter filling), then let go.
+    await key('KeyK', true, page);
+    const charged = await page.evaluate(() => { for (let i = 0; i < 20; i++) __m3d.frame(1 / 30); return { meter: !!document.querySelector('.m3-power.on'), power: __m3d.m.pen.power, kicked: __m3d.m.pen.kickAt !== null }; });
+    await key('KeyK', false, page);
     const shot = await until(page, 'M.m.pen && M.m.pen.kickAt !== null', 120);
-    const flight = await page.evaluate(() => { const m = __m3d.m, out = []; for (let i = 0; i < 20 && m.ball.x < 19.9; i++) { __m3d.frame(1 / 60); } return { y: m.ball.y, z: m.ball.z, x: m.ball.x }; });
+    const flight = await page.evaluate(() => { const m = __m3d.m; let prev = null; for (let i = 0; i < 60 && m.ball.x < 20; i++) { prev = { x: m.ball.x, y: m.ball.y, z: m.ball.z }; __m3d.frame(1 / 60); } const u = prev ? (20 - prev.x) / Math.max(1e-6, m.ball.x - prev.x) : 0; return { y: prev.y + (m.ball.y - prev.y) * u, z: prev.z + (m.ball.z - prev.z) * u, pace: m.pen.shot.pace, power: m.pen.power }; });
     const after = await until(page, '!M.m.pen', 200);
     const back = await state(page);
     check('taking ours: I am the taker, the camera low behind me, the hint, the aim ring on the goal mouth', at >= 0 && ready.you === 'taker' && Math.abs(ready.cam[0] - 8.8) < 1 && ready.cam[1] < 2.5 && /aim/.test(ready.hint) && ready.ring.length === 1 && Math.abs(ready.ring[0][0] - 19.97) < 0.05, JSON.stringify(ready));
-    check('the aim follows WASD (D right as I see it, W up), and K strikes it there, a little off', aimed.aim.y < -0.8 && aimed.aim.z > 1.4 && Math.abs(aimed.ring[0][2] + aimed.aim.y) < 0.02 && shot >= 0 && Math.abs(flight.y - aimed.aim.y) < 0.6, JSON.stringify({ aim: aimed.aim, ring: aimed.ring, shot, flight }));
+    check('the aim follows WASD (D right as I see it, W up); K held fills the power and nothing goes until it is let go; then it goes exactly there at that power', aimed.aim.y < -0.8 && aimed.aim.z > 1.4 && Math.abs(aimed.ring[0][2] + aimed.aim.y) < 0.02
+      && charged.meter && charged.power > 0.6 && !charged.kicked && shot >= 0 && Math.abs(flight.y - aimed.aim.y) < 0.05 && Math.abs(flight.z - aimed.aim.z) < 0.05 && Math.abs(flight.pace - (12 + 8 * flight.power)) < 1e-9, JSON.stringify({ aim: aimed.aim, ring: aimed.ring, charged, shot, flight }));
     check('once it is over I am back on the whole team and the camera back to the broadcast', after >= 0 && back.you !== 'taker' && back.you !== 'keeper' && back.cam[1] > 5 && !back.ring.length && !back.hint, JSON.stringify(back));
     // Keeping theirs, playing the whole team: behind my goal; A with Space dives to my left as I face out.
     await give(page, 1);
@@ -498,7 +509,10 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     await page.evaluate(() => __m3d.frame(1 / 30));
     await key('KeyA', false, page);
     const dive = await page.evaluate(() => { const k = __m3d.m.squad[0]; return k.act && { kind: k.act.kind, side: k.act.side, lift: k.act.lift }; });
-    check('keeping theirs: I am our keeper, the camera in my goal over my shoulder, the hint, and A with Space dives to my left', at >= 0 && keep.you === 'keeper' && keep.cam[0] < -20 && /dive/.test(keep.hint) && dive?.kind === 'dive' && dive.side === 1, JSON.stringify({ keep, dive }));
+    // The same view as taking one until the ball is dead, then my goal's view of him going back.
+    const kick = await page.evaluate(() => { const M = __m3d, cams = []; for (let i = 0; i < 150 && !M.m.pen?.result; i++) { M.frame(1 / 30); if (!M.m.pen?.result) cams.push(+M.camera.position.x.toFixed(1)); } for (let i = 0; i < 20; i++) M.frame(1 / 30); return { during: [Math.min(...cams), Math.max(...cams)], after: +M.camera.position.x.toFixed(1), result: M.m.pen?.result }; });
+    check('keeping theirs: I am our keeper, the camera low behind the taker as when I take one, the hint, and A with Space dives left as I see it (to his right)', at >= 0 && keep.you === 'keeper' && Math.abs(keep.cam[0] + 8.8) < 1 && keep.cam[1] < 2.5 && /dive/.test(keep.hint) && dive?.kind === 'dive' && dive.side === -1, JSON.stringify({ keep, dive }));
+    check('the view stays behind the taker until the ball is dead, then cuts to my goal looking out at him', kick.during[0] > -10.5 && kick.during[1] < -7 && !!kick.result && kick.after < -20, JSON.stringify(kick));
     // On a phone, playing in goal: the pad has SHOOT alone for ours and SAVE alone for theirs.
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     phone.on('pageerror', e => errs.push(e.message));

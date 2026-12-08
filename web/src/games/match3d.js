@@ -50,6 +50,8 @@ const STYLE = { id: 'match3d', css: `
 .m3-hint { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 2; display: none; padding: 8px 14px; border-radius: 999px; font: 600 12px ${MONO};
   letter-spacing: .06em; color: ${INK}; background: rgba(10,13,20,.84); border: 1px solid rgba(62,230,196,.4); white-space: nowrap; pointer-events: none; }
 .m3-hint.on { display: block; }
+.m3-power { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); z-index: 2; width: 180px; height: 8px; border-radius: 8px; background: rgba(10,13,20,.8); box-shadow: 0 0 0 1px rgba(255,255,255,.14); overflow: hidden; display: none; }
+.m3-power.on { display: block; } .m3-power i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, ${ACCENT}, #ffd34d 70%, #ff8a3d); }
 .m3-hint kbd { font: 700 11px ${MONO}; padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(62,230,196,.5); color: ${ACCENT}; margin: 0 2px; }
 .m3-so { position: absolute; left: 16px; top: 66px; z-index: 2; display: none; padding: 8px 12px; border-radius: 12px; font: 700 11px ${MONO}; letter-spacing: .12em; color: ${INK};
   background: rgba(10,13,20,.84); border: 1px solid rgba(255,255,255,.1); backdrop-filter: blur(8px); }
@@ -106,7 +108,7 @@ const STYLE = { id: 'match3d', css: `
 .m3-seg button { font: 600 11px ${MONO}; letter-spacing: .06em; color: ${DIM}; background: none; border: 0; padding: 6px 11px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
 .m3-seg button[aria-pressed="true"] { color: #05070b; background: ${ACCENT}; }
 .m3-seg .lab { align-self: center; font-size: 10px; color: ${DIM}; letter-spacing: .14em; padding: 0 8px 0 6px; }
-@media (pointer: coarse) { .m3-pad { display: block; } .m3-ctl { display: none; } .m3-pill { display: none !important; } .m3-hint { bottom: 160px; } }
+@media (pointer: coarse) { .m3-pad { display: block; } .m3-ctl { display: none; } .m3-pill { display: none !important; } .m3-hint { bottom: 160px; } .m3-power { bottom: 200px; } }
 @media (max-width: 640px) { .m3-so { left: 10px; top: 58px; } .m3-bug { left: 10px; top: 10px; font-size: 12px; } .m3-bug .row { height: 32px; } .m3-bug .t { padding: 0 8px; } .m3-flash { font-size: 30px; }
   .m3-rinfo { display: none; } .m3-rtag { left: 10px; top: 10px; } }
 ` };
@@ -288,9 +290,9 @@ export function mount(body, api, mode = 'team') {
   const progress = v => { bar.style.width = `${Math.round(v * 100)}%`; };
 
   let arena = null, m = null, you = null, ready = false, raf = 0, last = performance.now(), acc = 0, left = TIME, over = false, destroyed = false, paused = false, auto = false;
-  let rec = null, kept = 0, camMode = 'close', flashT = 0, fadeT = 0, celebrate = 0, scorer = null, stats = null, card = null, ctlOpen = true, moved = 0, switchCool = 0, cardsShown = '', penOn = false, penView = null, soShown = '';
+  let rec = null, kept = 0, camMode = 'close', flashT = 0, fadeT = 0, celebrate = 0, scorer = null, stats = null, card = null, ctlOpen = true, moved = 0, switchCool = 0, cardsShown = '', penWas = null, keepWas = false, soShown = '';
   const cam = { pos: new THREE.Vector3(0, 9, 20), look: new THREE.Vector3(), keeper: mode === 'keeper' };
-  const keys = new Set(), pulses = new Set(), held = { pass: false, shoot: false, cross: false, save: false }, stick = { x: 0, y: 0 };
+  const keys = new Set(), pulses = new Set(), held = { pass: false, shoot: false, cross: false, save: false }, down = new Set(), stick = { x: 0, y: 0 };
 
   // ---------- the match's screen: score bug, controls card, touch pad ----------
   const chip = kt => h('span', { class: 'kit', style: `--a:${kt.shirt};--b:${kt.trim}` });
@@ -312,7 +314,7 @@ export function mount(body, api, mode = 'team') {
   const joy = h('div', { class: 'm3-joy', 'aria-label': 'Move' }, h('i'));
   const actBtn = (key, label, x, y, big = false) => {
     const b = h('button', { class: `m3-act${big ? ' big' : ''}`, type: 'button', style: `right:${x}px;bottom:${y}px`, text: label });
-    const on = v => e => { e.preventDefault(); if (v) held[key] = true; b.classList.toggle('down', v); };
+    const on = v => e => { e.preventDefault(); if (v) held[key] = true; if (v) down.add(key); else down.delete(key); b.classList.toggle('down', v); };
     b.addEventListener('pointerdown', on(true)); for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, on(false));
     return b;
   };
@@ -324,8 +326,8 @@ export function mount(body, api, mode = 'team') {
   // In a penalty the pad has the one button it needs (shoot taking it, save keeping it); otherwise the mode's own.
   const padFor = role => { for (const [b, on] of [[shootBtn, role ? role === 'take' : !keeper], [saveBtn, role ? role === 'keep' : keeper], [passBtn, !role], [crossBtn, !role]]) b.style.display = on ? '' : 'none'; };
   padFor(null);
-  // What to press in a penalty, on a computer and on a phone.
-  const hint = h('div', { class: 'm3-hint', role: 'status' });
+  // What to press in a penalty, on a computer and on a phone, and the power held for one I take.
+  const hint = h('div', { class: 'm3-hint', role: 'status' }), power = h('div', { class: 'm3-power', role: 'meter', 'aria-label': 'Power' }, h('i'));
   // The shootout's kicks so far: a dot for each of five a side (more in sudden death), filled for a goal, red for a miss.
   const soEl = h('div', { class: 'm3-so', role: 'status', 'aria-label': 'Penalties' });
   function drawShootout() {
@@ -338,9 +340,9 @@ export function mount(body, api, mode = 'team') {
     const t = tally(so.st);
     soEl.replaceChildren(h('h5', { text: `PENALTIES ${t.you} : ${t.them}` }), h('span', { text: NAMES[0] }), row('you'), h('span', { text: NAMES[1] }), row('them'));
   }
-  const HINTS = phone ? { take: 'Drag to aim, then SHOOT', keep: 'Drag along your line, SAVE with a way to dive' }
-    : { take: '<kbd>WASD</kbd> aim <kbd>K</kbd> shoot', keep: '<kbd>A</kbd><kbd>D</kbd> along your line <kbd>Space</kbd> and a way to dive' };
-  if (!replay) stage.append(bug, ctl, pill, pad, hint, soEl);
+  const HINTS = phone ? { take: 'Drag to aim, hold SHOOT for power, let go', keep: 'Drag along your line, SAVE with a way to dive' }
+    : { take: '<kbd>WASD</kbd> aim, hold <kbd>K</kbd> for power, let go', keep: '<kbd>A</kbd><kbd>D</kbd> along your line <kbd>Space</kbd> and a way to dive' };
+  if (!replay) stage.append(bug, ctl, pill, pad, hint, power, soEl);
   stage.append(load);
   {
     let id = null, cx = 0, cy = 0;
@@ -421,7 +423,7 @@ export function mount(body, api, mode = 'team') {
   function start() {
     card?.remove(); card = null;
     if (m.clock > 0) { Object.assign(m, newMatch({ kickoff: keeper ? 1 : 0 })); m.level = level; you = keeper ? m.players.find(p => p.team === 0 && p.role === 'keeper') : m.players.find(p => p.team === 0 && p.num === 22); }
-    left = TIME; over = false; cardsShown = null; penOn = false; penView = null; soShown = ''; stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
+    left = TIME; over = false; cardsShown = null; penWas = null; keepWas = false; soShown = ''; stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
     // In goal, each save is filmed and offered as my save of the week (kept only when it is my best this week).
     rec = keeper ? makeRecorder({ length: TIME }) : null; kept = 0;
     showCtl(true);
@@ -438,7 +440,7 @@ export function mount(body, api, mode = 'team') {
   function follow(dt) {
     if (replay) return;
     // A penalty is mine either way: I take ours and keep theirs; after it I am back to my part.
-    if (m.pen) { you = m.pen.team === 0 ? m.pen.taker : m.pen.keeper; return; }
+    if (m.pen && !m.pen.result) { you = m.pen.team === 0 ? m.pen.taker : m.pen.keeper; return; }
     if (keeper) { you = m.players.find(p => p.team === 0 && p.role === 'keeper'); return; }
     switchCool = Math.max(0, switchCool - dt);
     if (you.off || you.role === 'keeper') { you = nearestMate() || m.players.find(p => p.team === 0 && p.role !== 'keeper'); switchCool = 0.6; return; }
@@ -457,12 +459,17 @@ export function mount(body, api, mode = 'team') {
     const ml = Math.hypot(mx, my); if (ml > 1) { mx /= ml; my /= ml; }
     const c = { player: you, mx, my };
     for (const a of ['pass', 'shoot', 'cross', 'save']) c[a] = pulses.has(a) || held[a];
+    // Shoot held down: a penalty's power.
+    c.charge = keys.has('KeyK') || down.has('shoot');
     pulses.clear(); for (const a of Object.keys(held)) held[a] = false;
     // On the whole team, Space is the switch: to whoever else is nearest the ball.
     // On the whole team, J without the ball switches to whoever else is nearest it, and keeps me there a moment
     // before I am handed back to the nearest; Space does nothing here.
-    if (!keeper && !m.pen && c.pass && m.owner !== you) { const n = nearestMate(you); if (n) { you = n; c.player = n; switchCool = 2.5; } c.pass = false; }
-    if (!keeper && !(m.pen && you === m.pen.keeper)) c.save = false;
+    const pen = m.pen && !m.pen.result;
+    // Keeping one, the view faces me from behind the taker: up on the screen is up for a dive, toward the play.
+    if (pen && you === m.pen.keeper) c.mx = -c.mx;
+    if (!keeper && !pen && c.pass && m.owner !== you) { const n = nearestMate(you); if (n) { you = n; c.player = n; switchCool = 2.5; } c.pass = false; }
+    if (!keeper && !(pen && you === m.pen.keeper)) c.save = false;
     if (ml > 0.1) moved++;
     return c;
   }
@@ -507,11 +514,11 @@ export function mount(body, api, mode = 'team') {
   function view() {
     if (replay) return { mode: camMode, at: ractors.ball };
     if (m.call && m.phase === 'stop') return { mode: 'line', at: { x: m.call.x, y: 0 } };
-    if (m.pen) return (penView = { mode: m.pen.team === 0 ? 'spot' : 'keep', at: { x: m.pen.goal, y: 0 } });
-    // The shootout: the walk to the centre circle wide; after a kick the view stays on it; at the end, on the winners.
+    // A penalty, taken or kept, from behind the taker until the ball is dead; then, one I kept, from my goal as he goes.
+    if (m.pen) return { mode: m.pen.result && m.pen.team === 1 ? 'keep' : 'spot', at: { x: m.pen.goal, y: 0 } };
+    // The shootout: the walk to the centre circle wide; at the end, on the winners.
     const so = m.so;
     if (so?.state === 'walk') return { mode: 'wide', at: { x: 0, y: 0 } };
-    if (so?.state === 'after' && penView) return penView;
     if (so?.state === 'done') return { mode: 'card', at: { x: so.winner ? 1.1 : -1.1, y: 0, nx: 0, ny: -1 } };
     const job = m.phase !== 'play' && m.toShow[0], r = m.officials[0];
     if (job) {
@@ -595,10 +602,13 @@ export function mount(body, api, mode = 'team') {
     { const t = m.owner === you ? (keeper ? 'THROW' : 'PASS') : (keeper ? 'CALL' : 'SWITCH'); if (passBtn.textContent !== t) passBtn.textContent = t; }
     scoreEl.textContent = `${m.score[0]} : ${m.score[1]}`; clockEl.textContent = `${minute}'`; timeBar.style.width = `${((TIME - left) / TIME) * 100}%`;
     // My penalty: taking it, the aim ring and what to press until the kick; keeping it, what to press until the kick.
-    const role = !over && !auto && m.pen ? (m.pen.team === 0 ? 'take' : 'keep') : null, before = m.phase === 'set' && role;
-    // A cut when a penalty ends, and in a shootout when each kick is set.
-    if ((penOn && !m.pen && !m.so) || (!penOn && m.pen && m.so)) fadeT = 0.5;
-    penOn = !!m.pen;
+    const role = !over && !auto && m.pen && !m.pen.result ? (m.pen.team === 0 ? 'take' : 'keep') : null, before = m.phase === 'set' && role;
+    // A cut when a match's penalty is over, in a shootout when each kick is set, and to my goal's view after one I kept.
+    const keepView = !!(m.pen?.result && m.pen.team === 1);
+    if ((penWas && !m.pen && !m.so) || (m.pen && m.so && m.pen !== penWas) || keepView !== keepWas) fadeT = 0.5;
+    penWas = m.pen; keepWas = keepView;
+    power.classList.toggle('on', before === 'take' && m.pen.ask);
+    if (before === 'take') power.firstChild.style.width = `${Math.round(m.pen.power * 100)}%`;
     arena.drawAim(before === 'take' && !m.pen.go ? m.pen.aim : null, m.pen?.goal ?? HALF);
     drawShootout();
     hint.classList.toggle('on', !!before);
