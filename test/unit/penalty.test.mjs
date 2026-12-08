@@ -86,7 +86,9 @@ function segGap(q, a, b) {
 
 test('taking ours: the aim moves on the goal mouth (never outside the frame), nothing happens until shoot, then the run-up and the ball from the spot exactly to the aim', () => {
   const { m, rand } = penaltyFor(0), t = m.pen.taker;
-  // Aim for the top right corner as he sees it (right is -y going +x), held for two seconds.
+  // Once it is live (he is at his mark, the view behind him up), aim for the top right corner as he sees it (right is
+  // -y going +x), held for two seconds.
+  run(m, rand, 8, m => ctl(t), m => m.pen.live);
   const ev = run(m, rand, 2, m => ctl(t, { mx: 1, my: -1 }));
   assert.equal(m.phase, 'set', 'not taken without shoot');
   assert.ok(!ev.some(e => e.kind === 'shot'));
@@ -111,6 +113,7 @@ test('keeping theirs: along the line and never off it before the kick; a dive th
   assert.ok(k.y > 1 && k.y < GOAL_W / 2 - 0.3, `along it: ${k.y}`);
   for (const [mx, lift] of [[1, 1], [-1, 0], [0, 0.5]]) {
     const { m, rand } = penaltyFor(1), k = m.pen.keeper;
+    run(m, rand, 8, m => ctl(k), m => m.pen.live);
     run(m, rand, 0.05, m => ctl(k, { save: true, my: -1, mx }), m => !!k.act);
     assert.ok(k.act?.kind === 'dive' && k.act.side === -1 && k.act.lift === lift, JSON.stringify(k.act));
   }

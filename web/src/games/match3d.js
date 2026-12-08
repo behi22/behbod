@@ -344,7 +344,8 @@ export function mount(body, api, mode = 'team') {
   const passBtn = actBtn('pass', keeper ? 'CALL' : 'PASS', 100, 4), crossBtn = actBtn('cross', keeper ? 'LONG' : 'CROSS', 6, 98);
   const shootBtn = actBtn('shoot', 'SHOOT', 0, 0, true), saveBtn = actBtn('save', 'SAVE', 0, 0, true);
   const pad = h('div', { class: 'm3-pad' }, joy, h('div', { class: 'm3-acts' }, keeper ? saveBtn : shootBtn, passBtn, crossBtn, keeper ? shootBtn : saveBtn));
-  // In a penalty the pad has the one button it needs (shoot taking it, save keeping it); otherwise the mode's own.
+  // In a penalty the pad has the one button it needs (shoot taking it, save keeping it), none while the taker walks up
+  // ('wait'); otherwise the mode's own.
   const padFor = role => { for (const [b, on] of [[shootBtn, role ? role === 'take' : !keeper], [saveBtn, role ? role === 'keep' : keeper], [passBtn, !role], [crossBtn, !role]]) b.style.display = on ? '' : 'none'; };
   padFor(null);
   // What to press in a penalty, on a computer and on a phone, and the power held for one I take.
@@ -550,10 +551,12 @@ export function mount(body, api, mode = 'team') {
     // The shootout: the walk to the centre circle wide; at the end, on the winners.
     const so = m.so;
     if (so?.state === 'walk') return { mode: 'wide', at: { x: 0, y: 0 } };
-    // The end: on the winners round their hero, then on the losers.
+    // The end: wide while the winners run to their hero (none of them runs past a close camera), then close on them
+    // round him, then on the losers.
     if (so?.state === 'done') {
+      if (so.wait > 5.5) return { mode: 'wide', at: so.hero };
       const losers = m.players.filter(p => p.team !== so.winner && p.role !== 'keeper'), n = losers.length;
-      const at = so.wait > 3.5 || !n ? so.hero : { x: losers.reduce((a, p) => a + p.x, 0) / n, y: losers.reduce((a, p) => a + p.y, 0) / n };
+      const at = so.wait > 2.5 || !n ? so.hero : { x: losers.reduce((a, p) => a + p.x, 0) / n, y: losers.reduce((a, p) => a + p.y, 0) / n };
       return { mode: 'card', at: { x: at.x, y: at.y, nx: 0, ny: -1 } };
     }
     const job = m.phase !== 'play' && m.toShow[0], r = m.officials[0];
@@ -641,7 +644,9 @@ export function mount(body, api, mode = 'team') {
     { const t = m.owner === you ? (keeper ? 'THROW' : 'PASS') : (keeper ? 'CALL' : 'SWITCH'); if (passBtn.textContent !== t) passBtn.textContent = t; }
     scoreEl.textContent = `${m.score[0]} : ${m.score[1]}`; clockEl.textContent = `${minute}'`; timeBar.style.width = `${((TIME - left) / TIME) * 100}%`;
     // My penalty: taking it, the aim ring and what to press until the kick; keeping it, what to press until the kick.
-    const role = !over && !auto && m.pen && !m.pen.result ? (m.pen.team === 0 ? 'take' : 'keep') : null, before = m.phase === 'set' && role;
+    // Before the kick only once the view behind the taker is up (the penalty live): the ring, the power, the hint and
+    // the pad's button; while he walks up, none.
+    const role = !over && !auto && m.pen && !m.pen.result ? (m.pen.team === 0 ? 'take' : 'keep') : null, before = m.phase === 'set' && !!role && m.pen.live && role;
     // A cut when a match's penalty is over, in a shootout when each kick is set, and as its view changes (down behind
     // the taker once he is at his mark; to my goal's view after one I kept).
     const pv = penMode();
@@ -653,7 +658,7 @@ export function mount(body, api, mode = 'team') {
     drawShootout();
     hint.classList.toggle('on', !!before);
     if (before && hint.dataset.role !== before) { hint.dataset.role = before; hint.innerHTML = HINTS[before]; }
-    padFor(role);
+    padFor(role && m.phase === 'set' && !m.pen.live ? 'wait' : role);
     arena.sync(m, dt, over ? null : you, m.phase === 'goal' ? scorer : null);
     arena.drawCall(m.phase === 'stop' ? m.call : null, m.wait, dt);
     drawCards();

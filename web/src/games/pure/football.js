@@ -1003,7 +1003,7 @@ function setPlace(m, s, p, d) {
 const RUN_UP = 2.2, LANE = 2.7;
 // Where a person may aim a penalty: inside the posts and under the bar by a ball's width and a little; how long shoot is
 // held for full power; the pace at none and at full.
-const AIM_Y = GOAL_W / 2 - 0.22, AIM_LOW = 0.2, AIM_HIGH = GOAL_H - 0.18, CHARGE = 0.9, PACE = [12, 20];
+const AIM_Y = GOAL_W / 2 - 0.22, AIM_LOW = 0.2, AIM_HIGH = GOAL_H - 0.18, CHARGE = 0.9, PACE = [12, 20], VIEW_UP = 0.6;
 // Facing: a diving keeper out of his goal; anyone moving where he goes; anyone standing the ball.
 function look(p, b, dt) {
   if (p.act?.kind === 'dive') { p.face = keeperFaces(p) > 0 ? 0 : Math.PI; return; }
@@ -1049,11 +1049,15 @@ function stepSet(m, rand, control, ev) {
   }
   separate(m);
   if (m.phase !== 'set') return ev;
-  // The taker at his mark and the keeper in the middle of his line (the view behind the taker waits for both).
+  // The taker at his mark and the keeper in the middle of his line (the view behind the taker waits for both); the
+  // penalty is live once that view is up, VIEW_UP later (the cut to it over): only then do aim, power, a dive or the
+  // run-up count.
   if (pen && Math.hypot(t.x - bx, t.y - by) < 0.4 && (pen.inGoal || Math.hypot(pen.keeper.x - (pen.goal - d * 0.35), pen.keeper.y) < 0.3)) pen.atMark = true;
+  if (pen?.atMark && pen.upAt === null) pen.upAt = m.clock;
+  if (pen) pen.live = pen.upAt !== null && m.clock - pen.upAt >= VIEW_UP;
   if (pen) {
     penaltyKeeper(m);
-    if (you === pen.keeper && control.save && !you.act && !you.down) saveDive(m, you, control, ev);
+    if (pen.live && you === pen.keeper && control.save && !you.act && !you.down) saveDive(m, you, control, ev);
   }
   // A penalty waits for their keeper on his line (in a shootout the other keeper by the area too), everyone else out of
   // the area and back from the spot, and the officials in their places; a free kick for the other side's outfield
@@ -1069,12 +1073,15 @@ function stepSet(m, rand, control, ev) {
     // A person taking it aims on the goal mouth (across, and up toward the play), inside the frame, holds shoot for
     // power and lets go to set off once he is in place (a tap is the softest); a bot sets off a moment after. The shot
     // is struck as the foot gets to the ball.
-    if (you === t && !pen.go) {
+    // Shoot held from before it went live is not his shot until he lets go.
+    if (you === t && !pen.go && !pen.live) pen.stale = !!control.charge;
+    else if (you === t && !pen.go) {
+      if (pen.stale && !control.charge) pen.stale = false;
       pen.aim.y = clamp(pen.aim.y + control.my * 2.6 * dt, -AIM_Y, AIM_Y);
       pen.aim.z = clamp(pen.aim.z + control.mx * d * 1.8 * dt, AIM_LOW, AIM_HIGH);
-      if (control.charge) { pen.ask = true; pen.power = Math.min(1, pen.power + dt / CHARGE); } else if (control.shoot) pen.ask = true;
+      if (!pen.stale && control.charge) { pen.ask = true; pen.power = Math.min(1, pen.power + dt / CHARGE); } else if (!pen.stale && control.shoot) pen.ask = true;
     }
-    if (!pen.go && inPlace) { t.face += clamp(angDiff(a, t.face), -8 * dt, 8 * dt); if (you === t ? pen.ask && !control.charge : (s.wait -= dt) <= 0) pen.go = true; }
+    if (!pen.go && inPlace) { t.face += clamp(angDiff(a, t.face), -8 * dt, 8 * dt); if (pen.live && (you === t ? pen.ask && !control.charge : (s.wait -= dt) <= 0)) pen.go = true; }
     if (pen.go && !t.act && Math.hypot(t.x - b.x + Math.cos(a) * 0.45, t.y - b.y + Math.sin(a) * 0.45) <= Math.max(0.25, Math.hypot(t.vx, t.vy) * ACTS.shoot.at)) { start(t, 'shoot'); penaltyAim(m, rand, you); }
     return ev;
   }
@@ -1114,7 +1121,7 @@ function penaltyAim(m, rand, you) {
 // A penalty to `team`, its taker and the goal it is taken at (the shootout's, or the one they attack).
 function newPen(m, team, taker, goal) {
   return { team, taker, keeper: m.players.find(p => p.team !== team && p.role === 'keeper'), goal, aim: { y: 0, z: GOAL_H / 2 }, power: 0, ask: false, go: false, inGoal: false,
-    shot: null, plan: null, kickAt: null, t: 0, saved: false, result: null, end: null, atMark: false };
+    shot: null, plan: null, kickAt: null, t: 0, saved: false, result: null, end: null, atMark: false, upAt: null, live: false, stale: false };
 }
 // The kick: from the spot, at the shot decided; then the ball until it is dead (stepPenalty).
 function penaltyKick(m, ev) {
@@ -1230,7 +1237,7 @@ function lineUp(m, p) {
 // winners' last taker) and celebrate round him, each to his own place in the ring, at his own pace and moment, and his
 // own run of moves (the hero too). The losers stay in ones and twos: one down on his knees where he stands, one with his
 // hands on his head, two walking off together away from that end, their keeper down by his goal or bent double.
-const FINALE = 8, GLADDER = ['cheer', 'fist', 'wave', 'clap'];
+const FINALE = 10, GLADDER = ['cheer', 'fist', 'wave', 'clap'];
 function finale(m, last) {
   const so = m.so, won = m.players.filter(p => p.team === so.winner), lost = m.players.filter(p => p.team !== so.winner);
   const hero = last && last.team === so.winner ? last.taker : won.find(p => p.role === 'keeper') || won[0];

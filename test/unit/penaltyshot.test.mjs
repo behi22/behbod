@@ -145,3 +145,41 @@ test('the view behind the taker waits for him at his mark, and nobody else stand
     assert.equal(inLane, null, `${n}: ${JSON.stringify(inLane)} in the lane behind the spot at the kick`);
   }
 });
+
+test('taking one, shoot held and let go while he walks up (before the view behind him is up) neither aims, fills power nor sets him off; only a press once it is live does', () => {
+  const { m, rand } = matchPen(9), pen = m.pen, t = pen.taker;
+  const aim0 = { ...pen.aim };
+  let walked = 0;
+  // All the way to his mark: shoot pressed, held and let go, a way held; then nothing until it is live.
+  for (let i = 0; i < 2400 && !pen.atMark; i++) { stepMatch(m, rand, ctl(t, { mx: 1, my: -1, charge: i % 100 < 70, shoot: i % 100 === 0 })); walked++; }
+  for (let i = 0; i < 600 && !pen.live; i++) stepMatch(m, rand, ctl(t));
+  assert.ok(pen.live && walked > 30, 'it went live after he walked up');
+  assert.deepEqual(pen.aim, aim0, 'the aim did not move');
+  assert.ok(pen.power === 0 && !pen.ask && !pen.go, JSON.stringify({ power: pen.power, ask: pen.ask, go: pen.go }));
+  // Live: a second with nothing pressed, nothing happens; then a press and let go sets him off.
+  for (let i = 0; i < 120; i++) stepMatch(m, rand, ctl(t));
+  assert.ok(!pen.go && pen.kickAt === null, 'still waiting for his press');
+  for (let i = 0; i < 40; i++) stepMatch(m, rand, ctl(t, { charge: true }));
+  for (let i = 0; i < 240 && pen.kickAt === null; i++) stepMatch(m, rand, ctl(t));
+  assert.ok(pen.power > 0.3 && pen.kickAt !== null, JSON.stringify({ power: pen.power, kicked: pen.kickAt }));
+});
+
+test('a bot taker never sets off before the view behind him is up (40 seeded, matches and shootouts)', () => {
+  for (let n = 0; n < 40; n++) {
+    const { m, rand } = n % 2 ? matchPen(700 + n) : shootoutPen(n % 4 === 0, 700 + n);
+    const pen = m.pen;
+    let early = false;
+    for (let i = 0; i < 2400 && m.phase === 'set'; i++) { stepMatch(m, rand); if (pen.go && !pen.live) early = true; }
+    assert.ok(!early && pen.kickAt !== null, `${n}: set off before it was live`);
+  }
+});
+
+test('taking one, shoot still held from the walk-up when it goes live does nothing until he lets go and presses again', () => {
+  const { m, rand } = matchPen(9), pen = m.pen, t = pen.taker;
+  for (let i = 0; i < 2400 && !pen.live; i++) stepMatch(m, rand, ctl(t, { charge: true }));
+  for (let i = 0; i < 120; i++) stepMatch(m, rand, ctl(t, { charge: true }));
+  assert.ok(pen.power === 0 && !pen.go, `held over: power ${pen.power}`);
+  stepMatch(m, rand, ctl(t));
+  for (let i = 0; i < 60; i++) stepMatch(m, rand, ctl(t, { charge: true }));
+  assert.ok(pen.power > 0.4, `a fresh press fills it: ${pen.power}`);
+});
