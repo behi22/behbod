@@ -649,9 +649,10 @@ export function mount(body, api, mode = 'team') {
     // the pad's button; while he walks up, none.
     const role = !over && !auto && m.pen && !m.pen.result ? (m.pen.team === 0 ? 'take' : 'keep') : null, before = m.phase === 'set' && !!role && m.pen.live && role;
     // A cut when a match's penalty is over, in a shootout when each kick is set, and as its view changes (down behind
-    // the taker once he is at his mark; to my goal's view after one I kept).
-    const pv = penMode();
-    if ((penWas && !m.pen && !m.so) || (m.pen && m.so && m.pen !== penWas) || (m.pen && m.pen === penWas && pv !== penView)) fadeT = 0.5;
+    // the taker once he is at his mark; to my goal's view after one I kept). Back to play with the ball live, no fade:
+    // the play is not hidden.
+    const pv = penMode(), live = !!penWas && !m.pen && !m.so && m.phase === 'play' && !m.hands;
+    if (!live && ((penWas && !m.pen && !m.so) || (m.pen && m.so && m.pen !== penWas) || (m.pen && m.pen === penWas && pv !== penView))) fadeT = 0.5;
     penWas = m.pen; penView = pv;
     power.classList.toggle('on', before === 'take' && m.pen.ask);
     if (before === 'take') power.firstChild.style.width = `${Math.round(m.pen.power * 100)}%`;
@@ -663,7 +664,7 @@ export function mount(body, api, mode = 'team') {
     arena.sync(m, dt, over ? null : you, m.phase === 'goal' ? scorer : null);
     arena.drawCall(m.phase === 'stop' ? m.call : null, m.wait, dt);
     drawCards();
-    aim(dt, fadeT > 0.2);
+    aim(dt, fadeT > 0.2 || live);
   }
   // The bots playing for the tests (auto) make no saves of mine.
   function offerSaves() { if (!rec) return; while (kept < rec.clips.length) { const c = rec.clips[kept++]; if (!auto) weekSave.offer(c); } }

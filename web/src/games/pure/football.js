@@ -588,9 +588,8 @@ function play(m, rand, control) {
 
   // Decide.
   penaltyKeeper(m);
-  // The penalty's view and my part in it last a moment past the dead ball (its whole hold while the keeper has it in
-  // his hands).
-  if (m.pen?.end != null && m.clock - m.pen.end > (m.hands && m.owner === m.pen.keeper ? PEN_HOLD : 1.2)) m.pen = null;
+  // A penalty held: its view stays on the keeper for its hold, or until he lets the ball go.
+  if (m.pen?.end != null && (m.clock - m.pen.end > PEN_HOLD || !(m.hands && m.owner === m.pen.keeper))) m.pen = null;
   for (const p of m.players) {
     if (p === you) continue;
     if (p.think <= 0) { think(m, p, rand); p.think = 0.12 + rand() * 0.08; }
@@ -1151,9 +1150,9 @@ function penaltyKeeper(m) {
 // ---------- a penalty, from the kick to the dead ball ----------
 // The same in a match and a shootout: the keeper goes his way (a bot's guess, or mine with save, before or after the
 // kick), everyone else stands and watches, and the ball goes a centimetre at a time against the keepers until it is
-// dead: in the net, held, out, stopped, or 2.5 s on; in a match a ball pushed away is live at once. Then everyone
-// reacts, and a shootout counts the kick; a match plays on from it (a goal, the keeper's ball, play, or the restart once
-// the view has seen it go out).
+// dead: in the net, held, out, stopped, or 2.5 s on; in a match a ball that comes back off the keeper, the frame or
+// anyone is live at once. Then everyone reacts, and a shootout counts the kick; a match plays on from it (a goal, the
+// keeper's ball, play, or the restart once the view has seen it go out).
 function stepPenalty(m, rand, ev, control) {
   const dt = DT, pen = m.pen, b = m.ball, you = control?.player || null;
   pen.t += dt;
@@ -1182,14 +1181,17 @@ function stepPenalty(m, rand, ev, control) {
     for (const e of stepBall(b, dt / n, HALF)) ev.push({ kind: e });
     if (keepersSave(m, was, i / n, rand, ev)) break;
   }
-  if (!m.owner) { for (const p of m.players) if (p !== pen.taker || pen.t > 0.3) hitBody(b, p); offBystanders(m, b); }
+  if (!m.owner) {
+    for (const p of m.players) if ((p !== pen.taker || pen.t > 0.3) && hitBody(b, p) && Math.hypot(b.vx, b.vy, b.vz) > 2 && !touch(m, p, ev, { deliberate: false })) return ev;
+    offBystanders(m, b);
+  }
   const pushed = ev.some(e => e.kind === 'save');
   if (pushed) pen.saved = true;
   let result = null;
   if (m.owner) result = 'saved';
   else if (before && Math.abs(b.x) >= HALF + R && Math.abs(b.y) < GOAL_W / 2 && b.z < GOAL_H) result = 'goal';
   else if (b.inNet && Math.abs(b.x) < HALF) b.inNet = false;
-  else if (!m.so && pushed) result = 'saved';
+  else if (!m.so && (pushed || b.vx * Math.sign(pen.goal) < -0.5)) result = pushed ? 'saved' : 'missed';
   else if (Math.abs(b.x) > HALF + R || Math.abs(b.y) > WIDE || Math.hypot(b.vx, b.vy, b.vz) < 1 || pen.t > 2.5) result = pen.saved ? 'saved' : 'missed';
   if (!result) return ev;
   Object.assign(pen, { result, end: m.clock });
@@ -1206,7 +1208,7 @@ function stepPenalty(m, rand, ev, control) {
     m.score[pen.team]++; Object.assign(m, { phase: 'goal', wait: 3.2, kickoff: 1 - pen.team, adv: null, owner: null });
     ev.push({ kind: 'goal', team: pen.team, by: pen.taker });
   } else if (!m.owner && isOut(b)) pen.restart = restartFor(m, b);
-  else m.phase = 'play';
+  else { m.phase = 'play'; if (!m.owner) m.pen = null; }
   return ev;
 }
 // Everyone's reaction to a kick, each in his own moment: the taker's and the keeper's own, and the others' (a third of

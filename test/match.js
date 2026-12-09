@@ -529,6 +529,29 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     check('keeping theirs: I am our keeper, the camera low behind the taker as when I take one, the hint, and A with Space dives left as I see it (to his right)', at >= 0 && keep.you === 'keeper' && Math.abs(keep.cam[0] + 8.8) < 1 && keep.cam[1] < 2.5 && /dive/.test(keep.hint) && dive?.kind === 'dive' && dive.side === -1, JSON.stringify({ keep, dive }));
     check('the view stays behind the taker until the ball is dead and two seconds after; then my goal looking out at him if it went in, the broadcast if not', kick.during[0] > -10.5 && kick.during[1] < -7 && !!kick.result
       && held.length > 50 && held.every(a => a.on && a.x > -10.5 && a.x < -7) && (kick.result === 'goal' ? late.length > 10 && late.every(a => a.x < -20) : !kick.after.at(-1).on && kick.after.at(-1).t < 2.1 && kick.then > 5), JSON.stringify({ ...kick, after: kick.after.filter((a, i) => i % 6 === 0) }));
+    // A match penalty parried back out, taken and kept: the broadcast at once (a cut, no fade), the ring, power bar, hint
+    // and the pad's penalty button gone, me back on the team, the assistant back on his line, and play going on.
+    const parried = [];
+    for (const team of [0, 1]) {
+      await open(page, 'team');
+      await give(page, team);
+      parried.push(await page.evaluate(team => {
+        const M = __m3d, m = M.m, line = m.officials[1], pad = () => [...document.querySelectorAll('.m3-act')].filter(b => b.style.display !== 'none').map(b => b.textContent).join();
+        const ring = () => { let n = 0; M.scene.traverse(o => { if (o.isMesh && o.geometry.type === 'RingGeometry' && o.visible && o.material.depthTest === false) n++; }); return n; };
+        for (let i = 0; i < 600 && !m.pen?.shot; i++) { if (m.pen?.live && team === 0) m.pen.ask = true; M.frame(1 / 30); }
+        const pen = m.pen, during = { pad: pad(), you: M.you === pen.taker ? 'taker' : M.you === pen.keeper ? 'keeper' : M.you?.role };
+        Object.assign(pen.shot, { y: 0, z: 1, pace: 24 }); pen.plan = null;
+        for (let i = 0; i < 90 && !pen.result; i++) M.frame(1 / 30);
+        const c = M.camera.position, at = { result: pen.result, pen: !!m.pen, phase: m.phase, cam: [c.x, c.y, -c.z].map(v => +v.toFixed(1)), ballX: +m.ball.x.toFixed(1), fade: !!document.querySelector('.m3-fade.on'),
+          hint: !!document.querySelector('.m3-hint.on'), power: !!document.querySelector('.m3-power.on'), ring: ring(), pad: pad(), you: M.you?.role, team: M.you?.team, lineY: +line.ty.toFixed(2) };
+        let moving = 0;
+        for (let i = 0; i < 20; i++) { M.frame(1 / 30); moving = Math.max(moving, m.players.filter(p => p.role !== 'keeper' && Math.hypot(p.vx, p.vy) > 1.5).length); }
+        return { team, during, at, moving, phase: m.phase, pen: !!m.pen };
+      }, team));
+    }
+    check('a match penalty parried back out, taken and kept: the broadcast at once with no fade, no ring, power bar, hint or penalty button, me back on the team, the assistant on his line, and play going on', parried.every(r => r.at.result === 'saved' && !r.at.pen && r.at.phase === 'play'
+      && Math.abs(r.at.cam[1] - 8.5) < 0.05 && Math.abs(r.at.cam[0] - Math.max(-16, Math.min(16, r.at.ballX * 0.95))) < 0.6 && !r.at.fade && !r.at.hint && !r.at.power && !r.at.ring && /^SHOOT,(PASS|SWITCH),CROSS$/.test(r.at.pad) && r.at.you !== 'keeper' && r.at.team === 0 && r.at.lineY < -12
+      && r.during.pad === (r.team ? 'SAVE' : 'SHOOT') && r.during.you === (r.team ? 'keeper' : 'taker') && r.moving >= 2 && r.phase === 'play' && !r.pen), JSON.stringify(parried));
     // The view behind the taker, bots' penalties in a match and in a shootout: high while he walks up, down behind him
     // only once he is at his mark, nobody close in front of it, and the keeper never hidden behind him.
     const views = [];
