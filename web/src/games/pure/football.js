@@ -59,7 +59,8 @@ export function newMatch({ kickoff = 0, level = 1 } = {}) {
       hx: fx * HALF * s, hy: fy * WIDE * s, act: null, down: 0, cool: 0, think: 0, plan: null, tx: 0, ty: 0, want: 0 });
   });
   const m = { players, squad: players, ball: makeBall(), owner: null, hands: false, last: null, score: [0, 0], clock: 0, phase: 'play', wait: 0, level, set: null,
-    shot: null, callFor: null, pass: null, kickoff, next: null, adv: null, booked: {}, cards: [], call: null, toShow: [], officials: newOfficials(), pen: null, penAims: [], so: null, watch: null, evs: [] };
+    shot: null, callFor: null, pass: null, kickoff, next: null, adv: null, booked: {}, cards: [], call: null, toShow: [], officials: newOfficials(), pen: null, penAims: [], so: null, watch: null, evs: [],
+    kick: null, passer: null, hold: false, held: false };
   kickOff(m, kickoff);
   return m;
 }
@@ -74,6 +75,7 @@ export const keeperFaces = k => -Math.sign(guards(k));
 export function kickOff(m, team) {
   for (const p of m.players) Object.assign(p, { x: p.hx, y: p.hy, vx: 0, vy: 0, face: p.team ? Math.PI : 0, act: null, down: 0, cool: 0, plan: null });
   Object.assign(m.ball, makeBall());
+  m.passer = null;
   // The 22 (or their 9) kicks off; with him sent off, a forward, or whoever is left.
   const out = m.players.filter(p => p.team === team && p.role !== 'keeper');
   const f = out.find(p => p.num === (team ? 9 : 22)) || out.find(p => p.role === 'fwd') || out[0];
@@ -154,8 +156,25 @@ function touch(m, p, ev, how) {
   if (o.call) { offside(m, p, ev); return false; }
   m.watch = o.watch;
   if (m.last && m.last.team !== p.team) m.shot = null;
+  if (m.passer && m.passer.team !== p.team) m.passer = null;
   m.last = p;
   return true;
+}
+// The last kick, for a goal's facts: who struck it, from where, how fast and when. A pass or a cross is an assist for a
+// goal his side scores until the other side touches the ball.
+function struck(m, p, pass) {
+  const b = m.ball;
+  m.kick = { by: p, x: b.x, y: b.y, speed: Math.hypot(b.vx, b.vy, b.vz), at: m.clock };
+  if (pass) m.passer = p;
+}
+// A goal's facts. Scored by whoever touched it last, or by the attacker who struck it when it went in off one of the
+// other side (a save, a block, a body); an own goal when the other side kicked it last. The scorer's strike: its pace
+// (m/s) and metres from the goal's middle; for an own goal, or one in off a player who did not kick it, the ball's pace
+// over the line.
+function goalFacts(m, team) {
+  const b = m.ball, k = m.kick, by = m.last && m.last.team !== team && k?.by.team === team ? k.by : m.last, own = !!by && by.team !== team, mine = !own && k?.by === by ? k : null;
+  return { by, own, assist: !own && m.passer && m.passer !== by && m.passer.team === team ? m.passer : null, penalty: false,
+    speed: mine ? mine.speed : Math.hypot(b.vx, b.vy, b.vz), distance: mine ? Math.hypot(goalX(team) - mine.x, mine.y) : null, shotAt: mine ? mine.at : null };
 }
 
 // What a press of pass, cross or shoot does for whoever presses it, person or bot. `ax, ay`: the direction held.
@@ -197,7 +216,7 @@ function strike(m, p, rand, ev) {
     if (a.kind === 'pass') {
       const to = (m.callFor && m.callFor.team === p.team && m.callFor !== p && !a.ax && !a.ay ? m.callFor : null) || pickMate(m, p, a.ax || Math.cos(p.face), a.ay || Math.sin(p.face));
       if (to) kickPass(m, p, to); else { const v = 11; Object.assign(b, { vx: Math.cos(p.face) * v, vy: Math.sin(p.face) * v }); }
-      m.callFor = null; ev.push({ kind: 'pass', by: p });
+      struck(m, p, true); m.callFor = null; ev.push({ kind: 'pass', by: p });
     } else if (a.kind === 'cross') {
       const gx = goalX(p.team), d = dirOf(p.team);
       // To a teammate in the box if there is one, else the far post.
@@ -205,16 +224,16 @@ function strike(m, p, rand, ev) {
       const inBox = m.players.filter(q => q.team === p.team && q !== p && q.role !== 'keeper' && Math.abs(gx - q.x) < 9 && q.x * d <= line).sort((u, v) => Math.abs(u.y) - Math.abs(v.y))[0];
       const far = -(Math.sign(p.y) || 1);
       const tx = inBox ? inBox.x + d * 0.6 : gx - d * 4, ty = inBox ? inBox.y : far * 1.2;
-      kickCross(m, p, tx, ty, inBox || null); ev.push({ kind: 'cross', by: p });
+      kickCross(m, p, tx, ty, inBox || null); struck(m, p, true); ev.push({ kind: 'cross', by: p });
     } else {
       const aim = aimFor(m, p, a.ay || 0, rand), d = Math.abs(goalX(p.team) - b.x);
-      kickShot(m, p, aim.y, aim.z, d > 14 ? 25 : 21, rand); ev.push({ kind: 'shot', by: p });
+      kickShot(m, p, aim.y, aim.z, d > 14 ? 25 : 21, rand); struck(m, p, false); ev.push({ kind: 'shot', by: p });
     }
   } else if (a.kind === 'header') {
     if (Math.hypot(b.x - p.x, b.y - p.y) > 1.3 || b.z < 0.3 || b.z > 2.4 || !touch(m, p, ev)) return;
     m.owner = null; p.cool = 0.3;
     const aim = aimFor(m, p, 0, rand);
-    kickShot(m, p, aim.y, Math.min(aim.z, 0.9), b.z > 1.2 ? 13 : 19, rand); ev.push({ kind: 'shot', by: p, header: b.z > 1.2 });
+    kickShot(m, p, aim.y, Math.min(aim.z, 0.9), b.z > 1.2 ? 13 : 19, rand); struck(m, p, false); ev.push({ kind: 'shot', by: p, header: b.z > 1.2 });
   } else if (a.kind === 'tackle') {
     if (m.hands) return;
     // The foot meets the ball first (it is won), a player's legs first (a foul), or neither.
@@ -244,6 +263,7 @@ function strike(m, p, rand, ev) {
       Object.assign(b, launch(b, tx, ty, R, 1.9, HALF));
       m.pass = { to: to || null, from: p };
     }
+    struck(m, p, true);
     ev.push({ kind: a.kind, by: p });
   }
 }
@@ -574,8 +594,10 @@ function play(m, rand, control) {
     separate(m);
     stepBall(b, dt, HALF);
     offBystanders(m, b);
-    // Play goes on once the cards are shown and anyone sent off is over the touchline.
+    // Play goes on once the cards are shown and anyone sent off is over the touchline; after a goal held for its
+    // replay (`hold`), not until it is let go.
     if (m.wait <= 0 && !m.toShow.length && !m.squad.some(p => p.off && Math.abs(p.y) < WIDE + 0.3)) {
+      if (m.phase === 'goal' && m.hold) { m.held = true; return ev; }
       m.call = null;
       if (m.phase === 'goal') { kickOff(m, m.kickoff); ev.push({ kind: 'kickoff' }); } else { const n = m.next; m.next = null; setPiece(m, n.kind, n.team, n.x, n.y, ev, n.indirect); }
     }
@@ -671,7 +693,7 @@ function play(m, rand, control) {
     if (!m.owner && before && Math.abs(b.x) >= HALF + R && Math.abs(b.y) < GOAL_W / 2 && b.z < GOAL_H) {
       const team = b.x > 0 ? 0 : 1;
       m.score[team]++; m.phase = 'goal'; m.wait = 3.2; m.kickoff = 1 - team; m.adv = null;
-      ev.push({ kind: 'goal', team, by: m.last });
+      ev.push({ kind: 'goal', team, ...goalFacts(m, team) });
       return ev;
     }
   }
@@ -966,7 +988,7 @@ function setPiece(m, kind, team, x, y, ev, indirect = false) {
   Object.assign(b, makeBall(), { x, y });
   const takers = m.players.filter(p => p.team === team && (kind === 'goalkick' ? p.role === 'keeper' : p.role !== 'keeper'));
   const taker = takers.sort((u, v) => Math.hypot(u.x - x, u.y - y) - Math.hypot(v.x - x, v.y - y))[0];
-  m.phase = 'set'; m.set = { kind, team, taker, wait: kind === 'penalty' ? 1 : 0.5, age: 0, indirect }; m.owner = null; m.hands = false; m.shot = null; m.pass = null; m.adv = null; m.watch = null;
+  m.phase = 'set'; m.set = { kind, team, taker, wait: kind === 'penalty' ? 1 : 0.5, age: 0, indirect }; m.owner = null; m.hands = false; m.shot = null; m.pass = null; m.adv = null; m.watch = null; m.passer = null;
   m.pen = kind === 'penalty' ? newPen(m, team, taker, goalX(team)) : null;
   for (const p of m.players) p.act = null;
   ev.push({ kind, team });
@@ -1004,7 +1026,9 @@ function setPlace(m, s, p, d) {
 const RUN_UP = 2.2, LANE = 2.7;
 // Where a person may aim a penalty: inside the posts and under the bar by a ball's width and a little; how long shoot is
 // held for full power; the pace at none and at full.
-const AIM_Y = GOAL_W / 2 - 0.22, AIM_LOW = 0.2, AIM_HIGH = GOAL_H - 0.18, CHARGE = 0.9, PACE = [12, 20], VIEW_UP = 0.6;
+const AIM_Y = GOAL_W / 2 - 0.22, AIM_LOW = 0.2, AIM_HIGH = GOAL_H - 0.18, CHARGE = 0.9, PACE = [12, 20];
+// How long the view behind the taker takes to come up (the camera's glide down to it) before the penalty is live.
+export const VIEW_UP = 0.6;
 // How long a penalty's view stays on the ball once it is dead (in, held or gone out), so it is seen.
 export const PEN_HOLD = 2;
 // Facing: a diving keeper out of his goal; anyone moving where he goes; anyone standing the ball.
@@ -1053,7 +1077,7 @@ function stepSet(m, rand, control, ev) {
   separate(m);
   if (m.phase !== 'set') return ev;
   // The taker at his mark and the keeper in the middle of his line (the view behind the taker waits for both); the
-  // penalty is live once that view is up, VIEW_UP later (the cut to it over): only then do aim, power, a dive or the
+  // penalty is live once that view is up, VIEW_UP later (the glide down to it over): only then do aim, power, a dive or the
   // run-up count.
   if (pen && Math.hypot(t.x - bx, t.y - by) < 0.4 && (pen.inGoal || Math.hypot(pen.keeper.x - (pen.goal - d * 0.35), pen.keeper.y) < 0.3)) pen.atMark = true;
   if (pen?.atMark && pen.upAt === null) pen.upAt = m.clock;
@@ -1133,6 +1157,7 @@ function penaltyKick(m, ev) {
   touch(m, t, ev, { restart: true });
   Object.assign(b, launch(b, gx, pen.shot.y, pen.shot.z, Math.abs(gx - b.x) / pen.shot.pace, HALF));
   b.wx = 0; b.wy = 0; b.wz = 0;
+  struck(m, t, false);
   m.shot = { team: pen.team, by: t, t: 0 }; m.pass = null; pen.kickAt = m.clock; t.cool = 0.3;
   if (m.so) m.so.state = 'flight';
   ev.push({ kind: 'shot', by: t });
@@ -1206,7 +1231,7 @@ function stepPenalty(m, rand, ev, control) {
     Object.assign(m.so, { state: 'after', wait: 2.4 }); m.phase = 'shootout'; m.owner = null; m.hands = false;
   } else if (result === 'goal') {
     m.score[pen.team]++; Object.assign(m, { phase: 'goal', wait: 3.2, kickoff: 1 - pen.team, adv: null, owner: null });
-    ev.push({ kind: 'goal', team: pen.team, by: pen.taker });
+    ev.push({ kind: 'goal', team: pen.team, ...goalFacts(m, pen.team), by: pen.taker, penalty: true });
   } else if (!m.owner && isOut(b)) pen.restart = restartFor(m, b);
   else { m.phase = 'play'; if (!m.owner) m.pen = null; }
   return ev;

@@ -77,6 +77,48 @@ export function makeRecorder({ keeperTeam = 0, length = 360 } = {}) {
   };
 }
 
+// ---------- a goal's replay ----------
+// The match filmed for its last few seconds (every player, the ball and the two officials); at a goal the five seconds
+// before it and the one after are kept, then shown three times: from the broadcast side from the move to just after it
+// goes in, from behind the scorer from just before he struck it, and from behind the net from nearer still, the moment
+// round the strike at a third of the speed. About twelve seconds in all.
+export const GOAL_BEFORE = 5, GOAL_AFTER = 1, REPLAY_SLOW = 1 / 3;
+export function makeFilm() {
+  const ring = [], keep = Math.ceil((GOAL_BEFORE + GOAL_AFTER) * HZ) + 4;
+  let acc = 0, frame = 0, mark = null;
+  return {
+    // After each step of the match.
+    step(m) {
+      acc += DT;
+      if (acc + 1e-9 < 1 / HZ) return;
+      acc -= 1 / HZ;
+      ring.push({ ...snapshot(m), o: m.officials.map(o => [r3(o.x), r3(o.y), r3(o.face), r3(o.vx), r3(o.vy)]) });
+      frame++;
+      if (ring.length > keep) ring.shift();
+    },
+    // A goal now.
+    goal() { mark = frame; },
+    // Once the second after it is filmed: its clip and the goal's frame in it (else null).
+    take() {
+      if (mark === null || frame - mark < GOAL_AFTER * HZ) return null;
+      const first = frame - ring.length, from = Math.max(first, mark - GOAL_BEFORE * HZ), to = Math.min(frame, mark + GOAL_AFTER * HZ);
+      const clip = { frames: ring.slice(from - first, to - first), goalAt: mark - from };
+      mark = null;
+      return clip;
+    },
+  };
+}
+// The three passes over a clip of `n` frames with the goal at `goalAt` and the strike at `shotAt` (a third of a second
+// before the goal when it is not known): { angle, from, to, slow: [from, to] played at REPLAY_SLOW, or null }.
+export function replayPlan(n, goalAt, shotAt = null) {
+  const shot = Math.min(goalAt, shotAt ?? goalAt - 10), end = Math.min(n - 1, goalAt + HZ / 2);
+  return [
+    { angle: 'broadcast', from: Math.max(0, goalAt - 4 * HZ), to: end, slow: null },
+    { angle: 'scorer', from: Math.max(0, shot - 2 * HZ), to: end, slow: null },
+    { angle: 'net', from: Math.max(0, shot - 1.2 * HZ), to: Math.min(n - 1, goalAt + HZ), slow: [Math.max(0, shot - 0.4 * HZ), shot + 0.4 * HZ] },
+  ];
+}
+
 // ---------- the same match in every browser ----------
 // Math.sin, cos, atan2 and hypot may differ in their last digit between browsers, and a match played for minutes grows
 // that into a different match. While the house's match runs they are swapped for versions made of plain arithmetic and

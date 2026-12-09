@@ -1,0 +1,141 @@
+// A goal's replay: the match says who scored, the assist, how hard and from how far (an own goal, a penalty); it holds
+// the kickoff while the replay plays; the film keeps the seconds round the goal, and the replay plays them three times.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { newMatch, stepMatch, DT, HALF } from '../../web/src/games/pure/football.js';
+import { makeFilm, replayPlan, HZ, GOAL_BEFORE, GOAL_AFTER, REPLAY_SLOW } from '../../web/src/games/pure/matchrec.js';
+import { SPOT } from '../../web/src/games/pure/rules.js';
+
+// A pass's seconds as played (its slowed part at REPLAY_SLOW).
+const passSeconds = p => (p.to - p.from + (p.slow ? Math.max(0, Math.min(p.to, p.slow[1]) - Math.max(p.from, p.slow[0])) * (1 / REPLAY_SLOW - 1) : 0)) / HZ;
+const seeded = s => () => ((s = (s * 16807) % 2147483647) / 2147483647);
+const ctl = (player, more = {}) => ({ player, mx: 0, my: 0, pass: false, cross: false, shoot: false, save: false, charge: false, ...more });
+const find = (m, team, num) => m.players.find(p => p.team === team && p.num === num);
+// Steps until `until(m, ev)` or `secs` run out, with `each(m)` giving the control; the events.
+function run(m, rand, secs, until, each = () => null) {
+  const ev = [];
+  for (let t = 0; t < secs; t += DT) { const e = stepMatch(m, rand, each(m)); ev.push(...e); if (until(m, e)) break; }
+  return ev;
+}
+// Our 10 on the ball outside their box with our 22 free beside him (level, so onside), everyone else far away and their
+// keeper held off beside his goal (`away`, each step).
+function chance() {
+  const m = newMatch(), rand = seeded(3), ten = find(m, 0, 10), me = find(m, 0, 22), keeper = m.players.find(p => p.team === 1 && p.role === 'keeper');
+  for (const p of m.players) Object.assign(p, { x: -16, y: (p.id % 5) * 2 - 4, vx: 0, vy: 0, act: null, think: 0.1 });
+  Object.assign(ten, { x: 9, y: 4, face: -Math.PI / 2 }); Object.assign(me, { x: 9, y: -1, face: 0 });
+  const away = () => Object.assign(keeper, { x: HALF - 0.35, y: 3.4, vx: 0, vy: 0, act: null, cool: 1 });
+  away();
+  Object.assign(m, { owner: ten, last: ten, pass: null, shot: null });
+  Object.assign(m.ball, { x: 9, y: 3.6, z: 0.11, vx: 0, vy: 0, vz: 0 });
+  return { m, rand, ten, me, away };
+}
+// The ball sent over their goal line, between the posts, last touched by `last` after `kick` struck it.
+function scored(last, kick) {
+  const m = newMatch(), rand = seeded(4);
+  m.players = m.players.filter(p => p.role !== 'keeper');
+  Object.assign(m, { owner: null, last, kick, passer: null, shot: null });
+  Object.assign(m.ball, { x: HALF - 1, y: 0.5, z: 0.4, vx: 9, vy: 0, vz: 0 });
+  return run(m, rand, 1, (m, e) => e.some(x => x.kind === 'goal')).find(e => e.kind === 'goal');
+}
+
+test('a goal says who scored it, the assist, the strike\'s pace and its distance: our 10 to our 22, who scores', () => {
+  const { m, rand, ten, me, away } = chance();
+  let passed = false;
+  const ev = run(m, rand, 5, (m, e) => e.some(x => x.kind === 'goal'), m => {
+    away();
+    if (!passed) { if (m.pass) passed = true; return ctl(ten, { pass: true, mx: 0, my: -1 }); }
+    return m.owner === me ? ctl(me, { shoot: true, mx: 1, my: -1 }) : ctl(me);
+  });
+  const goal = ev.find(e => e.kind === 'goal'), shot = ev.find(e => e.kind === 'shot');
+  assert.ok(goal && shot, `a pass, a shot and a goal: ${ev.map(e => e.kind).join(' ')}`);
+  assert.equal(goal.by, me); assert.equal(goal.assist, ten);
+  assert.equal(goal.own, false); assert.equal(goal.penalty, false);
+  assert.ok(goal.speed > 18 && goal.speed < 30, `${goal.speed} m/s`);
+  assert.ok(goal.distance > 2 && goal.distance < 12 && Math.abs(goal.distance - Math.hypot(HALF - m.kick.x, m.kick.y)) < 1e-9, `${goal.distance} m`);
+  assert.ok(goal.shotAt > 0 && goal.shotAt < m.clock, `struck at ${goal.shotAt}`);
+});
+
+test('a ball that goes in off the other side (a save, a body) is the striker\'s; one they kicked in is their own goal; off a teammate it is his', () => {
+  const m = newMatch(), me = find(m, 0, 22), ten = find(m, 0, 10), keeper = m.players.find(p => p.team === 1 && p.role === 'keeper'), back = find(m, 1, 3);
+  const shot = by => ({ by, x: HALF - 8, y: 1, speed: 23, at: 0.5 });
+  const saved = scored(keeper, shot(me));
+  assert.ok(saved.by === me && !saved.own && saved.speed === 23 && Math.abs(saved.distance - Math.hypot(8, 1)) < 1e-9, 'off the keeper: ours, his strike');
+  const own = scored(back, shot(back));
+  assert.ok(own.by === back && own.own && own.team === 0 && own.assist === null && own.distance === null && own.speed > 8 && own.speed < 10, 'kicked in by their 3: an own goal, at its pace over the line');
+  const off = scored(me, shot(ten));
+  assert.ok(off.by === me && !off.own && off.distance === null && off.speed > 8 && off.speed < 10, 'our 10\'s strike in off our 22: his, at its pace over the line');
+});
+
+test('a pass is an assist only until the other side touches the ball', () => {
+  const { m, rand, ten } = chance(), them = find(m, 1, 3);
+  // Their 3 in the lane of our 10's pass, standing.
+  Object.assign(them, { x: 9, y: 1.6, vx: 0, vy: 0, think: 5 });
+  let passed = false;
+  run(m, rand, 2, m => m.owner === them, m => { if (!passed) { if (m.pass) passed = true; return ctl(ten, { pass: true, mx: 0, my: -1 }); } return null; });
+  assert.equal(m.owner, them, 'their 3 took the pass');
+  assert.equal(m.passer, null);
+});
+
+test('a penalty scored in a match: the taker\'s, from the spot, at its pace, no assist (bots, seeded)', () => {
+  let goals = 0;
+  for (let seed = 1; seed <= 30 && goals < 3; seed++) {
+    const m = newMatch(), rand = seeded(seed);
+    for (const p of m.players) if (p.role !== 'keeper') Object.assign(p, { x: HALF - SPOT - 3 - (p.id % 5) * 0.8, y: (p.id % 5) * 1.6 - 3.2, vx: 0, vy: 0, act: null, think: 10 });
+    Object.assign(m, { phase: 'stop', wait: DT / 2, next: { kind: 'penalty', team: 0, x: HALF - SPOT, y: 0 }, owner: null, last: null, pass: null, shot: null, passer: find(m, 0, 10) });
+    const goal = run(m, rand, 12, (m, e) => e.some(x => x.kind === 'goal') || (m.pen?.result && m.pen.result !== 'goal')).find(e => e.kind === 'goal');
+    if (!goal) continue;
+    goals++;
+    assert.ok(goal.penalty && goal.by.team === 0 && !goal.own && goal.assist === null, `seed ${seed}`);
+    assert.ok(Math.abs(goal.distance - SPOT) < 1e-9 && goal.speed > 17, `seed ${seed}: ${goal.distance} m, ${goal.speed} m/s`);
+  }
+  assert.ok(goals >= 3, `${goals} penalties in`);
+});
+
+test('held for its replay, a goal\'s kickoff waits until it is let go; without the hold it comes after the celebration', () => {
+  for (const hold of [false, true]) {
+    const m = newMatch(), rand = seeded(5);
+    m.players = m.players.filter(p => p.role !== 'keeper');
+    Object.assign(m, { owner: null, last: find(m, 0, 22), hold });
+    Object.assign(m.ball, { x: HALF - 1, y: 0.5, z: 0.4, vx: 9, vy: 0, vz: 0 });
+    run(m, rand, 1, (m, e) => e.some(x => x.kind === 'goal'));
+    const at = m.clock, ev = run(m, rand, 8, (m, e) => e.some(x => x.kind === 'kickoff'));
+    if (!hold) { assert.ok(ev.some(e => e.kind === 'kickoff') && Math.abs(m.clock - at - 3.2) < 0.05, `kicked off ${(m.clock - at).toFixed(2)} s after`); continue; }
+    assert.ok(!ev.some(e => e.kind === 'kickoff') && m.phase === 'goal' && m.held, 'still held 8 s on');
+    m.hold = false; m.held = false;
+    const go = stepMatch(m, rand);
+    assert.ok(go.some(e => e.kind === 'kickoff') && m.phase === 'play', 'kicked off once let go');
+  }
+});
+
+test('the film keeps the five seconds before a goal and the one after, the officials too, once that second is filmed', () => {
+  const m = newMatch(), rand = seeded(8), film = makeFilm();
+  let goal = null, clip = null;
+  for (let t = 0; t < 400 && !clip; t += DT) {
+    const ev = stepMatch(m, rand);
+    film.step(m);
+    if (!goal && ev.some(e => e.kind === 'goal')) { goal = m.clock; film.goal(); assert.equal(film.take(), null, 'not before the second after'); }
+    if (goal) clip = film.take();
+  }
+  assert.ok(goal && clip, 'a goal and its clip');
+  assert.equal(clip.frames.length, (GOAL_BEFORE + GOAL_AFTER) * HZ);
+  assert.equal(clip.goalAt, GOAL_BEFORE * HZ);
+  const at = clip.frames[clip.goalAt].b, before = clip.frames[clip.goalAt - 3].b;
+  assert.ok(Math.abs(at[0]) > HALF - 1 && Math.abs(before[0]) < Math.abs(at[0]), `the ball at the line at the goal's frame: ${at[0]}`);
+  assert.ok(clip.frames.every(f => f.p.length === 10 && f.o.length === 2), 'every player and both officials in every frame');
+  assert.equal(film.take(), null, 'taken once');
+});
+
+test('the replay: three passes (the broadcast side, behind the scorer, behind the net), the last slowed round the strike, about twelve seconds', () => {
+  for (const before of [8, 15, 30]) {
+    const n = 180, goalAt = 150, shotAt = goalAt - before, plan = replayPlan(n, goalAt, shotAt);
+    assert.deepEqual(plan.map(p => p.angle), ['broadcast', 'scorer', 'net']);
+    assert.ok(plan.every(p => p.from >= 0 && p.to < n && p.from < shotAt && p.to > goalAt), JSON.stringify(plan));
+    assert.ok(!plan[0].slow && !plan[1].slow && plan[2].slow[0] <= shotAt && plan[2].slow[1] >= shotAt, 'only the last slowed, round the strike');
+    const total = plan.reduce((a, p) => a + passSeconds(p), 0);
+    assert.ok(total > 10.5 && total < 13.5, `${total.toFixed(1)} s with the strike ${before} frames before`);
+  }
+  assert.ok(Math.abs(passSeconds({ from: 0, to: 30, slow: [10, 20] }) - (20 + 10 / REPLAY_SLOW) / HZ) < 1e-9);
+  // A clip short at the start (a goal straight after a kickoff) and no strike known.
+  const short = replayPlan(50, 20);
+  assert.ok(short.every(p => p.from >= 0 && p.to <= 49 && p.from < 20), JSON.stringify(short));
+});
