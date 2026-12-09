@@ -1,6 +1,7 @@
 // The entry in a real Chrome: each thing by the door answers on its own, the umbrella hangs by the door only on rainy
 // days and takes the lamps like the room, the mailbox's plate is painted, the guestbook faces the hall, the GitHub
-// frame is gone, and the fish tank's fish swim inside the water with only a few bubbles.
+// frame is gone, the fish tank's fish swim inside the water with only a few bubbles, and the about board's page has
+// my photo taped into its rail, fetched only when the page opens, clear of everything on a computer and a phone.
 //   LOFT_URL=http://127.0.0.1:8819 node test/entry.js [outdir]
 const fs = require('fs'), path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
@@ -31,6 +32,28 @@ async function open(b, query) {
   await p.waitForTimeout(800);
   return { ctx, p, errs };
 }
+// The about page's rail: where the photo, its tapes and my name sit (screen pixels), what overlaps them, and whether
+// the rail fits. FACE is my head in the photo, as parts of its width and height.
+const FACE = [0.18, 0.17, 0.67, 0.66];
+const railOf = p => p.evaluate(FACE => {
+  const R = e => { const q = e?.getBoundingClientRect(); return q && q.width ? [q.left, q.top, q.right, q.bottom] : null; };
+  const over = (a, o) => Math.min(a[2], o[2]) - Math.max(a[0], o[0]) > 0.5 && Math.min(a[3], o[3]) - Math.max(a[1], o[1]) > 0.5;
+  const $ = s => document.querySelector(s), img = $('.ab-photo img'), rail = $('.ab-rail'), cs = getComputedStyle(rail);
+  const photo = R($('.ab-photo')), tapes = [...document.querySelectorAll('.ab-photo i')].map(R).filter(Boolean), pic = R(img);
+  const others = [...document.querySelectorAll('.ab-me b, .ab-me span, .ab-nav a, .ab-foot a, .pn-box > h2 button, .ab-read')].filter(e => R(e));
+  const hits = [];
+  for (const a of photo ? [photo, ...tapes] : []) for (const e of others) if (over(a, R(e))) hits.push(e.className || e.tagName);
+  const face = pic && [pic[0] + FACE[0] * (pic[2] - pic[0]), pic[1] + FACE[1] * (pic[3] - pic[1]), pic[0] + FACE[2] * (pic[2] - pic[0]), pic[1] + FACE[3] * (pic[3] - pic[1])];
+  const span = $('.ab-photo span'), r = R(rail), low = Math.max(...[...rail.children].map(R).filter(Boolean).map(q => q[3]));
+  return {
+    shown: !!photo && img.complete && img.naturalWidth === 300 && /\/assets\/behbod\.webp$/.test(img.currentSrc) && img.alt.length > 20 && span.offsetWidth === span.offsetHeight,
+    photo, tapes, name: R($('.ab-me b')), me: R($('.ab-me')), rail: r, box: R($('.pn-about .pn-box')), close: R($('.pn-box > h2 button')), hits,
+    onFace: !!face && tapes.some(t => over(t, face)),
+    fits: rail.scrollHeight <= rail.clientHeight + 1 && low <= r[3] - parseFloat(cs.paddingBottom) + 1,
+    flat: document.documentElement.scrollWidth <= innerWidth && rail.scrollWidth <= rail.clientWidth,
+  };
+}, FACE);
+const r1 = q => q && q.map(v => Math.round(v));
 // The umbrella's outline in Blender axes, or null when there is none.
 const umbrellaBox = p => p.evaluate(async () => {
   const THREE = await import('three'), g = __umbrella.group;
@@ -131,6 +154,42 @@ const umbrellaBox = p => p.evaluate(async () => {
       check('only a few bubbles at a time', t1.bubbles <= 5 && t2.bubbles <= 5, `${t1.bubbles} ${t2.bubbles}`);
       check('the tank light ripples on the gravel', t2.caustics);
       check('the things by the door: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
+      await ctx.close();
+    }
+    // ---------- the about page: my photo taped into its rail ----------
+    for (const [label, opts] of [['a computer', { viewport: { width: 1440, height: 900 } }], ['a phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]]) {
+      const ctx = await b.newContext(opts), p = await ctx.newPage(), errs = [], asked = [];
+      watch(p, errs);
+      p.on('request', r => { if (/\/assets\/behbod\.webp$/.test(r.url())) asked.push(r.url()); });
+      await p.goto(`${BASE}/?auto&q=${opts.isMobile ? 'medium' : 'high'}&weather=clear`);
+      await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
+      await p.waitForTimeout(1500);
+      check(`${label}: my photo is not fetched with the house`, asked.length === 0, String(asked.length));
+      await p.evaluate(() => __loft.act('about'));
+      await p.waitForFunction(() => { const i = document.querySelector('.ab-photo img'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 10000 }).catch(() => {});
+      await p.waitForTimeout(700);
+      check(`${label}: it is fetched once, when the about page opens`, asked.length === 1, String(asked.length));
+      const sizes = opts.isMobile ? [[390, 844], [320, 568]] : [[1440, 900], [1280, 720], [1366, 643], [1280, 600]];
+      for (const [w, h] of sizes) {
+        await p.setViewportSize({ width: w, height: h });
+        await p.waitForTimeout(400);
+        const r = await railOf(p), at = `${label} ${w}x${h}`;
+        // A computer: above my name, inside the sheet's frame. A phone: beside my name, clear of the close button.
+        const placed = !r.photo ? false : opts.isMobile
+          ? r.photo[2] < r.name[0] && Math.abs((r.photo[1] + r.photo[3]) / 2 - (r.me[1] + r.me[3]) / 2) < 8 && [r.photo, ...r.tapes].every(q => q[0] >= 0 && q[1] >= 0 && q[2] < r.close[0])
+          : r.photo[3] < r.name[1] && [r.photo, ...r.tapes].every(q => q[0] >= r.box[0] + 12 && q[1] >= r.box[1] + 12 && q[2] <= r.rail[2]);
+        check(`${at}: my photo shows, square, in the rail`, r.shown && placed, JSON.stringify({ photo: r1(r.photo), tapes: r.tapes.map(r1), name: r1(r.name), rail: r1(r.rail), box: r1(r.box) }));
+        check(`${at}: nothing overlaps the photo or its tapes, and the tapes keep off my face`, r.hits.length === 0 && !r.onFace, r.hits.join(' | '));
+        check(`${at}: the rail fits and nothing runs sideways`, r.fits && r.flat);
+      }
+      if (!opts.isMobile) {
+        // Too short a screen for the print: it steps out and the rail still fits.
+        await p.setViewportSize({ width: 1280, height: 570 });
+        await p.waitForTimeout(400);
+        const r = await railOf(p);
+        check('a computer 1280x570: too short for the photo, it steps out and the rail fits', !r.photo && r.fits && r.flat);
+      }
+      check(`${label}: the about page: no error`, errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
     }
   } finally {

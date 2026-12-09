@@ -37,7 +37,8 @@ const TOOLS = [['Languages', 'TypeScript JavaScript Python SQL'], ['Front end', 
 const sh = (i, t) => `<div class="ab-sh"><i>0${i}</i><h3>${t}</h3></div>`;
 
 const HTML = {
-  rail: `<div class="ab-me"><b>Behbod Babai</b><span>Vancouver, BC</span></div>
+  rail: `<div class="ab-id"><figure class="ab-photo"><span><img src="assets/behbod.webp" width="300" height="300" alt="Behbod in the evening sun, smiling and shading his eyes with his hand" decoding="async"></span><i class="l"></i><i class="r"></i></figure>
+<div class="ab-me"><b>Behbod Babai</b><span>Vancouver, BC</span></div></div>
 <nav class="ab-nav">${SECTIONS.map(([id, t], i) => `<a href="#${id}" data-to="${id}"${i ? '' : ' class="on"'}><i>0${i + 1}</i>${t}</a>`).join('')}</nav>
 <div class="ab-foot"><a href="${LINKS.linkedin}" ${out} aria-label="LinkedIn"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M4.98 3.5A2.5 2.5 0 1 1 5 8.5a2.5 2.5 0 0 1-.02-5zM3 9h4v12H3zM10 9h3.8v1.7h.05c.53-1 1.83-2.05 3.77-2.05 4.03 0 4.78 2.65 4.78 6.1V21h-4v-5.5c0-1.3-.02-3-1.83-3-1.83 0-2.11 1.43-2.11 2.9V21h-4z"/></svg></a><a href="${LINKS.github}" ${out} aria-label="GitHub"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2z"/></svg></a><a data-mail aria-label="Email me">${mail}</a></div>`,
   read: `<section id="ab-hi" class="ab-hero">${sh(1, 'Hello World')}
@@ -81,6 +82,18 @@ const CSS = `
 .pn-about a { color: inherit; text-decoration: none; }
 .pn-about :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 .ab-rail { display: flex; flex-direction: column; gap: 24px; margin: 12px 0 12px 12px; padding: 26px 20px; border-right: 1px solid var(--rule2); min-height: 0; }
+.ab-id { display: grid; gap: 22px; }
+/* My photo, a print taped in by two corners; smaller on a short screen, and out of one too short for it. */
+.ab-photo { --ph: clamp(80px, calc(100dvh - 530px), 150px); --pad: calc(var(--ph) * .047); position: relative; justify-self: center; margin: 8px 0 0; padding: var(--pad);
+  background: #f3efe6; transform: rotate(2deg); box-shadow: 0 14px 24px -8px rgba(0,0,0,.65), 0 2px 5px rgba(0,0,0,.35); }
+.ab-photo span { display: block; width: var(--ph); height: var(--ph); overflow: hidden; background: #cfc6b2; }
+.ab-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ab-photo::after { content: ""; position: absolute; inset: var(--pad); pointer-events: none; background: linear-gradient(135deg, rgba(255,255,255,.12), transparent 42%); }
+.ab-photo i { position: absolute; top: calc(var(--ph) * -.04); width: calc(var(--ph) * .313); height: calc(var(--ph) * .107); background: rgba(232,223,196,.8);
+  clip-path: polygon(3% 0, 97% 0, 100% 18%, 96% 36%, 100% 55%, 97% 74%, 100% 100%, 3% 100%, 0 82%, 4% 64%, 0 45%, 3% 26%, 0 8%); }
+.ab-photo .l { left: calc(var(--ph) * -.12); transform: rotate(-44deg); }
+.ab-photo .r { right: calc(var(--ph) * -.12); transform: rotate(42deg); }
+@media (min-width: 761px) and (max-height: 599px) { .ab-photo { display: none; } }
 .ab-me b { display: block; font: 900 16px 'Archivo', 'Arial Black', sans-serif; letter-spacing: .06em; text-transform: uppercase; }
 .ab-me span { color: var(--soft); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; }
 .ab-nav { display: grid; gap: 2px; }
@@ -172,6 +185,10 @@ const CSS = `
   .pn-about .pn-box::before, .pn-about .pn-box::after { display: none; }
   .pn-about .pn-box > h2 { top: 14px; right: 14px; }
   .ab-rail { margin: 0; border-right: 0; border-bottom: 1px solid var(--rule2); padding: 16px 16px 10px; gap: 12px; padding-top: calc(16px + env(safe-area-inset-top, 0px)); }
+  .ab-id { display: flex; align-items: center; gap: 16px; }
+  .ab-photo { --ph: 46px; --pad: 3px; flex: none; margin: 2px 0 0; box-shadow: 0 5px 9px -3px rgba(0,0,0,.6), 0 1px 2px rgba(0,0,0,.35); }
+  .ab-photo img { transform: scale(1.25); transform-origin: 15% 10%; }
+  .ab-photo i { top: -2px; width: 18px; height: 6px; } .ab-photo .l { left: -7px; } .ab-photo .r { right: -7px; }
   .ab-nav { display: flex; overflow-x: auto; gap: 6px; scrollbar-width: none; }
   .ab-nav a { display: block; white-space: nowrap; padding: 6px 12px; border: 1px solid var(--rule2); }
   .ab-nav a i, .ab-foot { display: none; }
