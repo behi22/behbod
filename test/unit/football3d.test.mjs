@@ -187,3 +187,31 @@ test('a cross is for the teammate in the box, who runs to meet it and heads it a
   const header = c.ev.find(e => e.kind === 'shot' && e.header !== undefined);
   assert.ok(header && header.by === c.mate, `headed by the one it was crossed to: ${JSON.stringify(c.ev.filter(e => e.kind !== 'bounce').map(e => [e.kind, e.by?.num, e.header]))}`);
 });
+
+// Our 22 alone on the ball d metres out, shooting at once against their keeper in his goal (everyone else far off),
+// `n` seeded tries: how many go in.
+function shotsIn(d, n) {
+  const ctl = (player, more = {}) => ({ player, mx: 0, my: 0, pass: false, cross: false, shoot: false, save: false, charge: false, ...more });
+  let goals = 0;
+  for (let t = 0; t < n; t++) {
+    const m = newMatch(), rand = seeded(1000 + t * 7 + d), me = m.players.find(p => p.team === 0 && p.num === 22), k = m.players.find(p => p.team === 1 && p.role === 'keeper');
+    for (const p of m.players) if (p !== me && p !== k) Object.assign(p, { x: -HALF + 3 + (p.id % 5), y: (p.id % 5) * 2 - 4, vx: 0, vy: 0, think: 99 });
+    const y = (rand() - 0.5) * 8;
+    Object.assign(me, { x: HALF - d, y, face: 0, vx: 0, vy: 0, act: null }); Object.assign(k, { x: HALF - 0.4, y: y * 0.2, vx: 0, vy: 0, act: null });
+    Object.assign(m, { owner: me, last: me, pass: null, shot: null }); Object.assign(m.ball, { x: HALF - d + 0.4, y, z: R, vx: 0, vy: 0, vz: 0 });
+    let shot = false;
+    for (let s = 0; s < 5 / DT; s++) {
+      const ev = stepMatch(m, rand, !shot && m.owner === me ? ctl(me, { shoot: true, mx: 1 }) : ctl(me));
+      if (ev.some(e => e.kind === 'shot')) shot = true;
+      if (ev.some(e => e.kind === 'goal')) { goals++; break; }
+      if (ev.some(e => e.kind === 'save') || (shot && (m.phase !== 'play' || Math.hypot(m.ball.vx, m.ball.vy) < 0.5))) break;
+    }
+  }
+  return goals;
+}
+
+test("a shot from far out is the keeper's: he gets across his line and takes it, so from 30 m and 40 m hardly any go in; from 20 m some still do", () => {
+  const far = [30, 40].map(d => shotsIn(d, 100)), mid = shotsIn(20, 100);
+  assert.ok(far.every(g => g <= 3), `in from 30 m and 40 m: ${far} of 100`);
+  assert.ok(mid >= 5 && mid <= 40, `in from 20 m: ${mid} of 100`);
+});

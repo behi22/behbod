@@ -704,7 +704,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       && passes(full).join() === 'broadcast,scorer,net' && during.length > 270 && during.length < 420 && new Set(during.map(x => x.clock)).size === 1 && new Set(during.map(x => x.bug)).size === 1 && !during.some(x => x.fade)
       && new Set(['broadcast', 'scorer', 'net'].map(a => JSON.stringify(mid(a)))).size === 3, JSON.stringify({ goalAt, start, n: during.length, held: during.every(x => x.held && x.hold), fade: during.some(x => x.fade), bugs: [...new Set(during.map(x => x.bug))], passes: passes(full), cams: ['broadcast', 'scorer', 'net'].map(mid), clocks: [...new Set(during.map(x => x.clock))] }));
     const third = during.find(x => x.third)?.third || '', firstThird = during.findIndex(x => x.third);
-    check('the replay shows REPLAY, how to skip it, and from its second angle the lower third: the goal, scorer, side, minute, assist, pace and distance; the controls hidden', /^GOAL 22 BEHI FC \d+' Assist 10 · 81 km\/h · 3 m$/.test(third) && during[firstThird]?.angle === 'scorer'
+    check('the replay shows REPLAY, how to skip it, and from its first angle the lower third: the goal, scorer, side, minute, assist, pace and distance; the controls hidden', /^GOAL 22 BEHI FC \d+' Assist 10 · 81 km\/h · 3 m$/.test(third) && firstThird === 0
       && during.every(x => x.skip === 'Hold SPACE to skip' && x.ctl === 'none'), JSON.stringify({ third, at: during[firstThird]?.angle, skip: during[0].skip, ctl: during[0].ctl }));
     check('then the kickoff, the hold let go', after.phase === 'play' && !after.hold && !after.held && Math.hypot(...after.ball) < 1 && !after.angle && after.ctl !== 'none', JSON.stringify(after));
     // Held: not long enough, then long enough.

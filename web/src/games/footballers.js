@@ -530,18 +530,83 @@ function contactSamples(geo) {
   return (geo.userData.samples = { reps, start, all });
 }
 const _v = new THREE.Vector3();
+// A skinned mesh's vertices in bind space with their four bone weights and matrix offsets, read once (for its geometry
+// and bind matrix), so finding its lowest point each frame is plain arithmetic on arrays: the same numbers three.js
+// reads, so the same heights.
+function skinOf(mesh) {
+  const had = mesh.userData.skin;
+  if (had && had.geo === mesh.geometry && had.bind.equals(mesh.bindMatrix)) return had;
+  const g = mesh.geometry, pos = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, n = pos.count;
+  const xyz = new Float64Array(n * 3), w = new Float64Array(n * 4), o = new Int32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    _v.fromBufferAttribute(pos, i).applyMatrix4(mesh.bindMatrix);
+    xyz[i * 3] = _v.x; xyz[i * 3 + 1] = _v.y; xyz[i * 3 + 2] = _v.z;
+    for (let c = 0; c < 4; c++) { w[i * 4 + c] = sw.getComponent(i, c); o[i * 4 + c] = si.getComponent(i, c) * 16; }
+  }
+  return (mesh.userData.skin = { geo: g, bind: mesh.bindMatrix.clone(), xyz, w, o, hs: null, groups: null });
+}
+// The cells' stand-ins in small groups, each of the same bones and within 12 cm (in bind space): a group's centre, its
+// radius and its bones. A vertex whose weights add up to 1 is never lower than the lowest of its bones' moves of it,
+// so a group is never lower than the lowest of its bones' moves of its centre, less its radius stretched by that
+// bone's scale. Stand-ins whose weights do not add up to 1 are put in no group: they are always looked at.
+function groupsOf(sk, reps) {
+  if (sk.groups) return sk.groups;
+  const { xyz, w, o } = sk, byKey = new Map(), loose = [];
+  for (let k = 0; k < reps.length; k++) {
+    const i = reps[k], bones = [];
+    let sum = 0;
+    for (let c = i * 4; c < i * 4 + 4; c++) if (w[c]) { bones.push(o[c]); sum += w[c]; }
+    if (Math.abs(sum - 1) > 1e-6) { loose.push(k); continue; }
+    const key = `${bones.sort((a, b) => a - b).join(',')}|${Math.floor(xyz[i * 3] / 0.12)},${Math.floor(xyz[i * 3 + 1] / 0.12)},${Math.floor(xyz[i * 3 + 2] / 0.12)}`;
+    if (!byKey.has(key)) byKey.set(key, { bones, ks: [] });
+    byKey.get(key).ks.push(k);
+  }
+  const list = [...byKey.values()].map(({ bones, ks }) => {
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const k of ks) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], xyz[reps[k] * 3 + a]); hi[a] = Math.max(hi[a], xyz[reps[k] * 3 + a]); }
+    const c = lo.map((v, a) => (v + hi[a]) / 2);
+    let r = 0;
+    for (const k of ks) r = Math.max(r, Math.hypot(xyz[reps[k] * 3] - c[0], xyz[reps[k] * 3 + 1] - c[1], xyz[reps[k] * 3 + 2] - c[2]));
+    return { c, r, bones: Int32Array.from(bones), ks: Uint32Array.from(ks), floor: 0 };
+  });
+  return (sk.groups = { list, loose: Uint32Array.from(loose) });
+}
+// Round each cell: the farthest of its vertices from its stand-in (in bind space) and every bone any of them hangs on.
+// A cell with a vertex whose weights do not add up to 1 is always looked into (-1).
+function cellsOf(sk, s) {
+  if (sk.cells) return sk.cells;
+  const { xyz, w, o } = sk, n = s.reps.length, r = new Float64Array(n), first = new Uint32Array(n + 1), bones = [];
+  for (let k = 0; k < n; k++) {
+    const rep = s.reps[k], set = new Set();
+    let far = 0, whole = true;
+    for (let q = s.start[k]; q < s.start[k + 1]; q++) {
+      const i = s.all[q];
+      let sum = 0;
+      for (let c = i * 4; c < i * 4 + 4; c++) if (w[c]) { set.add(o[c]); sum += w[c]; }
+      if (Math.abs(sum - 1) > 1e-6) whole = false;
+      far = Math.max(far, Math.hypot(xyz[i * 3] - xyz[rep * 3], xyz[i * 3 + 1] - xyz[rep * 3 + 1], xyz[i * 3 + 2] - xyz[rep * 3 + 2]));
+    }
+    r[k] = whole ? far : -1; first[k] = bones.length; bones.push(...set);
+  }
+  first[n] = bones.length;
+  return (sk.cells = { r, first, bones: Int32Array.from(bones) });
+}
+function floorOf(g, bm) {
+  let f = Infinity;
+  for (const k of g.bones) f = Math.min(f, bm[k + 1] * g.c[0] + bm[k + 5] * g.c[1] + bm[k + 9] * g.c[2] + bm[k + 13] - g.r * Math.hypot(bm[k + 1], bm[k + 5], bm[k + 9]));
+  return f;
+}
 // The lowest point (world height) of skinned meshes as posed now: every vertex, or the sampled ones. The skeletons
 // must be up to date (skeleton.update after the world matrices).
-function heightOf(mesh, i) {
-  const g = mesh.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, bm = mesh.skeleton.boneMatrices;
-  _v.fromBufferAttribute(g.attributes.position, i).applyMatrix4(mesh.bindMatrix);
+function heightOf(sk, bm, i) {
+  const { xyz, w, o } = sk, x = xyz[i * 3], z = xyz[i * 3 + 2], y0 = xyz[i * 3 + 1];
   let y = 0;
-  for (let c = 0; c < 4; c++) {
-    const w = sw.getComponent(i, c);
-    if (!w) continue;
-    const o = si.getComponent(i, c) * 16;
+  for (let c = i * 4, e = c + 4; c < e; c++) {
+    const wc = w[c];
+    if (!wc) continue;
+    const k = o[c];
     // Only the height is needed: the second row of the bone's matrix.
-    y += w * (bm[o + 1] * _v.x + bm[o + 5] * _v.y + bm[o + 9] * _v.z + bm[o + 13]);
+    y += wc * (bm[k + 1] * x + bm[k + 5] * y0 + bm[k + 9] * z + bm[k + 13]);
   }
   return y;
 }
@@ -550,15 +615,43 @@ const NEAR = 0.075;
 export function lowestPoint(meshes, every = false) {
   let low = Infinity;
   if (every) {
-    for (const mesh of meshes) for (let i = 0, n = mesh.geometry.attributes.position.count; i < n; i++) low = Math.min(low, heightOf(mesh, i));
+    for (const mesh of meshes) { const sk = skinOf(mesh), bm = mesh.skeleton.boneMatrices; for (let i = 0, n = mesh.geometry.attributes.position.count; i < n; i++) low = Math.min(low, heightOf(sk, bm, i)); }
     return low;
   }
-  const hs = meshes.map(mesh => { const s = contactSamples(mesh.geometry), out = new Float32Array(s.reps.length); for (let k = 0; k < s.reps.length; k++) { out[k] = heightOf(mesh, s.reps[k]); if (out[k] < low) low = out[k]; } return out; });
+  // Every cell's stand-in that could come within NEAR of the lowest (with a margin over the float32 rounding the heights
+  // are kept in), the lowest-floored groups first so the lowest is known early; the others stay at Infinity, as none of
+  // them could be the lowest or be looked at again below.
+  let bottom = Infinity;
+  for (const mesh of meshes) {
+    const s = contactSamples(mesh.geometry), sk = skinOf(mesh), gs = groupsOf(sk, s.reps), bm = mesh.skeleton.boneMatrices, out = (sk.hs ??= new Float32Array(s.reps.length));
+    out.fill(Infinity);
+    for (const k of gs.loose) { out[k] = heightOf(sk, bm, s.reps[k]); if (out[k] < low) low = out[k]; }
+    for (const g of gs.list) { g.floor = floorOf(g, bm); if (g.floor < bottom) bottom = g.floor; }
+  }
+  for (const first of [true, false]) for (const mesh of meshes) {
+    const s = contactSamples(mesh.geometry), sk = skinOf(mesh), bm = mesh.skeleton.boneMatrices, out = sk.hs;
+    for (const g of sk.groups.list) {
+      if (first ? g.floor >= bottom + 0.15 : g.floor >= low + NEAR + 1e-5 || out[g.ks[0]] !== Infinity) continue;
+      for (const k of g.ks) { out[k] = heightOf(sk, bm, s.reps[k]); if (out[k] < low) low = out[k]; }
+    }
+  }
+  // Then the other vertices of every cell whose stand-in came within NEAR of the lowest, the closest cells first; a cell
+  // none of whose vertices could be lower than the lowest found so far (by its bones' moves of its stand-in, less its
+  // reach stretched by each bone's scale) is passed over, as it could not change it.
   const coarse = low;
-  meshes.forEach((mesh, j) => {
-    const s = contactSamples(mesh.geometry);
-    for (let k = 0; k < s.reps.length; k++) if (hs[j][k] < coarse + NEAR) for (let q = s.start[k] + 1; q < s.start[k + 1]; q++) low = Math.min(low, heightOf(mesh, s.all[q]));
-  });
+  for (const close of [true, false]) for (const mesh of meshes) {
+    const s = contactSamples(mesh.geometry), sk = skinOf(mesh), cl = cellsOf(sk, s), bm = mesh.skeleton.boneMatrices, out = sk.hs, { xyz } = sk;
+    for (let k = 0; k < s.reps.length; k++) {
+      if (close ? out[k] >= coarse + 0.02 : out[k] < coarse + 0.02 || out[k] >= coarse + NEAR) continue;
+      if (cl.r[k] >= 0) {
+        const i = s.reps[k], x = xyz[i * 3], y = xyz[i * 3 + 1], z = xyz[i * 3 + 2];
+        let floor = Infinity;
+        for (let b = cl.first[k]; b < cl.first[k + 1]; b++) { const j = cl.bones[b]; floor = Math.min(floor, bm[j + 1] * x + bm[j + 5] * y + bm[j + 9] * z + bm[j + 13] - cl.r[k] * Math.hypot(bm[j + 1], bm[j + 5], bm[j + 9])); }
+        if (floor >= low) continue;
+      }
+      for (let q = s.start[k] + 1; q < s.start[k + 1]; q++) low = Math.min(low, heightOf(sk, bm, s.all[q]));
+    }
+  }
   return low;
 }
 // When a move is meant to leave the ground: the header's jump and a dive's flight. Everywhere else a player stands,

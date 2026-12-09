@@ -569,8 +569,7 @@ export function mount(body, api, mode = 'team') {
         // Its replay after the celebration, the kickoff held for it (not in the bots' matches for the tests).
         if (!auto) { m.hold = true; film.goal(); goalSeen = { ...e, at: m.clock, minute: Math.min(90, Math.floor(((TIME - left) / TIME) * 90)) }; }
       }
-      if (e.kind === 'save' && e.by.team === 0) { if (keeper) { stats.saves++; if (e.held) stats.catches++; } say('SAVED'); }
-      else if (e.kind === 'save') say('SAVED', true);
+      if (e.kind === 'save' && e.by.team === 0 && keeper) { stats.saves++; if (e.held) stats.catches++; }
       if (e.by && e.by.team === 0 && (keeper ? e.by === you : true) && !m.so) {
         if (e.kind === 'shot') stats.shots++;
         if (e.kind === 'pass') stats.passes++;
@@ -652,7 +651,7 @@ export function mount(body, api, mode = 'team') {
     third.replaceChildren(h('div', { class: 'l1' }, h('b', { text: e.own ? 'OWN GOAL' : e.penalty ? 'PENALTY' : 'GOAL' }), ...(by ? [h('i', { text: String(by.num) }), h('span', { text: by.team ? 'BOTS' : 'BEHI FC' })] : []), h('span', { text: `${e.minute}'` })),
       h('div', { class: 'l2', text: [e.assist && `Assist ${e.assist.num}`, `${Math.round(e.speed * 3.6)} km/h`, e.distance != null && `${Math.round(e.distance)} m`].filter(Boolean).join(' · ') }));
     cut(); holdT = 0; holdId = null; pulses.clear();
-    stage.classList.add('m3-goalrep');
+    stage.classList.add('m3-goalrep'); third.classList.add('on');
     return true;
   }
   // A step of the replay; false once it is over (skipped by holding, or played out).
@@ -668,7 +667,6 @@ export function mount(body, api, mode = 'team') {
     if (g.t > p.to) {
       if (++g.pass >= g.plan.length) { endGoal(); return false; }
       p = g.plan[g.pass]; g.t = p.from; cut();
-      if (g.pass === 1) third.classList.add('on');
     }
     showFrame(g.t, g.clip.frames, g.actors);
     arena.sync(g.actors, step / HZ, null);

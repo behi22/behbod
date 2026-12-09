@@ -416,6 +416,7 @@ export function hitBody(b, p) {
 
 // The keepers' dive: reading the shot, then going for it once their reactions let them.
 function keeperDive(m, k, rand) {
+  k.quick = false;
   if (k.act || k.down || m.owner) return;
   // Read again every twentieth of a second, not every step.
   if (!k.read || m.clock - k.read.at > 0.05) k.read = { at: m.clock, r: readShot(m, k) };
@@ -425,13 +426,24 @@ function keeperDive(m, k, rand) {
   const react = 0.15 / Math.max(0.5, levelOf(m, k));
   if (shotAge < react) return;
   const dy = r.y - k.y;
+  // One from far out (still more than FAR seconds away when first read): he gets across his line to it and takes it
+  // standing (as he saves standing, 55 cm across and up to 2.05 m), and only dives when he cannot get there in time.
+  // One from nearer that is still more than DIVE_LEAD seconds away: across toward it first, then the dive timed to be at
+  // full stretch as it arrives (a dive is at full pace for its first DIVE_LEAD seconds), not down on the grass before.
+  if (r.t > FAR && k.far !== m.shot) k.far = m.shot;
+  if (k.far === m.shot && r.z < 2 && (r.t > DIVE_LEAD || Math.abs(dy) - 0.5 < SHUFFLE * (r.t - 0.1))) {
+    k.tx = k.x; k.ty = clamp(r.y, -GOAL_W / 2 + 0.4, GOAL_W / 2 - 0.4); k.quick = true; return;
+  }
   if (Math.abs(dy) < 0.55 && r.z < 1.7) { k.tx = k.x; k.ty = r.y; return; }
+  if (r.t > DIVE_LEAD) { k.tx = k.x; k.ty = clamp(r.y, -GOAL_W / 2 + 0.4, GOAL_W / 2 - 0.4); k.quick = true; return; }
   diveAt(k, dy, r.z, r.t);
 }
 // How high a dive flies (its drawn heights, footballers.js): along the grass, flat at the waist, or up at the top corner.
 export const DIVE_LIFTS = [0, 0.5, 1];
 // Across the goal in a dive: at full pace off the mark, then slowing onto the grass.
-const diveSpeed = a => (a.t < 0.45 ? a.v : a.v * Math.max(0, 1 - (a.t - 0.45) * 5));
+// A keeper's quick side-step across his line to a shot.
+const SHUFFLE = 3.5, FAR = 0.85;
+const DIVE_LEAD = 0.45, diveSpeed = a => (a.t < DIVE_LEAD ? a.v : a.v * Math.max(0, 1 - (a.t - DIVE_LEAD) * 5));
 // A person's dive: the way held across the goal, else toward the shot; as high as the shot, or before one is read high
 // when held toward the play, low when held back toward the goal, at the waist otherwise.
 function saveDive(m, you, control, ev) {
@@ -645,7 +657,8 @@ function play(m, rand, control) {
     } else {
       const dx = p.tx - p.x, dy = p.ty - p.y, d = Math.hypot(dx, dy);
       let want = p.want * (a ? (a.kind === 'throw' || a.kind === 'punt' ? 0 : 0.45) : 1);
-      if (p !== you) want = Math.min(want, d * 2.2);
+      // Easing into his place; a keeper getting across to a shot (quick) only slows for it at the last.
+      if (p !== you) want = p.quick ? Math.min(want, SHUFFLE, d * 8) : Math.min(want, d * 2.2);
       if (d > 0.02) { wx = (dx / d) * want; wy = (dy / d) * want; }
       const ex = wx - p.vx, ey = wy - p.vy, e = Math.hypot(ex, ey), lim = ACC * dt * (Math.hypot(wx, wy) < Math.hypot(p.vx, p.vy) ? 1.4 : 1);
       if (e > lim) { p.vx += (ex / e) * lim; p.vy += (ey / e) * lim; } else { p.vx = wx; p.vy = wy; }
