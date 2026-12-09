@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LOCO, blendWeights, strideRate } from '../pure/blend.js';
+import { LOCO, blendWeights, cadence } from '../pure/blend.js';
 import { DIVE_LIFTS, keeperFaces } from './pure/football.js';
 
 const HEIGHT = 0.9, HEAD_SIZE = 0.9;
@@ -752,6 +752,9 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
       // The slide is held at its low moment while it lasts; then the player gets up off the grass at an easy pace.
       if (hold && oneShot && oneShot.time >= hold) oneShot.paused = true;
       if (!act && lastAct) { if (hold && oneShot) exiting = true; hold = 0; lastAct = null; }
+      // A move left playing past the match's (his own cheer after a goal) gives way to his run once he sets off, or he
+      // would slide over the grass standing in it.
+      if (!act && oneShot && !exiting && !hold && s > 0.8) exiting = true;
       if (ctx.celebrate && !oneShot && s < 0.5) play('Cheer');
       // The card is out of his pocket between his hand getting there and going back.
       if (card) { card.visible = act?.kind === 'card' && act.t > 0.28 && act.t < 1.55; card.material.color.set(act?.card === 'red' ? '#ff3b4d' : '#ffd34d'); card.material.emissive.copy(card.material.color); }
@@ -761,10 +764,7 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
       if (oneShot && !exiting && !hold && shotLeft <= 0) oneShot = null;
       layer += ((!oneShot || exiting ? 1 : 0) - layer) * Math.min(1, dt * (exiting ? 3.2 : 14));
       if (exiting && layer > 0.98) { oneShot = null; exiting = false; }
-      // The stride holds still while a move takes over, or the leg still swinging under it dips into the grass; under a
-      // move of the arms the legs go on with it.
       const upper = !!oneShot && UPPER.has(oneShot.getClip().name);
-      if (!oneShot || exiting || upper) phase += dt * strideRate(Math.min(s, 6));
       const target = new Map();
       const loco = blendWeights(LOCO, Math.min(s, 5.6));
       const ready = keeper && !p.down && s < 2.2 && !ctx.celebrate;
@@ -782,6 +782,9 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
         const goal = target.get(a) || 0, v = a === oneShot ? Math.max(goal, 1 - layer) : w + (goal - w) * Math.min(1, dt * 12);
         weight.set(a, v); sum += v;
       }
+      // The stride holds still while a move takes over, or the leg still swinging under it dips into the grass; under a
+      // move of the arms the legs go on with it, at the pace the run's blend needs to keep a planted foot still.
+      if (!oneShot || exiting || upper) phase += dt * cadence(Math.min(s, 6), LOCO.map(([n]) => [n, weight.get(acts[n]) + weight.get(acts[`${n}_Legs`])]));
       for (const [n] of LOCO) acts[n].time = acts[`${n}_Legs`].time = (phase % 1) * acts[n].getClip().duration;
       const k = sum > 1e-6 && sum < 1 ? 1 / sum : 1;
       for (const [a, v] of weight) a.setEffectiveWeight(v * k);

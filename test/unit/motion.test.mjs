@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LOCO, CROUCH, blendWeights, strideRate } from '../../web/src/pure/blend.js';
+import { LOCO, CROUCH, CYCLE_M, blendWeights, strideRate, cadence } from '../../web/src/pure/blend.js';
 import { tierStep, ease, p90, TIER_ORDER, qualityNote, QUALITY_NOTE, makeQualityNotice } from '../../web/src/pure/tier.js';
 
 const sum = m => [...m.values()].reduce((a, b) => a + b, 0);
@@ -30,6 +30,18 @@ test('weights always add up to one, from standing still to past a sprint', () =>
 
 test('faster than a sprint stays a full sprint', () => {
   assert.equal(blendWeights(LOCO, 9).get('Sprint_Loop'), 1);
+});
+
+test("a footballer's cadence keeps a planted foot still for the blend his legs make: shorter steps toward standing, not slower ones", () => {
+  const legs = s => [...blendWeights(LOCO, s)];
+  const carried = s => cadence(s, legs(s)) * legs(s).reduce((a, [n, w]) => a + w * (CYCLE_M[n] || 0), 0);
+  for (let s = 0.05; s <= 5.6; s += 0.05) assert.ok(Math.abs(carried(s) - s) < 1e-9, `speed ${s.toFixed(2)}: the foot goes back at ${carried(s)}`);
+  // Under a walk the walk's own pace, from the first step.
+  for (const s of [0.1, 0.4, 1, 1.6]) assert.ok(Math.abs(cadence(s, legs(s)) - 1.6 / CYCLE_M.Walk_Loop) < 1e-9, `speed ${s}`);
+  // Smooth from a walk to a sprint, never a jump; idle alone, still; never past its most.
+  for (let s = 0.05; s < 5.6; s += 0.01) assert.ok(Math.abs(cadence(s + 0.01, legs(s + 0.01)) - cadence(s, legs(s))) < 0.02, `jump at ${s.toFixed(2)}`);
+  assert.equal(cadence(0, legs(0)), 0);
+  assert.equal(cadence(3, [['Idle_Loop', 1], ['Walk_Loop', 0.001]], 2.2), 2.2);
 });
 
 test('strides get longer when running', () => {

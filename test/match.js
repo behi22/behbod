@@ -98,6 +98,30 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       return { side: Math.abs(n.z), front: Math.abs(n.x) };
     });
     check('the referee\'s card faces the card camera (side on) and the player', face.side >= 0.7 && face.front >= 0.3, JSON.stringify(face));
+    // A start from standing, speeding up as the match does to a walk, a jog and a sprint, and a scorer's own cheer as he
+    // sets off: a foot down on the grass a sixth of a second or more stays put (under 0.3 m/s over it).
+    const starts = await page.evaluate(async () => {
+      const THREE = await import('three');
+      const f = __m3d.players()[3], v = new THREE.Vector3(), out = {};
+      for (const [name, top, cheer] of [['walk', 1.6], ['jog', 3.4], ['sprint', 5.6], ['cheer then off', 4, true]]) {
+        const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, team: 0, role: 'fwd', act: null }, down = {};
+        const at = () => { f.root.position.set(p.x, 0, 0); f.root.rotation.y = Math.PI / 2; };
+        for (let k = 0; k < 90; k++) { at(); f.update(p, 1 / 60, { celebrate: cheer && k > 30 }); }
+        let worst = 0;
+        for (let k = 0; k < 150; k++) {
+          p.vx = Math.min(top, p.vx + 13 / 60); p.x += p.vx / 60; at(); f.update(p, 1 / 60); f.root.updateMatrixWorld(true);
+          for (const s of ['l', 'r']) {
+            const w = f.bones[`ball_${s}`].getWorldPosition(v).clone(), d = down[s];
+            if (w.y < 0.018) { if (d) { d.n++; d.to = w; } else down[s] = { from: w, to: w, n: 1 }; continue; }
+            if (d && d.n >= 10) worst = Math.max(worst, Math.abs(d.to.x - d.from.x) / ((d.n - 1) / 60));
+            down[s] = null;
+          }
+        }
+        out[name] = +worst.toFixed(2);
+      }
+      return out;
+    });
+    check('a start from standing (to a walk, a jog, a sprint) and a scorer setting off from his own cheer: a planted foot stays put', Object.values(starts).every(v => v < 0.3), JSON.stringify(starts));
     for (const x of r) check(`player ${x.who} ${x.kind}: on the grass`, x.sink >= -SINK && x.float <= FLOAT && x.pop <= POP && (!x.lyingHips || x.lyingHips < 0.32), `lowest ${(x.sink * 1000).toFixed(1)} mm, highest while grounded ${(x.float * 1000).toFixed(1)} mm, correction moved at most ${(x.pop * 100).toFixed(1)} cm in a frame${x.maxAir ? `, up to ${(x.maxAir * 100).toFixed(0)} cm in the air` : ''}${x.lyingHips ? `, hips ${(x.lyingHips * 100).toFixed(0)} cm up lying down` : ''}`);
   }
 
@@ -245,8 +269,8 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       // One look at everything on the pitch now: each body against itself, every two near each other, the loose ball;
       // and in the scenes made here, the feet of anyone making a move made standing (a reaction, a celebration, the
       // card, the flag) followed: a foot down a sixth of a second or more must not go over the grass faster than 1 m/s
-      // (a body carried along on still feet slides). Running and walking themselves are not judged here: a start from
-      // standing and a kick made running still slip (see the round's notes).
+      // (a body carried along on still feet slides). Running and walking themselves are not judged here (a start from
+      // standing is, in the moves part); a kick made running still slips (see the round's notes).
       let reads = 0;
       const feet = { worst: 0, what: '' }, down = new Map();
       const look = (scene, every, footing = true) => {
