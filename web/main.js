@@ -207,8 +207,11 @@ const creatures = makeCreatures(scene, meta, {
 function toast(text) { notes.push(text); }
 function earn(id) {
   const title = progress.earn(id);
-  if (title) setTimeout(() => { notes.push({ kind: 'ach', title, count: progress.list().length, of: Object.keys(ACHIEVEMENTS).length }); audio.sfx.achievement(); }, 400);
+  if (title) tellEarned(title);
 }
+function tellEarned(title) { setTimeout(() => { notes.push({ kind: 'ach', title, count: progress.list().length, of: Object.keys(ACHIEVEMENTS).length }); audio.sfx.achievement(); }, 400); }
+// Opening the about page earns its achievement; the page covers the lane, so the card waits until I am back in the house.
+let heldAch = null;
 // What a run or the saber unlocks is told once I am back in the house, where I can go and wear it.
 const UNLOCK_SAY = { kit: ['The keeper kit', 'wear'], gold: ['The gold colorway', 'wear'], visor: ['The red visor', 'wear'], vault: ['The secret room', 'Its door is at the range'] };
 let toldUnlocks = new Set(progress.unlocked()), unlockQueue = [];
@@ -599,7 +602,8 @@ function act(it) {
   if (it.id === 'range') return enterRange();
   if (it.id === 'tea') { earn('tea'); audio.sfx.pour(at); }
   if (it.id === 'book') { earn('book'); return panels.book(); }
-  if (it.id === 'about' || it.id === 'guestbook' || it.id === 'mailbox') return panels[it.id]();
+  if (it.id === 'about') { heldAch = progress.earn('about') || heldAch; return panels.about(); }
+  if (it.id === 'guestbook' || it.id === 'mailbox') return panels[it.id]();
   if (it.id === 'printer' && printer) return enterPrinter();
   if (it.id === 'secret_room' && progress.unlocked().includes('vault')) { earn('vault'); return toast('The secret room is yours.'); }
   // The TV shows the live match: join it as striker or keeper, or watch the save of the week.
@@ -916,6 +920,7 @@ function walk(dt, now) {
   if (coarse) { const say = offer ? near.label : 'Use'; if ($('use').textContent !== say) $('use').textContent = say; $('use').classList.toggle('hot', offer); }
   controls.tick(dt, hs > 0.3);
   if (unlockQueue.length && !panels.open) tellUnlocks();
+  if (heldAch && !panels.open) { tellEarned(heldAch); heldAch = null; }
   return hs;
 }
 

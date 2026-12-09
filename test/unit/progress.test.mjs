@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeProgress, UNLOCK_RULES } from '../../web/src/pure/progress.js';
+import { makeProgress, UNLOCK_RULES, ACHIEVEMENTS } from '../../web/src/pure/progress.js';
 import { STAGE } from '../../web/src/pure/stages.js';
 import { sanitizeLook } from '../../web/src/pure/look.js';
 
@@ -12,6 +12,22 @@ test('an achievement is earned once and remembered', () => {
   assert.equal(p.earn('piano'), 'Played the piano');
   assert.equal(p.earn('piano'), null);
   assert.equal(makeProgress(s).has('piano'), true);
+});
+
+test('opening the about page is the twenty-second achievement, earned once and kept for the next visit', () => {
+  assert.equal(Object.keys(ACHIEVEMENTS).length, 22);
+  const s = memory(), p = makeProgress(s);
+  assert.equal(p.has('about'), false);
+  assert.equal(p.earn('about'), 'Met Behbod');
+  assert.equal(p.earn('about'), null);
+  assert.equal(makeProgress(s).has('about'), true);
+  assert.deepEqual(makeProgress(s).list(), [{ id: 'about', title: 'Met Behbod' }]);
+});
+
+test('every achievement has a title of its own, short and plain', () => {
+  const titles = Object.values(ACHIEVEMENTS);
+  assert.equal(new Set(titles).size, titles.length);
+  for (const t of titles) assert.ok(t.length <= 28 && !/[\u2013\u2014]/.test(t) && /^[A-Z]/.test(t), t);
 });
 
 test('unknown achievements are ignored', () => {

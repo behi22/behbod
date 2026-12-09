@@ -1,7 +1,8 @@
 // The entry in a real Chrome: each thing by the door answers on its own, the umbrella hangs by the door only on rainy
 // days and takes the lamps like the room, the mailbox's plate is painted, the guestbook faces the hall, the GitHub
 // frame is gone, the fish tank's fish swim inside the water with only a few bubbles, and the about board's page has
-// my photo taped into its rail, fetched only when the page opens, clear of everything on a computer and a phone.
+// my photo taped into its rail, fetched only when the page opens, clear of everything on a computer and a phone, and
+// earns its achievement the first time it opens, its card told once the page closes.
 //   LOFT_URL=http://127.0.0.1:8819 node test/entry.js [outdir]
 const fs = require('fs'), path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
@@ -156,7 +157,7 @@ const umbrellaBox = p => p.evaluate(async () => {
       check('the things by the door: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
     }
-    // ---------- the about page: my photo taped into its rail ----------
+    // ---------- the about page: my photo in its rail, and its achievement ----------
     for (const [label, opts] of [['a computer', { viewport: { width: 1440, height: 900 } }], ['a phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]]) {
       const ctx = await b.newContext(opts), p = await ctx.newPage(), errs = [], asked = [];
       watch(p, errs);
@@ -165,10 +166,15 @@ const umbrellaBox = p => p.evaluate(async () => {
       await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
       await p.waitForTimeout(1500);
       check(`${label}: my photo is not fetched with the house`, asked.length === 0, String(asked.length));
+      // Every card the lane is given, to find the achievement's.
+      await p.evaluate(() => { const n = __loft.notes, push = n.push; window.__cards = []; n.push = c => { __cards.push(c); return push(c); }; });
+      check(`${label}: before the about page opens, its achievement is not earned`, !(await p.evaluate(() => __loft.progress.has('about'))));
       await p.evaluate(() => __loft.act('about'));
       await p.waitForFunction(() => { const i = document.querySelector('.ab-photo img'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 10000 }).catch(() => {});
       await p.waitForTimeout(700);
       check(`${label}: it is fetched once, when the about page opens`, asked.length === 1, String(asked.length));
+      const earned = await p.evaluate(() => ({ has: __loft.progress.has('about'), cards: __cards.filter(c => c.kind === 'ach').length }));
+      check(`${label}: opening it earns its achievement, the card held while the page covers the lane`, earned.has && earned.cards === 0, JSON.stringify(earned));
       const sizes = opts.isMobile ? [[390, 844], [320, 568]] : [[1440, 900], [1280, 720], [1366, 643], [1280, 600]];
       for (const [w, h] of sizes) {
         await p.setViewportSize({ width: w, height: h });
@@ -189,6 +195,17 @@ const umbrellaBox = p => p.evaluate(async () => {
         const r = await railOf(p);
         check('a computer 1280x570: too short for the photo, it steps out and the rail fits', !r.photo && r.fits && r.flat);
       }
+      // Closed, the card comes up in the house; opened and closed again, nothing more.
+      await p.setViewportSize(opts.viewport);
+      await p.click('.pn-box > h2 button');
+      await p.waitForTimeout(1200);
+      const got = await p.evaluate(() => { const a = __cards.filter(c => c.kind === 'ach'), nt = document.querySelector('#lane .nt-ach'); return { a, tt: nt?.querySelector('.tt').textContent, eb: nt?.querySelector('.eb').textContent }; });
+      check(`${label}: once the page closes, Met Behbod comes up in the lane, one of 22`, got.a.length === 1 && got.a[0].title === 'Met Behbod' && got.a[0].of === 22 && got.tt === 'Met Behbod' && / of 22$/.test(got.eb), JSON.stringify(got));
+      await p.evaluate(() => __loft.act('about'));
+      await p.waitForTimeout(500);
+      await p.click('.pn-box > h2 button');
+      await p.waitForTimeout(1200);
+      check(`${label}: opened again, it is not earned twice`, (await p.evaluate(() => __cards.filter(c => c.kind === 'ach').length)) === 1);
       check(`${label}: the about page: no error`, errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
     }
