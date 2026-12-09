@@ -96,7 +96,8 @@ test('five bot shootouts: at the home end, turns kept, the other side\'s keeper 
     startShootout(m, rand);
     let kicks = 0, wrong = [], last = null;
     const kept = new Set();
-    for (let t = 0; t < 240 && m.phase !== 'over'; t += DT) {
+    // Long enough for a long sudden death.
+    for (let t = 0; t < 400 && m.phase !== 'over'; t += DT) {
       const pen0 = m.pen, still = !pen0?.keeper.act, acts = m.players.map(p => p.act && { kind: p.act.kind, t: p.act.t, dur: p.act.dur });
       for (const e of stepMatch(m, rand)) {
         if (e.kind === 'kick') { kicks++; assert.notEqual(e.team, last, 'turns kept'); last = e.team; }

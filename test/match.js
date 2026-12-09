@@ -661,9 +661,9 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
   }
   if (want('replay')) {
     // A match he plays, six seconds in, then a goal staged at the +x goal (our 22 struck it, our 10 passed to him; or
-    // `them`, their 9 into ours): the scorer put on the ball by the goal and everyone held where they are for five
-    // seconds, so the film's five seconds before the goal have nobody put in place (a replay never runs across that),
-    // then the strike; stepped until `until` (or 40 s), a record of each frame's replay state.
+    // `them`, their 9 into ours): the scorer put on the ball by the goal and everyone held where they are (no tackle or
+    // slide either) for five seconds, so the film's five seconds before the goal have nobody put in place (a replay never
+    // runs across that), then the strike; stepped until `until` (or 40 s), a record of each frame's replay state.
     const open = async (p, mode = 'team') => {
       await p.goto(`${BASE}/dev/match3d.html?g=match-${mode}`, { waitUntil: 'load' });
       await p.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
@@ -671,7 +671,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     };
     const goal = (p, { them = false, left = null } = {}) => p.evaluate(([them, left]) => {
       const M = __m3d, m = M.m, by = m.squad.find(q => q.team === (them ? 1 : 0) && q.num === (them ? 9 : 22)), mate = m.squad.find(q => q.team === (them ? 1 : 0) && q.num === (them ? 11 : 10)), d = them ? -1 : 1;
-      const still = () => { for (const q of m.squad) Object.assign(q, { tx: q.x, ty: q.y, vx: 0, vy: 0, think: 1 }); for (const k of m.squad) if (k.role === 'keeper' && k.team !== by.team) Object.assign(k, { y: 2.4, cool: 1 }); };
+      const still = () => { for (const q of m.squad) Object.assign(q, { tx: q.x, ty: q.y, vx: 0, vy: 0, think: 1, cool: 1 }); for (const k of m.squad) if (k.role === 'keeper' && k.team !== by.team) Object.assign(k, { y: 2.4 }); };
       Object.assign(by, { x: d * 17.6, y: -1.4, face: them ? Math.PI : 0, act: null });
       Object.assign(m, { phase: 'play', set: null, next: null, pen: null, call: null, toShow: [], wait: 0, owner: by, hands: false, last: by, pass: null, shot: null });
       Object.assign(m.ball, { x: d * 18.0, y: -1.4, z: 0.11, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 });
