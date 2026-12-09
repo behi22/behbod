@@ -88,7 +88,8 @@ export const GOAL_BEFORE = 5, GOAL_AFTER = 1, REPLAY_SLOW = 1 / 3;
 const jumped = (a, b) => Math.hypot(a.b[0] - b.b[0], a.b[1] - b.b[1], a.b[2] - b.b[2]) > 1.5 || a.p.some((p, j) => Math.hypot(p[0] - b.p[j][0], p[1] - b.p[j][1]) > 1);
 export function makeFilm() {
   const ring = [], keep = Math.ceil((GOAL_BEFORE + GOAL_AFTER) * HZ) + 4;
-  // `cut`: the first frame after the last jump; `since`: the last one before the goal. A clip never runs across one.
+  // `cut`: the first frame after the last jump (or a ball caught in the crowd); `since`: the last one before the goal. A
+  // clip never runs across one.
   let acc = 0, frame = 0, mark = null, cut = -Infinity, since = -Infinity;
   return {
     // After each step of the match.
@@ -97,7 +98,8 @@ export function makeFilm() {
       if (acc + 1e-9 < 1 / HZ) return;
       acc -= 1 / HZ;
       const f = { ...snapshot(m), o: m.officials.map(o => [r3(o.x), r3(o.y), r3(o.face), r3(o.vx), r3(o.vy)]) };
-      if (ring.length && jumped(ring.at(-1), f)) cut = frame;
+      // A ball in a fan's hands is drawn there only live: a clip never runs across that either.
+      if (m.ball.crowd || (ring.length && jumped(ring.at(-1), f))) cut = frame;
       ring.push(f);
       frame++;
       if (ring.length > keep) ring.shift();

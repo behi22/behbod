@@ -5,7 +5,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GOAL_W, GOAL_H, NET_D, POST, R, stayAt, netDepth as netDepthAt } from './pure/ball.js';
-import { FAN, makeCrowd, crowdSees, stepCrowd, fanPose } from './pure/crowd.js';
+import { FAN, CATCH, makeCrowd, crowdSees, stepCrowd, fanPose, armJoints } from './pure/crowd.js';
+import { BOARD, STAND, DUGOUT } from './pure/ground.js';
+import { FLAGS, BREEZE, poleArms, gripAt, waveFlag, poleOf, shapeCloth, pickHolders } from './pure/flags.js';
 
 const ACCENT = '#3ee6c4', PURPLE = '#b49cff';
 export const toThree = (x, y, z = 0) => new THREE.Vector3(x, z, -y);
@@ -87,6 +89,48 @@ function netTexture() {
   g.strokeStyle = g.fillStyle = 'rgba(245,245,240,0.95)'; g.lineWidth = 8; g.lineCap = 'round';
   for (let i = 0; i <= 256; i += 64) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 256); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(256, i); g.stroke(); }
   for (let x = 0; x <= 256; x += 64) for (let y = 0; y <= 256; y += 64) { g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill(); }
+  return c;
+}
+
+// The crowd's flags: each side's designs in its kit's colors, drawn once, a row of four for each side: a diagonal
+// split with a roundel, three bands with the name, upright thirds with a star, and the crest a big flag carries.
+const FLAG_CELL = [192, 128];
+function flagTexture(kits) {
+  const [W, H] = FLAG_CELL, c = canvas(W * 4, H * 2), g = c.getContext('2d');
+  const ink = hex => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11) > 150 ? '#10131a' : '#f4f6fb'; };
+  const star = (x, y, r) => { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, q = i % 2 ? r * 0.45 : r; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.closePath(); g.fill(); };
+  const text = (t, x, y, size, col) => { g.fillStyle = col; g.font = `800 ${size}px "JetBrains Mono", ui-monospace, monospace`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, y); };
+  kits.forEach((k, side) => {
+    const a = k.shirt, b = k.trim, name = side ? 'BOTS' : 'BEHI', num = side ? '9' : '22', y0 = side * H;
+    for (let d = 0; d < 4; d++) {
+      const x0 = d * W;
+      g.save(); g.beginPath(); g.rect(x0, y0, W, H); g.clip();
+      if (d === 0) {
+        g.fillStyle = a; g.fillRect(x0, y0, W, H);
+        g.fillStyle = b; g.beginPath(); g.moveTo(x0 + W, y0); g.lineTo(x0 + W, y0 + H); g.lineTo(x0, y0 + H); g.fill();
+        g.fillStyle = '#f4f6fb'; g.beginPath(); g.arc(x0 + W / 2, y0 + H / 2, 38, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = b; g.lineWidth = 6; g.stroke();
+        text(num, x0 + W / 2, y0 + H / 2 + 2, 34, '#10131a');
+      } else if (d === 1) {
+        g.fillStyle = a; g.fillRect(x0, y0, W, H);
+        g.fillStyle = b; g.fillRect(x0, y0 + H / 3, W, H / 3);
+        text(name, x0 + W / 2, y0 + H / 2 + 2, 34, ink(b));
+      } else if (d === 2) {
+        g.fillStyle = b; g.fillRect(x0, y0, W, H);
+        g.fillStyle = a; g.fillRect(x0 + W / 3, y0, W / 3, H);
+        g.fillStyle = ink(a); star(x0 + W / 2, y0 + H / 2, 24);
+      } else {
+        g.fillStyle = a; g.fillRect(x0, y0, W, H);
+        g.strokeStyle = b; g.lineWidth = 12; g.strokeRect(x0 + 6, y0 + 6, W - 12, H - 12);
+        // The crest: a shield in the trim, the side's name and a star on it.
+        g.fillStyle = b; g.beginPath(); g.moveTo(x0 + W / 2 - 34, y0 + 26); g.lineTo(x0 + W / 2 + 34, y0 + 26); g.lineTo(x0 + W / 2 + 34, y0 + 70);
+        g.quadraticCurveTo(x0 + W / 2 + 30, y0 + 96, x0 + W / 2, y0 + 108); g.quadraticCurveTo(x0 + W / 2 - 30, y0 + 96, x0 + W / 2 - 34, y0 + 70); g.closePath(); g.fill();
+        g.fillStyle = ink(b); star(x0 + W / 2, y0 + 50, 14);
+        text(name, x0 + W / 2, y0 + 80, 20, ink(b));
+      }
+      g.restore();
+    }
+  });
   return c;
 }
 
@@ -178,8 +222,9 @@ function grassNormal() {
   return t;
 }
 
-// `phone`: fewer people and a smaller pitch texture.
-export function makeStadium(scene, { half, wide, phone = false, kits }) {
+// `phone`: fewer people and a smaller pitch texture. `flags`: how the crowd's flags are held ('a' hand flags through
+// the stands, 'b' big flags from the front rows, 'c' both; none, the flags as they were).
+export function makeStadium(scene, { half, wide, phone = false, kits, flags = null }) {
   const group = new THREE.Group(), run = 3.5, rnd = seeded(5);
   scene.add(group);
   // The sky: a deep night with a purple glow low down where the city is.
@@ -220,16 +265,16 @@ export function makeStadium(scene, { half, wide, phone = false, kits }) {
   const bt = tex(boardTexture(), { repeat: [1, 1] });
   bt.wrapS = THREE.RepeatWrapping;
   const boardMat = new THREE.MeshStandardMaterial({ color: '#0b0f16', emissive: '#ffffff', emissiveMap: bt, emissiveIntensity: 1.3, map: bt, roughness: 0.5 });
-  const bh = 0.9, bx = half + 2.2, by = wide + 1.8, boards = [];
+  const bh = BOARD.h, bx = half + BOARD.end, by = wide + BOARD.side, boards = [];
   for (const [w, x, z, ry] of [[bx * 2, 0, -by, 0], [bx * 2, 0, by, Math.PI], [by * 2, -bx, 0, Math.PI / 2], [by * 2, bx, 0, -Math.PI / 2]]) {
-    const geo = new THREE.BoxGeometry(w, bh, 0.12);
+    const geo = new THREE.BoxGeometry(w, bh, BOARD.t);
     // The text repeats along the board at its own size.
     const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * w / 26);
     const b = new THREE.Mesh(geo, boardMat); b.position.set(x, bh / 2, z); b.rotation.y = ry; group.add(b); boards.push(b);
   }
 
   // The stands: rising rows on every side, the seats in BEHI's purple with a teal band, a roof edge lit underneath.
-  const rows = phone ? 7 : 10, rise = 0.42, deep = 0.85, gap = 2.2;
+  const rows = phone ? 7 : STAND.rows, { rise, deep, gap } = STAND;
   const standParts = [], seatParts = [], fans = [];
   const sides = [
     // The near side, under the broadcast camera, is a low open terrace so the camera sees over it.
@@ -237,7 +282,7 @@ export function makeStadium(scene, { half, wide, phone = false, kits }) {
     { len: (by + gap) * 2, at: bx + gap, ry: Math.PI / 2 }, { len: (by + gap) * 2, at: bx + gap, ry: -Math.PI / 2 },
   ];
   for (const s of sides) {
-    for (let r = 0; r < (s.low ? 4 : rows); r++) {
+    for (let r = 0; r < (s.low ? STAND.near : rows); r++) {
       const step = new THREE.BoxGeometry(s.len, rise * (r + 1), deep);
       step.translate(0, (rise * (r + 1)) / 2, -(s.at + r * deep + deep / 2));
       step.rotateY(s.ry); standParts.push(step.toNonIndexed());
@@ -256,7 +301,7 @@ export function makeStadium(scene, { half, wide, phone = false, kits }) {
         const v = new THREE.Vector3(x, y, z).applyAxisAngle(new THREE.Vector3(0, 1, 0), s.ry);
         const home = s.ry !== Math.PI / 2 || rnd() < 0.3;
         // `round`: where round the ground, the way a wave goes.
-        fans.push({ v, ry: s.ry, home, side: home ? 0 : 1, round: (Math.atan2(-v.z, v.x) / (Math.PI * 2) + 1) % 1, seed: rnd(), skin: rnd(), shade: 1 - (r / rows) * 0.55 });
+        fans.push({ v, ry: s.ry, home, side: home ? 0 : 1, round: (Math.atan2(-v.z, v.x) / (Math.PI * 2) + 1) % 1, seed: rnd(), skin: rnd(), shade: 1 - (r / rows) * 0.55, row: r, low: !!s.low });
       }
     }
     if (s.low) continue;
@@ -355,6 +400,7 @@ export function makeStadium(scene, { half, wide, phone = false, kits }) {
     // Square to the pitch and never bigger than FAN, so no two fans' arms meet (pure/crowd.js's test).
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), f.ry);
     const s = 0.96 + rnd() * 0.04;
+    f.s = s;
     m4.compose(f.v, q, new THREE.Vector3(s, s, s)); crowd.setMatrixAt(i, m4);
     const pal = f.home ? homeCols : awayCols;
     col.set(pal[Math.floor(rnd() * pal.length)]).offsetHSL(0, -0.1, (rnd() - 0.5) * 0.1).multiplyScalar(f.shade * 0.85); crowd.setColorAt(i, col);
@@ -366,13 +412,42 @@ export function makeStadium(scene, { half, wide, phone = false, kits }) {
   const mood = makeCrowd(), cheer = { value: 0 };
   let posedAgo = Infinity;
   // Every fan posed for now: what the crowd is doing, and each head turned to the ball.
+  // A flag's holder grips its pole in both fists; a fan who has caught the ball gets up with it held over his head, and
+  // throws it back (eased in and out of what the crowd is doing).
   const poseCrowd = b => {
     const bx = b.x, bz = -b.y;
     fans.forEach((f, i) => {
       const dx = bx - f.v.x, dz = bz - f.v.z, c = Math.cos(f.ry), sn = Math.sin(f.ry);
       fanPose(mood, f, Math.max(-0.9, Math.min(0.9, Math.atan2(dx * c - dz * sn, dx * sn + dz * c))), body, arm, i * 4);
     });
+    // A holder stands with whoever stands beside him (a wave starting at him), or the cloth would be in their faces.
+    for (const h of held) {
+      const o = h.i * 4;
+      for (const j of h.beside) body[o] = Math.max(body[o], body[j * 4]);
+      poleArms(body[o], arm, o); body[o + 2] = 0;
+    }
+    if (catcher) {
+      const o = catcher.i * 4, k = catcher.thrown === null ? 0 : Math.min(1, (mood.t - catcher.thrown) / 0.3);
+      const w = Math.min(1, (mood.t - catcher.since) / 0.3) * (catcher.done === null ? 1 : Math.max(0, 1 - (mood.t - catcher.done) / 0.5)), e = w * w * (3 - 2 * w);
+      body[o] += (1 - body[o]) * e; body[o + 1] *= 1 - e; body[o + 2] *= 1 - e;
+      for (let j = 0; j < 4; j++) arm[o + j] += (CATCH.up[j] + (CATCH.throw[j] - CATCH.up[j]) * k - arm[o + j]) * e;
+    }
     geo.attributes.aBody.needsUpdate = true; geo.attributes.aArm.needsUpdate = true;
+  };
+  // A point in a fan's own space (seated: y up, z toward the pitch) where it is in the ground, as drawn.
+  const fanToWorld = (f, x, y, z, out) => { const c = Math.cos(f.ry), sn = Math.sin(f.ry); return out.set(f.v.x + f.s * (x * c + z * sn), f.v.y + f.s * y, f.v.z + f.s * (-x * sn + z * c)); };
+  // Where fan `i` holds something in both hands as he is posed now: between his fists, lifted as he stands.
+  const handsOf = (i, out) => {
+    const o = i * 4, a = [arm[o], arm[o + 1], arm[o + 2], arm[o + 3]], l = armJoints(a, 1).H, r = armJoints(a, -1).H, up = body[o];
+    return fanToWorld(fans[i], (l[0] + r[0]) / 2 + FAN.rise[0] * up, (l[1] + r[1]) / 2 + FAN.rise[1] * up + body[o + 1], (l[2] + r[2]) / 2 + FAN.rise[2] * up, out);
+  };
+  // The fan who has caught the ball: the nearest to where it is held up who holds no flag.
+  let catcher = null;
+  const catcherFor = c => {
+    const at = toThree(c.at.x, c.at.y, 0);
+    let best = -1, bd = Infinity;
+    fans.forEach((f, i) => { const d = Math.hypot(f.v.x - at.x, f.v.z - at.z); if (d < bd && !held.some(h => h.i === i)) { bd = d; best = i; } });
+    return { c, i: best, since: mood.t, thrown: null, done: null };
   };
   group.add(crowd);
 
@@ -488,24 +563,24 @@ export function makeStadium(scene, { half, wide, phone = false, kits }) {
 
   // Pitch side: the corner flags, two dugouts with their benches, and the big screen over the far end.
   const flagMat = new THREE.MeshStandardMaterial({ color: '#ff8a3d', side: THREE.DoubleSide, roughness: 0.7 }), poleMat = new THREE.MeshStandardMaterial({ color: '#f2f2f2', roughness: 0.4 });
-  const flags = [];
+  const cornerFlags = [];
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.5, 8), poleMat); pole.position.set(sx * half, 0.75, -sy * wide); pole.castShadow = true; group.add(pole);
     const fg = new THREE.PlaneGeometry(0.42, 0.3, 6, 1); fg.translate(0.21, 0, 0);
     const flag = new THREE.Mesh(fg, sx > 0 ? flagMat : new THREE.MeshStandardMaterial({ color: '#7d4fe0', side: THREE.DoubleSide, roughness: 0.7 }));
-    flag.position.set(sx * half, 1.35, -sy * wide); group.add(flag); flags.push({ flag, rest: fg.attributes.position.array.slice(), ph: flags.length });
+    flag.position.set(sx * half, 1.35, -sy * wide); group.add(flag); cornerFlags.push({ flag, rest: fg.attributes.position.array.slice(), ph: cornerFlags.length });
   }
   const shell = new THREE.MeshStandardMaterial({ color: '#1b212b', roughness: 0.4, metalness: 0.3, transparent: true, opacity: 0.92 });
   const glass = new THREE.MeshStandardMaterial({ color: '#9fb6d8', roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.18 });
   const benchMat = new THREE.MeshStandardMaterial({ color: '#2f2650', roughness: 0.6 });
-  for (const sx of [-1, 1]) {
+  for (const dx of DUGOUT.at) {
     const dug = new THREE.Group();
     const back = new THREE.Mesh(new THREE.BoxGeometry(6, 1.9, 0.12), shell); back.position.set(0, 0.95, -0.9); dug.add(back);
     const roof = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.08, 1.9), glass); roof.position.set(0, 1.92, 0); dug.add(roof);
     for (const e of [-3, 3]) { const side = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.9, 1.9), glass); side.position.set(e, 0.95, 0); dug.add(side); }
     const bench = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.45, 0.5), benchMat); bench.position.set(0, 0.22, -0.55); dug.add(bench);
     const seatBack = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.5, 0.08), benchMat); seatBack.position.set(0, 0.7, -0.8); dug.add(seatBack);
-    dug.position.set(sx * 6.5, 0, wide + 2.6); dug.rotation.y = Math.PI; group.add(dug);
+    dug.position.set(dx, 0, wide + DUGOUT.out); dug.rotation.y = Math.PI; group.add(dug);
   }
   // The big screen: the score in lights over the far end, the house's colours round its frame.
   const scr = canvas(512, 160), sg = scr.getContext('2d');
@@ -527,15 +602,47 @@ export function makeStadium(scene, { half, wide, phone = false, kits }) {
   }
   paintScreen('BEHI 0 - 0 BOTS');
 
-  // In the crowd: flags waving on poles, and camera flashes going off.
-  const flagGeo = new THREE.PlaneGeometry(1.2, 0.8, 6, 1); flagGeo.translate(0.6, 0, 0);
-  const crowdFlags = [];
-  for (let i = 0; i < (phone ? 10 : 22); i++) {
-    const f = fans[Math.floor(rnd() * fans.length)];
-    const col = (f.home ? [kits[0].shirt, kits[0].trim] : [kits[1].shirt, kits[1].trim])[i % 2];
-    const m = new THREE.Mesh(flagGeo.clone(), new THREE.MeshStandardMaterial({ color: col, side: THREE.DoubleSide, roughness: 0.8 }));
-    m.position.copy(f.v).add(new THREE.Vector3(0, 2.1, 0)); m.rotation.y = f.ry + Math.PI / 2; group.add(m);
-    crowdFlags.push({ m, rest: m.geometry.attributes.position.array.slice(), ph: rnd() * 6 });
+  // In the crowd: flags, and camera flashes going off. As they were: cloths above fans, flapping. Otherwise each held
+  // up on its pole by a fan (pure/flags.js) and waved with the crowd: hand flags through the stands, big flags from the
+  // front rows leaning out over the front, or both.
+  const crowdFlags = [], held = [], v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), grip = [0, 0, 0], air = [0, 0, 0], pole = { up: [0, 0, 0], base: [0, 0, 0], tip: [0, 0, 0] };
+  if (!flags) {
+    const flagGeo = new THREE.PlaneGeometry(1.2, 0.8, 6, 1); flagGeo.translate(0.6, 0, 0);
+    for (let i = 0; i < (phone ? 10 : 22); i++) {
+      const f = fans[Math.floor(rnd() * fans.length)];
+      const col = (f.home ? [kits[0].shirt, kits[0].trim] : [kits[1].shirt, kits[1].trim])[i % 2];
+      const m = new THREE.Mesh(flagGeo.clone(), new THREE.MeshStandardMaterial({ color: col, side: THREE.DoubleSide, roughness: 0.8 }));
+      m.position.copy(f.v).add(new THREE.Vector3(0, 2.1, 0)); m.rotation.y = f.ry + Math.PI / 2; group.add(m);
+      crowdFlags.push({ m, rest: m.geometry.attributes.position.array.slice(), ph: rnd() * 6 });
+    }
+  } else {
+    // Big flags spread along the far side's front (the broadcast's backdrop) and each end's.
+    const fz = -(by + gap + 0.5), ex = bx + gap + 0.5, far = xs => xs.map(x => ({ x, z: fz })), ends = zs => zs.flatMap(z => [{ x: -ex, z }, { x: ex, z }]);
+    const count = {
+      a: [{ hand: 22 }, { hand: 10 }],
+      b: [{ bigAt: [...far([-15, -5, 5, 15]), ...ends([-6, 6])] }, { bigAt: [...far([-9, 9]), ...ends([0])] }],
+      c: [{ bigAt: [...far([-12, 0, 12]), ...ends([0])], hand: 14 }, { bigAt: [...far([0]), ...ends([0])], hand: 6 }],
+    }[flags][phone ? 1 : 0];
+    const grid = { hand: [8, 5], big: [11, 7] }, pos = [], uv = [], idx = [];
+    for (const h of pickHolders(fans, { ...count, rand: rnd })) {
+      const [nu, nv] = grid[h.kind], o = pos.length / 3, design = h.kind === 'big' ? 3 : Math.floor(h.fan.seed * 7) % 3;
+      for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { pos.push(0, 0, 0); uv.push((design + i / (nu - 1)) / 4, 1 - (h.fan.side + j / (nv - 1)) / 2); }
+      for (let j = 0; j < nv - 1; j++) for (let i = 0; i < nu - 1; i++) { const a = o + j * nu + i; idx.push(a, a + nu, a + 1, a + 1, a + nu, a + nu + 1); }
+      const beside = fans.flatMap((f, j) => (f !== h.fan && Math.abs(f.v.y - h.fan.v.y) < 0.1 && Math.hypot(f.v.x - h.fan.v.x, f.v.z - h.fan.v.z) < 1.4 ? [j] : []));
+      const c = Math.cos(h.fan.ry), sn = Math.sin(h.fan.ry);
+      held.push({ ...h, i: fans.indexOf(h.fan), beside, o: o * 3, nu, nv, away: [-sn, 0, -c], along: [c, 0, -sn], wave: {}, wind: new THREE.Vector3(BREEZE[0], 0, -BREEZE[1]), tip: null, phase: h.fan.seed * 6.3 });
+    }
+    const cloth = new THREE.BufferGeometry();
+    cloth.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage)); cloth.setAttribute('normal', new THREE.Float32BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    cloth.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); cloth.setIndex(idx);
+    const clothMesh = new THREE.Mesh(cloth, new THREE.MeshStandardMaterial({ map: tex(flagTexture(kits)), side: THREE.DoubleSide, roughness: 0.85 }));
+    clothMesh.frustumCulled = false; clothMesh.name = 'crowd flags'; group.add(clothMesh);
+    // The poles, light alloy, and a gilt knob on each.
+    const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 6, 1).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: '#c9ccd2', roughness: 0.35, metalness: 0.6 }), held.length);
+    const knobs = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshStandardMaterial({ color: '#d8b45a', roughness: 0.3, metalness: 0.8 }), held.length);
+    for (const m of [poles, knobs]) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(m); }
+    poles.name = 'crowd flag poles';
+    Object.assign(held, { cloth, poles, knobs });
   }
   const flashC = canvas(32, 32), fc = flashC.getContext('2d'), fgr = fc.createRadialGradient(16, 16, 0, 16, 16, 16);
   fgr.addColorStop(0, 'rgba(255,255,255,1)'); fgr.addColorStop(0.3, 'rgba(220,230,255,.5)'); fgr.addColorStop(1, 'rgba(255,255,255,0)'); fc.fillStyle = fgr; fc.fillRect(0, 0, 32, 32);
@@ -550,18 +657,44 @@ export function makeStadium(scene, { half, wide, phone = false, kits }) {
     set cheer(v) { cheer.value = v; },
     // What the crowd sees: a goal, a shot or a save, for `team`'s fans.
     sees(kind, team) { crowdSees(mood, kind, team); },
-    // For the tests: the crowd's mood.
+    // For the tests: the crowd's mood, who holds each flag (fan by fan as the crowd is drawn) and its kind, and who has
+    // caught the ball.
     get crowd() { return mood; },
+    get flagHolders() { return held.map(h => ({ i: h.i, kind: h.kind, nu: h.nu, nv: h.nv, o: h.o / 3 })); },
+    get catcher() { return catcher ? catcher.i : null; },
     score(text) { paintScreen(text); },
     update(t, dt, b) {
       // The crowd posed forty times a second at most (every other frame at sixty).
       stepCrowd(mood, dt, Math.random); posedAgo += dt;
-      if (posedAgo >= 1 / 40) { posedAgo = 0; poseCrowd(b); }
+      const posed = posedAgo >= 1 / 40, since = Math.min(posedAgo, 0.1);
+      if (posed) { posedAgo = 0; poseCrowd(b); }
       // Flags flap: a travelling wave along each cloth, stronger at its free end.
-      for (const f of [...flags, ...crowdFlags]) {
+      for (const f of [...cornerFlags, ...crowdFlags]) {
         const p = (f.flag || f.m).geometry.attributes.position;
         for (let i = 0; i < p.count; i++) { const x = f.rest[i * 3]; p.setZ(i, Math.sin(t * 6 + x * 7 + f.ph) * 0.06 * x * (f.m ? 1.6 : 1)); }
         p.needsUpdate = true;
+      }
+      // The crowd's flags on their poles, moved as the crowd is posed: waved as it feels, the cloth in the breeze and the
+      // swing's own air.
+      if (held.length && posed && since > 0) {
+        const pos = held.cloth.attributes.position.array, nrm = held.cloth.attributes.normal.array;
+        for (const [n, h] of held.entries()) {
+          const f = h.fan, o = h.i * 4, up = body[o], g = gripAt(up, grip);
+          waveFlag(mood, h.wave, f.side, since, h.kind);
+          fanToWorld(f, g[0] + FAN.rise[0] * up, g[1] + FAN.rise[1] * up + body[o + 1], g[2] + FAN.rise[2] * up, v1);
+          grip[0] = v1.x; grip[1] = v1.y; grip[2] = v1.z;
+          const p = poleOf(grip, h.away, h.along, h.wave.tilt, h.wave.lower, h.kind, pole);
+          v2.set(...p.tip);
+          if (h.tip) h.wind.lerp(v3.set(BREEZE[0], 0, -BREEZE[1]).addScaledVector(v2, -1 / since).addScaledVector(h.tip, 1 / since), Math.min(1, since * 5)); else h.tip = new THREE.Vector3();
+          h.tip.copy(v2); air[0] = h.wind.x; air[1] = h.wind.y; air[2] = h.wind.z;
+          shapeCloth(pos, h.o, p.tip, p.up, air, h.away, t, h.phase, h.kind, h.nu, h.nv, nrm);
+          const k = FLAGS[h.kind], r = h.kind === 'big' ? 0.02 : 0.012;
+          q.setFromUnitVectors(Y, v3.set(...p.up));
+          held.poles.setMatrixAt(n, m4.compose(v1.set(...p.base), q, v2.set(r, k.below + k.above, r)));
+          held.knobs.setMatrixAt(n, m4.compose(v1.set(...p.tip), q, v2.setScalar(r * 2)));
+        }
+        held.cloth.attributes.position.needsUpdate = true; held.cloth.attributes.normal.needsUpdate = true;
+        held.poles.instanceMatrix.needsUpdate = true; held.knobs.instanceMatrix.needsUpdate = true;
       }
       for (const f of flashes) {
         f.t -= dt;
@@ -569,8 +702,18 @@ export function makeStadium(scene, { half, wide, phone = false, kits }) {
         f.on = (f.on || 0) - dt; f.sp.visible = f.on > 0;
       }
       bt.offset.x = (t * 0.02) % 1;
-      // The ball: spin from the sim's orientation, its blob shrinking and fading as it rises.
+      // The ball: spin from the sim's orientation, its blob shrinking and fading as it rises. Caught by a fan, it goes
+      // into his hands as he lifts it, stays there, and leaves them as he throws it back.
       ball.position.copy(toThree(b.x, b.y, b.z));
+      const cc = b.crowd;
+      if (cc && catcher?.c !== cc) catcher = catcherFor(cc);
+      if (catcher && catcher.c !== cc) { catcher.done ??= mood.t; if (mood.t - catcher.done > 0.5) catcher = null; }
+      if (catcher && cc) {
+        if (cc.thrown && catcher.thrown === null) catcher.thrown = mood.t;
+        handsOf(catcher.i, v1);
+        const u = cc.thrown ? 1 - Math.min(1, (mood.t - catcher.thrown) / 0.25) : Math.min(1, cc.t / cc.lift), e = u * u * (3 - 2 * u);
+        ball.position.lerp(v1, e);
+      }
       ball.quaternion.set(b.q[0], b.q[2], -b.q[1], b.q[3]);
       ballBlob.position.set(b.x, 0.013, -b.y);
       const h = Math.max(0, b.z - R), k = 1 / (1 + h * 0.8);
