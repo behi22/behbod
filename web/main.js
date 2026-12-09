@@ -201,7 +201,7 @@ const keyboard = () => {
 const creatures = makeCreatures(scene, meta, {
   findPath, clear: (a, b) => nav.clear(a, b), groundAt: col.groundAt, sound, fx: audio.sfx, keyboard, toast,
   fan: world.fanAt && { spot: FAN_SPOT, at: world.fanAt }, holo: params.has('holo'),
-  house: { piano: audio.piano, music: () => (audio.piano.playing || audio.piano.idle < 2 ? 'piano' : sound.on && audio.music.current ? 'record' : null), sun: () => (sunbeams.on && sunbeams.k > 0.3 ? sunbeams.sun : null), dark: () => !!out3d && out3d.light.dayK < 0.15, clear: () => outside.weather === 'clear' },
+  house: { piano: audio.piano, music: () => (audio.piano.playing || audio.piano.idle < 2 ? 'piano' : sound.on && audio.music.current ? 'record' : null), sun: () => (sunbeams.on && sunbeams.k > 0.3 ? sunbeams.sun : null), dark: () => !!out3d && out3d.light.dayK < 0.15, clear: () => outside.weather === 'clear', about: () => progress.has('about') },
   onEvent: (name, data) => { if (name === 'pishi_keys') { if (mode === 'desk') screens.type(data); } else if (name === 'fan') { deskBits.fanOn(performance.now() / 1000); audio.sfx.click(world.fanAt); } else earn(name); },
 });
 function toast(text) { notes.push(text); }
@@ -412,7 +412,7 @@ const spots = makeSpots({ scene, meta, panels, desktop: screens.desktop, adopt: 
 const umbrella = makeUmbrella(scene, { outside, adopt: o => lights.adopt(o) }); window.__umbrella = umbrella;
 const aquarium = makeAquarium(scene); window.__aquarium = aquarium;
 // What the residents need to know about me each frame.
-const cctx = { player: pos, mode: 'walk', facing, stand: null };
+const cctx = { player: pos, mode: 'walk', facing, stand: null, free: false };
 me.root.position.copy(pos);
 me.root.rotation.set(0, facing, 0);
 phys?.place(pos);
@@ -1041,7 +1041,7 @@ function step() {
   deskHands.tick(dt, mode === 'desk' || mode === 'leaving', me.root.visible);
   world.tick(dt, t, mode === 'desk', camera.position, pos, creatures.positions);
   deskBits.tick(dt, t, cctx); jar.tick(t); lantern.tick(dt); hearth.tick(dt);
-  cctx.mode = mode; cctx.facing = facing; cctx.stand = seat ? seat.at : null;
+  cctx.mode = mode; cctx.facing = facing; cctx.stand = seat ? seat.at : null; cctx.free = mode === 'walk' && door.inside && !panels.open && !wardrobe.open;
   // The page knows the mode, so the walking controls strip can step aside while a game or the desk has the screen.
   if (document.body.dataset.mode !== mode) document.body.dataset.mode = mode;
   creatures.tick(dt, t, cctx);

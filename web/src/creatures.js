@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { piece, mesh, glow, sph, cyl, box, rbox, torus, PAINT } from './shapes.js';
 import { b2t } from './engine.js';
 import { firesideAt, byFire } from './pure/shahnameh.js';
-import { MOODS, heart, arch, cross, holoNow, HOLO_TIME, HOLO_TEXT } from './pure/bh22.js';
+import { MOODS, heart, arch, cross, holoNow, HOLO_TIME, HOLO_TEXT, NUDGE, makeNudge } from './pure/bh22.js';
 import { makeMoments, MOMENTS, pickMoment, zoomiesBoost, lowPower } from './pure/moments.js';
 import { TREE, inPocket, PIANO, SEATS, PEN, PLANTS, SCOPE, TOY, HOWL, STALK_HIT, BACK_SLEEP, SUN_SPOTS, STILL, AWAY, atTea, sunSpot, pawNotes } from './pure/residents.js';
 import { vanTime } from './pure/calendar.js';
@@ -210,7 +210,8 @@ const WORDS = ['beep', 'boop', 'bwee!', 'brrt', 'dweet', 'bip bip'];
 // line between two points stays on walkable floor.
 // `fan`: where BH-22 stands to switch the desk fan on (Blender axes) and the fan itself (three's); `holo` shows its rare
 // hologram on the first chat (?holo). `house`: the piano (its notes), and what is going on: music(), 'piano' or 'record'
-// or null; sun(), the sun's direction while its beams shine in, or null; dark() and clear(), the sky outside.
+// or null; sun(), the sun's direction while its beams shine in, or null; dark() and clear(), the sky outside; about(),
+// whether the about page has been read. Each frame's `ctx.free`: I am out in the house with nothing open.
 export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, fx, keyboard, onEvent = () => {}, toast = () => {}, fan = null, holo = false, house = {} }) {
   const P = meta.points, agents = [], waits = [], lastPlayer = new THREE.Vector3();
   const items = Object.fromEntries(['bh22', 'pishi', 'jessi'].map(id => [id, { id, r: 1.1, label: '', x: 0, y: 0, z: 0 }]));
@@ -337,6 +338,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   const dock = b2t(...P.bh22_dock);
   place(r2, dock); r2.facing = Math.PI / 2; r2.state = 'dock'; r2.timer = rnd(12, 22); r2.chaseCool = 20; r2.stops = 0;
   let tipAt = 0;
+  const nudge = makeNudge();
 
   // Its moods show in its eyes. Each mood's eyes are made the first time they are needed: flat shapes in the eyes' own
   // glow, where the round eyes were.
@@ -509,6 +511,25 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       if (!ok || lastMode !== 'sit' || r2.pos.distanceTo(lastPlayer) > 2.5) { r2.state = 'pause'; r2.timer = 1; return; }
       tellStory();
     });
+  }
+  // The about page never opened: it rolls over to me, stops short, says psst, and the lane says where to read it.
+  function comeNudge() {
+    r2Fresh();
+    r2.state = 'nudge'; r2.timer = 20; r2.repath = 0; r2.speed = 1.4;
+  }
+  function tickNudge(dt, ctx) {
+    // Busy with something now, read it on my own, or out of reach too long: it leaves it for later.
+    if (!ctx.free || house.about?.() || (r2.timer -= dt) < 0) { r2Fresh(); r2.state = 'pause'; r2.timer = 1; return; }
+    if (Math.hypot(ctx.player.x - r2.pos.x, ctx.player.z - r2.pos.z) < 1.8 && Math.abs(ctx.player.y - r2.pos.y) < 0.6) {
+      r2Fresh();
+      r2.state = 'talk'; r2.timer = 3.5;
+      r2.bub.say(NUDGE.say, now); blip(sfx.chirp, r2, ctx.player);
+      wait(r2, 0.8, () => { if (r2.state === 'talk') { sfx.word('behbod', r2.pos); feel('love', 2.5); } });
+      toast('BH-22: ' + NUDGE.line);
+      nudge.done();
+      return;
+    }
+    if ((r2.repath -= dt) < 0) { r2.repath = 1; goTo(r2, tb(ctx.player), null); }
   }
   // Ends a pet or a play early or on time: its eye colour, dome tilt and hop height go back to normal.
   function endR2Fun() {
@@ -730,6 +751,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     else if (r2.state === 'vacuum') tickVacuum(dt);
     else if (r2.state === 'water') tickWater(dt);
     else if (r2.state === 'scope') tickScope(dt);
+    else if (r2.state === 'nudge') tickNudge(dt, ctx);
     else if (r2.state === 'startle') { if ((r2.timer -= dt) < 0) { r2.state = 'pause'; r2.timer = 1.5; } }
     else if (r2.state === 'story') {
       faceTo(r2, ctx.player, dt);
@@ -1498,6 +1520,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     vacuum: { a: r2, states: ['vacuum'], go: vacuum, stop: stopVacuum, can: ctx => r2Free() && r2.state !== 'dock' && !lowPower(hourNow()) && within(r2, ctx.player, 12) },
     water: { a: r2, states: ['water'], go: water, stop: stopWater, can: () => r2Free() && !house.dark?.() },
     scope: { a: r2, states: ['scope'], go: stargaze, stop: () => { r2.atScope = false; }, can: () => r2Free() && !!house.dark?.() && !!house.clear?.() },
+    nudge: { a: r2, states: ['nudge', 'talk'], go: comeNudge, stop: () => { r2.speed = r2.base; }, can: ctx => r2Free() && !r2.sleepy && ctx.free && inLoft(ctx.player) && within(r2, ctx.player, 16) && Math.abs(ctx.player.y - r2.pos.y) < 0.6 },
   };
   // The pen's errand belongs to the knock: when BH-22 drops it halfway, it lands where it is and goes back later.
   const penStop = () => { r2.tip.scale.setScalar(1); if (penSt.at === 'carry') { pen.position.set(r2.pos.x, r2.pos.y + 0.0045, r2.pos.z); penSt = { at: 'floor', resetAt: now + 20 }; } };
@@ -1554,6 +1577,9 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       if ((r2.zz = (r2.zz || 0) - dt) < 0) { r2.zz = 9; r2.bub.say('z z', now, 2.2, true); }
     } else if (r2.sleepy && !mood && r2.eyeWas === undefined) r2.eyeMat.color.copy(r2.eyeLit);
     r2.sleepy = sleepy;
+    // Once a visit, if I have not read the about page, BH-22 comes to tell me where it is.
+    nudge.tick(now, dt, ctx.free, playerSpeed > 0.5 && playerSpeed < 12);
+    if (nudge.due && !house.about?.()) startMoment('nudge', ctx);
     // Now and then the house starts one of its own, from those that can happen here and now.
     if (moments.due(now, dt, Math.random())) {
       const id = pickMoment(SPONT.filter(k => moments.ready(k, now) && SHOW[k].can(ctx)), MOMENTS, Math.random(), { zoomies: zoomiesBoost(hourNow()) });
@@ -1744,8 +1770,9 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       return null;
     },
     shoo: () => pishiShoo(),
-    // For the tests: the scheduler, the moment running, starting one (`force` skips the rules), the hour, the pen.
-    moments,
+    // For the tests: the scheduler, the moment running, starting one (`force` skips the rules), the hour, the pen, the
+    // about page nudge's clock.
+    moments, nudge,
     get moment() { return cur?.id ?? null; },
     force: id => (SHOW[id] ? startMoment(id, lastCtx, 'force') : QUIET[id] ? (QUIET[id](), true) : false),
     request: id => startMoment(id, lastCtx, MOMENTS[id]?.chance ? 'roll' : 'start'),
