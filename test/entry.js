@@ -45,9 +45,9 @@ const railOf = p => p.evaluate(FACE => {
   const hits = [];
   for (const a of photo ? [photo, ...tapes] : []) for (const e of others) if (over(a, R(e))) hits.push(e.className || e.tagName);
   const face = pic && [pic[0] + FACE[0] * (pic[2] - pic[0]), pic[1] + FACE[1] * (pic[3] - pic[1]), pic[0] + FACE[2] * (pic[2] - pic[0]), pic[1] + FACE[3] * (pic[3] - pic[1])];
-  const span = $('.ab-photo span'), r = R(rail), low = Math.max(...[...rail.children].map(R).filter(Boolean).map(q => q[3]));
+  const r = R(rail), low = Math.max(...[...rail.children].map(R).filter(Boolean).map(q => q[3]));
   return {
-    shown: !!photo && img.complete && img.naturalWidth === 300 && /\/assets\/behbod\.webp$/.test(img.currentSrc) && img.alt.length > 20 && span.offsetWidth === span.offsetHeight,
+    shown: !!photo && img.complete && img.naturalWidth === 300 && /\/assets\/behbod\.webp$/.test(img.currentSrc) && img.alt.length > 20 && img.offsetWidth === img.offsetHeight && getComputedStyle(img).transform === 'none',
     photo, tapes, name: R($('.ab-me b')), me: R($('.ab-me')), rail: r, box: R($('.pn-about .pn-box')), close: R($('.pn-box > h2 button')), hits,
     onFace: !!face && tapes.some(t => over(t, face)),
     fits: rail.scrollHeight <= rail.clientHeight + 1 && low <= r[3] - parseFloat(cs.paddingBottom) + 1,
@@ -184,7 +184,7 @@ const umbrellaBox = p => p.evaluate(async () => {
         const placed = !r.photo ? false : opts.isMobile
           ? r.photo[2] < r.name[0] && Math.abs((r.photo[1] + r.photo[3]) / 2 - (r.me[1] + r.me[3]) / 2) < 8 && [r.photo, ...r.tapes].every(q => q[0] >= 0 && q[1] >= 0 && q[2] < r.close[0])
           : r.photo[3] < r.name[1] && [r.photo, ...r.tapes].every(q => q[0] >= r.box[0] + 12 && q[1] >= r.box[1] + 12 && q[2] <= r.rail[2]);
-        check(`${at}: my photo shows, square, in the rail`, r.shown && placed, JSON.stringify({ photo: r1(r.photo), tapes: r.tapes.map(r1), name: r1(r.name), rail: r1(r.rail), box: r1(r.box) }));
+        check(`${at}: my photo shows whole and square, in the rail`, r.shown && placed, JSON.stringify({ photo: r1(r.photo), tapes: r.tapes.map(r1), name: r1(r.name), rail: r1(r.rail), box: r1(r.box) }));
         check(`${at}: nothing overlaps the photo or its tapes, and the tapes keep off my face`, r.hits.length === 0 && !r.onFace, r.hits.join(' | '));
         check(`${at}: the rail fits and nothing runs sideways`, r.fits && r.flat);
       }
