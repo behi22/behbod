@@ -143,9 +143,11 @@ const STYLE = { id: 'match3d', css: `
 
 // Three minutes, the clock running to ninety.
 const TIME = 180;
-// How long a goal's replay is held to skip it; how long after the hold my goal's view is up before it (its glide in
-// included).
+// How long a goal's replay is held to skip it; how long after the hold my goal's view is up (its glide in included)
+// before the camera glides back out to the match's view for the replay.
 const SKIP = 0.8, KEEP_UP = 2.8;
+// My goal's view a step to the side of me when I am this near its middle, so it never looks out over my back.
+const KEEP_SIDE = 0.9;
 const KEYS = { pass: ['KeyJ'], shoot: ['KeyK'], cross: ['KeyL'], save: ['Space'] };
 const LEVEL = { easy: 0.72, normal: 1, hard: 1.32 };
 const NAMES = ['BEHI', 'BOTS'];
@@ -261,8 +263,8 @@ async function makeArena(stage, canvas, { phone, kits, progress, keeper = false 
 // touchline square to an offside line, the whole width in view. Card: close and low, side on to a card being shown (from
 // `ball.nx, ny`, the near side of the referee and the player). Walkup: high over the near touchline square to a
 // penalty's spot as the taker walks to his mark; spot: low behind his mark, over his shoulder, taken or kept; keep: in
-// my goal under its roof, looking out to the spot, once one I kept is over (all three given the goal as `ball`).
-// Shooter: a goal's replay from behind where it was struck.
+// my goal under its roof, looking out to the spot, once one I kept is over (all three given the goal as `ball`; keep
+// also where I am across it, as its y). Shooter: a goal's replay from behind where it was struck.
 // `ball`: the ball, or what the camera is turned to.
 function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
   const k = snap ? 1 : 1 - Math.exp(-dt * 3), tmp = new THREE.Vector3();
@@ -295,9 +297,10 @@ function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
     state.look.lerp(tmp.set(ball.x, 1, -ball.y), k);
     camera.fov = phone ? 52 : 34;
   } else if (mode === 'spot' || mode === 'keep') {
-    // Behind the taker's mark and over his right shoulder, so the keeper stays in view beside him.
-    const s = Math.sign(ball.x), spot = mode === 'spot';
-    state.pos.lerp(tmp.set(ball.x - s * (spot ? 11.4 : -0.4), spot ? 2 : 1.5, spot ? s * 0.8 : 0), k);
+    // Behind the taker's mark and over his right shoulder, so the keeper stays in view beside him. In my goal: in the
+    // middle, or a step to the side of me when I am near it (`ball.y`, where I am across).
+    const s = Math.sign(ball.x), spot = mode === 'spot', ky = ball.y, across = Math.abs(ky) >= KEEP_SIDE ? 0 : ky - (ky >= 0 ? KEEP_SIDE : -KEEP_SIDE);
+    state.pos.lerp(tmp.set(ball.x - s * (spot ? 11.4 : -0.4), spot ? 2 : 1.5, spot ? s * 0.8 : -across), k);
     state.look.lerp(tmp.set(ball.x - s * (spot ? 0 : 6), 0.9, 0), k);
     camera.fov = spot ? (phone ? 62 : 40) : (phone ? 78 : 64);
   } else if (mode === 'walkup') {
@@ -584,8 +587,8 @@ export function mount(body, api, mode = 'team') {
     if (replay) return { mode: camMode, at: ractors.ball };
     if (m.call && m.phase === 'stop') return { mode: 'line', at: { x: m.call.x, y: 0 } };
     // A penalty, taken or kept: high while the taker walks to his mark, then from behind him until the ball has been
-    // dead a moment; then, one I kept that went in, from my goal as he goes.
-    if (m.pen) return { mode: penMode(), at: { x: m.pen.goal, y: 0 } };
+    // dead a moment; then, one I kept that went in, from my goal as he goes, and back out to the ball for its replay.
+    if (m.pen) { const pm = penMode(); return { mode: pm, at: pm === 'close' ? m.ball : { x: m.pen.goal, y: pm === 'keep' ? m.pen.keeper.y : 0 } }; }
     // The shootout: the walk to the centre circle wide; at the end, on the winners.
     const so = m.so;
     if (so?.state === 'walk') return { mode: 'wide', at: { x: 0, y: 0 } };
@@ -606,8 +609,9 @@ export function mount(body, api, mode = 'team') {
     if (going) return { mode: 'card', at: { x: going.x, y: going.y, nx: 0, ny: -1 } };
     return { mode: camMode, at: m.ball };
   }
-  // My goal's view only while a match's goal holds play up past that moment (a shootout's next kick comes too soon).
-  const penMode = () => (!m.pen ? '' : m.pen.result && m.pen.team === 1 && m.phase === 'goal' && m.clock - m.pen.end >= PEN_HOLD ? 'keep' : m.pen.atMark ? 'spot' : 'walkup');
+  // My goal's view only while a match's goal holds play up past that moment (a shootout's next kick comes too soon),
+  // then the match's view again.
+  const penMode = () => (!m.pen ? '' : m.pen.result && m.pen.team === 1 && m.phase === 'goal' && m.clock - m.pen.end >= PEN_HOLD ? (m.clock - m.pen.end < PEN_HOLD + KEEP_UP ? 'keep' : 'close') : m.pen.atMark ? 'spot' : 'walkup');
   const aim = (dt, snap = false) => { const v = view(); aimCamera(arena.camera, v.mode, v.at, you, cam, dt, snap, phone); };
   // A view change: the camera glides from where it is to the new view (pure/glide.js), short while the ball is in play
   // (`live`); a straight cut for anyone whose device asks for less motion.
@@ -621,8 +625,9 @@ export function mount(body, api, mode = 'team') {
     const c = arena.camera, g = glide;
     if (g.snap) { glide = null; seen.copy(cam.look); return; }
     const to = { pos: cam.pos, look: cam.look }, side = Math.sign((inGoal(to.pos, 0.3) ? to.pos : g.from.pos).x) || 1;
-    const k = squad.filter(p => p.role === 'keeper').sort((a, b) => Math.abs(a.x - side * HALF) - Math.abs(b.x - side * HALF))[0];
-    const path = glidePath(g.from, to, k ? -k.y : 0);
+    // Where the keeper is across that goal, taken once, so the way past him never flips sides as he moves.
+    if (g.kz === undefined) { const k = squad.filter(p => p.role === 'keeper').sort((a, b) => Math.abs(a.x - side * HALF) - Math.abs(b.x - side * HALF))[0]; g.kz = k ? -k.y : 0; }
+    const path = glidePath(g.from, to, g.kz);
     g.dur ??= Math.min(g.most, glideTime(pathLength(path), pathTurn(path), g.live));
     g.t += dt;
     const u = Math.min(1, g.t / g.dur), e = ease(u), at = glideAt(path, e), fov = c.fov;
@@ -749,8 +754,10 @@ export function mount(body, api, mode = 'team') {
       if (m.so && soFrom !== null && m.clock - soFrom > 1.7) { soFrom = null; showToss(m.so.first === 'you' ? 0 : 1); }
       if (m.so && m.phase === 'over') finish();
     }
-    // The replay once the celebration is over, and after one I kept, once my goal's view has been up a moment.
-    if (m.held && !gr && !over && (penMode() !== 'keep' || m.clock - m.pen.end >= PEN_HOLD + KEEP_UP) && startGoal()) { tickGoal(0); return; }
+    // The replay once the celebration is over. After one I kept, once my goal's view has been up a moment and the camera
+    // is back out of the goal: the replay goes back to before the kick, when the keeper stood where it would pass.
+    const pm = penMode();
+    if (m.held && !gr && !over && pm !== 'keep' && !(pm === 'close' && (penView !== 'close' || glide)) && startGoal()) { tickGoal(0); return; }
     celebrate = Math.max(0, celebrate - dt); arena.stadium.cheer = Math.min(1, celebrate / 2);
     flashT -= dt; if (flashT <= 0) flash.classList.remove('on');
     if (ctlOpen && moved > 90) showCtl(false);

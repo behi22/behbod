@@ -125,6 +125,32 @@ test('the film keeps the five seconds before a goal and the one after, the offic
   assert.equal(film.take(), null, 'taken once');
 });
 
+test('a clip never runs across a ball or a player put in place (a restart set, a kickoff): it starts after one before the goal and ends before one after it', () => {
+  const m = newMatch(), rand = seeded(8), film = makeFilm(), secs = (s, f = () => {}) => { for (let t = 0; t < s - 1e-9; t += DT) { stepMatch(m, rand); f(); film.step(m); } };
+  const jumps = c => c.frames.slice(1).filter((f, i) => Math.hypot(f.b[0] - c.frames[i].b[0], f.b[1] - c.frames[i].b[1]) > 1.5 || f.p.some((p, j) => Math.hypot(p[0] - c.frames[i].p[j][0], p[1] - c.frames[i].p[j][1]) > 1)).length;
+  secs(3);
+  // The ball set 4 m along for a restart, then the goal a second later; a player put back 0.4 s after it.
+  Object.assign(m.ball, { x: m.ball.x + 4, vx: 0, vy: 0 });
+  secs(1);
+  film.goal();
+  secs(0.4);
+  const p = m.players[3]; Object.assign(p, { x: p.x + 3 });
+  secs(0.8);
+  const clip = film.take();
+  assert.ok(clip, 'a clip');
+  assert.equal(jumps(clip), 0, 'nothing put in place inside it');
+  assert.ok(Math.abs(clip.goalAt - HZ) <= 1, `from the ball being set: ${clip.goalAt} frames before the goal`);
+  assert.ok(Math.abs(clip.frames.length - clip.goalAt - 0.4 * HZ) <= 1, `to the player put back: ${clip.frames.length - clip.goalAt} frames after the goal`);
+  // With nothing put in place, the whole five seconds before and the one after.
+  const n = newMatch(), r2 = seeded(8), f2 = makeFilm();
+  for (let t = 0; t < 6; t += DT) { stepMatch(n, r2); f2.step(n); }
+  f2.goal();
+  for (let t = 0; t < 1.05; t += DT) { stepMatch(n, r2); f2.step(n); }
+  const whole = f2.take();
+  assert.equal(whole.goalAt, GOAL_BEFORE * HZ);
+  assert.equal(whole.frames.length, (GOAL_BEFORE + GOAL_AFTER) * HZ);
+});
+
 test('the replay: three passes (the broadcast side, behind the scorer, behind the net), the last slowed round the strike, about twelve seconds', () => {
   for (const before of [8, 15, 30]) {
     const n = 180, goalAt = 150, shotAt = goalAt - before, plan = replayPlan(n, goalAt, shotAt);

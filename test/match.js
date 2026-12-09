@@ -25,6 +25,8 @@ const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const ONLY = process.argv[2] || 'moves,matches,controls,bodies,officials,crowd,penalty,shootout,replay,views';
 const want = part => ONLY.split(',').includes(part);
 const SINK = 0.003, FLOAT = 0.003, POP = 0.04;
+// How near the camera may come to anybody as drawn (a line up his middle, 20 cm round it).
+const BODY_GAP = 0.1;
 // Every keyed move: [kind, dive side, dive height, the hand an official holds his flag in]; who makes which.
 const MOVES = [['pass'], ['shoot'], ['cross'], ['tackle'], ['header'], ['slide'], ['throw'], ['punt'], ['fall'], ['booked'], ['protest'], ['cheer'], ['dejected'], ['fist'], ['clap'], ['hips'], ['hands'], ['wave'], ['kneel'],
   ...[0, 0.5, 1].flatMap(lift => [['dive', 1, lift], ['dive', -1, lift]]), ['whistle'], ['advantage'], ['card'], ['flag', 0, 0, 'r'], ['flag', 0, 0, 'l'], ['swap', 0, 0, 'r']];
@@ -546,20 +548,21 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     await key('KeyA', false, page);
     const dive = await page.evaluate(() => { const k = __m3d.m.squad[0]; return k.act && { kind: k.act.kind, side: k.act.side, lift: k.act.lift }; });
     // The same view as taking one until the ball has been dead two seconds; then my goal's view of him going back if it
-    // went in, or the broadcast once play goes on.
+    // went in (then out of the goal before its replay starts), or the broadcast once play goes on.
     const kick = await page.evaluate(() => {
       const M = __m3d, cams = [];
       for (let i = 0; i < 150 && !M.m.pen?.result; i++) { M.frame(1 / 30); if (!M.m.pen?.result) cams.push(+M.camera.position.x.toFixed(1)); }
       const pen = M.m.pen, after = [];
-      for (let i = 0; i < 180 && M.m.pen === pen && !M.goalReplay; i++) { M.frame(1 / 30); const c = M.camera.position; after.push({ t: +(M.m.clock - pen.end).toFixed(2), x: +c.x.toFixed(1), y: +c.y.toFixed(1), on: M.m.pen === pen, replay: !!M.goalReplay }); }
-      for (let i = 0; i < 12; i++) M.frame(1 / 30);
+      for (let i = 0; i < 240 && M.m.pen === pen && !M.goalReplay; i++) { M.frame(1 / 30); const c = M.camera.position; after.push({ t: +(M.m.clock - pen.end).toFixed(2), x: +c.x.toFixed(1), y: +c.y.toFixed(1), on: M.m.pen === pen, replay: !!M.goalReplay }); }
+      // (The glide out to the broadcast, up to 1.8 s.)
+      for (let i = 0; i < 60; i++) M.frame(1 / 30);
       return { during: [Math.min(...cams), Math.max(...cams)], result: pen?.result, after, then: +M.camera.position.y.toFixed(1) };
     });
     // (Up to the goal's replay.)
-    const held = kick.after.filter(a => a.t < 1.9), late = kick.after.filter(a => a.t > 3.8 && a.on && !a.replay);
+    const held = kick.after.filter(a => a.t < 1.9), late = kick.after.filter(a => a.t > 3.8 && a.t < 4.75 && a.on && !a.replay), first = kick.after.find(a => a.replay);
     check('keeping theirs: I am our keeper, the camera low behind the taker as when I take one, the hint, and A with Space dives left as I see it (to his right)', at >= 0 && keep.you === 'keeper' && Math.abs(keep.cam[0] + 8.8) < 1 && keep.cam[1] < 2.5 && /dive/.test(keep.hint) && dive?.kind === 'dive' && dive.side === -1, JSON.stringify({ keep, dive }));
-    check('the view stays behind the taker until the ball is dead and two seconds after; then my goal looking out at him if it went in, the broadcast if not', kick.during[0] > -10.5 && kick.during[1] < -7 && !!kick.result
-      && held.length > 50 && held.every(a => a.on && a.x > -10.5 && a.x < -7) && (kick.result === 'goal' ? late.length > 10 && late.every(a => a.x < -20) : !kick.after.at(-1).on && kick.after.at(-1).t < 2.1 && kick.then > 5), JSON.stringify({ ...kick, after: kick.after.filter((a, i) => i % 6 === 0) }));
+    check('the view stays behind the taker until the ball is dead and two seconds after; then my goal looking out at him if it went in, back out of it before the replay; the broadcast if not', kick.during[0] > -10.5 && kick.during[1] < -7 && !!kick.result
+      && held.length > 50 && held.every(a => a.on && a.x > -10.5 && a.x < -7) && (kick.result === 'goal' ? late.length > 10 && late.every(a => a.x < -20) && !!first && first.x > -19.5 : !kick.after.at(-1).on && kick.after.at(-1).t < 2.1 && kick.then > 5), JSON.stringify({ ...kick, after: kick.after.filter((a, i) => i % 6 === 0) }));
     // A match penalty parried back out, taken and kept: the broadcast at once (a cut, no fade), the ring, power bar, hint
     // and the pad's penalty button gone, me back on the team, the assistant back on his line, and play going on.
     const parried = [];
@@ -658,7 +661,9 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
   }
   if (want('replay')) {
     // A match he plays, six seconds in, then a goal staged at the +x goal (our 22 struck it, our 10 passed to him; or
-    // `them`, their 9 into ours); stepped until `until` (or 40 s), a record of each frame's replay state.
+    // `them`, their 9 into ours): the scorer put on the ball by the goal and everyone held where they are for five
+    // seconds, so the film's five seconds before the goal have nobody put in place (a replay never runs across that),
+    // then the strike; stepped until `until` (or 40 s), a record of each frame's replay state.
     const open = async (p, mode = 'team') => {
       await p.goto(`${BASE}/dev/match3d.html?g=match-${mode}`, { waitUntil: 'load' });
       await p.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
@@ -666,10 +671,13 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     };
     const goal = (p, { them = false, left = null } = {}) => p.evaluate(([them, left]) => {
       const M = __m3d, m = M.m, by = m.squad.find(q => q.team === (them ? 1 : 0) && q.num === (them ? 9 : 22)), mate = m.squad.find(q => q.team === (them ? 1 : 0) && q.num === (them ? 11 : 10)), d = them ? -1 : 1;
-      Object.assign(by, { x: d * 17.6, y: -1.4, vx: 0, vy: 0, act: null });
-      Object.assign(m, { phase: 'play', set: null, next: null, pen: null, call: null, toShow: [], wait: 0, owner: null, last: by, kick: { by, x: d * 17.8, y: -1.3, speed: 22.5, at: m.clock }, passer: mate, shot: { team: by.team, by, t: 0 } });
+      const still = () => { for (const q of m.squad) Object.assign(q, { tx: q.x, ty: q.y, vx: 0, vy: 0, think: 1 }); for (const k of m.squad) if (k.role === 'keeper' && k.team !== by.team) Object.assign(k, { y: 2.4, cool: 1 }); };
+      Object.assign(by, { x: d * 17.6, y: -1.4, face: them ? Math.PI : 0, act: null });
+      Object.assign(m, { phase: 'play', set: null, next: null, pen: null, call: null, toShow: [], wait: 0, owner: by, hands: false, last: by, pass: null, shot: null });
+      Object.assign(m.ball, { x: d * 18.0, y: -1.4, z: 0.11, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 });
+      for (let i = 0; i < 156; i++) { still(); M.frame(1 / 30); }
+      Object.assign(m, { owner: null, last: by, kick: { by, x: d * 17.8, y: -1.3, speed: 22.5, at: m.clock }, passer: mate, shot: { team: by.team, by, t: 0 } });
       Object.assign(m.ball, { x: d * 18.4, y: -1.3, z: 0.4, vx: d * 11, vy: 0.3, vz: 0.6, wx: 0, wy: 0, wz: 0 });
-      for (const k of m.squad) if (k.role === 'keeper' && k.team !== by.team) Object.assign(k, { y: 2.4, cool: 1 });
       if (left !== null) M.left = left;
     }, [them, left]);
     const watch = (p, until = 'false', each = '', max = 1200) => p.evaluate(([until, each, max]) => {
@@ -751,9 +759,10 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
   }
   if (want('views')) {
     // Each scene stepped frame by frame, the camera followed: how far it moves and turns in a frame, whether it goes
-    // into a goal anywhere but through its mouth or within 15 cm of a post or the bar, and whether it stays in the
-    // stadium. A goal and its replay to the kickoff, a corner, a penalty I keep (in, my goal's view), one parried back
-    // into play, and full time to the shootout's second kick; on a computer and a phone.
+    // into a goal anywhere but through its mouth or within 15 cm of a post or the bar, whether it stays in the
+    // stadium, and how near it comes to anybody as drawn. A goal and its replay to the kickoff, a corner, a penalty I
+    // keep (in, my goal's view, its replay; diving and standing), one parried back into play, and full time to the
+    // shootout's second kick; on a computer and a phone.
     const SCENES = {
       goal: `const by = m.squad.find(q => q.team === 0 && q.num === 22), k = m.squad.find(q => q.team === 1 && q.role === 'keeper');
         Object.assign(by, { x: 17.6, y: -1.4, vx: 0, vy: 0 }); Object.assign(k, { y: 2.4, cool: 1 });
@@ -767,6 +776,10 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       kept: `Object.assign(m.ball, { x: -15.5, y: 3, z: 0.11, vx: 0, vy: 0, vz: 0 }); Object.assign(m, { phase: 'stop', wait: 1, next: { kind: 'penalty', team: 1, x: -14, y: 0 }, owner: null, pass: null, shot: null });
         let dove = 0; const k = (c, d) => dispatchEvent(new KeyboardEvent(d ? 'keydown' : 'keyup', { code: c }));
         return { until: i => dove && i > 200 && m.phase === 'play' && !m.pen && !M.goalReplay, each: () => { const p = m.pen; if (p?.shot && !dove) { dove = p.shot.y > p.keeper.y ? 'KeyA' : 'KeyD'; k(dove, 1); k('Space', 1); k('Space'); } if (p?.result) k(dove); } };`,
+      // The same, but I stay in the middle and it goes in beside me.
+      keptStill: `Object.assign(m.ball, { x: -15.5, y: 3, z: 0.11, vx: 0, vy: 0, vz: 0 }); Object.assign(m, { phase: 'stop', wait: 1, next: { kind: 'penalty', team: 1, x: -14, y: 0 }, owner: null, pass: null, shot: null });
+        let sent = 0;
+        return { until: i => sent && i > 200 && m.phase === 'play' && !m.pen && !M.goalReplay, each: i => { const p = m.pen; if (p?.shot && !sent) { sent = i; Object.assign(p.shot, { y: 1.6, z: 0.5, pace: 24 }); p.plan = null; } } };`,
       rebound: `Object.assign(m, { phase: 'stop', wait: 0.05, next: { kind: 'penalty', team: 1, x: -14, y: 0 }, owner: null, pass: null, shot: null });
         let sent = 0;
         return { until: i => sent && m.phase === 'play' && !m.pen && i > sent + 45, each: i => { const p = m.pen; if (p?.shot && !sent) { sent = i; Object.assign(p.shot, { y: 0, z: 1, pace: 24 }); p.plan = null; } } };`,
@@ -777,7 +790,10 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       const THREE = await import('three'), { GOAL_W, GOAL_H, netDepth } = await import('/src/games/pure/ball.js'), { HALF } = await import('/src/games/pure/football.js');
       const M = __m3d, m = M.m; M.pause(); let s = 7; Math.random = () => ((s = (s * 16807) % 2147483647) / 2147483647);
       M.auto = true; for (let i = 0; i < 180; i++) M.frame(1 / 30); M.auto = mode === 'auto';
-      const scene = new Function('M', 'm', code)(M, m), cam = M.camera, dir = new THREE.Vector3(), out = { frames: 0, jump: 0, turn: 0, worst: '', box: [], post: 9, out: [], fade: !!document.querySelector('.m3-fade') };
+      const scene = new Function('M', 'm', code)(M, m), cam = M.camera, dir = new THREE.Vector3(), out = { frames: 0, jump: 0, turn: 0, worst: '', box: [], post: 9, out: [], fade: !!document.querySelector('.m3-fade'), body: 9, bodyAt: '' };
+      // The camera's gap to each body as drawn: to a line up its middle, pelvis to the top of the head, less 20 cm round it.
+      const figs = [...M.players(), ...M.officials()], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+      const gap = q => { let best = 9; for (const f of figs) { if (!f.root.visible) continue; f.bones.pelvis.getWorldPosition(a); f.bones.Head.getWorldPosition(b).y += 0.12; const ab = c.copy(b).sub(a), t = Math.max(0, Math.min(1, q.clone().sub(a).dot(ab) / ab.lengthSq())); best = Math.min(best, q.distanceTo(a.clone().addScaledVector(ab, t)) - 0.2); } return best; };
       const inside = q => { const d = Math.abs(q.x) - HALF; return d > 0 && d < netDepth(Math.min(GOAL_H, Math.max(0, q.y))) && Math.abs(q.z) < GOAL_W / 2 && q.y < GOAL_H; };
       const near = q => { let best = 9; for (const sx of [-1, 1]) { const gx = sx * HALF; for (const sz of [-1, 1]) best = Math.min(best, Math.hypot(q.x - gx, q.z - sz * GOAL_W / 2) + Math.max(0, q.y - GOAL_H)); best = Math.min(best, Math.hypot(q.x - gx, q.y - GOAL_H) + Math.max(0, Math.abs(q.z) - GOAL_W / 2)); } return best; };
       let prev = null, pdir = null;
@@ -795,6 +811,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
           }
         }
         if (Math.abs(pos.x) > 26 || pos.z > 28 || pos.z < -18 || pos.y < 0.4 || pos.y > 16) out.out.push(`frame ${i} ${[pos.x, pos.y, pos.z].map(v => v.toFixed(1))}`);
+        const g = gap(pos); if (g < out.body) { out.body = +g.toFixed(2); out.bodyAt = `frame ${i} ${m.phase} ${M.goalReplay?.angle || ''}`; }
         prev = pos; pdir = dir.clone();
         if (scene.until(i)) break;
       }
@@ -808,12 +825,12 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     for (const name of Object.keys(SCENES)) { await open(page); res[name] = await run(page, name); }
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     phone.on('pageerror', e => errs.push(e.message));
-    await open(phone); res.phoneKept = await run(phone, 'kept');
+    await open(phone); res.phoneKept = await run(phone, 'kept'); await open(phone); res.phoneKeptStill = await run(phone, 'keptStill');
     await phone.close();
     await open(page, 'keeper'); res.keeperGoal = await run(page, 'goal');
-    const bad = Object.entries(res).filter(([, r]) => r.fade || r.jump > 3 || r.turn > 25 || r.box.length || r.post < 0.15 || r.out.length);
-    check('every view change glides (a goal and its replay, a corner, a penalty kept, one parried, full time to the shootout; a phone; in goal): no black, no jump (3 m or 25 degrees in a frame), never into a goal but by its mouth or near a post or the bar, never out of the stadium',
-      !bad.length && Object.values(res).every(r => r.frames > 100), JSON.stringify(Object.fromEntries(Object.entries(res).map(([k, r]) => [k, { frames: r.frames, jump: r.jump, turn: r.turn, worst: r.worst, post: r.post, box: r.box.slice(0, 2), out: r.out.slice(0, 2), fade: r.fade }]))));
+    const bad = Object.entries(res).filter(([, r]) => r.fade || r.jump > 3 || r.turn > 25 || r.box.length || r.post < 0.15 || r.out.length || r.body < BODY_GAP);
+    check(`every view change glides (a goal and its replay, a corner, a penalty kept diving and standing, one parried, full time to the shootout; a phone; in goal): no black, no jump (3 m or 25 degrees in a frame), never into a goal but by its mouth or near a post or the bar, never out of the stadium, never within ${BODY_GAP * 100} cm of anybody`,
+      !bad.length && Object.values(res).every(r => r.frames > 100), JSON.stringify(Object.fromEntries(Object.entries(res).map(([k, r]) => [k, { frames: r.frames, jump: r.jump, turn: r.turn, worst: r.worst, post: r.post, body: r.body, bodyAt: r.bodyAt, box: r.box.slice(0, 2), out: r.out.slice(0, 2), fade: r.fade }]))));
   }
   if (want('shootout')) {
     // Full time level: the shootout, played out by the bots. Each kick at the home end with the other side's keeper in

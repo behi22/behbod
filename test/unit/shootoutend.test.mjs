@@ -8,6 +8,26 @@ import { newMatch, stepMatch, startShootout, minApart, DT } from '../../web/src/
 const seeded = s => () => ((s = (s * 16807) % 2147483647) / 2147483647);
 const GLAD = ['cheer', 'fist', 'wave', 'clap'], SORRY = ['kneel', 'hands', 'hips', 'dejected'];
 
+test('three bot shootouts to the end: nobody turns on the spot while making a move standing (a reaction to a kick, a cheer, a kneel); he turns once it is over', () => {
+  const STANDING = new Set([...GLAD, ...SORRY, 'clap', 'booked', 'protest']);
+  for (let n = 0; n < 3; n++) {
+    const m = newMatch(), rand = seeded(71 + n * 5), was = new Map();
+    m.score = [1, 1];
+    startShootout(m, rand);
+    let turned = 0, moves = 0;
+    for (let i = 0; i < 260 / DT && m.phase !== 'over'; i++) {
+      stepMatch(m, rand);
+      for (const p of m.players) {
+        const w = was.get(p);
+        if (p.act && STANDING.has(p.act.kind) && w?.act === p.act) { turned = Math.max(turned, Math.abs(p.face - w.face)); moves++; }
+        was.set(p, { act: p.act, face: p.face });
+      }
+    }
+    assert.ok(moves > 100, `${n}: moves made standing (${moves} steps)`);
+    assert.equal(turned, 0, `${n}: turned ${turned.toFixed(3)} rad in a step mid-move`);
+  }
+});
+
 test('five bot shootouts to the end: winners round their hero with their own moves and moments, losers in ones and twos, nobody inside anybody, nobody sliding', () => {
   for (let n = 0; n < 5; n++) {
     const m = newMatch(), rand = seeded(40 + n * 13);

@@ -83,25 +83,31 @@ export function makeRecorder({ keeperTeam = 0, length = 360 } = {}) {
 // goes in, from behind the scorer from just before he struck it, and from behind the net from nearer still, the moment
 // round the strike at a third of the speed. About twelve seconds in all.
 export const GOAL_BEFORE = 5, GOAL_AFTER = 1, REPLAY_SLOW = 1 / 3;
+// Put in place between two frames rather than moved there (a ball set for a restart, players for a kickoff): further
+// than any kick or run goes in a frame.
+const jumped = (a, b) => Math.hypot(a.b[0] - b.b[0], a.b[1] - b.b[1], a.b[2] - b.b[2]) > 1.5 || a.p.some((p, j) => Math.hypot(p[0] - b.p[j][0], p[1] - b.p[j][1]) > 1);
 export function makeFilm() {
   const ring = [], keep = Math.ceil((GOAL_BEFORE + GOAL_AFTER) * HZ) + 4;
-  let acc = 0, frame = 0, mark = null;
+  // `cut`: the first frame after the last jump; `since`: the last one before the goal. A clip never runs across one.
+  let acc = 0, frame = 0, mark = null, cut = -Infinity, since = -Infinity;
   return {
     // After each step of the match.
     step(m) {
       acc += DT;
       if (acc + 1e-9 < 1 / HZ) return;
       acc -= 1 / HZ;
-      ring.push({ ...snapshot(m), o: m.officials.map(o => [r3(o.x), r3(o.y), r3(o.face), r3(o.vx), r3(o.vy)]) });
+      const f = { ...snapshot(m), o: m.officials.map(o => [r3(o.x), r3(o.y), r3(o.face), r3(o.vx), r3(o.vy)]) };
+      if (ring.length && jumped(ring.at(-1), f)) cut = frame;
+      ring.push(f);
       frame++;
       if (ring.length > keep) ring.shift();
     },
     // A goal now.
-    goal() { mark = frame; },
+    goal() { mark = frame; since = cut; },
     // Once the second after it is filmed: its clip and the goal's frame in it (else null).
     take() {
       if (mark === null || frame - mark < GOAL_AFTER * HZ) return null;
-      const first = frame - ring.length, from = Math.max(first, mark - GOAL_BEFORE * HZ), to = Math.min(frame, mark + GOAL_AFTER * HZ);
+      const first = frame - ring.length, from = Math.max(first, mark - GOAL_BEFORE * HZ, since), to = Math.min(frame, mark + GOAL_AFTER * HZ, cut > mark ? cut : Infinity);
       const clip = { frames: ring.slice(from - first, to - first), goalAt: mark - from };
       mark = null;
       return clip;

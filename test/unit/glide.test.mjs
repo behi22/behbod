@@ -1,7 +1,8 @@
 // The camera's glides between views: from every view the match uses to every other, at both ends, the way never goes
-// into a goal but through its mouth beside the keeper, never within 15 cm of a post or the bar, never out of the
+// into a goal but through its mouth beside the keeper, never within 50 cm of him, never within 15 cm of a post or the bar, never out of the
 // stadium; what it looks at stays on the pitch (never round at the stands); it starts and ends exactly on the two
-// views, at an even pace with no jump, and turns at most a few degrees a thirtieth of a second.
+// views, at an even pace with no jump, and turns at most 10 degrees a thirtieth of a second (a big turn over a short way
+// is spread out, not crammed into a few frames).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { glidePath, glideAt, pathLength, pathTurn, glideTime, ease, inGoal } from '../../web/src/games/pure/glide.js';
@@ -9,16 +10,16 @@ import { HALF, WIDE } from '../../web/src/games/pure/football.js';
 import { GOAL_W, GOAL_H } from '../../web/src/games/pure/ball.js';
 
 // The match's views as match3d's aimCamera places them (scene metres: z across, near touchline +z), for the goal at
-// `gx` and a ball at bx, by (the match's own x, y).
+// `gx`, a ball at bx, by (the match's own x, y) and the keeper at kz across (scene metres).
 const v = (pos, look) => ({ pos: { x: pos[0], y: pos[1], z: pos[2] }, look: { x: look[0], y: look[1], z: look[2] } });
-const views = (gx, bx, by) => {
+const views = (gx, bx, by, kz) => {
   const s = Math.sign(gx), x = Math.max(-HALF + 4, Math.min(HALF - 4, bx * 0.95)), dx = bx - gx, d = Math.hypot(dx, by) || 1;
   return {
     close: v([x, 8.5, -by * 0.6 + 17], [x, 0.4, -by * 0.9 + 0.5]),
     wide: v([Math.max(-HALF + 6, Math.min(HALF - 6, bx * 0.92)), 11.5, 22], [Math.max(-HALF + 6, Math.min(HALF - 6, bx * 0.92)), 0, -1.5 + by * 0.6]),
     walkup: v([gx - s * 8, 7, 14], [gx - s * 8, 0.4, 0]),
     spot: v([gx - s * 11.4, 2, s * 0.8], [gx, 0.9, 0]),
-    keep: v([gx + s * 0.4, 1.5, 0], [gx - s * 6, 0.9, 0]),
+    keep: v([gx + s * 0.4, 1.5, Math.abs(kz) >= 0.9 ? 0 : kz <= 0 ? kz + 0.9 : kz - 0.9], [gx - s * 6, 0.9, 0]),
     shooter: v([bx + (dx / d) * 4.5, 1.9, -(by + (by / d) * 4.5)], [gx, 0.9, by * 0.15]),
     net: v([gx + s * 1.75, 2.5, by * 0.25], [bx * 0.5 + gx * 0.35, 0.9, by * 0.6]),
   };
@@ -30,7 +31,7 @@ test('every glide between the match\'s views, at both ends: through a goal\'s mo
   const bad = [];
   let pairs = 0;
   for (const gx of [-HALF, HALF]) for (const [bx, by] of [[gx * 0.7, 0], [gx * 0.6, 4], [gx * 0.8, -5], [0, 2]]) for (const kz of [0, 1.8, -2]) {
-    const all = views(gx, bx, by);
+    const all = views(gx, bx, by, kz);
     for (const [an, a] of Object.entries(all)) for (const [bn, b] of Object.entries(all)) {
       if (an === bn) continue;
       pairs++;
@@ -42,6 +43,9 @@ test('every glide between the match\'s views, at both ends: through a goal\'s mo
       for (let i = 0; i <= n * 8; i++) {
         const at = glideAt(path, ease(i / (n * 8))), q = at.pos, dir = { x: at.look.x - q.x, y: at.look.y - q.y, z: at.look.z - q.z };
         if (near(q) < 0.15) { bad.push(`${tag}: ${near(q).toFixed(2)} m from the goal frame at ${i}`); break; }
+        // The keeper standing on his line, a line up his middle from his shins to the top of his head.
+        const kd = Math.hypot(q.x - (gx - Math.sign(gx) * 0.35), q.z - kz, Math.max(0, 0.2 - q.y, q.y - 1.75));
+        if (kd < 0.5) { bad.push(`${tag}: ${kd.toFixed(2)} m from the keeper at ${i}`); break; }
         if (Math.abs(q.x) > 26 || q.z > 28 || q.z < -18 || q.y < 0.4 || q.y > 16) { bad.push(`${tag}: out of the stadium`); break; }
         if (Math.abs(at.look.x) > HALF + 2 || Math.abs(at.look.z) > WIDE + 2 || at.look.y > 2.5) { bad.push(`${tag}: looks off the pitch at ${JSON.stringify(at.look)}`); break; }
         const now = inGoal(q);
@@ -53,7 +57,7 @@ test('every glide between the match\'s views, at both ends: through a goal\'s mo
         frameP = q; frameD = dir;
       }
       if (worstStep > 1.6) bad.push(`${tag}: ${worstStep.toFixed(2)} m in a thirtieth of a second`);
-      if (worstTurn > 15) bad.push(`${tag}: turns ${worstTurn.toFixed(1)} degrees in a thirtieth of a second`);
+      if (worstTurn > 10) bad.push(`${tag}: turns ${worstTurn.toFixed(1)} degrees in a thirtieth of a second`);
     }
   }
   assert.ok(pairs > 600, `${pairs} glides`);

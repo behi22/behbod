@@ -1031,9 +1031,11 @@ const AIM_Y = GOAL_W / 2 - 0.22, AIM_LOW = 0.2, AIM_HIGH = GOAL_H - 0.18, CHARGE
 export const VIEW_UP = 0.6;
 // How long a penalty's view stays on the ball once it is dead (in, held or gone out), so it is seen.
 export const PEN_HOLD = 2;
-// Facing: a diving keeper out of his goal; anyone moving where he goes; anyone standing the ball.
+// Facing: a diving keeper out of his goal; anyone moving where he goes; anyone standing the ball. Not while he makes a
+// move standing (a cheer, a fist, his hands on his head): he turns once it is over, never round on a planted foot.
 function look(p, b, dt) {
   if (p.act?.kind === 'dive') { p.face = keeperFaces(p) > 0 ? 0 : Math.PI; return; }
+  if (p.act && STAND.has(p.act.kind)) return;
   const sp = Math.hypot(p.vx, p.vy);
   p.face += clamp(angDiff(sp > 0.8 ? Math.atan2(p.vy, p.vx) : Math.atan2(b.y - p.y, b.x - p.x), p.face), -(sp > 0.8 ? 8 : 5) * dt, (sp > 0.8 ? 8 : 5) * dt);
 }
