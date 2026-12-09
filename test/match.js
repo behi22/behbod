@@ -17,12 +17,13 @@
 // And a goal's replay: after the celebration, three angles with the clock stopped, the lower third, held to skip on a
 // computer and a phone, a penalty's too, none in a shootout, full time after it, and in goal. And every view change
 // glides: nothing dips to black, the camera never jumps, never goes through a goal's frame or net, never leaves the
-// stadium.
-//   LOFT_URL=http://127.0.0.1:8852 node test/match.js [parts]   parts: moves, matches, controls, bodies, officials, crowd, penalty, shootout, replay, views (all by default)
+// stadium. And the screens' options on his picks page, each switched on from the address: the loading screens, the way
+// into a goal's replay and out of it, how to skip it, the lower third, and the TV menu.
+//   LOFT_URL=http://127.0.0.1:8852 node test/match.js [parts]   parts: moves, matches, controls, bodies, officials, crowd, penalty, shootout, replay, views, screens (all by default)
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
-const ONLY = process.argv[2] || 'moves,matches,controls,bodies,officials,crowd,penalty,shootout,replay,views';
+const ONLY = process.argv[2] || 'moves,matches,controls,bodies,officials,crowd,penalty,shootout,replay,views,screens';
 const want = part => ONLY.split(',').includes(part);
 const SINK = 0.003, FLOAT = 0.003, POP = 0.04;
 // How near the camera may come to anybody as drawn (a line up his middle, 20 cm round it).
@@ -659,41 +660,44 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     check('on a phone in goal: the pad is SAVE, CALL and LONG; SHOOT alone to take ours; SAVE alone to keep theirs', normal.pad.join() === 'SAVE,CALL,LONG' && take.pad.join() === 'SHOOT' && save.pad.join() === 'SAVE' && take.you === 'taker' && save.you === 'keeper', JSON.stringify({ normal: normal.pad, take: take.pad, save: save.pad, hint: take.hint }));
     await phone.close();
   }
+  // A match he plays (`query`: the looks asked for), six seconds in, then a goal staged at the +x goal (our 22 struck it,
+  // our 10 passed to him; or `them`, their 9 into ours): the scorer put on the ball by the goal and everyone held where
+  // they are for five seconds, so the film's five seconds before the goal have nobody put in place (a replay never runs
+  // across that), then the strike; stepped until `until` (or 40 s), a record of each frame's replay state.
+  const open = async (p, mode = 'team', query = '') => {
+    await p.goto(`${BASE}/dev/match3d.html?g=match-${mode}${query}`, { waitUntil: 'load' });
+    await p.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
+    await p.evaluate(() => { const M = __m3d; M.pause(); let s = 7; Math.random = () => ((s = (s * 16807) % 2147483647) / 2147483647); M.auto = true; for (let i = 0; i < 180; i++) M.frame(1 / 30); M.auto = false; });
+  };
+  const goal = (p, { them = false, left = null } = {}) => p.evaluate(([them, left]) => {
+    const M = __m3d, m = M.m, by = m.squad.find(q => q.team === (them ? 1 : 0) && q.num === (them ? 9 : 22)), mate = m.squad.find(q => q.team === (them ? 1 : 0) && q.num === (them ? 11 : 10)), d = them ? -1 : 1;
+    const still = () => { for (const q of m.squad) Object.assign(q, { tx: q.x, ty: q.y, vx: 0, vy: 0, think: 1 }); for (const k of m.squad) if (k.role === 'keeper' && k.team !== by.team) Object.assign(k, { y: 2.4, cool: 1 }); };
+    Object.assign(by, { x: d * 17.6, y: -1.4, face: them ? Math.PI : 0, act: null });
+    Object.assign(m, { phase: 'play', set: null, next: null, pen: null, call: null, toShow: [], wait: 0, owner: by, hands: false, last: by, pass: null, shot: null });
+    Object.assign(m.ball, { x: d * 18.0, y: -1.4, z: 0.11, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 });
+    for (let i = 0; i < 156; i++) { still(); M.frame(1 / 30); }
+    Object.assign(m, { owner: null, last: by, kick: { by, x: d * 17.8, y: -1.3, speed: 22.5, at: m.clock }, passer: mate, shot: { team: by.team, by, t: 0 } });
+    Object.assign(m.ball, { x: d * 18.4, y: -1.3, z: 0.4, vx: d * 11, vy: 0.3, vz: 0.6, wx: 0, wy: 0, wz: 0 });
+    if (left !== null) M.left = left;
+  }, [them, left]);
+  const watch = (p, until = 'false', each = '', max = 1200) => p.evaluate(([until, each, max]) => {
+    const M = __m3d, m = M.m, stop = new Function('M', 'i', `return ${until}`), act = new Function('M', 'i', each), out = [];
+    for (let i = 0; i < max; i++) {
+      act(M, i); M.frame(1 / 30);
+      const g = M.goalReplay, c = M.camera.position, third = document.querySelector('.m3-third.on'), skip = document.querySelector('.m3-skip');
+      const way = document.querySelector('.m3-lead');
+      out.push({ i, phase: m.phase, held: m.held, hold: m.hold, angle: g?.angle || '', t: g ? +g.t.toFixed(2) : null, clock: +m.clock.toFixed(3), bug: document.querySelector('.m3-bug .ck').textContent, cam: [c.x, c.y, -c.z].map(v => +v.toFixed(1)),
+        third: third ? third.innerText.replace(/\s+/g, ' ') : '', skip: getComputedStyle(skip).display !== 'none' ? skip.innerText : '', fill: skip.style.getPropertyValue('--f'), fade: !!document.querySelector('.m3-fade.on'),
+        ctl: getComputedStyle(document.querySelector('.m3-ctl')).display, end: !!document.querySelector('.m3-end'), ball: [m.ball.x, m.ball.y].map(v => +v.toFixed(1)),
+        way: way?.classList.contains('show') ? { x: parseFloat(way.style.getPropertyValue('--x')), v: parseFloat(way.style.getPropertyValue('--v')), k: parseFloat(way.style.getPropertyValue('--k')), out: way.classList.contains('out') } : null,
+        lb: document.querySelector('.m3-stage').classList.contains('m3-lb'), c: third ? third.style.getPropertyValue('--c') : '' });
+      if (stop(M, i)) break;
+    }
+    return out;
+  }, [until, each, max]);
+  const key = (p, code, down) => p.evaluate(([c, d]) => dispatchEvent(new KeyboardEvent(d ? 'keydown' : 'keyup', { code: c })), [code, down]);
+  const passes = f => [...new Set(f.filter(x => x.angle).map(x => x.angle))];
   if (want('replay')) {
-    // A match he plays, six seconds in, then a goal staged at the +x goal (our 22 struck it, our 10 passed to him; or
-    // `them`, their 9 into ours): the scorer put on the ball by the goal and everyone held where they are for five
-    // seconds, so the film's five seconds before the goal have nobody put in place (a replay never runs across that),
-    // then the strike; stepped until `until` (or 40 s), a record of each frame's replay state.
-    const open = async (p, mode = 'team') => {
-      await p.goto(`${BASE}/dev/match3d.html?g=match-${mode}`, { waitUntil: 'load' });
-      await p.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
-      await p.evaluate(() => { const M = __m3d; M.pause(); let s = 7; Math.random = () => ((s = (s * 16807) % 2147483647) / 2147483647); M.auto = true; for (let i = 0; i < 180; i++) M.frame(1 / 30); M.auto = false; });
-    };
-    const goal = (p, { them = false, left = null } = {}) => p.evaluate(([them, left]) => {
-      const M = __m3d, m = M.m, by = m.squad.find(q => q.team === (them ? 1 : 0) && q.num === (them ? 9 : 22)), mate = m.squad.find(q => q.team === (them ? 1 : 0) && q.num === (them ? 11 : 10)), d = them ? -1 : 1;
-      const still = () => { for (const q of m.squad) Object.assign(q, { tx: q.x, ty: q.y, vx: 0, vy: 0, think: 1 }); for (const k of m.squad) if (k.role === 'keeper' && k.team !== by.team) Object.assign(k, { y: 2.4, cool: 1 }); };
-      Object.assign(by, { x: d * 17.6, y: -1.4, face: them ? Math.PI : 0, act: null });
-      Object.assign(m, { phase: 'play', set: null, next: null, pen: null, call: null, toShow: [], wait: 0, owner: by, hands: false, last: by, pass: null, shot: null });
-      Object.assign(m.ball, { x: d * 18.0, y: -1.4, z: 0.11, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 });
-      for (let i = 0; i < 156; i++) { still(); M.frame(1 / 30); }
-      Object.assign(m, { owner: null, last: by, kick: { by, x: d * 17.8, y: -1.3, speed: 22.5, at: m.clock }, passer: mate, shot: { team: by.team, by, t: 0 } });
-      Object.assign(m.ball, { x: d * 18.4, y: -1.3, z: 0.4, vx: d * 11, vy: 0.3, vz: 0.6, wx: 0, wy: 0, wz: 0 });
-      if (left !== null) M.left = left;
-    }, [them, left]);
-    const watch = (p, until = 'false', each = '', max = 1200) => p.evaluate(([until, each, max]) => {
-      const M = __m3d, m = M.m, stop = new Function('M', 'i', `return ${until}`), act = new Function('M', 'i', each), out = [];
-      for (let i = 0; i < max; i++) {
-        act(M, i); M.frame(1 / 30);
-        const g = M.goalReplay, c = M.camera.position, third = document.querySelector('.m3-third.on'), skip = document.querySelector('.m3-skip');
-        out.push({ i, phase: m.phase, held: m.held, hold: m.hold, angle: g?.angle || '', clock: +m.clock.toFixed(3), bug: document.querySelector('.m3-bug .ck').textContent, cam: [c.x, c.y, -c.z].map(v => +v.toFixed(1)),
-          third: third ? third.innerText.replace(/\s+/g, ' ') : '', skip: getComputedStyle(skip).display !== 'none' ? skip.innerText : '', fill: skip.firstChild.style.width, fade: !!document.querySelector('.m3-fade.on'),
-          ctl: getComputedStyle(document.querySelector('.m3-ctl')).display, end: !!document.querySelector('.m3-end'), ball: [m.ball.x, m.ball.y].map(v => +v.toFixed(1)) });
-        if (stop(M, i)) break;
-      }
-      return out;
-    }, [until, each, max]);
-    const key = (p, code, down) => p.evaluate(([c, d]) => dispatchEvent(new KeyboardEvent(d ? 'keydown' : 'keyup', { code: c })), [code, down]);
-    const passes = f => [...new Set(f.filter(x => x.angle).map(x => x.angle))];
     // A whole replay on a computer.
     await open(page);
     await goal(page);
@@ -718,7 +722,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     await key(page, 'Space', true);
     const held = await watch(page, 'i > 3 && M.m.phase === "play"');
     await key(page, 'Space', false);
-    check('held SPACE fills the hint; let go early it empties and the replay goes on; held 0.8 s it ends at once, then the kickoff', parseFloat(brief.at(-1).fill) > 40 && brief.every(x => x.angle) && let_go.every(x => x.angle) && let_go.at(-1).fill === '0%'
+    check('held SPACE fills the hint; let go early it empties and the replay goes on; held 0.8 s it ends at once, then the kickoff', parseFloat(brief.at(-1).fill) > 0.4 && brief.every(x => x.angle) && let_go.every(x => x.angle) && parseFloat(let_go.at(-1).fill) === 0
       && held.findIndex(x => !x.angle) >= 22 && held.findIndex(x => !x.angle) <= 26 && held.at(-1).phase === 'play', JSON.stringify({ brief: brief.at(-1).fill, let_go: let_go.at(-1).fill, endsAt: held.findIndex(x => !x.angle) }));
     // A phone: press and hold anywhere.
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -756,6 +760,115 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     await key(page, 'Space', false);
     const dove = await page.evaluate(() => { for (let i = 0; i < 20; i++) __m3d.frame(1 / 30); return __m3d.m.squad[0].act?.kind || ''; });
     check('in goal: a goal against has its replay, SPACE held skips it and does not dive after', kept.findIndex(x => !x.angle) >= 22 && kept.at(-1).phase === 'play' && dove !== 'dive', JSON.stringify({ endsAt: kept.findIndex(x => !x.angle), dove }));
+  }
+  if (want('screens')) {
+    // A goal's replay in each set of options: the way in (a wipe, a stinger, bars), the skip and the lower third.
+    // The wipe and the stinger hold the replay back, the camera still, until they cover the screen (0.4 s, 0.475 s),
+    // and the camera cuts back in time then, out of sight; skipped, they cover the screen again before the kickoff.
+    // The bars close in and stay.
+    const way = async (look, them = false) => {
+      await open(page, 'team', `&lead=${look}&skip=${look}&third=${look}`);
+      await goal(page, { them });
+      const into = await watch(page, '!!M.goalReplay && (window.__rn = (window.__rn || 0) + 1) > 50').then(f => f.slice(f.findIndex(x => x.angle)));
+      await key(page, 'Space', true);
+      const out = await watch(page, 'i > 54');
+      await key(page, 'Space', false);
+      return { into, out };
+    };
+    const covered = (x, look) => !!x.way && (look === 'a' ? Math.abs(x.way.x) <= 22 : x.way.v >= 0.85);
+    for (const look of ['a', 'b']) {
+      const { into, out } = await way(look);
+      const held = into.findIndex(x => x.t !== into[0].t), cutAt = into[held], want = { a: 13, b: 15 }[look];
+      const ends = out.findIndex(x => !x.angle), last = out[ends - 1];
+      check(`way in ${look}: the replay held back and the camera still until the screen is covered, the camera cutting back in time only then, the lower third from that frame; skipped, covered again before the kickoff, then gone`,
+        Math.abs(held - want) <= 1 && into.slice(0, held).every(x => !x.third && x.way && x.cam.join() === into[0].cam.join()) && covered(cutAt, look) && !!cutAt.third
+        && ends >= 24 && ends <= 36 && covered(last, look) && out.slice(ends).every(x => !x.third) && out.some((x, j) => j > ends && x.phase === 'play') && !out.at(-1).way,
+        JSON.stringify({ held, cut: cutAt?.way, third: cutAt?.third, ends, last: last?.way, after: out.at(-1).way }));
+      const third = into.at(-1).third, skip = into.at(-1).skip.replace(/\s+/g, ' ').trim();
+      check(`lower third ${look} and skip ${look}: the goal's facts, each labeled; the skip's words`, look === 'a'
+        ? /^GOAL 22 BEHI FC \d+' ASSIST 10 SPEED 81 km\/h DISTANCE 3 m$/.test(third) && skip === 'Hold SPACE to skip'
+        : /^BEHI FC 1 : 0 BOTS \d+' GOAL No\. 22 assist No\. 10 · 81 km\/h from 3 m$/.test(third) && skip === 'HOLD SPACE TO SKIP', JSON.stringify({ third, skip }));
+      check(`skip ${look}: the fill grows as SPACE is held`, parseFloat(out[5].fill) > 0.1 && parseFloat(out[15].fill) > parseFloat(out[5].fill), JSON.stringify(out.slice(0, 20).map(x => x.fill)));
+    }
+    {
+      const { into, out } = await way('c', true);
+      const ends = out.findIndex(x => !x.angle), gone = out.findIndex((x, i) => i > ends && !x.way);
+      check('way in c: bars close in at once and stay through the replay (no holding back), the score bug, the lower third and the skip above them; out with the kickoff',
+        into[1].t !== into[0].t && into.slice(16).every(x => x.lb && x.way && x.way.k === 1) && ends >= 22 && ends <= 26 && out.slice(ends).every(x => !x.lb) && gone > ends && gone - ends <= 16,
+        JSON.stringify({ t: into.slice(0, 3).map(x => x.t), lb: into.at(-1).lb, k: into.at(-1).way, ends, gone }));
+      const third = into.at(-1).third, skip = into.at(-1).skip.replace(/\s+/g, ' ').trim();
+      check('lower third c for the bots: their shirt with the number, GOAL and the minute, side and number, the strike; in their orange', /^(9 )?GOAL \d+' BOTS · No\. 9 Assist 11 81 km\/h from 3 m$/.test(third) && into.at(-1).c === '#ff9a52' && skip === 'Hold SPACE to skip',
+        JSON.stringify({ third, c: into.at(-1).c, skip }));
+    }
+    {
+      await open(page, 'team', '&lead=c');
+      await goal(page);
+      await watch(page, 'i > 30 && !!M.goalReplay');
+      const top = await page.evaluate(() => ['.m3-bug .row', '.m3-third.on', '.m3-skip'].map(s => { const r = document.querySelector(s).getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e?.closest(s); }));
+      check('with bars, the score bug, the lower third and the skip are drawn over them', top.every(Boolean), JSON.stringify(top));
+    }
+    // The loading screens, each mode in each look, caught with the players' clips held back (the ground built, 30% of
+    // the way; the save of the week's 24%), then let go: the bar is where the build is, and the screen goes once drawn.
+    const held = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    held.on('pageerror', e => errs.push(e.message));
+    let release = null;
+    await held.route('**/assets/match_clips.json', async r => { await new Promise(res => { release = res; }); await r.continue(); });
+    const loads = [];
+    for (const look of ['', 'a', 'b', 'c']) for (const mode of ['team', 'keeper', 'replay']) {
+      release = null;
+      await held.goto(`${BASE}/dev/match3d.html?g=${mode === 'replay' ? 'replay' : `match-${mode}`}${look ? `&load=${look}` : ''}`, { waitUntil: 'load' });
+      for (let i = 0; i < 400 && !release; i++) await held.waitForTimeout(25);
+      await held.waitForTimeout(200);
+      const at = await held.evaluate(() => { const l = document.querySelector('.m3-load'), fill = l.querySelector('.meter i') || l.querySelector('b i'); return { text: l.innerText.replace(/\s+/g, ' ').trim(), fill: fill.style.width }; });
+      release();
+      await held.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
+      await held.waitForTimeout(900);
+      loads.push({ look, mode, ...at, ...(await held.evaluate(() => ({ gone: !document.querySelector('.m3-load'), corner: getComputedStyle(document.querySelector('.m3-bug .row') || document.querySelector('.m3-rtag')).visibility }))) });
+    }
+    await held.close();
+    const SAYS = {
+      '': { team: /^GETTING THE GROUND READY$/, keeper: /^GETTING THE GROUND READY$/, replay: /^FINDING THIS WEEK'S SAVE$/ },
+      a: { team: /^MATCH NIGHT · PLAY THE MATCH · NORMAL (22 )?BEHI FC White and purple VS (9 )?BOTS Night and orange TEAMS OUT 30% WASD move J pass K shoot L cross$/, keeper: /PLAY IN GOAL · NORMAL (1 )?BEHI FC Keeper kit VS (9 )?BOTS .* TEAMS OUT 30% WASD move SPACE save and dive J throw it out$/, replay: /SAVE OF THE WEEK (1 )?BEHI FC Keeper kit VS (9 )?BOTS .* TEAMS OUT 24% SPACE pause and play Pick the speed/ },
+      b: { team: /^TONIGHT'S TEAMS PLAY THE MATCH NORMAL BEHI FC YOU White and purple 1 Keeper 4 Defender 5 Defender 10 Forward 22 Forward BOTS Night and orange 1 Keeper 3 Defender 6 Defender 9 Forward 11 Forward TEAMS OUT 30%/, keeper: /BEHI FC White and purple 1 Keeper YOU 4 Defender/, replay: /^THIS WEEK'S TEAMS SAVE OF THE WEEK BEHI FC .* TEAMS OUT 24%/ },
+      c: { team: /^MATCH NIGHT · PLAY THE MATCH · NORMAL BEHI 0 : 0 BOTS 0' TEAMS OUT 30%/, keeper: /PLAY IN GOAL · NORMAL BEHI 0 : 0 BOTS 0' TEAMS OUT 30%/, replay: /^MATCH NIGHT · SAVE OF THE WEEK SAVE OF THE WEEK \d{4}-W\d\d TEAMS OUT 24%/ },
+    };
+    const bad = loads.filter(l => !SAYS[l.look][l.mode].test(l.text) || l.fill !== (l.mode === 'replay' ? '24%' : '30%') || !l.gone || l.corner !== 'visible');
+    check('the loading screens: today\'s and a, b, c for each mode say what they should (mode, teams, kits, the step, a controls tip), the bar where the build is, gone once drawn, the score bug or the save\'s tag left showing', !bad.length, JSON.stringify(bad.length ? bad : loads.map(l => `${l.look || 'today'} ${l.mode} ${l.fill}`)));
+    // The TV menu: today's; a, the same tidied; b, the matchup on one card.
+    const menu = async (look, view) => {
+      const p = await browser.newPage(view);
+      p.on('pageerror', e => errs.push(e.message));
+      await p.goto(`${BASE}/dev/match3d.html?g=tv${look ? `&menu=${look}` : ''}`, { waitUntil: 'load' });
+      await p.waitForSelector('.tv-menu');
+      const r = await p.evaluate(() => {
+        const o = document.querySelector('.g-overlay'), w = innerWidth, root = document.querySelector('.tv-menu');
+        const sideways = [...root.querySelectorAll('*')].filter(e => { const b = e.getBoundingClientRect(); return b.width && (b.right > w + 1 || b.left < -1) && !e.closest('.tv-kits'); }).length;
+        const rows = [...root.querySelectorAll('[role="radiogroup"][aria-label$="kit"]')].map(g => ({ n: g.children.length, taken: g.querySelectorAll(':disabled').length, labels: g.querySelectorAll('.tk').length, cls: g.firstElementChild.className, swipe: g.scrollWidth > g.clientWidth + 1 }));
+        return { cls: root.className, fits: o.scrollHeight <= o.clientHeight + 1, sideways, rows, modes: [...root.querySelectorAll('.tv-mode h2')].map(e => e.textContent).join(), buttons: root.querySelectorAll('.tv-mode .g-main').length };
+      });
+      return { p, r };
+    };
+    const DESK = { viewport: { width: 1280, height: 720 } }, PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+    const MODES = 'Play the match,Play in goal,Save of the week';
+    const today = await menu('', DESK);
+    await today.p.close();
+    check('the TV menu is today\'s when no look is asked for', today.r.cls === 'tv-menu' && today.r.rows.every(x => x.cls === 'tv-kit' && x.n === 8) && today.r.modes === MODES && today.r.buttons === 3, JSON.stringify(today.r));
+    const tidy = [await menu('a', DESK), await menu('a', PHONE)];
+    for (const t of tidy) await t.p.close();
+    check('menu a: every kit the other side rules out marked TAKEN; nothing sideways; on a phone each side\'s kits one row swiped sideways', tidy.every(({ r }) => r.cls === 'tv-menu tva' && r.sideways === 0 && r.modes === MODES && r.rows.every(x => x.n === 8 && x.taken >= 1 && x.labels === x.taken))
+      && tidy[1].r.rows.every(x => x.swipe) && tidy[0].r.rows.every(x => !x.swipe), JSON.stringify(tidy.map(t => t.r)));
+    const desk = await menu('b', DESK), phone = await menu('b', PHONE);
+    const stepped = await phone.p.evaluate(async () => {
+      const picked = () => document.querySelector('[aria-label="BEHI FC kit"] [aria-checked="true"]').getAttribute('aria-label');
+      const out = [picked()];
+      document.querySelector('[aria-label="Next BEHI FC kit"]').click(); out.push(picked());
+      document.querySelector('[aria-label="Previous BEHI FC kit"]').click(); out.push(picked());
+      return out;
+    });
+    await desk.p.close(); await phone.p.close();
+    check('menu b: the matchup, the difficulty and the three ways to play on one screen on a computer and a phone; a kit stepped with the arrows skips one the bots rule out',
+      [desk, phone].every(({ r }) => r.cls === 'tv-menu tvb' && r.fits && r.sideways === 0 && r.modes === MODES && r.buttons === 3 && r.rows.every(x => x.cls === 'dot' && x.n === 8 && x.taken >= 1))
+      && stepped.join() === 'White and purple,Purple,White and purple', JSON.stringify({ desk: desk.r, phone: phone.r, stepped }));
   }
   if (want('views')) {
     // Each scene stepped frame by frame, the camera followed: how far it moves and turns in a frame, whether it goes
