@@ -588,15 +588,16 @@ function play(m, rand, control) {
 
   // Decide.
   penaltyKeeper(m);
-  // The penalty's view and my part in it last a moment past the dead ball.
-  if (m.pen?.end != null && m.clock - m.pen.end > 1.2) m.pen = null;
+  // The penalty's view and my part in it last a moment past the dead ball (its whole hold while the keeper has it in
+  // his hands).
+  if (m.pen?.end != null && m.clock - m.pen.end > (m.hands && m.owner === m.pen.keeper ? PEN_HOLD : 1.2)) m.pen = null;
   for (const p of m.players) {
     if (p === you) continue;
     if (p.think <= 0) { think(m, p, rand); p.think = 0.12 + rand() * 0.08; }
     defend(m, p, rand, dt);
     if (p.role === 'keeper') keeperDive(m, p, rand);
-    // A keeper holding the ball looks up, then throws it out.
-    if (p.role === 'keeper' && m.owner === p && m.hands && !p.act && (p.heldFor = (p.heldFor || 0) + dt) > 1.3) { p.heldFor = 0; useBall(m, p, rand() < 0.7 ? 'pass' : 'cross', 0, 0, rand); }
+    // A keeper holding the ball looks up, then throws it out (once a penalty's view is off him).
+    if (p.role === 'keeper' && m.owner === p && m.hands && !p.act && !m.pen && (p.heldFor = (p.heldFor || 0) + dt) > 1.3) { p.heldFor = 0; useBall(m, p, rand() < 0.7 ? 'pass' : 'cross', 0, 0, rand); }
     // A bot arriving at a loose ball in the air goes for the header.
     if (!m.owner && !p.act && p.role !== 'keeper' && b.z > 1.1 && b.z < 2.3 && Math.hypot(b.x - p.x, b.y - p.y) < 1.0 && Math.abs(goalX(p.team) - p.x) < 10) start(p, 'header');
   }
@@ -736,18 +737,19 @@ function play(m, rand, control) {
   if (adv && m.owner && m.owner.team !== adv.team) { whistle(m, adv.kick, ev); return ev; }
   if (adv && (m.clock > adv.until || m.shot?.team === adv.team)) m.adv = null;
   // Out of play (during an advantage, the foul is given instead).
-  if (!m.owner && m.phase === 'play' && m.adv && (Math.abs(b.y) > WIDE + R || (Math.abs(b.x) > HALF + R && !b.inNet))) { whistle(m, m.adv.kick, ev); return ev; }
-  if (!m.owner && m.phase === 'play') {
-    if (Math.abs(b.y) > WIDE + R) setPiece(m, 'kickin', m.last ? 1 - m.last.team : 0, b.x, Math.sign(b.y) * (WIDE - 0.05), ev);
-    else if (Math.abs(b.x) > HALF + R && !b.inNet) {
-      const end = b.x > 0 ? 1 : 0;
-      // Off an attacker: a goal kick to the defending side; off a defender: a corner.
-      if (!m.last || m.last.team !== end) setPiece(m, 'goalkick', end, Math.sign(b.x) * (HALF - 3.5), 0, ev);
-      else setPiece(m, 'corner', 1 - end, Math.sign(b.x) * (HALF - 0.4), Math.sign(b.y || 1) * (WIDE - 0.4), ev);
-    }
-  }
+  if (!m.owner && m.phase === 'play' && m.adv && isOut(b)) { whistle(m, m.adv.kick, ev); return ev; }
+  if (!m.owner && m.phase === 'play' && isOut(b)) setPiece(m, ...restartFor(m, b), ev);
   if (b.inNet && Math.abs(b.x) < HALF) b.inNet = false;
   return ev;
+}
+
+const isOut = b => Math.abs(b.y) > WIDE + R || (Math.abs(b.x) > HALF + R && !b.inNet);
+// The restart for a ball out: a kick-in off a touchline; over a goal line, a goal kick off an attacker, a corner off a
+// defender.
+function restartFor(m, b) {
+  if (Math.abs(b.y) > WIDE + R) return ['kickin', m.last ? 1 - m.last.team : 0, b.x, Math.sign(b.y) * (WIDE - 0.05)];
+  const end = b.x > 0 ? 1 : 0;
+  return !m.last || m.last.team !== end ? ['goalkick', end, Math.sign(b.x) * (HALF - 3.5), 0] : ['corner', 1 - end, Math.sign(b.x) * (HALF - 0.4), Math.sign(b.y || 1) * (WIDE - 0.4)];
 }
 
 // How far a body's head is out over its feet toward where it faces, as drawn: 7 cm standing, 6.5 cm more a metre a
@@ -1004,6 +1006,8 @@ const RUN_UP = 2.2, LANE = 2.7;
 // Where a person may aim a penalty: inside the posts and under the bar by a ball's width and a little; how long shoot is
 // held for full power; the pace at none and at full.
 const AIM_Y = GOAL_W / 2 - 0.22, AIM_LOW = 0.2, AIM_HIGH = GOAL_H - 0.18, CHARGE = 0.9, PACE = [12, 20], VIEW_UP = 0.6;
+// How long a penalty's view stays on the ball once it is dead (in, held or gone out), so it is seen.
+export const PEN_HOLD = 2;
 // Facing: a diving keeper out of his goal; anyone moving where he goes; anyone standing the ball.
 function look(p, b, dt) {
   if (p.act?.kind === 'dive') { p.face = keeperFaces(p) > 0 ? 0 : Math.PI; return; }
@@ -1121,7 +1125,7 @@ function penaltyAim(m, rand, you) {
 // A penalty to `team`, its taker and the goal it is taken at (the shootout's, or the one they attack).
 function newPen(m, team, taker, goal) {
   return { team, taker, keeper: m.players.find(p => p.team !== team && p.role === 'keeper'), goal, aim: { y: 0, z: GOAL_H / 2 }, power: 0, ask: false, go: false, inGoal: false,
-    shot: null, plan: null, kickAt: null, t: 0, saved: false, result: null, end: null, atMark: false, upAt: null, live: false, stale: false };
+    shot: null, plan: null, kickAt: null, t: 0, saved: false, result: null, end: null, restart: null, atMark: false, upAt: null, live: false, stale: false };
 }
 // The kick: from the spot, at the shot decided; then the ball until it is dead (stepPenalty).
 function penaltyKick(m, ev) {
@@ -1148,12 +1152,13 @@ function penaltyKeeper(m) {
 // The same in a match and a shootout: the keeper goes his way (a bot's guess, or mine with save, before or after the
 // kick), everyone else stands and watches, and the ball goes a centimetre at a time against the keepers until it is
 // dead: in the net, held, out, stopped, or 2.5 s on; in a match a ball pushed away is live at once. Then everyone
-// reacts, and a shootout counts the kick; a match plays on from it (a goal, the keeper's ball, or play).
+// reacts, and a shootout counts the kick; a match plays on from it (a goal, the keeper's ball, play, or the restart once
+// the view has seen it go out).
 function stepPenalty(m, rand, ev, control) {
   const dt = DT, pen = m.pen, b = m.ball, you = control?.player || null;
   pen.t += dt;
   penaltyKeeper(m);
-  if (you === pen.keeper && control.save && !you.act && !you.down && !m.owner) saveDive(m, you, control, ev);
+  if (!pen.result && you === pen.keeper && control.save && !you.act && !you.down && !m.owner) saveDive(m, you, control, ev);
   const was = new Map(m.players.filter(k => k.role === 'keeper').map(k => [k, { x: k.x, y: k.y, t: k.act?.kind === 'dive' ? k.act.t : 0 }]));
   for (const p of m.players) {
     p.cool = Math.max(0, p.cool - dt); p.down = Math.max(0, p.down - dt);
@@ -1165,6 +1170,13 @@ function stepPenalty(m, rand, ev, control) {
     if (p.act?.kind === 'dive') clearPosts(p);
   }
   separate(m);
+  // Gone out in a match: on out while the view stays on it, then the restart.
+  if (pen.result) {
+    for (const e of stepBall(b, dt, HALF)) ev.push({ kind: e });
+    offBystanders(m, b);
+    if (m.clock - pen.end >= PEN_HOLD) setPiece(m, ...pen.restart, ev);
+    return ev;
+  }
   const before = Math.abs(b.x) < HALF + R, n = Math.max(1, Math.ceil((Math.hypot(b.vx, b.vy, b.vz) * dt) / 0.01));
   for (let i = 1; i <= n; i++) {
     for (const e of stepBall(b, dt / n, HALF)) ev.push({ kind: e });
@@ -1193,7 +1205,8 @@ function stepPenalty(m, rand, ev, control) {
   } else if (result === 'goal') {
     m.score[pen.team]++; Object.assign(m, { phase: 'goal', wait: 3.2, kickoff: 1 - pen.team, adv: null, owner: null });
     ev.push({ kind: 'goal', team: pen.team, by: pen.taker });
-  } else m.phase = 'play';
+  } else if (!m.owner && isOut(b)) pen.restart = restartFor(m, b);
+  else m.phase = 'play';
   return ev;
 }
 // Everyone's reaction to a kick, each in his own moment: the taker's and the keeper's own, and the others' (a third of

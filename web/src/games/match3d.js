@@ -4,7 +4,7 @@
 // The match is pure/football.js with its ball in pure/ball.js; this draws it (stadium.js, footballers.js), reads the
 // keys and the touch pad, and runs the score bug, the controls card, the end card and the replay's controls.
 import * as THREE from 'three';
-import { newMatch, stepMatch, officiate, startShootout, HALF, WIDE, DT } from './pure/football.js';
+import { newMatch, stepMatch, officiate, startShootout, HALF, WIDE, DT, PEN_HOLD } from './pure/football.js';
 import { tally } from './pure/striker.js';
 import { pairKits, officialKit } from './pure/kits.js';
 import { homeKitId, awayKitId, levelId } from './kit.js';
@@ -545,8 +545,8 @@ export function mount(body, api, mode = 'team') {
   function view() {
     if (replay) return { mode: camMode, at: ractors.ball };
     if (m.call && m.phase === 'stop') return { mode: 'line', at: { x: m.call.x, y: 0 } };
-    // A penalty, taken or kept: high while the taker walks to his mark, then from behind him until the ball is dead;
-    // then, one I kept, from my goal as he goes.
+    // A penalty, taken or kept: high while the taker walks to his mark, then from behind him until the ball has been
+    // dead a moment; then, one I kept that went in, from my goal as he goes.
     if (m.pen) return { mode: penMode(), at: { x: m.pen.goal, y: 0 } };
     // The shootout: the walk to the centre circle wide; at the end, on the winners.
     const so = m.so;
@@ -568,7 +568,8 @@ export function mount(body, api, mode = 'team') {
     if (going) return { mode: 'card', at: { x: going.x, y: going.y, nx: 0, ny: -1 } };
     return { mode: camMode, at: m.ball };
   }
-  const penMode = () => (!m.pen ? '' : m.pen.result && m.pen.team === 1 ? 'keep' : m.pen.atMark ? 'spot' : 'walkup');
+  // My goal's view only while a match's goal holds play up past that moment (a shootout's next kick comes too soon).
+  const penMode = () => (!m.pen ? '' : m.pen.result && m.pen.team === 1 && m.phase === 'goal' && m.clock - m.pen.end >= PEN_HOLD ? 'keep' : m.pen.atMark ? 'spot' : 'walkup');
   const aim = (dt, snap = false) => { const v = view(); aimCamera(arena.camera, v.mode, v.at, you, cam, dt, snap, phone); };
 
   // ---------- the replay ----------

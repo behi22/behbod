@@ -515,10 +515,20 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     await page.evaluate(() => __m3d.frame(1 / 30));
     await key('KeyA', false, page);
     const dive = await page.evaluate(() => { const k = __m3d.m.squad[0]; return k.act && { kind: k.act.kind, side: k.act.side, lift: k.act.lift }; });
-    // The same view as taking one until the ball is dead, then my goal's view of him going back.
-    const kick = await page.evaluate(() => { const M = __m3d, cams = []; for (let i = 0; i < 150 && !M.m.pen?.result; i++) { M.frame(1 / 30); if (!M.m.pen?.result) cams.push(+M.camera.position.x.toFixed(1)); } for (let i = 0; i < 20; i++) M.frame(1 / 30); return { during: [Math.min(...cams), Math.max(...cams)], after: +M.camera.position.x.toFixed(1), result: M.m.pen?.result }; });
+    // The same view as taking one until the ball has been dead two seconds; then my goal's view of him going back if it
+    // went in, or the broadcast once play goes on.
+    const kick = await page.evaluate(() => {
+      const M = __m3d, cams = [];
+      for (let i = 0; i < 150 && !M.m.pen?.result; i++) { M.frame(1 / 30); if (!M.m.pen?.result) cams.push(+M.camera.position.x.toFixed(1)); }
+      const pen = M.m.pen, after = [];
+      for (let i = 0; i < 100 && M.m.pen === pen; i++) { M.frame(1 / 30); const c = M.camera.position; after.push({ t: +(M.m.clock - pen.end).toFixed(2), x: +c.x.toFixed(1), y: +c.y.toFixed(1), on: M.m.pen === pen }); }
+      for (let i = 0; i < 12; i++) M.frame(1 / 30);
+      return { during: [Math.min(...cams), Math.max(...cams)], result: pen?.result, after, then: +M.camera.position.y.toFixed(1) };
+    });
+    const held = kick.after.filter(a => a.t < 1.9), late = kick.after.filter(a => a.t > 2.4 && a.on);
     check('keeping theirs: I am our keeper, the camera low behind the taker as when I take one, the hint, and A with Space dives left as I see it (to his right)', at >= 0 && keep.you === 'keeper' && Math.abs(keep.cam[0] + 8.8) < 1 && keep.cam[1] < 2.5 && /dive/.test(keep.hint) && dive?.kind === 'dive' && dive.side === -1, JSON.stringify({ keep, dive }));
-    check('the view stays behind the taker until the ball is dead, then cuts to my goal looking out at him', kick.during[0] > -10.5 && kick.during[1] < -7 && !!kick.result && kick.after < -20, JSON.stringify(kick));
+    check('the view stays behind the taker until the ball is dead and two seconds after; then my goal looking out at him if it went in, the broadcast if not', kick.during[0] > -10.5 && kick.during[1] < -7 && !!kick.result
+      && held.length > 50 && held.every(a => a.on && a.x > -10.5 && a.x < -7) && (kick.result === 'goal' ? late.length > 10 && late.every(a => a.x < -20) : !kick.after.at(-1).on && kick.after.at(-1).t < 2.1 && kick.then > 5), JSON.stringify({ ...kick, after: kick.after.filter((a, i) => i % 6 === 0) }));
     // The view behind the taker, bots' penalties in a match and in a shootout: high while he walks up, down behind him
     // only once he is at his mark, nobody close in front of it, and the keeper never hidden behind him.
     const views = [];
@@ -551,6 +561,17 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       }, where));
     }
     check('the penalty view waits high while the taker walks up, then comes down behind him at his mark: nobody close in front of it, the keeper never behind him (a match and a shootout)', views.every(w => w.walkup > 10 && w.low > 10 && !w.lowEarly && !w.close && !w.covered), JSON.stringify(views));
+    // A shootout kick the bots take: the view stays behind the taker until the next kick is set.
+    await open(page, 'team');
+    const soKeep = await page.evaluate(() => {
+      const M = __m3d, m = M.m, out = [];
+      M.auto = true; m.score = [1, 1]; M.left = 0.01;
+      for (let i = 0; i < 6000 && !(m.pen?.result && m.pen.team === 1); i++) M.frame(1 / 30);
+      const pen = m.pen;
+      for (let i = 0; i < 200 && m.pen === pen; i++) { M.frame(1 / 30); if (m.pen === pen) out.push([M.camera.position.x, M.camera.position.y].map(v => +v.toFixed(1))); }
+      return { result: pen?.result, frames: out.length, off: out.filter(([x, y]) => Math.abs(x - 8.6) > 0.3 || Math.abs(y - 2) > 0.1).slice(0, 3), next: !!m.pen && m.pen !== pen };
+    });
+    check('a shootout kick I keep: the view stays behind the taker until the next kick', !!soKeep.result && soKeep.frames > 60 && !soKeep.off.length && soKeep.next, JSON.stringify(soKeep));
     // On a phone, playing in goal: the pad has SHOOT alone for ours and SAVE alone for theirs.
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     phone.on('pageerror', e => errs.push(e.message));
