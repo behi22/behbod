@@ -81,10 +81,12 @@ const CSS = `
 .pn-about .pn-box > h2 button:hover { background: var(--ink); color: var(--deep); }
 .pn-about a { color: inherit; text-decoration: none; }
 .pn-about :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
-.ab-rail { display: flex; flex-direction: column; gap: 24px; margin: 12px 0 12px 12px; padding: 26px 20px; border-right: 1px solid var(--rule2); min-height: 0; }
-.ab-id { display: grid; gap: 22px; }
-/* My photo, a print taped in by two corners; smaller on a short screen, and out of one too short for it. */
-.ab-photo { --ph: clamp(80px, calc(100dvh - 530px), 150px); --pad: calc(var(--ph) * .047); position: relative; justify-self: center; margin: 8px 0 0; padding: var(--pad);
+/* --r is 0 at 470 px tall and 210px from 680 up: the rail's print, words and gaps shrink with it, so it still fits. */
+.ab-rail { --r: clamp(0px, calc(100dvh - 470px), 210px); display: flex; flex-direction: column; gap: calc(14px + var(--r) * 10 / 210); margin: 12px 0 12px 12px;
+  padding: calc(16px + var(--r) * 10 / 210) 20px; border-right: 1px solid var(--rule2); min-height: 0; }
+.ab-id { display: grid; gap: calc(12px + var(--r) * 10 / 210); }
+/* My photo, a print taped in by two corners. */
+.ab-photo { --ph: calc(64px + var(--r) * 86 / 210); --pad: calc(var(--ph) * .047); position: relative; justify-self: center; margin: calc(6px + var(--r) * 2 / 210) 0 0; padding: var(--pad);
   background: #f3efe6; transform: rotate(2deg); box-shadow: 0 14px 24px -8px rgba(0,0,0,.65), 0 2px 5px rgba(0,0,0,.35); }
 .ab-photo img { display: block; width: var(--ph); height: var(--ph); object-fit: cover; background: #cfc6b2; }
 .ab-photo::after { content: ""; position: absolute; inset: var(--pad); pointer-events: none; background: linear-gradient(135deg, rgba(255,255,255,.12), transparent 42%); }
@@ -92,16 +94,17 @@ const CSS = `
   clip-path: polygon(3% 0, 97% 0, 100% 18%, 96% 36%, 100% 55%, 97% 74%, 100% 100%, 3% 100%, 0 82%, 4% 64%, 0 45%, 3% 26%, 0 8%); }
 .ab-photo .l { left: calc(var(--ph) * -.12); transform: rotate(-44deg); }
 .ab-photo .r { right: calc(var(--ph) * -.12); transform: rotate(42deg); }
-@media (min-width: 761px) and (max-height: 599px) { .ab-photo { display: none; } }
-.ab-me b { display: block; font: 900 16px 'Archivo', 'Arial Black', sans-serif; letter-spacing: .06em; text-transform: uppercase; }
-.ab-me span { color: var(--soft); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; }
+/* A small print starts where my name does. */
+@media (max-height: 610px) { .ab-photo { justify-self: start; } }
+.ab-me b { display: block; font: 900 calc(14px + var(--r) * 2 / 210) 'Archivo', 'Arial Black', sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+.ab-me span { color: var(--soft); font-size: calc(10px + var(--r) / 210); letter-spacing: .12em; text-transform: uppercase; }
 .ab-nav { display: grid; gap: 2px; }
-.ab-nav a { display: grid; grid-template-columns: 30px minmax(0, 1fr); padding: 8px 10px; font-size: 13px; color: var(--faint); border-left: 1px solid transparent; letter-spacing: .04em; transition: color .2s, background .2s; }
+.ab-nav a { display: grid; grid-template-columns: 30px minmax(0, 1fr); padding: calc(5px + var(--r) * 3 / 210) 10px; font-size: calc(12px + var(--r) / 210); color: var(--faint); border-left: 1px solid transparent; letter-spacing: .04em; transition: color .2s, background .2s; }
 .ab-nav a i { font-style: normal; font-size: 10.5px; }
 .ab-nav a:hover { color: var(--ink); }
 .ab-nav a.on { color: var(--ink); border-left-color: var(--ink); background: rgba(242,247,255,.05); }
 .ab-foot { margin-top: auto; display: flex; gap: 8px; }
-.ab-foot a, .pn-about .ab-foot button { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border: 1px solid var(--rule2); border-radius: 0; background: transparent; color: var(--soft); cursor: pointer; }
+.ab-foot a, .pn-about .ab-foot button { width: calc(30px + var(--r) * 4 / 210); height: calc(30px + var(--r) * 4 / 210); padding: 0; display: grid; place-items: center; border: 1px solid var(--rule2); border-radius: 0; background: transparent; color: var(--soft); cursor: pointer; }
 .ab-foot a:hover, .pn-about .ab-foot button:hover { background: var(--ink); color: var(--deep); }
 .ab-read { position: relative; overflow-y: auto; scroll-behavior: smooth; margin: 12px 12px 12px 0; padding: 0 44px 52px 52px; min-height: 0; scrollbar-width: thin; scrollbar-color: rgba(181,207,242,.3) transparent; }
 .ab-read section { padding-top: 42px; }
@@ -178,12 +181,13 @@ const CSS = `
 .ab-sig text { font: 400 78px 'Allura', 'Segoe Script', cursive; fill: currentColor; fill-opacity: 0; stroke: currentColor; stroke-width: .9; stroke-dasharray: 900; stroke-dashoffset: 900; }
 .ab-sig.in text { animation: ab-pen 2.4s cubic-bezier(.55,.1,.35,1) forwards, ab-ink .9s ease 1.7s forwards; }
 @keyframes ab-pen { to { stroke-dashoffset: 0; } } @keyframes ab-ink { to { fill-opacity: 1; stroke-width: 0; } }
-@media (max-width: 760px) {
+/* A phone, or a screen too short for the rail (a phone held sideways): the top bar. */
+@media (max-width: 760px), (max-height: 469px) {
   .pn-about { padding: 0; }
   .pn-about .pn-box { width: 100%; height: 100dvh; border-radius: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .pn-about .pn-box::before, .pn-about .pn-box::after { display: none; }
   .pn-about .pn-box > h2 { top: 14px; right: 14px; }
-  .ab-rail { margin: 0; border-right: 0; border-bottom: 1px solid var(--rule2); padding: 16px 16px 10px; gap: 12px; padding-top: calc(16px + env(safe-area-inset-top, 0px)); }
+  .ab-rail { --r: 210px; margin: 0; border-right: 0; border-bottom: 1px solid var(--rule2); padding: 16px 16px 10px; gap: 12px; padding-top: calc(16px + env(safe-area-inset-top, 0px)); }
   .ab-id { display: flex; align-items: center; gap: 16px; }
   .ab-photo { --ph: 46px; --pad: 3px; flex: none; margin: 2px 0 0; box-shadow: 0 5px 9px -3px rgba(0,0,0,.6), 0 1px 2px rgba(0,0,0,.35); }
   .ab-photo i { top: -2px; width: 18px; height: 6px; } .ab-photo .l { left: -7px; } .ab-photo .r { right: -7px; }

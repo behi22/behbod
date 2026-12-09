@@ -2,7 +2,8 @@
 // days and takes the lamps like the room, the mailbox's plate is painted, the guestbook faces the hall, the GitHub
 // frame is gone, the fish tank's fish swim inside the water with only a few bubbles, and the about board's page has
 // my photo taped into its rail, fetched only when the page opens, clear of everything on a computer and a phone, and
-// earns its achievement the first time it opens, its card told once the page closes.
+// earns its achievement the first time it opens, its card told once the page closes. A window too short for the
+// rail (a phone held sideways) gets the phone's top bar.
 //   LOFT_URL=http://127.0.0.1:8819 node test/entry.js [outdir]
 const fs = require('fs'), path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
@@ -40,7 +41,7 @@ const railOf = p => p.evaluate(FACE => {
   const R = e => { const q = e?.getBoundingClientRect(); return q && q.width ? [q.left, q.top, q.right, q.bottom] : null; };
   const over = (a, o) => Math.min(a[2], o[2]) - Math.max(a[0], o[0]) > 0.5 && Math.min(a[3], o[3]) - Math.max(a[1], o[1]) > 0.5;
   const $ = s => document.querySelector(s), img = $('.ab-photo img'), rail = $('.ab-rail'), cs = getComputedStyle(rail);
-  const photo = R($('.ab-photo')), tapes = [...document.querySelectorAll('.ab-photo i')].map(R).filter(Boolean), pic = R(img);
+  const fig = $('.ab-photo'), photo = R(fig), tapes = [...document.querySelectorAll('.ab-photo i')].map(R).filter(Boolean), pic = R(img);
   const others = [...document.querySelectorAll('.ab-me b, .ab-me span, .ab-nav a, .ab-foot a, .pn-box > h2 button, .ab-read')].filter(e => R(e));
   const hits = [];
   for (const a of photo ? [photo, ...tapes] : []) for (const e of others) if (over(a, R(e))) hits.push(e.className || e.tagName);
@@ -49,6 +50,9 @@ const railOf = p => p.evaluate(FACE => {
   return {
     shown: !!photo && img.complete && img.naturalWidth === 300 && /\/assets\/behbod\.webp$/.test(img.currentSrc) && img.alt.length > 20 && img.offsetWidth === img.offsetHeight && getComputedStyle(img).transform === 'none',
     photo, tapes, name: R($('.ab-me b')), me: R($('.ab-me')), rail: r, box: R($('.pn-about .pn-box')), close: R($('.pn-box > h2 button')), hits,
+    // Where the print sits across the rail (its own box, not the tilt): from my name's left edge, and from the middle.
+    left: fig.offsetLeft - $('.ab-me').offsetLeft, middle: fig.offsetLeft + fig.offsetWidth / 2 - ($('.ab-id').offsetLeft + $('.ab-id').offsetWidth / 2),
+    bar: getComputedStyle($('.ab-nav')).display === 'flex' && Math.abs(r[2] - r[0] - innerWidth) < 1, read: R($('.ab-read'))?.[3] - R($('.ab-read'))?.[1],
     onFace: !!face && tapes.some(t => over(t, face)),
     fits: rail.scrollHeight <= rail.clientHeight + 1 && low <= r[3] - parseFloat(cs.paddingBottom) + 1,
     flat: document.documentElement.scrollWidth <= innerWidth && rail.scrollWidth <= rail.clientWidth,
@@ -175,7 +179,8 @@ const umbrellaBox = p => p.evaluate(async () => {
       check(`${label}: it is fetched once, when the about page opens`, asked.length === 1, String(asked.length));
       const earned = await p.evaluate(() => ({ has: __loft.progress.has('about'), cards: __cards.filter(c => c.kind === 'ach').length }));
       check(`${label}: opening it earns its achievement, the card held while the page covers the lane`, earned.has && earned.cards === 0, JSON.stringify(earned));
-      const sizes = opts.isMobile ? [[390, 844], [320, 568]] : [[1440, 900], [1280, 720], [1366, 643], [1280, 600]];
+      // Laptop windows of every common height keep the rail and the print, both a little smaller as the height drops.
+      const sizes = opts.isMobile ? [[390, 844], [320, 568]] : [[1920, 969], [1536, 730], [1440, 900], [1366, 657], [1280, 720], [1366, 650], [1280, 610], [1280, 590], [1280, 540], [1280, 500], [1280, 470]];
       for (const [w, h] of sizes) {
         await p.setViewportSize({ width: w, height: h });
         await p.waitForTimeout(400);
@@ -187,13 +192,19 @@ const umbrellaBox = p => p.evaluate(async () => {
         check(`${at}: my photo shows whole and square, in the rail`, r.shown && placed, JSON.stringify({ photo: r1(r.photo), tapes: r.tapes.map(r1), name: r1(r.name), rail: r1(r.rail), box: r1(r.box) }));
         check(`${at}: nothing overlaps the photo or its tapes, and the tapes keep off my face`, r.hits.length === 0 && !r.onFace, r.hits.join(' | '));
         check(`${at}: the rail fits and nothing runs sideways`, r.fits && r.flat);
+        // A small print (610 tall and less) starts where my name does; a bigger one is centered.
+        if (!opts.isMobile) check(`${at}: the print ${h <= 610 ? 'lines up with my name on the left' : 'is centered'}`, !r.bar && Math.abs(h <= 610 ? r.left : r.middle) < 1, JSON.stringify({ left: r.left, middle: r.middle, bar: r.bar }));
       }
       if (!opts.isMobile) {
-        // Too short a screen for the print: it steps out and the rail still fits.
-        await p.setViewportSize({ width: 1280, height: 570 });
-        await p.waitForTimeout(400);
-        const r = await railOf(p);
-        check('a computer 1280x570: too short for the photo, it steps out and the rail fits', !r.photo && r.fits && r.flat);
+        // Too short for the rail (a phone held sideways, a window dragged very short): the phone's top bar, nothing cut off.
+        for (const [w, h] of [[1280, 469], [844, 390], [812, 340]]) {
+          await p.setViewportSize({ width: w, height: h });
+          await p.waitForTimeout(400);
+          const r = await railOf(p), at = `a computer ${w}x${h}`;
+          const beside = !!r.photo && r.photo[2] < r.name[0] && Math.abs((r.photo[1] + r.photo[3]) / 2 - (r.me[1] + r.me[3]) / 2) < 8 && [r.photo, ...r.tapes].every(q => q[0] >= 0 && q[1] >= 0 && q[2] < r.close[0]);
+          check(`${at}: too short for the rail, it becomes the top bar with my photo beside my name`, r.bar && r.shown && beside, JSON.stringify({ bar: r.bar, photo: r1(r.photo), name: r1(r.name) }));
+          check(`${at}: nothing overlaps, nothing is cut off, nothing runs sideways, and there is room to read`, r.hits.length === 0 && r.fits && r.flat && r.rail[3] <= h && r.read > 150, JSON.stringify({ hits: r.hits, rail: r1(r.rail), read: r.read }));
+        }
       }
       // Closed, the card comes up in the house; opened and closed again, nothing more.
       await p.setViewportSize(opts.viewport);
