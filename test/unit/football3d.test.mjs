@@ -194,7 +194,9 @@ function shotsIn(d, n) {
   const ctl = (player, more = {}) => ({ player, mx: 0, my: 0, pass: false, cross: false, shoot: false, save: false, charge: false, ...more });
   let goals = 0;
   for (let t = 0; t < n; t++) {
+    // Seeds side by side give nearly the same first draws: a few drawn first, so each try is its own scene.
     const m = newMatch(), rand = seeded(1000 + t * 7 + d), me = m.players.find(p => p.team === 0 && p.num === 22), k = m.players.find(p => p.team === 1 && p.role === 'keeper');
+    rand(); rand(); rand();
     for (const p of m.players) if (p !== me && p !== k) Object.assign(p, { x: -HALF + 3 + (p.id % 5), y: (p.id % 5) * 2 - 4, vx: 0, vy: 0, think: 99 });
     const y = (rand() - 0.5) * 8;
     Object.assign(me, { x: HALF - d, y, face: 0, vx: 0, vy: 0, act: null }); Object.assign(k, { x: HALF - 0.4, y: y * 0.2, vx: 0, vy: 0, act: null });

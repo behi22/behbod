@@ -686,7 +686,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
         act(M, i); M.frame(1 / 30);
         const g = M.goalReplay, c = M.camera.position, third = document.querySelector('.m3-third.on'), skip = document.querySelector('.m3-skip');
         out.push({ i, phase: m.phase, held: m.held, hold: m.hold, angle: g?.angle || '', clock: +m.clock.toFixed(3), bug: document.querySelector('.m3-bug .ck').textContent, cam: [c.x, c.y, -c.z].map(v => +v.toFixed(1)),
-          third: third ? third.innerText.replace(/\s+/g, ' ') : '', skip: getComputedStyle(skip).display !== 'none' ? skip.innerText : '', fill: skip.firstChild.style.width, fade: !!document.querySelector('.m3-fade.on'),
+          tag: getComputedStyle(document.querySelector('.m3-grtag')).display !== 'none', third: third ? third.innerText.replace(/\s+/g, ' ') : '', skip: getComputedStyle(skip).display !== 'none' ? skip.innerText : '', fill: skip.firstChild.style.width, fade: !!document.querySelector('.m3-fade.on'),
           ctl: getComputedStyle(document.querySelector('.m3-ctl')).display, end: !!document.querySelector('.m3-end'), ball: [m.ball.x, m.ball.y].map(v => +v.toFixed(1)) });
         if (stop(M, i)) break;
       }
@@ -706,6 +706,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     const third = during.find(x => x.third)?.third || '', firstThird = during.findIndex(x => x.third);
     check('the replay shows REPLAY, how to skip it, and from its first angle the lower third: the goal, scorer, side, minute, assist, pace and distance; the controls hidden', /^GOAL 22 BEHI FC \d+' Assist 10 · 81 km\/h · 3 m$/.test(third) && firstThird === 0
       && during.every(x => x.skip === 'Hold SPACE to skip' && x.ctl === 'none'), JSON.stringify({ third, at: during[firstThird]?.angle, skip: during[0].skip, ctl: during[0].ctl }));
+    check('the REPLAY tag shows only while the replay plays, never in play', during.every(x => x.tag) && full.filter(x => !x.angle).every(x => !x.tag), JSON.stringify({ during: during.filter(x => !x.tag).length, inPlay: full.filter(x => !x.angle && x.tag).length }));
     check('then the kickoff, the hold let go', after.phase === 'play' && !after.hold && !after.held && Math.hypot(...after.ball) < 1 && !after.angle && after.ctl !== 'none', JSON.stringify(after));
     // Held: not long enough, then long enough.
     await open(page);

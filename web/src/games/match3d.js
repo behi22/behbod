@@ -91,7 +91,7 @@ const STYLE = { id: 'match3d', css: `
 .m3-skip i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: rgba(62,230,196,.3); }
 .m3-skip span { position: relative; }
 .m3-skip kbd { font: 700 11px ${MONO}; padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(62,230,196,.5); color: ${ACCENT}; margin: 0 2px; }
-.m3-grtag { display: none; }
+.m3-rlive.m3-grtag { display: none; }
 .m3-goalrep .m3-grtag, .m3-goalrep .m3-skip { display: flex; }
 .m3-goalrep .m3-ctl, .m3-goalrep .m3-pill, .m3-goalrep .m3-pad, .m3-goalrep .m3-hint, .m3-goalrep .m3-power, .m3-goalrep .m3-flash, .m3-goalrep .m3-toss { display: none !important; }
 .m3-pad { position: absolute; inset: auto 0 0 0; height: 0; display: none; z-index: 2; }
