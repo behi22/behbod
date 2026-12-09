@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newMatch, stepMatch, startShootout, diveBody, keeperFaces, ACTS, DT, HALF, WIDE } from '../../web/src/games/pure/football.js';
-import { newShootout, recordKick, nextTurn, outcome, tally } from '../../web/src/games/pure/striker.js';
+import { newShootout, recordKick, nextTurn, outcome, tally, seeded as mixed } from '../../web/src/games/pure/striker.js';
 import { GOAL_W, POST } from '../../web/src/games/pure/ball.js';
 import { SPOT } from '../../web/src/games/pure/rules.js';
 
@@ -23,6 +23,57 @@ test('the turns: the side that won the toss first in every round, five each, the
   let early = newShootout();
   for (const [by, r] of [['you', 'goal'], ['them', 'miss'], ['you', 'goal'], ['them', 'miss'], ['you', 'goal'], ['them', 'miss']]) early = recordKick(early, by, r);
   assert.equal(outcome(early), 'win');
+});
+
+test('the toss: a fair coin each shootout (400 seeded), its draw saying who kicks first', () => {
+  let them = 0;
+  for (let s = 1; s <= 400; s++) { const m = newMatch(); m.score = [1, 1]; startShootout(m, mixed(s)); if (m.so.first === 'them') them++; }
+  assert.ok(them > 160 && them < 240, `${them} of 400 to the bots`);
+  for (const [r, first] of [[0.49, 'you'], [0.5, 'them']]) { const m = newMatch(); startShootout(m, () => r); assert.equal(m.so.first, first, `drew ${r}`); }
+});
+
+test('the result with either side first: over as soon as one cannot catch up, at five each, or a pair at a time in sudden death', () => {
+  for (const first of ['you', 'them']) {
+    const other = first === 'you' ? 'them' : 'you', wins = by => (by === 'you' ? 'win' : 'lose');
+    const kicks = results => { let st = newShootout(); for (const r of results) { const by = nextTurn(st, first); assert.ok(by, `${first}: a kick after ${st.kicks.length}`); st = recordKick(st, by, r); } return st; };
+    // Three up with two left each: over after the sixth kick (the side that went first ahead, or the other), not the fifth.
+    assert.equal(outcome(kicks(['goal', 'miss', 'goal', 'miss', 'goal'])), null, first);
+    assert.equal(outcome(kicks(['goal', 'miss', 'goal', 'miss', 'goal', 'miss'])), wins(first), first);
+    assert.equal(outcome(kicks(['miss', 'goal', 'miss', 'goal', 'miss', 'goal'])), wins(other), first);
+    assert.equal(nextTurn(kicks(['goal', 'miss', 'goal', 'miss', 'goal', 'miss']), first), null, first);
+    // Level after five each: not over until a pair differs.
+    const ten = Array(10).fill('goal');
+    assert.equal(outcome(kicks(ten)), null, first);
+    assert.equal(outcome(kicks([...ten, 'goal'])), null, first);
+    assert.equal(outcome(kicks([...ten, 'goal', 'miss'])), wins(first), first);
+    assert.equal(outcome(kicks([...ten, 'miss', 'goal'])), wins(other), first);
+    assert.equal(outcome(kicks([...ten, 'miss', 'miss', 'goal', 'miss'])), wins(first), first);
+    // Decided at five each by the last kick of the side going second.
+    assert.equal(outcome(kicks([...Array(9).fill('goal'), 'miss'])), wins(first), first);
+  }
+});
+
+test('either side kicking first, played out by the bots: turns alternate from that side to the end, every kick recorded as it went, and the right winner (4 seeds each)', () => {
+  const ends = { you: new Set(), them: new Set() };
+  for (const first of ['you', 'them']) for (const seed of [1, 2, 3, 4]) {
+    const m = newMatch(), rand = seeded(seed), want = first === 'you' ? 0 : 1;
+    for (let i = 0; i < 10 / DT; i++) stepMatch(m, rand);
+    m.score = [1, 1];
+    startShootout(m, () => (first === 'you' ? 0.1 : 0.9));
+    const kicks = [];
+    // Bot shootouts can run long: sudden death goes on while neither keeper saves.
+    for (let t = 0; t < 900 && m.phase !== 'over'; t += DT) for (const e of stepMatch(m, rand)) if (e.kind === 'kick') kicks.push(e);
+    const tag = `${first} first, seed ${seed}`, st = m.so.st, t = tally(st), n = st.kicks.length;
+    assert.equal(m.phase, 'over', tag);
+    assert.ok(kicks.every((e, i) => e.team === (i % 2 ? 1 - want : want) && e.by.team === e.team), `${tag}: ${kicks.map(e => e.team).join('')}`);
+    assert.deepEqual(st.kicks.map(k => k.by), kicks.map(e => (e.team ? 'them' : 'you')), tag);
+    assert.deepEqual(st.kicks.map(k => k.result), kicks.map(e => (e.result === 'goal' ? 'goal' : 'miss')), tag);
+    assert.equal(m.so.winner, outcome(st) === 'win' ? 0 : 1, tag);
+    assert.ok(m.so.winner === 0 ? t.you > t.them : t.them > t.you, tag);
+    assert.ok(n <= 10 || n % 2 === 0, `${tag}: sudden death ends on a pair (${n})`);
+    ends[first].add(n < 10 ? 'early' : n === 10 ? 'five' : 'sudden');
+  }
+  assert.ok(ends.you.size >= 2 && ends.them.size >= 2, JSON.stringify({ you: [...ends.you], them: [...ends.them] }));
 });
 
 // A match level at full time, then its shootout played by the bots (or `you`'s control for each step).

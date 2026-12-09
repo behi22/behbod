@@ -663,6 +663,30 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       && r.early > 9 && !!r.mid && Math.abs(r.mid.cam[0] - r.mid.hero[0]) < 3 && r.end.cam[0] < 10, JSON.stringify({ end: r.end, moves: r.moves, early: r.early, mid: r.mid }));
     check('and the end card names the winners and the penalties', /^(BEHI|BOTS) WIN \d+-\d+ ON PENALTIES$/.test(r.card || '') && r.card.startsWith(r.end.winner ? 'BOTS' : 'BEHI'), r.card);
     check('its numbers are the match\'s: no shootout kick counted as a shot', r.stats.join() === '0GOALS,0SHOTS,0PASSES,0TACKLES', r.stats.join());
+    // The toss either way (its draw at full time forced to each side): the flash names that side in its colour, the coin
+    // lands on its face, and that side takes the first kick, the first dot on its row of the tracker.
+    const tosses = [];
+    for (const draw of [0.1, 0.9]) {
+      await page.goto(`${BASE}/dev/match3d.html?g=match-team`, { waitUntil: 'load' });
+      await page.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
+      tosses.push(await page.evaluate(draw => {
+        const M = __m3d; let seed = 5; const lcg = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+        M.pause(); M.auto = true; M.m.score = [1, 1]; M.left = 0.01;
+        Math.random = () => draw; M.frame(1 / 30); Math.random = lcg;
+        const out = { draw, first: M.m.so?.first };
+        for (let i = 0; i < 3000 && !M.m.so.st.kicks.length; i++) {
+          M.frame(1 / 30);
+          const t = document.querySelector('.m3-toss.on');
+          if (t && !out.text) Object.assign(out, { text: t.lastChild.textContent, colour: getComputedStyle(t.lastChild).color, end: t.style.getPropertyValue('--end') });
+        }
+        out.kick = M.m.so.st.kicks[0]?.by;
+        out.rows = [...document.querySelectorAll('.m3-so .dots')].map(d => d.querySelectorAll('i.goal, i.miss').length);
+        return out;
+      }, draw));
+    }
+    const [behi, bots] = tosses;
+    check('the toss falls either way: BEHI FC KICK FIRST or BOTS KICK FIRST in that side\'s colour, the coin on its face, and that side takes the first kick, its row on the tracker the first filled', behi.first === 'you' && behi.text === 'BEHI FC KICK FIRST' && behi.colour === 'rgb(62, 230, 196)' && behi.end === '1080deg' && behi.kick === 'you' && behi.rows.join() === '1,0'
+      && bots.first === 'them' && bots.text === 'BOTS KICK FIRST' && bots.colour === 'rgb(255, 154, 82)' && bots.end === '1260deg' && bots.kick === 'them' && bots.rows.join() === '0,1', JSON.stringify(tosses));
   }
   check('no errors in the page', !errs.length, errs.slice(0, 3).join(' | '));
   await browser.close();
