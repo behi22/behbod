@@ -4,6 +4,7 @@
 import { MATCH_KITS, matchKitById, clashes, pairKits } from './pure/kits.js';
 import { homeKitId, awayKitId, setHomeKit, setAwayKit, levelId, setLevel, LEVELS } from './kit.js';
 import { h, button, injectStyles, ACCENT, PURPLE, DIM, INK, MONO } from './ui.js';
+import { looksFrom } from './pure/screens.js';
 
 const STYLE = { id: 'tvmenu', css: `
 .tv-menu { flex: 1; display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 18px; align-content: center; padding: 22px clamp(16px, 4vw, 48px); max-width: 1180px; width: 100%; margin: 0 auto; }
@@ -45,6 +46,47 @@ const STYLE = { id: 'tvmenu', css: `
 .tv-mode .ic { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: rgba(62,230,196,.08); border: 1px solid rgba(62,230,196,.35); color: ${ACCENT}; }
 .tv-mode.k .ic { background: rgba(180,156,255,.08); border-color: rgba(180,156,255,.4); color: ${PURPLE}; }
 @media (hover: hover) { .tv-mode:hover { border-color: ${ACCENT}; box-shadow: 0 0 40px rgba(62,230,196,.1); } }
+
+.tva.tv-menu { align-items: stretch; }
+.tva .tv-modes { align-content: stretch; grid-auto-rows: 1fr; }
+.tva .tv-mode .ic { width: 52px; height: 52px; border-radius: 14px; }
+.tva .tv-kit { background: radial-gradient(circle at 50% 46%, rgba(255,255,255,.2), rgba(255,255,255,.04) 64%); }
+.tva .tv-kit:disabled { opacity: 1; filter: none; cursor: not-allowed; background: rgba(255,255,255,.02); border-style: dashed; }
+.tva .tv-kit:disabled svg { opacity: .32; }
+.tva .tv-kit:disabled::after { display: none; }
+.tva .tv-kit .tk { position: absolute; left: 0; right: 0; bottom: 5px; display: flex; justify-content: center; align-items: center; gap: 3px; font: 700 8.5px ${MONO}; letter-spacing: .12em; color: #cfd6e2; }
+.tva .tv-kit .tk svg { width: 9px; height: 9px; }
+@media (max-width: 860px) { .tva.tv-menu { grid-template-columns: minmax(0, 1fr); } .tva .tv-card { min-width: 0; }
+  .tva .tv-kits { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 2px 2px 8px; margin: 0 -2px; scrollbar-width: thin; }
+  .tva .tv-kit { flex: 0 0 66px; scroll-snap-align: start; } .tva .tv-side svg { width: 72px; height: 88px; } .tva .tv-vs { margin: 10px 0 6px; padding: 10px 8px 8px; } .tva .tv-mode h2 { font-size: 15px; } }
+
+.tvb.tv-menu { grid-template-columns: minmax(0, 1fr); max-width: 1000px; gap: 14px; }
+.tvb .tv-card.set { padding: 16px 18px 18px; }
+.tvb .top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.tvb .tv-vs { margin: 10px 0 2px; padding: 12px 10px 12px; }
+.tvb .team { display: grid; grid-template-columns: auto auto auto; grid-template-areas: "side side side" "prev dots next"; justify-content: center; align-items: center; gap: 10px 12px; }
+.tvb .team .tv-side { grid-area: side; min-width: 0; } .tvb .arrow.p { grid-area: prev; } .tvb .arrow.n { grid-area: next; }
+.tvb .team .tv-side svg { width: 104px; height: 127px; }
+.tvb .arrow { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.04); color: ${INK}; cursor: pointer; transition: border-color .15s, color .15s; }
+.tvb .arrow:focus-visible { outline: 2px solid ${ACCENT}; outline-offset: 2px; }
+@media (hover: hover) { .tvb .arrow:hover { border-color: ${ACCENT}; color: ${ACCENT}; } }
+.tvb .dots { grid-area: dots; display: flex; justify-content: center; gap: 8px; }
+.tvb .dot { position: relative; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 0; cursor: pointer; background: linear-gradient(135deg, var(--a) 0 58%, var(--b) 58% 100%); box-shadow: 0 0 0 1px rgba(255,255,255,.3); }
+.tvb .dot[aria-checked="true"] { box-shadow: 0 0 0 2px #05070b, 0 0 0 4px ${ACCENT}; }
+.tvb .dot:disabled { cursor: not-allowed; opacity: .3; }
+.tvb .dot:disabled::after { content: ''; position: absolute; left: -2px; right: -2px; top: 50%; height: 2px; margin-top: -1px; background: #e8edf5; transform: rotate(-45deg); }
+.tvb .dot:focus-visible { outline: 2px solid ${ACCENT}; outline-offset: 4px; }
+.tvb .lvl { max-width: 460px; margin: 10px auto 0; }
+.tvb .lvl .tv-note { text-align: center; }
+.tvb .tv-modes { grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; }
+.tvb .tv-mode { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 1fr auto; align-items: start; }
+.tvb .tv-mode .g-btn { grid-column: 1 / -1; width: 100%; }
+@media (max-width: 860px) { .tvb .tv-modes { grid-template-columns: minmax(0, 1fr); gap: 10px; } .tvb .tv-mode { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto; align-items: center; padding: 12px 14px; } .tvb .tv-mode .g-btn { grid-column: auto; width: auto; }
+  .tvb .tv-mode .ic { width: 38px; height: 38px; } .tvb .tv-mode .tv-eyebrow { display: none; } .tvb .tv-mode h2 { font-size: 15px; margin: 0 0 2px; } }
+@media (max-width: 560px) { .tvb.tv-menu { padding: 12px 12px 18px; } .tvb .tv-card.set { padding: 14px 12px 14px; } .tvb .team .tv-side svg { width: 76px; height: 93px; }
+  .tvb .team { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "prev side next" "dots dots dots"; gap: 8px 2px; } .tvb .arrow { width: 28px; height: 28px; }
+  .tvb .tv-vs { gap: 2px; padding: 10px 2px; } .tvb .dots { gap: 5px; } .tvb .dot { width: 14px; height: 14px; } .tvb .dot[aria-checked="true"] { box-shadow: 0 0 0 1.5px #05070b, 0 0 0 3px ${ACCENT}; }
+  .tvb .tv-side b { font-size: 12px; } .tvb .tv-side span { font-size: 9.5px; white-space: nowrap; } }
 ` };
 
 const ICONS = {
@@ -52,6 +94,8 @@ const ICONS = {
   keeper: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 21v-6.5L4.5 10a1.5 1.5 0 0 1 2.6-1.5L9 11V5a1.5 1.5 0 0 1 3 0v5V3.5a1.5 1.5 0 0 1 3 0V10V5a1.5 1.5 0 0 1 3 0v8a8 8 0 0 1-3 6.2V21"/></svg>',
   replay: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4.5h4.5"/><path d="M10 9l5 3-5 3z"/></svg>',
 };
+const LOCK = '<svg viewBox="0 0 10 10" aria-hidden="true"><rect x="1.5" y="4.5" width="7" height="5" rx="1" fill="currentColor"/><path d="M3 4.5V3a2 2 0 0 1 4 0v1.5" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
+const ARROW = d => `<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="${d ? 'M5 2l5 5-5 5' : 'M9 2L4 7l5 5'}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const LEVEL_NOTE = { easy: 'The bots ease off and their keeper is slower.', normal: 'A fair match.', hard: 'The bots press hard and their keeper reads you.' };
 
 // A whole kit, drawn: shirt with its collar and cuffs in the trim, the number, shorts, socks and boots.
@@ -71,8 +115,11 @@ ${num ? `<text x="50" y="47" text-anchor="middle" font-family="JetBrains Mono, m
 <path d="M29 110 L44 110 L45 117 L27 117 Q26 113 29 110 Z M56 110 L71 110 Q74 113 73 117 L55 117 Z" fill="${k.boots}" stroke="rgba(255,255,255,.25)" stroke-width=".8"/></svg>`;
 }
 
+// Today's menu, or one of the options on his picks page (`?menu=a`: the same layout tidied; `?menu=b`: the matchup on
+// one card with a kit picked by arrows or dots, the three ways to play under it).
 export function tvMenu({ open }) {
   injectStyles(STYLE);
+  const look = looksFrom(location.search).menu;
   let home = matchKitById(homeKitId()) ? homeKitId() : 'home', away = matchKitById(awayKitId()) ? awayKitId() : 'night';
   ({ home: { id: home }, away: { id: away } } = pairKits(home, away));
   const sides = [0, 1].map(i => h('div', { class: 'tv-side' }));
@@ -82,12 +129,17 @@ export function tvMenu({ open }) {
   const knob = h('i');
   const levels = h('div', { class: 'tv-level', role: 'radiogroup', 'aria-label': 'Difficulty' }, knob,
     LEVELS.map(l => h('button', { type: 'button', role: 'radio', 'data-l': l, text: l[0].toUpperCase() + l.slice(1), onclick: () => { setLevel(l); draw(); } })));
-  function pick(side, id) {
+  function pick(side, id, refocus = true) {
     if (side === 0) { home = setHomeKit(id); } else { away = setAwayKit(id); }
     sides[side].classList.remove('bump'); void sides[side].offsetWidth; sides[side].classList.add('bump');
     draw();
     // The row is drawn afresh, so the focus goes back to the kit just picked.
-    rows[side].querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+    if (refocus) rows[side].querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+  }
+  // The next kit along (`dir` 1 or -1) that the other side's does not rule out.
+  function step(side, dir) {
+    const kits = [matchKitById(home), matchKitById(away)], at = MATCH_KITS.indexOf(kits[side]), n = MATCH_KITS.length;
+    for (let i = 1; i < n; i++) { const k = MATCH_KITS[(at + dir * i + n * 2) % n]; if (!clashes(kits[1 - side], k)) { pick(side, k.id, false); return; } }
   }
   function draw() {
     const kits = [matchKitById(home), matchKitById(away)];
@@ -97,8 +149,9 @@ export function tvMenu({ open }) {
       names[i].textContent = kits[i].name;
       rows[i].replaceChildren(...MATCH_KITS.map(k => {
         const taken = clashes(kits[1 - i], k) && k.id !== kits[i].id;
-        const b = h('button', { class: 'tv-kit', type: 'button', role: 'radio', 'aria-checked': String(k.id === kits[i].id), 'aria-label': `${k.name}${taken ? `, taken by ${i ? 'BEHI FC' : 'the bots'}` : ''}`, title: taken ? `${k.name}: too close to ${i ? "BEHI FC's" : "the bots'"} kit` : k.name, disabled: taken, onclick: () => pick(i, k.id) });
-        b.innerHTML = kitSvg(k);
+        const b = h('button', { class: look === 'b' ? 'dot' : 'tv-kit', type: 'button', role: 'radio', 'aria-checked': String(k.id === kits[i].id), 'aria-label': `${k.name}${taken ? `, taken by ${i ? 'BEHI FC' : 'the bots'}` : ''}`, title: taken ? `${k.name}: too close to ${i ? "BEHI FC's" : "the bots'"} kit` : k.name, disabled: taken, onclick: () => pick(i, k.id) });
+        if (look === 'b') b.style.cssText = `--a:${k.shirt};--b:${k.trim}`;
+        else b.innerHTML = kitSvg(k) + (taken && look === 'a' ? `<span class="tk">${LOCK}TAKEN</span>` : '');
         return b;
       }));
     });
@@ -106,23 +159,35 @@ export function tvMenu({ open }) {
     levels.querySelectorAll('button').forEach((b, i) => { b.setAttribute('aria-checked', String(b.dataset.l === lv)); if (b.dataset.l === lv) knob.style.transform = `translateX(${i * 100}%)`; });
     note.textContent = LEVEL_NOTE[lv];
   }
-  const setup = h('div', { class: 'tv-card' },
-    h('div', { class: 'tv-eyebrow', text: 'Match setup' }), h('h2', { text: 'BEHI FC · BOTS' }), h('p', { text: 'Five a side, three minutes, the clock running to ninety.' }),
-    h('div', { class: 'tv-vs' }, sides[0], h('span', { class: 'v', text: 'VS' }), sides[1]),
-    h('div', { class: 'tv-row' }, h('div', { class: 'lab' }, 'BEHI FC', names[0]), rows[0]),
-    h('div', { class: 'tv-row' }, h('div', { class: 'lab' }, 'BOTS', names[1]), rows[1]),
-    h('div', { class: 'tv-row' }, h('div', { class: 'lab' }, 'DIFFICULTY'), levels, note));
-  const mode = (id, icon, title, line, cls = '') => {
+  const lines = [['Play the match', 'You play the whole of BEHI FC against the bots.'], ['Play in goal', "You are BEHI FC's keeper."], ['Save of the week', "This week's best save, in slow motion."]];
+  const mode = (id, icon, [title, line], cls = '') => {
     const c = h('div', { class: `tv-card tv-mode ${cls}` });
     const ic = h('div', { class: 'ic' }); ic.innerHTML = ICONS[icon];
     c.append(ic, h('div', {}, h('div', { class: 'tv-eyebrow', text: icon === 'replay' ? 'BEHI FC · this week' : 'BEHI FC · BOTS' }), h('h2', { text: title }), h('p', { text: line })),
       button(icon === 'replay' ? 'Watch' : 'Play', () => open(id), 'g-main'));
     return c;
   };
-  const root = h('div', { class: 'tv-menu' }, setup, h('div', { class: 'tv-modes' },
-    mode('match-team', 'team', 'Play the match', 'You play the whole of BEHI FC against the bots.'),
-    mode('match-keeper', 'keeper', 'Play in goal', "You are BEHI FC's keeper.", 'k'),
-    mode('replay', 'replay', 'Save of the week', "This week's best save, in slow motion.")));
+  const modes = h('div', { class: 'tv-modes' }, mode('match-team', 'team', lines[0]), mode('match-keeper', 'keeper', lines[1], 'k'), mode('replay', 'replay', lines[2]));
+  const level = h('div', { class: 'tv-row lvl' }, h('div', { class: 'lab' }, 'DIFFICULTY'), levels, note);
+  if (look === 'b') {
+    // Each side's kit big, stepped through with the arrows or picked from its dots; the difficulty under the matchup.
+    const team = i => {
+      const arrow = d => { const b = h('button', { class: `arrow ${d > 0 ? 'n' : 'p'}`, type: 'button', 'aria-label': `${d > 0 ? 'Next' : 'Previous'} ${i ? 'BOTS' : 'BEHI FC'} kit`, onclick: () => step(i, d) }); b.innerHTML = ARROW(d > 0); return b; };
+      return h('div', { class: 'team' }, arrow(-1), sides[i], arrow(1), rows[i]);
+    };
+    rows.forEach(r => r.classList.replace('tv-kits', 'dots'));
+    const set = h('div', { class: 'tv-card set' },
+      h('div', { class: 'top' }, h('div', {}, h('div', { class: 'tv-eyebrow', text: 'Match setup' }), h('h2', { text: 'BEHI FC · BOTS' })), h('p', { text: 'Five a side, three minutes, the clock running to ninety.' })),
+      h('div', { class: 'tv-vs' }, team(0), h('span', { class: 'v', text: 'VS' }), team(1)), level);
+    draw();
+    return h('div', { class: 'tv-menu tvb' }, set, modes);
+  }
+  const setup = h('div', { class: 'tv-card' },
+    h('div', { class: 'tv-eyebrow', text: 'Match setup' }), h('h2', { text: 'BEHI FC · BOTS' }), h('p', { text: 'Five a side, three minutes, the clock running to ninety.' }),
+    h('div', { class: 'tv-vs' }, sides[0], h('span', { class: 'v', text: 'VS' }), sides[1]),
+    h('div', { class: 'tv-row' }, h('div', { class: 'lab' }, 'BEHI FC', names[0]), rows[0]),
+    h('div', { class: 'tv-row' }, h('div', { class: 'lab' }, 'BOTS', names[1]), rows[1]),
+    level);
   draw();
-  return root;
+  return h('div', { class: `tv-menu${look === 'a' ? ' tva' : ''}` }, setup, modes);
 }

@@ -2,7 +2,8 @@
 // in goal, or watching the save of the week again. Every penalty is yours in either: you take ours and keep theirs,
 // in the shootout a draw goes to as well.
 // The match is pure/football.js with its ball in pure/ball.js; this draws it (stadium.js, footballers.js), reads the
-// keys and the touch pad, and runs the score bug, the controls card, the end card and the replay's controls.
+// keys and the touch pad, and runs the score bug, the controls card, the end card and the replay's controls; the
+// loading screen and a goal's replay screens are matchscreens.js.
 import * as THREE from 'three';
 import { newMatch, stepMatch, officiate, startShootout, HALF, WIDE, DT, PEN_HOLD, VIEW_UP } from './pure/football.js';
 import { tally } from './pure/striker.js';
@@ -14,6 +15,8 @@ import { loadFootballers, makeSquadKit, makeFootballer } from './footballers.js'
 import { KINDS, HZ, REPLAY_SLOW, makeRecorder, makeFilm, replayPlan, weekKey } from './pure/matchrec.js';
 import { glidePath, glideAt, pathLength, pathTurn, glideTime, ease, inGoal } from './pure/glide.js';
 import { weekSave } from '../weeksave.js';
+import { makeLoader, makeReplayHud } from './matchscreens.js';
+import { looksFrom, goalCard } from './pure/screens.js';
 import { h, injectStyles, ACCENT, PURPLE, DIM, INK, MONO } from './ui.js';
 
 const STYLE = { id: 'match3d', css: `
@@ -75,24 +78,6 @@ const STYLE = { id: 'match3d', css: `
 .m3-so i { width: 11px; height: 11px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.3); }
 .m3-so i.goal { background: ${ACCENT}; box-shadow: none; }
 .m3-so i.miss { background: #ff4d5e; box-shadow: none; }
-.m3-load { position: absolute; inset: 0; display: grid; place-items: center; color: ${DIM}; font-size: 12px; letter-spacing: .14em; z-index: 4; background: #05070b; transition: opacity .4s; text-align: center; }
-.m3-load b { display: block; width: 180px; height: 2px; margin: 12px auto 0; background: rgba(255,255,255,.08); position: relative; overflow: hidden; }
-.m3-load b i { position: absolute; inset: 0; width: 0; background: ${ACCENT}; transition: width .2s; }
-.m3-third { position: absolute; left: 16px; bottom: 22px; z-index: 2; display: none; padding: 10px 16px 11px 14px; border-radius: 12px; background: rgba(10,13,20,.88); border: 1px solid rgba(255,255,255,.1);
-  border-left: 4px solid var(--c); font: 700 12px ${MONO}; color: ${INK}; letter-spacing: .1em; }
-.m3-third.on { display: block; animation: m3third .4s ease-out both; }
-.m3-third .l1 { display: flex; align-items: center; gap: 10px; font-size: 15px; letter-spacing: .16em; }
-.m3-third .l1 b { color: var(--c); }
-.m3-third .l1 i { font-style: normal; padding: 2px 7px; border-radius: 6px; background: var(--c); color: #05070b; letter-spacing: .04em; }
-.m3-third .l2 { margin-top: 5px; color: ${DIM}; font-weight: 600; letter-spacing: .08em; }
-@keyframes m3third { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
-.m3-skip { position: absolute; right: 16px; bottom: 22px; z-index: 2; display: none; overflow: hidden; padding: 8px 14px; border-radius: 999px; font: 600 12px ${MONO}; color: ${INK};
-  background: rgba(10,13,20,.84); border: 1px solid rgba(255,255,255,.14); }
-.m3-skip i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: rgba(62,230,196,.3); }
-.m3-skip span { position: relative; }
-.m3-skip kbd { font: 700 11px ${MONO}; padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(62,230,196,.5); color: ${ACCENT}; margin: 0 2px; }
-.m3-rlive.m3-grtag { display: none; }
-.m3-goalrep .m3-grtag, .m3-goalrep .m3-skip { display: flex; }
 .m3-goalrep .m3-ctl, .m3-goalrep .m3-pill, .m3-goalrep .m3-pad, .m3-goalrep .m3-hint, .m3-goalrep .m3-power, .m3-goalrep .m3-flash, .m3-goalrep .m3-toss { display: none !important; }
 .m3-pad { position: absolute; inset: auto 0 0 0; height: 0; display: none; z-index: 2; }
 .m3-joy { position: absolute; left: 22px; bottom: 22px; width: 120px; height: 120px; border-radius: 50%; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.18); touch-action: none; }
@@ -138,7 +123,7 @@ const STYLE = { id: 'match3d', css: `
 .m3-seg .lab { align-self: center; font-size: 10px; color: ${DIM}; letter-spacing: .14em; padding: 0 8px 0 6px; }
 @media (pointer: coarse) { .m3-pad { display: block; } .m3-ctl { display: none; } .m3-pill { display: none !important; } .m3-hint { bottom: 160px; } .m3-power { bottom: 200px; } .m3-toss { padding: 20px 20px 14px calc(20px + .22em); } .m3-toss b { font-size: 19px; } }
 @media (max-width: 640px) { .m3-so { left: 10px; top: 58px; } .m3-bug { left: 10px; top: 10px; font-size: 12px; } .m3-bug .row { height: 32px; } .m3-bug .t { padding: 0 8px; } .m3-flash { font-size: 30px; }
-  .m3-rinfo { display: none; } .m3-rtag { left: 10px; top: 10px; } .m3-third { left: 10px; right: 10px; bottom: 70px; } .m3-skip { right: auto; left: 50%; transform: translateX(-50%); } }
+  .m3-rinfo { display: none; } .m3-rtag { left: 10px; top: 10px; } }
 ` };
 
 // Three minutes, the clock running to ninety.
@@ -336,12 +321,11 @@ export function mount(body, api, mode = 'team') {
   const keeper = mode === 'keeper', replay = mode === 'replay', phone = matchMedia('(pointer: coarse)').matches;
   const kits = pairKits(homeKitId(), awayKitId()), level = LEVEL[levelId()] || 1;
   const stage = h('div', { class: 'm3-stage' }), canvas = h('canvas', { 'aria-label': replay ? 'The save of the week' : `The match, playing ${keeper ? 'in goal' : 'the whole team'}` });
-  const load = h('div', { class: 'm3-load' }, h('div', {}, replay ? "FINDING THIS WEEK'S SAVE" : 'GETTING THE GROUND READY', h('b', {}, h('i'))));
+  const looks = looksFrom(location.search), loader = makeLoader({ look: looks.load, mode, kits, level: levelId(), phone, week: weekKey() });
   const flash = h('div', { class: 'm3-flash' });
   stage.append(canvas, flash);
   body.append(stage);
-  const bar = load.querySelector('i');
-  const progress = v => { bar.style.width = `${Math.round(v * 100)}%`; };
+  const progress = loader.progress;
 
   let arena = null, m = null, you = null, ready = false, raf = 0, last = performance.now(), acc = 0, left = TIME, over = false, destroyed = false, paused = false, auto = false;
   let film = null, gr = null, goalSeen = null, holdT = 0, holdId = null, glide = null;
@@ -394,10 +378,8 @@ export function mount(body, api, mode = 'team') {
   }
   // The shootout's kicks so far: a dot for each of five a side (more in sudden death), filled for a goal, red for a miss.
   const soEl = h('div', { class: 'm3-so', role: 'status', 'aria-label': 'Penalties' });
-  // A goal's replay: its REPLAY tag, the lower third with the goal's facts, and how to skip it (filling as it is held).
-  const grTag = h('div', { class: 'm3-rlive m3-grtag' }, h('i'), 'REPLAY'), third = h('div', { class: 'm3-third', role: 'status' });
-  const skipEl = h('div', { class: 'm3-skip', role: 'status' }, h('i'), h('span'));
-  skipEl.lastChild.innerHTML = phone ? 'Hold to skip' : 'Hold <kbd>SPACE</kbd> to skip';
+  // A goal's replay: the way into it, its REPLAY tag, the lower third with the goal's facts, and how to skip it.
+  const hud = makeReplayHud({ looks, phone, kits, stage });
   function drawShootout() {
     const so = m.so, key = so ? so.st.kicks.map(k => k.by[0] + k.result[0]).join('') : '';
     soEl.classList.toggle('on', !!so);
@@ -410,8 +392,8 @@ export function mount(body, api, mode = 'team') {
   }
   const HINTS = phone ? { take: 'Drag to aim, hold SHOOT for power, let go', keep: 'Drag along your line, SAVE with a way to dive' }
     : { take: '<kbd>WASD</kbd> aim, hold <kbd>K</kbd> for power, let go', keep: '<kbd>A</kbd><kbd>D</kbd> along your line <kbd>Space</kbd> and a way to dive' };
-  if (!replay) stage.append(bug, ctl, pill, pad, hint, power, soEl, toss, grTag, third, skipEl);
-  stage.append(load);
+  if (!replay) stage.append(bug, ctl, pill, pad, hint, power, soEl, toss, ...hud.els);
+  stage.append(loader.el);
   {
     let id = null, cx = 0, cy = 0;
     const move = e => { if (e.pointerId !== id) return; const dx = e.clientX - cx, dy = e.clientY - cy, d = Math.hypot(dx, dy), mm = Math.min(1, d / 46); stick.x = d ? (dx / d) * mm : 0; stick.y = d ? (-dy / d) * mm : 0; joy.firstChild.style.transform = `translate(${stick.x * 34}px, ${-stick.y * 34}px)`; };
@@ -471,8 +453,8 @@ export function mount(body, api, mode = 'team') {
         slice();
       });
       arena = await makeArena(stage, canvas, { phone, kits, progress: v => progress(v * 0.8) });
+      progress(0.8);
       clip = await work;
-      progress(1);
     } else {
       arena = await makeArena(stage, canvas, { phone, kits, progress, keeper });
     }
@@ -486,17 +468,17 @@ export function mount(body, api, mode = 'team') {
     arena.renderer.compile(arena.scene, arena.camera);
     await new Promise(r => requestAnimationFrame(r));
     arena.renderer.render(arena.scene, arena.camera);
-    load.style.opacity = '0'; setTimeout(() => load.remove(), 450);
+    progress(1); loader.done();
     if (!replay) start();
     ready = true;
-  })().catch(e => { console.error(e); load.firstChild.textContent = 'The match could not load. Close it and try again.'; });
+  })().catch(e => { console.error(e); loader.fail(); });
   const ro = new ResizeObserver(() => arena?.layout()); ro.observe(stage);
 
   function start() {
     card?.remove(); card = null;
     if (m.clock > 0) { Object.assign(m, newMatch({ kickoff: keeper ? 1 : 0, opts: OPTS })); m.level = level; you = keeper ? m.players.find(p => p.team === 0 && p.role === 'keeper') : m.players.find(p => p.team === 0 && p.num === 22); }
     film = makeFilm(); gr = null; goalSeen = null; holdT = 0; holdId = null; glide = null;
-    stage.classList.remove('m3-goalrep'); third.classList.remove('on');
+    stage.classList.remove('m3-goalrep'); hud.clear();
     left = TIME; over = false; cardsShown = null; penWas = null; penView = ''; soShown = ''; soFrom = null; toss.classList.remove('on'); stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
     // In goal, each save is filmed and offered as my save of the week (kept only when it is my best this week).
     rec = keeper ? makeRecorder({ length: TIME }) : null; kept = 0;
@@ -619,8 +601,9 @@ export function mount(body, api, mode = 'team') {
   // A view change: the camera glides from where it is to the new view (pure/glide.js), short while the ball is in play
   // (`live`); a straight cut for anyone whose device asks for less motion.
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, seen = new THREE.Vector3();
-  // `most`: its longest (down behind the taker it is over before the penalty goes live).
-  const cut = (live = false, most = Infinity) => { glide = { from: { pos: arena.camera.position.clone(), look: seen.clone() }, fov: arena.camera.fov, t: 0, dur: null, most, live, snap: calm }; };
+  // `most`: its longest (down behind the taker it is over before the penalty goes live); `snap`: a straight cut (out of
+  // sight, the way into or out of a goal's replay covering the screen).
+  const cut = (live = false, most = Infinity, snap = false) => { glide = { from: { pos: arena.camera.position.clone(), look: seen.clone() }, fov: arena.camera.fov, t: 0, dur: null, most, live, snap: snap || calm }; };
   // The camera this frame: `aimAt(snap)` aims it at the view as it is now; during a glide it is put on the way there.
   function camStep(dt, aimAt, squad) {
     if (!glide) { aimAt(false); seen.copy(cam.look); return; }
@@ -647,29 +630,32 @@ export function mount(body, api, mode = 'team') {
     const clip = film.take(), e = goalSeen;
     if (!clip || !e) { m.hold = m.held = false; return false; }
     const shot = e.shotAt == null ? null : Math.max(0, clip.goalAt - Math.round((e.at - e.shotAt) * HZ)), plan = replayPlan(clip.frames.length, clip.goalAt, shot);
-    const from = clip.frames[shot ?? Math.max(0, clip.goalAt - 10)].b, by = e.by;
+    const from = clip.frames[shot ?? Math.max(0, clip.goalAt - 10)].b;
     const actors = { squad: m.squad.map(p => ({ team: p.team, role: p.role, num: p.num, x: p.x, y: p.y, face: p.face, vx: 0, vy: 0, act: null })), officials: m.officials.map(o => ({ ...o, act: null, due: null })), ball: { x: 0, y: 0, z: 0.11, q: [0, 0, 0, 1] } };
     actors.players = actors.squad;
-    gr = { clip, plan, pass: 0, t: plan[0].from, gx: e.team ? -HALF : HALF, from: { x: from[0], y: from[1] }, actors };
-    third.style.setProperty('--c', e.team ? '#ff9a52' : ACCENT);
-    third.replaceChildren(h('div', { class: 'l1' }, h('b', { text: e.own ? 'OWN GOAL' : e.penalty ? 'PENALTY' : 'GOAL' }), ...(by ? [h('i', { text: String(by.num) }), h('span', { text: by.team ? 'BOTS' : 'BEHI FC' })] : []), h('span', { text: `${e.minute}'` })),
-      h('div', { class: 'l2', text: [e.assist && `Assist ${e.assist.num}`, `${Math.round(e.speed * 3.6)} km/h`, e.distance != null && `${Math.round(e.distance)} m`].filter(Boolean).join(' · ') }));
-    cut(); holdT = 0; holdId = null; pulses.clear();
-    stage.classList.add('m3-goalrep'); third.classList.add('on');
+    gr = { clip, plan, pass: 0, t: plan[0].from, gx: e.team ? -HALF : HALF, from: { x: from[0], y: from[1] }, actors, ending: null };
+    holdT = 0; holdId = null; pulses.clear();
+    stage.classList.add('m3-goalrep');
+    gr.wait = hud.start(goalCard(e, m.score));
+    if (!gr.wait) cut();
     return true;
   }
-  // A step of the replay; false once it is over (skipped by holding, or played out).
+  // A step of the replay; false once it is over (skipped by holding, or played out). A way in that covers the screen
+  // holds the replay back until it does (`wait`), so the camera cuts back in time out of sight; a way out likewise
+  // (`ending`), back to the match.
   function tickGoal(dt) {
     const g = gr, holding = keys.has('Space') || holdId !== null;
     pulses.clear();
     holdT = holding ? holdT + dt : 0;
-    skipEl.firstChild.style.width = `${Math.min(100, (holdT / SKIP) * 100)}%`;
-    if (holdT >= SKIP) { endGoal(); return false; }
+    hud.fill(Math.min(1, holdT / SKIP));
+    if (g.ending !== null) { g.ending -= dt; if (g.ending > 0) return true; endGoal(true); return false; }
+    if (holdT >= SKIP) return leaveGoal();
+    if (g.wait > 0) { g.wait -= dt; arena.sync(m, dt, null); if (g.wait > 0) return true; cut(false, Infinity, true); hud.reveal(); }
     let p = g.plan[g.pass];
     const step = dt * HZ * (p.slow && g.t >= p.slow[0] && g.t < p.slow[1] ? REPLAY_SLOW : 1);
     g.t += step;
     if (g.t > p.to) {
-      if (++g.pass >= g.plan.length) { endGoal(); return false; }
+      if (++g.pass >= g.plan.length) return leaveGoal();
       p = g.plan[g.pass]; g.t = p.from; cut();
     }
     showFrame(g.t, g.clip.frames, g.actors);
@@ -679,9 +665,11 @@ export function mount(body, api, mode = 'team') {
     celebrate = Math.max(0, celebrate - dt); arena.stadium.cheer = Math.min(1, celebrate / 2);
     return true;
   }
-  function endGoal() {
-    cut();
-    gr = null; holdT = 0; holdId = null; stage.classList.remove('m3-goalrep'); third.classList.remove('on');
+  // Over or skipped: back to the match now, or once the way out covers the screen.
+  function leaveGoal() { const w = hud.leave(); if (!w) { endGoal(); return false; } gr.ending = w; return true; }
+  function endGoal(covered = false) {
+    cut(false, Infinity, covered);
+    gr = null; holdT = 0; holdId = null; stage.classList.remove('m3-goalrep'); hud.off();
     m.hold = m.held = false;
     if (left <= 0 && !m.so && !over) fullTime();
   }
@@ -743,6 +731,7 @@ export function mount(body, api, mode = 'team') {
   }
   function tick(dt) {
     if (replay) { tickReplay(dt); return; }
+    hud.tick(dt);
     if (gr && tickGoal(dt)) return;
     if (!over) {
       left = Math.max(0, left - dt);
