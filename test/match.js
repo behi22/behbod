@@ -17,9 +17,10 @@
 // the tracker, the winners and losers, and the end card.
 // And a goal's replay: after the celebration, three angles with the clock stopped, the lower third, held to skip on a
 // computer and a phone, a penalty's too, none in a shootout, full time after it, and in goal. And every view change
-// glides: nothing dips to black, the camera never jumps, never goes through a goal's frame or net, never leaves the
-// stadium. And the screens' options on his picks page, each switched on from the address: the loading screens, the way
-// into a goal's replay and out of it, how to skip it, the lower third, and the TV menu.
+// glides (but for the straight cut under a replay's wipe): nothing dips to black, the camera never jumps, never goes
+// through a goal's frame or net, never leaves the stadium. And the screens: the wipe into a goal's replay and out of it,
+// the lower third, the skip, the calls (GOAL in the scorer's colour, SAVED and MISSED only in a shootout), the loading
+// screen (the game's first frame, up at least 5 s, its bar never back, closed while it loads) and the TV menu.
 //   LOFT_URL=http://127.0.0.1:8852 node test/match.js [parts]   parts: moves, matches, controls, bodies, officials, crowd, penalty, shootout, replay, views, screens (all by default)
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
@@ -383,10 +384,11 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     });
     check('two officials drawn: the referee on the far touchline, the assistant on the near one', r.drawn === 2 && r.ref > 12 && r.line < -12, JSON.stringify({ drawn: r.drawn, ref: r.ref, line: r.line }));
     check('the offside call drawn while play is stopped for it, and gone before the free kick', r.called && r.stop > 20 && r.other === 0, JSON.stringify(r));
-    // The cards: the call in the card's own colour, and each booked player's card with his number on the score bug, a
-    // second yellow turning his card red.
+    // The cards: the call in the card's own colour (a second yellow's in both), and each booked player's card with his
+    // number on the score bug, a second yellow turning his card red. And a red card leaving the bots two: the match is
+    // over, with no call for it.
     const cards = [];
-    for (const scene of ['yellow', 'second', 'red']) {
+    for (const scene of ['yellow', 'second', 'red', 'abandon']) {
       await page.goto(`${BASE}/dev/match3d.html?g=match-team`, { waitUntil: 'load' });
       await page.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
       cards.push(await page.evaluate(scene => {
@@ -395,20 +397,31 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
         // Our 4 already booked, and in the second their 9 too.
         m.booked[ps[1].id] = true; m.cards.push({ id: ps[1].id, team: 0, num: 4, card: 'yellow', second: false });
         if (scene === 'second') { m.booked[ps[8].id] = true; m.cards.push({ id: ps[8].id, team: 1, num: 9, card: 'yellow', second: false }); }
-        place(ps[3], 4, 3); place(ps[8], scene === 'red' ? 2.6 : 2.9, 3);
+        const red = scene === 'red' || scene === 'abandon';
+        // Two of theirs already sent off.
+        if (scene === 'abandon') m.players = m.players.filter(q => q.team === 0 || [ps[5], ps[8], ps[9]].includes(q));
+        place(ps[3], 4, 3); place(ps[8], red ? 2.6 : 2.9, 3);
         Object.assign(m, { owner: ps[3], last: ps[3], pass: null, shot: null });
         Object.assign(m.ball, { x: 4.5, y: 3.05, z: 0.11, vx: 0, vy: 0, vz: 0 });
-        if (scene === 'red') { ps[8].vx = 6; ps[8].act = { kind: 'slide', t: 0.05, dur: 1.25, at: 0.25 }; } else { ps[8].vx = 3.2; ps[8].act = { kind: 'tackle', t: 0.195, dur: 0.48, at: 0.2 }; }
+        if (red) { ps[8].vx = 6; ps[8].act = { kind: 'slide', t: 0.05, dur: 1.25, at: 0.25 }; } else { ps[8].vx = 3.2; ps[8].act = { kind: 'tackle', t: 0.195, dur: 0.48, at: 0.2 }; }
         let flash = null;
-        for (let i = 0; i < 20; i++) { M.frame(1 / 30); const f = document.querySelector('.m3-flash.on'); if (f && !flash) flash = { text: f.textContent, cls: f.className, colour: getComputedStyle(f).color }; }
+        const said = new Set();
+        for (let i = 0; i < (scene === 'abandon' ? 900 : 20) && !document.querySelector('.m3-end'); i++) {
+          M.frame(1 / 30);
+          const f = document.querySelector('.m3-flash.on'), part = f?.querySelector('.yellow');
+          if (f) said.add(f.textContent);
+          if (f && !flash) flash = { text: f.textContent, cls: f.className, colour: getComputedStyle(f).color, part: part && [part.textContent, getComputedStyle(part).color] };
+        }
         const side = el => [...el.querySelectorAll('i')].map(i => `${i.className || 'yellow'} ${i.textContent}`);
         const els = document.querySelectorAll('.m3-bug .cards');
-        return { scene, flash, ours: side(els[0]), theirs: side(els[1]), label: els[1].getAttribute('aria-label') };
+        return { scene, flash, said: [...said], end: !!document.querySelector('.m3-end'), ours: side(els[0]), theirs: side(els[1]), label: els[1].getAttribute('aria-label') };
       }, scene));
     }
-    const [y, sec, red] = cards;
-    check('YELLOW CARD in yellow, RED CARD and a second yellow in red', y.flash?.text === 'YELLOW CARD' && /yellow/.test(y.flash.cls) && y.flash.colour === 'rgb(255, 211, 77)'
-      && red.flash?.text === 'RED CARD' && /red/.test(red.flash.cls) && sec.flash?.text === 'SECOND YELLOW · RED' && /red/.test(sec.flash.cls), JSON.stringify(cards.map(c => c.flash)));
+    const [y, sec, red, gone] = cards;
+    check('YELLOW CARD in yellow, RED CARD in red, and a second yellow\'s SECOND YELLOW in yellow, its RED in red', y.flash?.text === 'YELLOW CARD' && /yellow/.test(y.flash.cls) && y.flash.colour === 'rgb(255, 211, 77)'
+      && red.flash?.text === 'RED CARD' && /red/.test(red.flash.cls) && red.flash.colour === 'rgb(255, 77, 94)' && sec.flash?.text === 'SECOND YELLOW · RED' && sec.flash.colour === 'rgb(255, 77, 94)'
+      && JSON.stringify(sec.flash.part) === '["SECOND YELLOW","rgb(255, 211, 77)"]', JSON.stringify(cards.map(c => c.flash)));
+    check('a red card leaving a side two players ends the match there, the end card up, and nothing says ABANDONED', gone.end && gone.said.includes('RED CARD') && !gone.said.some(t => /ABANDONED/.test(t)), JSON.stringify({ end: gone.end, said: gone.said }));
     check('the score bug: a card for each booked player with his number, both sides, a second yellow shown red with the yellow behind',
       JSON.stringify(y.ours) === '["yellow 4"]' && JSON.stringify(y.theirs) === '["yellow 9"]' && JSON.stringify(sec.theirs) === '["red second 9"]' && JSON.stringify(red.theirs) === '["red 9"]' && /9 second yellow, red/.test(sec.label),
       JSON.stringify(cards.map(c => [c.ours, c.theirs, c.label])));
@@ -816,8 +829,8 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       out.push({ i, phase: m.phase, held: m.held, hold: m.hold, angle: g?.angle || '', t: g ? +g.t.toFixed(2) : null, clock: +m.clock.toFixed(3), bug: document.querySelector('.m3-bug .ck').textContent, cam: [c.x, c.y, -c.z].map(v => +v.toFixed(1)),
         tag: getComputedStyle(document.querySelector('.m3-grtag')).display !== 'none', third: third ? third.innerText.replace(/\s+/g, ' ') : '', skip: getComputedStyle(skip).display !== 'none' ? skip.innerText : '', fill: skip.style.getPropertyValue('--f'), fade: !!document.querySelector('.m3-fade.on'),
         ctl: getComputedStyle(document.querySelector('.m3-ctl')).display, end: !!document.querySelector('.m3-end'), ball: [m.ball.x, m.ball.y].map(v => +v.toFixed(1)),
-        way: way?.classList.contains('show') ? { x: parseFloat(way.style.getPropertyValue('--x')), v: parseFloat(way.style.getPropertyValue('--v')), k: parseFloat(way.style.getPropertyValue('--k')), out: way.classList.contains('out') } : null,
-        lb: document.querySelector('.m3-stage').classList.contains('m3-lb'), c: third ? third.style.getPropertyValue('--c') : '' });
+        way: way?.classList.contains('show') ? { x: parseFloat(way.style.getPropertyValue('--x')), out: way.classList.contains('out') } : null,
+        c: third ? third.style.getPropertyValue('--c') : '', say: (f => f && { text: f.textContent, colour: getComputedStyle(f).color })(document.querySelector('.m3-flash.on')) });
       if (stop(M, i)) break;
     }
     return out;
@@ -835,8 +848,9 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       && passes(full).join() === 'broadcast,scorer,net' && during.length > 270 && during.length < 420 && new Set(during.map(x => x.clock)).size === 1 && new Set(during.map(x => x.bug)).size === 1 && !during.some(x => x.fade)
       && new Set(['broadcast', 'scorer', 'net'].map(a => JSON.stringify(mid(a)))).size === 3, JSON.stringify({ goalAt, start, n: during.length, held: during.every(x => x.held && x.hold), fade: during.some(x => x.fade), bugs: [...new Set(during.map(x => x.bug))], passes: passes(full), cams: ['broadcast', 'scorer', 'net'].map(mid), clocks: [...new Set(during.map(x => x.clock))] }));
     const third = during.find(x => x.third)?.third || '', firstThird = during.findIndex(x => x.third);
-    check('the replay shows REPLAY, how to skip it, and from its first angle the lower third: the goal, scorer, side, minute, assist, pace and distance; the controls hidden', /^GOAL 22 BEHI FC \d+' Assist 10 · 81 km\/h · 3 m$/.test(third) && firstThird === 0
-      && during.every(x => x.skip === 'Hold SPACE to skip' && x.ctl === 'none'), JSON.stringify({ third, at: during[firstThird]?.angle, skip: during[0].skip, ctl: during[0].ctl }));
+    check('the replay shows REPLAY, how to skip it, and from its first angle, once the wipe has covered the screen, the lower third: the goal, scorer, side, minute, then assist, speed and distance each labeled; the controls hidden',
+      /^GOAL 22 BEHI FC \d+' ASSIST 10 SPEED 81 km\/h DISTANCE 3 m$/.test(third) && firstThird > 0 && firstThird <= 16 && during[firstThird].angle === 'broadcast'
+      && during.every(x => x.skip.replace(/\s+/g, ' ').trim() === 'Hold SPACE to skip' && x.ctl === 'none'), JSON.stringify({ third, firstThird, at: during[firstThird]?.angle, skip: during[0].skip, ctl: during[0].ctl }));
     check('the REPLAY tag shows only while the replay plays, never in play', during.every(x => x.tag) && full.filter(x => !x.angle).every(x => !x.tag), JSON.stringify({ during: during.filter(x => !x.tag).length, inPlay: full.filter(x => !x.angle && x.tag).length }));
     check('then the kickoff, the hold let go', after.phase === 'play' && !after.hold && !after.held && Math.hypot(...after.ball) < 1 && !after.angle && after.ctl !== 'none', JSON.stringify(after));
     // Held: not long enough, then long enough.
@@ -850,24 +864,26 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     await key(page, 'Space', true);
     const held = await watch(page, 'i > 3 && M.m.phase === "play"');
     await key(page, 'Space', false);
-    check('held SPACE fills the hint; let go early it empties and the replay goes on; held 0.8 s it ends at once, then the kickoff', parseFloat(brief.at(-1).fill) > 0.4 && brief.every(x => x.angle) && let_go.every(x => x.angle) && parseFloat(let_go.at(-1).fill) === 0
-      && held.findIndex(x => !x.angle) >= 22 && held.findIndex(x => !x.angle) <= 26 && held.at(-1).phase === 'play', JSON.stringify({ brief: brief.at(-1).fill, let_go: let_go.at(-1).fill, endsAt: held.findIndex(x => !x.angle) }));
+    check('held SPACE fills the hint; let go early it empties and the replay goes on; held 0.8 s it ends, the wipe covering the way back, then the kickoff', parseFloat(brief.at(-1).fill) > 0.4 && brief.every(x => x.angle) && let_go.every(x => x.angle) && parseFloat(let_go.at(-1).fill) === 0
+      && held.findIndex(x => !x.angle) >= 24 && held.findIndex(x => !x.angle) <= 36 && held.at(-1).phase === 'play', JSON.stringify({ brief: brief.at(-1).fill, let_go: let_go.at(-1).fill, endsAt: held.findIndex(x => !x.angle) }));
     // A phone: press and hold anywhere.
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     phone.on('pageerror', e => errs.push(e.message));
     await open(phone);
     await goal(phone);
     await watch(phone, '!!M.goalReplay');
+    const tagAt = await phone.evaluate(() => { const t = document.querySelector('.m3-grtag').getBoundingClientRect(), b = document.querySelector('.m3-bug').getBoundingClientRect(); return { tag: Math.round(t.top), bug: Math.round(b.bottom) }; });
     const tapped = await watch(phone, 'i >= 40', 'const s = document.querySelector(".m3-stage"); if (i === 0) s.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 9, bubbles: true })); if (i === 10) s.dispatchEvent(new PointerEvent("pointerup", { pointerId: 9, bubbles: true }));');
     const pressed = await watch(phone, 'i > 3 && M.m.phase === "play"', 'const s = document.querySelector(".m3-stage"); if (i === 0) s.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 9, bubbles: true }));');
-    check('on a phone: "Hold to skip", a short press does nothing, held 0.8 s anywhere it skips to the kickoff; the pad hidden meanwhile', tapped.every(x => x.angle && x.skip === 'Hold to skip') && pressed.findIndex(x => !x.angle) >= 22 && pressed.findIndex(x => !x.angle) <= 26 && pressed.at(-1).phase === 'play',
+    check('on a phone: "Hold to skip", a short press does nothing, held 0.8 s anywhere it skips to the kickoff; the pad hidden meanwhile', tapped.every(x => x.angle && x.skip.replace(/\s+/g, " ").trim() === "Hold to skip") && pressed.findIndex(x => !x.angle) >= 24 && pressed.findIndex(x => !x.angle) <= 36 && pressed.at(-1).phase === 'play',
       JSON.stringify({ skip: tapped[0].skip, endsAt: pressed.findIndex(x => !x.angle) }));
+    check('on a phone REPLAY sits under the score bug, clear of it', tagAt.tag >= tagAt.bug + 4, JSON.stringify(tagAt));
     await phone.close();
     // A penalty scored in a match.
     await open(page);
     await page.evaluate(() => { const m = __m3d.m; Object.assign(m, { phase: 'stop', wait: 0.05, next: { kind: 'penalty', team: 0, x: 14, y: 0 }, owner: null, pass: null, shot: null }); });
     const pen = await watch(page, '!!M.goalReplay && !!document.querySelector(".m3-third.on")', 'const p = M.m.pen; if (p?.live && M.m.phase === "set") p.ask = true; if (p?.shot && !p.sent) { p.sent = 1; Object.assign(p.shot, { y: 1.9, z: 0.5, pace: 19 }); p.plan = null; }');
-    check('a penalty scored in a match gets its replay, the lower third saying PENALTY', /^PENALTY \d+ BEHI FC \d+' \d+ km\/h · \d+ m$/.test(pen.at(-1).third), pen.at(-1).third);
+    check('a penalty scored in a match gets its replay, the lower third saying PENALTY', /^PENALTY \d+ BEHI FC \d+' SPEED \d+ km\/h DISTANCE \d+ m$/.test(pen.at(-1).third), pen.at(-1).third);
     // A shootout: no replay for its goals.
     await open(page);
     await page.evaluate(() => { __m3d.m.score = [1, 1]; __m3d.left = 0.01; });
@@ -887,105 +903,167 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     const kept = await watch(page, 'i > 3 && M.m.phase === "play"');
     await key(page, 'Space', false);
     const dove = await page.evaluate(() => { for (let i = 0; i < 20; i++) __m3d.frame(1 / 30); return __m3d.m.squad[0].act?.kind || ''; });
-    check('in goal: a goal against has its replay, SPACE held skips it and does not dive after', kept.findIndex(x => !x.angle) >= 22 && kept.at(-1).phase === 'play' && dove !== 'dive', JSON.stringify({ endsAt: kept.findIndex(x => !x.angle), dove }));
+    check('in goal: a goal against has its replay, SPACE held skips it and does not dive after', kept.findIndex(x => !x.angle) >= 24 && kept.at(-1).phase === 'play' && dove !== 'dive', JSON.stringify({ endsAt: kept.findIndex(x => !x.angle), dove }));
   }
   if (want('screens')) {
-    // A goal's replay in each set of options: the way in (a wipe, a stinger, bars), the skip and the lower third.
-    // The wipe and the stinger hold the replay back, the camera still, until they cover the screen (0.4 s, 0.475 s),
-    // and the camera cuts back in time then, out of sight; skipped, they cover the screen again before the kickoff.
-    // The bars close in and stay.
-    const way = async (look, them = false) => {
-      await open(page, 'team', `&lead=${look}&skip=${look}&third=${look}`);
+    // A goal's replay for each side: GOAL in the scorer's colour, then the wipe in that colour holds the replay back,
+    // the camera still, until it covers the screen (0.4 s), and the camera cuts back in time then, out of sight;
+    // skipped, it covers the screen again before the kickoff. The lower third labeled, the skip on its ring.
+    const way = async (them = false) => {
+      await open(page);
       await goal(page, { them });
-      const into = await watch(page, '!!M.goalReplay && (window.__rn = (window.__rn || 0) + 1) > 50').then(f => f.slice(f.findIndex(x => x.angle)));
+      const all = await watch(page, '!!M.goalReplay && (window.__rn = (window.__rn || 0) + 1) > 50'), start = all.findIndex(x => x.angle);
       await key(page, 'Space', true);
       const out = await watch(page, 'i > 54');
       await key(page, 'Space', false);
-      return { into, out };
+      return { said: all.slice(0, start).find(x => x.say)?.say, into: all.slice(start), out };
     };
-    const covered = (x, look) => !!x.way && (look === 'a' ? Math.abs(x.way.x) <= 22 : x.way.v >= 0.85);
-    for (const look of ['a', 'b']) {
-      const { into, out } = await way(look);
-      const held = into.findIndex(x => x.t !== into[0].t), cutAt = into[held], want = { a: 13, b: 15 }[look];
-      const ends = out.findIndex(x => !x.angle), last = out[ends - 1];
-      check(`way in ${look}: the replay held back and the camera still until the screen is covered, the camera cutting back in time only then, the lower third from that frame; skipped, covered again before the kickoff, then gone`,
-        Math.abs(held - want) <= 1 && into.slice(0, held).every(x => !x.third && x.way && x.cam.join() === into[0].cam.join()) && covered(cutAt, look) && !!cutAt.third
-        && ends >= 24 && ends <= 36 && covered(last, look) && out.slice(ends).every(x => !x.third) && out.some((x, j) => j > ends && x.phase === 'play') && !out.at(-1).way,
-        JSON.stringify({ held, cut: cutAt?.way, third: cutAt?.third, ends, last: last?.way, after: out.at(-1).way }));
-      const third = into.at(-1).third, skip = into.at(-1).skip.replace(/\s+/g, ' ').trim();
-      check(`lower third ${look} and skip ${look}: the goal's facts, each labeled; the skip's words`, look === 'a'
-        ? /^GOAL 22 BEHI FC \d+' ASSIST 10 SPEED 81 km\/h DISTANCE 3 m$/.test(third) && skip === 'Hold SPACE to skip'
-        : /^BEHI FC 1 : 0 BOTS \d+' GOAL No\. 22 assist No\. 10 · 81 km\/h from 3 m$/.test(third) && skip === 'HOLD SPACE TO SKIP', JSON.stringify({ third, skip }));
-      check(`skip ${look}: the fill grows as SPACE is held`, parseFloat(out[5].fill) > 0.1 && parseFloat(out[15].fill) > parseFloat(out[5].fill), JSON.stringify(out.slice(0, 20).map(x => x.fill)));
+    const covered = x => !!x.way && Math.abs(x.way.x) <= 22;
+    for (const them of [false, true]) {
+      const { said, into, out } = await way(them);
+      const held = into.findIndex(x => x.t !== into[0].t), cutAt = into[held], ends = out.findIndex(x => !x.angle), last = out[ends - 1];
+      const [side, colour, c, third] = them ? ['the bots', 'rgb(255, 138, 61)', '#ff9a52', /^GOAL 9 BOTS \d+' ASSIST 11 SPEED 81 km\/h DISTANCE 3 m$/] : ['ours', 'rgb(62, 230, 196)', '#3ee6c4', /^GOAL 22 BEHI FC \d+' ASSIST 10 SPEED 81 km\/h DISTANCE 3 m$/];
+      check(`a goal of ${side}: GOAL in its colour, then the wipe in that colour holds the replay back, the camera still, until the screen is covered, the camera cutting back in time only then, the lower third from that frame; skipped, covered again before the kickoff, then gone`,
+        said?.text === 'GOAL' && said.colour === colour && Math.abs(held - 13) <= 1 && into.slice(0, held).every(x => !x.third && x.way && x.cam.join() === into[0].cam.join()) && covered(cutAt) && !!cutAt.third && cutAt.c === c
+        && ends >= 24 && ends <= 36 && covered(last) && out.slice(ends).every(x => !x.third) && out.some((x, j) => j > ends && x.phase === 'play') && !out.at(-1).way,
+        JSON.stringify({ said, held, cut: cutAt?.way, third: cutAt?.third, c: cutAt?.c, ends, last: last?.way, after: out.at(-1).way }));
+      const skip = into.at(-1).skip.replace(/\s+/g, ' ').trim();
+      check(`its lower third: the goal's facts, each labeled; the skip's words; the fill grows as SPACE is held`, third.test(into.at(-1).third) && skip === 'Hold SPACE to skip'
+        && parseFloat(out[5].fill) > 0.1 && parseFloat(out[15].fill) > parseFloat(out[5].fill), JSON.stringify({ third: into.at(-1).third, skip, fill: out.slice(0, 20).map(x => x.fill) }));
     }
-    {
-      const { into, out } = await way('c', true);
-      const ends = out.findIndex(x => !x.angle), gone = out.findIndex((x, i) => i > ends && !x.way);
-      check('way in c: bars close in at once and stay through the replay (no holding back), the score bug, the lower third and the skip above them; out with the kickoff',
-        into[1].t !== into[0].t && into.slice(16).every(x => x.lb && x.way && x.way.k === 1) && ends >= 22 && ends <= 26 && out.slice(ends).every(x => !x.lb) && gone > ends && gone - ends <= 16,
-        JSON.stringify({ t: into.slice(0, 3).map(x => x.t), lb: into.at(-1).lb, k: into.at(-1).way, ends, gone }));
-      const third = into.at(-1).third, skip = into.at(-1).skip.replace(/\s+/g, ' ').trim();
-      check('lower third c for the bots: their shirt with the number, GOAL and the minute, side and number, the strike; in their orange', /^(9 )?GOAL \d+' BOTS · No\. 9 Assist 11 81 km\/h from 3 m$/.test(third) && into.at(-1).c === '#ff9a52' && skip === 'Hold SPACE to skip',
-        JSON.stringify({ third, c: into.at(-1).c, skip }));
+    // A penalty in a match that does not go in, saved and then missed: nothing says SAVED or MISSED (a shootout's kicks
+    // do, in the shootout part).
+    const pens = [];
+    for (const [y, z, pace] of [[0, 0.4, 9], [4.5, 0.5, 19]]) {
+      await open(page);
+      pens.push(await page.evaluate(([y, z, pace]) => {
+        const M = __m3d, m = M.m, said = new Set(), score = m.score.join();
+        let pen = null, end = -1;
+        Object.assign(m, { phase: 'stop', wait: 0.05, next: { kind: 'penalty', team: 0, x: 14, y: 0 }, owner: null, pass: null, shot: null });
+        for (let i = 0; i < 900 && (end < 0 || i < end + 60); i++) {
+          const p = m.pen;
+          if (p) pen = p;
+          if (p?.live && m.phase === 'set') p.ask = true;
+          if (p?.shot && !p.sent) { p.sent = 1; Object.assign(p.shot, { y, z, pace }); p.plan = null; }
+          M.frame(1 / 30);
+          const f = document.querySelector('.m3-flash.on');
+          if (f) said.add(f.textContent);
+          if (end < 0 && pen?.result) end = i;
+        }
+        return { result: pen?.result || null, said: [...said], scored: m.score.join() !== score };
+      }, [y, z, pace]));
     }
-    {
-      await open(page, 'team', '&lead=c');
-      await goal(page);
-      await watch(page, 'i > 30 && !!M.goalReplay');
-      const top = await page.evaluate(() => ['.m3-bug .row', '.m3-third.on', '.m3-skip'].map(s => { const r = document.querySelector(s).getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e?.closest(s); }));
-      check('with bars, the score bug, the lower third and the skip are drawn over them', top.every(Boolean), JSON.stringify(top));
-    }
-    // The loading screens, each mode in each look, caught with the players' clips held back (the ground built, 30% of
-    // the way; the save of the week's 24%), then let go: the bar is where the build is, and the screen goes once drawn.
+    check('a penalty in a match saved, then one missed: neither says SAVED or MISSED', pens[0].result === 'saved' && pens[1].result === 'missed' && pens.every(p => !p.scored && !p.said.some(t => /SAVED|MISSED/.test(t))), JSON.stringify(pens));
+    // The loading screen, each mode, caught with the players' clips held back (the ground built, 30% of the way; the
+    // save of the week's 24%), then let go. Watched from the page's first frame: nothing says Loading before it, the
+    // bar never goes back and is full as it goes, and it is up at least 5 s.
     const held = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     held.on('pageerror', e => errs.push(e.message));
-    let release = null;
-    await held.route('**/assets/match_clips.json', async r => { await new Promise(res => { release = res; }); await r.continue(); });
+    await held.addInitScript(() => {
+      const L = window.__ld = { loading: false, first: null, up: null, out: null, bar: [] };
+      new MutationObserver(() => {
+        const b = document.querySelector('.g-body');
+        if (b && L.first === null) L.first = !!b.querySelector('.m3-load');
+        if (b && !b.querySelector('.m3-load') && /\bLoading\b/.test(b.textContent)) L.loading = true;
+        const l = document.querySelector('.m3-load');
+        if (l && L.up === null) L.up = performance.now();
+        if (l?.classList.contains('out') && L.out === null) L.out = performance.now();
+      }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+      const tick = () => {
+        const i = document.querySelector('.m3-load .meter i');
+        if (i && L.out === null) { const t = getComputedStyle(i).transform; L.bar.push(t === 'none' ? 0 : new DOMMatrix(t).a); }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    let release = null, free = false;
+    await held.route('**/assets/match_clips.json', async r => { if (!free) await new Promise(res => { release = res; }); await r.continue(); });
     const loads = [];
-    for (const look of ['', 'a', 'b', 'c']) for (const mode of ['team', 'keeper', 'replay']) {
+    for (const mode of ['team', 'keeper', 'replay']) {
       release = null;
-      await held.goto(`${BASE}/dev/match3d.html?g=${mode === 'replay' ? 'replay' : `match-${mode}`}${look ? `&load=${look}` : ''}`, { waitUntil: 'load' });
+      await held.goto(`${BASE}/dev/match3d.html?g=${mode === 'replay' ? 'replay' : `match-${mode}`}`, { waitUntil: 'load' });
       for (let i = 0; i < 400 && !release; i++) await held.waitForTimeout(25);
-      await held.waitForTimeout(200);
-      const at = await held.evaluate(() => { const l = document.querySelector('.m3-load'), fill = l.querySelector('.meter i') || l.querySelector('b i'); return { text: l.innerText.replace(/\s+/g, ' ').trim(), fill: fill.style.width }; });
+      await held.waitForTimeout(3000);
+      const at = await held.evaluate(() => { const l = document.querySelector('.m3-load'), i = l.querySelector('.meter i'); return { text: l.innerText.replace(/\s+/g, ' ').trim(), bar: +new DOMMatrix(getComputedStyle(i).transform).a.toFixed(3) }; });
       release();
       await held.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
-      await held.waitForTimeout(900);
-      loads.push({ look, mode, ...at, ...(await held.evaluate(() => ({ gone: !document.querySelector('.m3-load'), corner: getComputedStyle(document.querySelector('.m3-bug .row') || document.querySelector('.m3-rtag')).visibility }))) });
+      await held.waitForTimeout(600);
+      loads.push({ mode, ...at, ...(await held.evaluate(() => { const L = __ld; return { gone: !document.querySelector('.m3-load'), corner: getComputedStyle(document.querySelector('.m3-bug .row') || document.querySelector('.m3-rtag')).visibility, first: L.first, loading: L.loading, up: Math.round(L.out - L.up), back: L.bar.filter((v, k) => k && v < L.bar[k - 1] - 1e-3).length, full: L.bar.at(-1) }; })) });
     }
-    await held.close();
     const SAYS = {
-      '': { team: /^GETTING THE GROUND READY$/, keeper: /^GETTING THE GROUND READY$/, replay: /^FINDING THIS WEEK'S SAVE$/ },
-      a: { team: /^MATCH NIGHT · PLAY THE MATCH · NORMAL (22 )?BEHI FC White and purple VS (9 )?BOTS Night and orange TEAMS OUT 30% WASD move J pass K shoot L cross$/, keeper: /PLAY IN GOAL · NORMAL (1 )?BEHI FC Keeper kit VS (9 )?BOTS .* TEAMS OUT 30% WASD move SPACE save and dive J throw it out$/, replay: /SAVE OF THE WEEK (1 )?BEHI FC Keeper kit VS (9 )?BOTS .* TEAMS OUT 24% SPACE pause and play Pick the speed/ },
-      b: { team: /^TONIGHT'S TEAMS PLAY THE MATCH NORMAL BEHI FC YOU White and purple 1 Keeper 4 Defender 5 Defender 10 Forward 22 Forward BOTS Night and orange 1 Keeper 3 Defender 6 Defender 9 Forward 11 Forward TEAMS OUT 30%/, keeper: /BEHI FC White and purple 1 Keeper YOU 4 Defender/, replay: /^THIS WEEK'S TEAMS SAVE OF THE WEEK BEHI FC .* TEAMS OUT 24%/ },
-      c: { team: /^MATCH NIGHT · PLAY THE MATCH · NORMAL BEHI 0 : 0 BOTS 0' TEAMS OUT 30%/, keeper: /PLAY IN GOAL · NORMAL BEHI 0 : 0 BOTS 0' TEAMS OUT 30%/, replay: /^MATCH NIGHT · SAVE OF THE WEEK SAVE OF THE WEEK \d{4}-W\d\d TEAMS OUT 24%/ },
+      team: /^MATCH NIGHT NORMAL (22 )?BEHI FC White and purple VS (9 )?BOTS Night and orange TEAMS OUT WASD move J pass K shoot L cross$/,
+      keeper: /^MATCH NIGHT NORMAL (1 )?BEHI FC Keeper kit VS (9 )?BOTS Night and orange TEAMS OUT WASD move SPACE save and dive J throw it out$/,
+      replay: /^SAVE OF THE WEEK (1 )?BEHI FC Keeper kit VS (9 )?BOTS Night and orange TEAMS OUT SPACE pause and play Pick the speed/,
     };
-    const bad = loads.filter(l => !SAYS[l.look][l.mode].test(l.text) || l.fill !== (l.mode === 'replay' ? '24%' : '30%') || !l.gone || l.corner !== 'visible');
-    check('the loading screens: today\'s and a, b, c for each mode say what they should (mode, teams, kits, the step, a controls tip), the bar where the build is, gone once drawn, the score bug or the save\'s tag left showing', !bad.length, JSON.stringify(bad.length ? bad : loads.map(l => `${l.look || 'today'} ${l.mode} ${l.fill}`)));
-    // The TV menu: today's; a, the same tidied; b, the matchup on one card.
-    const menu = async (look, view) => {
+    const bad = loads.filter(l => !SAYS[l.mode].test(l.text) || l.bar < 0.3 || l.bar > 0.75 || !l.gone || l.corner !== 'visible');
+    check('the loading screen for each mode: MATCH NIGHT and the difficulty (SAVE OF THE WEEK for the save), both kits, the step, a controls tip; held back, the bar a little past the build but never full, and the step no further than the build; gone once built, the score bug or the save\'s tag left showing',
+      !bad.length, JSON.stringify(bad.length ? bad : loads.map(l => `${l.mode} ${l.bar}`)));
+    check('nothing says Loading before it: the loading screen is the game\'s first frame; held back it stays up until built, the bar never back and full as it goes',
+      loads.every(l => l.first === true && !l.loading && l.up >= 3000 && !l.back && l.full > 0.999), JSON.stringify(loads.map(l => ({ mode: l.mode, first: l.first, loading: l.loading, up: l.up, back: l.back, full: l.full }))));
+    // A quick load: the clips already here, built in a moment, the screen still up 5 s.
+    free = true;
+    const quick = [];
+    for (const mode of ['team', 'replay']) {
+      await held.goto(`${BASE}/dev/match3d.html?g=${mode === 'replay' ? 'replay' : `match-${mode}`}`, { waitUntil: 'load' });
+      await held.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
+      quick.push(await held.evaluate(() => { const L = __ld; return { up: Math.round(L.out - L.up), back: L.bar.filter((v, k) => k && v < L.bar[k - 1] - 1e-3).length, full: L.bar.at(-1), loading: L.loading }; }));
+    }
+    check('a quick load still shows the loading screen 5 s, its bar never back and full as it goes', quick.every(q => q.up >= 4950 && q.up < 5600 && !q.back && q.full > 0.999 && !q.loading), JSON.stringify(quick));
+    await held.close();
+    // On a phone: the halfway line and the centre circle round the VS, none across the whole screen.
+    const lp = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    lp.on('pageerror', e => errs.push(e.message));
+    await lp.goto(`${BASE}/dev/match3d.html?g=match-team`, { waitUntil: 'load' });
+    await lp.waitForSelector('.m3-load .vs');
+    await lp.waitForTimeout(1500);
+    const marks = await lp.evaluate(() => {
+      const l = document.querySelector('.m3-load'), vs = l.querySelector('.vs').getBoundingClientRect(), v = l.querySelector('.v').getBoundingClientRect();
+      const ring = parseFloat(getComputedStyle(l.querySelector('.v'), '::before').width), kits = [...l.querySelectorAll('.side svg')].map(e => e.getBoundingClientRect());
+      return { whole: [getComputedStyle(l, '::before').content, getComputedStyle(l, '::after').content], line: Math.round(vs.left + vs.width / 2), vs: Math.round(v.left + v.width / 2), mid: Math.round(innerWidth / 2),
+        inRow: v.top > vs.top && v.bottom < vs.bottom, ring, room: Math.round(kits[1].left - kits[0].right) };
+    });
+    await lp.close();
+    check('on a phone the loading screen\'s halfway line and centre circle are round the VS, between the kits, nothing across the whole screen', marks.whole.every(c => c === 'none') && Math.abs(marks.line - marks.vs) <= 1 && Math.abs(marks.vs - marks.mid) <= 1 && marks.inRow && marks.ring > 0 && marks.ring <= marks.room + 2, JSON.stringify(marks));
+    // Closed while it loads: as its shaders are first built, and at moments in. Nothing complains afterwards.
+    const closer = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    const cerrs = [];
+    closer.on('pageerror', e => cerrs.push(e.message));
+    closer.on('console', m => { if (m.type() === 'error' && !/favicon/.test(m.text())) cerrs.push(m.text().slice(0, 200)); });
+    await closer.addInitScript(() => {
+      const armed = location.search.includes('closeAtLink');
+      for (const C of [WebGLRenderingContext, WebGL2RenderingContext]) {
+        const link = C.prototype.linkProgram;
+        C.prototype.linkProgram = function (p) { if (armed && window.__m3d?.arena && !window.__closing) { window.__closing = true; setTimeout(() => window.__open.close()); } return link.call(this, p); };
+      }
+    });
+    const closes = [];
+    for (const at of ['link', 300, 1500, 3000, 4800]) {
+      cerrs.length = 0;
+      await closer.goto(`${BASE}/dev/match3d.html?g=match-team${at === 'link' ? '&closeAtLink' : ''}`, { waitUntil: 'load' });
+      if (at === 'link') await closer.waitForFunction(() => window.__closing, null, { timeout: 60000 });
+      else { await closer.waitForTimeout(at); await closer.evaluate(() => window.__open.close()); }
+      await closer.waitForTimeout(2000);
+      closes.push({ at, errs: [...cerrs], left: await closer.evaluate(() => !!document.querySelector('.g-overlay, .m3-load')) });
+    }
+    await closer.close();
+    check('closed while it loads (as its shaders are built, and at 0.3, 1.5, 3 and 4.8 s): nothing left behind, no error', closes.every(c => !c.errs.length && !c.left), JSON.stringify(closes));
+    // The TV menu: the matchup on one card, the difficulty, the three ways to play; on a phone the VS clear of the arrows.
+    const menu = async view => {
       const p = await browser.newPage(view);
       p.on('pageerror', e => errs.push(e.message));
-      await p.goto(`${BASE}/dev/match3d.html?g=tv${look ? `&menu=${look}` : ''}`, { waitUntil: 'load' });
+      await p.goto(`${BASE}/dev/match3d.html?g=tv&menu=a`, { waitUntil: 'load' });
       await p.waitForSelector('.tv-menu');
       const r = await p.evaluate(() => {
         const o = document.querySelector('.g-overlay'), w = innerWidth, root = document.querySelector('.tv-menu');
-        const sideways = [...root.querySelectorAll('*')].filter(e => { const b = e.getBoundingClientRect(); return b.width && (b.right > w + 1 || b.left < -1) && !e.closest('.tv-kits'); }).length;
-        const rows = [...root.querySelectorAll('[role="radiogroup"][aria-label$="kit"]')].map(g => ({ n: g.children.length, taken: g.querySelectorAll(':disabled').length, labels: g.querySelectorAll('.tk').length, cls: g.firstElementChild.className, swipe: g.scrollWidth > g.clientWidth + 1 }));
-        return { cls: root.className, fits: o.scrollHeight <= o.clientHeight + 1, sideways, rows, modes: [...root.querySelectorAll('.tv-mode h2')].map(e => e.textContent).join(), buttons: root.querySelectorAll('.tv-mode .g-main').length };
+        const sideways = [...root.querySelectorAll('*')].filter(e => { const b = e.getBoundingClientRect(); return b.width && (b.right > w + 1 || b.left < -1); }).length;
+        const rows = [...root.querySelectorAll('[role="radiogroup"][aria-label$="kit"]')].map(g => ({ n: g.children.length, taken: g.querySelectorAll(':disabled').length, cls: g.firstElementChild.className }));
+        const vs = root.querySelector('.tv-vs .v').getBoundingClientRect(), arrows = [...root.querySelectorAll('.arrow')].map(a => a.getBoundingClientRect());
+        return { cls: root.className, fits: o.scrollHeight <= o.clientHeight + 1, sideways, rows, modes: [...root.querySelectorAll('.tv-mode h2')].map(e => e.textContent).join(), buttons: root.querySelectorAll('.tv-mode .g-main').length,
+          clear: arrows.every(a => vs.top >= a.bottom + 4 || vs.bottom <= a.top - 4 || vs.left >= a.right + 4 || vs.right <= a.left - 4), below: Math.round(vs.top - Math.max(...arrows.map(a => a.bottom))) };
       });
       return { p, r };
     };
-    const DESK = { viewport: { width: 1280, height: 720 } }, PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
-    const MODES = 'Play the match,Play in goal,Save of the week';
-    const today = await menu('', DESK);
-    await today.p.close();
-    check('the TV menu is today\'s when no look is asked for', today.r.cls === 'tv-menu' && today.r.rows.every(x => x.cls === 'tv-kit' && x.n === 8) && today.r.modes === MODES && today.r.buttons === 3, JSON.stringify(today.r));
-    const tidy = [await menu('a', DESK), await menu('a', PHONE)];
-    for (const t of tidy) await t.p.close();
-    check('menu a: every kit the other side rules out marked TAKEN; nothing sideways; on a phone each side\'s kits one row swiped sideways', tidy.every(({ r }) => r.cls === 'tv-menu tva' && r.sideways === 0 && r.modes === MODES && r.rows.every(x => x.n === 8 && x.taken >= 1 && x.labels === x.taken))
-      && tidy[1].r.rows.every(x => x.swipe) && tidy[0].r.rows.every(x => !x.swipe), JSON.stringify(tidy.map(t => t.r)));
-    const desk = await menu('b', DESK), phone = await menu('b', PHONE);
+    const desk = await menu({ viewport: { width: 1280, height: 720 } }), phone = await menu({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const stepped = await phone.p.evaluate(async () => {
       const picked = () => document.querySelector('[aria-label="BEHI FC kit"] [aria-checked="true"]').getAttribute('aria-label');
       const out = [picked()];
@@ -994,9 +1072,10 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       return out;
     });
     await desk.p.close(); await phone.p.close();
-    check('menu b: the matchup, the difficulty and the three ways to play on one screen on a computer and a phone; a kit stepped with the arrows skips one the bots rule out',
-      [desk, phone].every(({ r }) => r.cls === 'tv-menu tvb' && r.fits && r.sideways === 0 && r.modes === MODES && r.buttons === 3 && r.rows.every(x => x.cls === 'dot' && x.n === 8 && x.taken >= 1))
+    check('the TV menu: the matchup, the difficulty and the three ways to play on one screen on a computer and a phone; a kit stepped with the arrows skips one the bots rule out; the old ?menu switch does nothing',
+      [desk, phone].every(({ r }) => r.cls === 'tv-menu' && r.fits && r.sideways === 0 && r.modes === 'Play the match,Play in goal,Save of the week' && r.buttons === 3 && r.rows.every(x => x.cls === 'dot' && x.n === 8 && x.taken >= 1))
       && stepped.join() === 'White and purple,Purple,White and purple', JSON.stringify({ desk: desk.r, phone: phone.r, stepped }));
+    check('on a phone the VS sits below the arrows on its sides, clear of them', phone.r.clear && phone.r.below >= 4, JSON.stringify({ clear: phone.r.clear, below: phone.r.below }));
   }
   if (want('views')) {
     // Each scene stepped frame by frame, the camera followed: how far it moves and turns in a frame, whether it goes
@@ -1031,7 +1110,9 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       const THREE = await import('three'), { GOAL_W, GOAL_H, netDepth } = await import('/src/games/pure/ball.js'), { HALF } = await import('/src/games/pure/football.js');
       const M = __m3d, m = M.m; M.pause(); let s = 7; Math.random = () => ((s = (s * 16807) % 2147483647) / 2147483647);
       M.auto = true; for (let i = 0; i < 180; i++) M.frame(1 / 30); M.auto = mode === 'auto';
-      const scene = new Function('M', 'm', code)(M, m), cam = M.camera, dir = new THREE.Vector3(), out = { frames: 0, jump: 0, turn: 0, worst: '', box: [], post: 9, out: [], fade: !!document.querySelector('.m3-fade'), body: 9, bodyAt: '' };
+      const scene = new Function('M', 'm', code)(M, m), cam = M.camera, dir = new THREE.Vector3(), out = { frames: 0, jump: 0, turn: 0, worst: '', box: [], post: 9, out: [], fade: !!document.querySelector('.m3-fade'), body: 9, bodyAt: '', cuts: 0 };
+      // The replay's wipe covering the screen: the camera may cut straight to its next place there, out of sight.
+      const covered = () => { const w = document.querySelector('.m3-lead.show'); return !!w && Math.abs(parseFloat(w.style.getPropertyValue('--x'))) <= 22; };
       // The camera's gap to each body as drawn: to a line up its middle, pelvis to the top of the head, less 20 cm round it.
       const figs = [...M.players(), ...M.officials()], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
       const gap = q => { let best = 9; for (const f of figs) { if (!f.root.visible) continue; f.bones.pelvis.getWorldPosition(a); f.bones.Head.getWorldPosition(b).y += 0.12; const ab = c.copy(b).sub(a), t = Math.max(0, Math.min(1, q.clone().sub(a).dot(ab) / ab.lengthSq())); best = Math.min(best, q.distanceTo(a.clone().addScaledVector(ab, t)) - 0.2); } return best; };
@@ -1041,7 +1122,8 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       for (let i = 0; i < 2400; i++) {
         scene.each(i); M.frame(1 / 30); out.frames++;
         const pos = cam.position.clone(); cam.getWorldDirection(dir);
-        if (prev) {
+        if (prev && covered()) { if (pos.distanceTo(prev) > 3 || dir.angleTo(pdir) > THREE.MathUtils.degToRad(25)) out.cuts++; }
+        else if (prev) {
           const j = pos.distanceTo(prev), t = THREE.MathUtils.radToDeg(dir.angleTo(pdir));
           if (j > out.jump) out.jump = +j.toFixed(2);
           if (t > out.turn) { out.turn = +t.toFixed(1); out.worst = `frame ${i} ${m.phase} ${M.goalReplay?.angle || ''}`; }
@@ -1070,8 +1152,8 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     await phone.close();
     await open(page, 'keeper'); res.keeperGoal = await run(page, 'goal');
     const bad = Object.entries(res).filter(([, r]) => r.fade || r.jump > 3 || r.turn > 25 || r.box.length || r.post < 0.15 || r.out.length || r.body < BODY_GAP);
-    check(`every view change glides (a goal and its replay, a corner, a penalty kept diving and standing, one parried, full time to the shootout; a phone; in goal): no black, no jump (3 m or 25 degrees in a frame), never into a goal but by its mouth or near a post or the bar, never out of the stadium, never within ${BODY_GAP * 100} cm of anybody`,
-      !bad.length && Object.values(res).every(r => r.frames > 100), JSON.stringify(Object.fromEntries(Object.entries(res).map(([k, r]) => [k, { frames: r.frames, jump: r.jump, turn: r.turn, worst: r.worst, post: r.post, body: r.body, bodyAt: r.bodyAt, box: r.box.slice(0, 2), out: r.out.slice(0, 2), fade: r.fade }]))));
+    check(`every view change glides (a goal and its replay, a corner, a penalty kept diving and standing, one parried, full time to the shootout; a phone; in goal): no black, no jump (3 m or 25 degrees in a frame) but the straight cut under the replay's wipe, never into a goal but by its mouth or near a post or the bar, never out of the stadium, never within ${BODY_GAP * 100} cm of anybody`,
+      !bad.length && Object.values(res).every(r => r.frames > 100), JSON.stringify(Object.fromEntries(Object.entries(res).map(([k, r]) => [k, { frames: r.frames, jump: r.jump, turn: r.turn, worst: r.worst, cuts: r.cuts, post: r.post, body: r.body, bodyAt: r.bodyAt, box: r.box.slice(0, 2), out: r.out.slice(0, 2), fade: r.fade }]))));
   }
   if (want('shootout')) {
     // Full time level: the shootout, played out by the bots. Each kick at the home end with the other side's keeper in
@@ -1083,11 +1165,15 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       const M = __m3d; let seed = 21; Math.random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
       M.pause(); M.auto = true; M.m.score = [1, 1]; M.left = 0.01;
       M.frame(1 / 30);
-      const out = { flash: document.querySelector('.m3-flash').textContent, so: !!M.m.so, at: [], keepers: [], end: null, toss: null, moves: {} };
+      const out = { flash: document.querySelector('.m3-flash').textContent, so: !!M.m.so, at: [], keepers: [], end: null, toss: null, moves: {}, kicks: [] };
+      let last = null;
       for (let i = 0; i < 9000 && !document.querySelector('.m3-end'); i++) {
         M.frame(1 / 30);
         const m = M.m, pen = m.pen;
         const t = document.querySelector('.m3-toss.on'), fl = document.querySelector('.m3-flash.on');
+        // Each kick's call, as it is decided.
+        if (pen) last = pen;
+        if (m.so && m.so.st.kicks.length > out.kicks.length) out.kicks.push({ team: last?.team, result: last?.result, text: fl?.textContent, colour: fl && getComputedStyle(fl).color });
         if (t && !out.toss) out.toss = { text: t.lastChild.textContent, first: m.so.first, kicks: m.so.st.kicks.length, plate: getComputedStyle(t).backgroundColor };
         if (fl && /WIN$/.test(fl.textContent) && !out.result) out.result = { text: fl.textContent, plate: fl.classList.contains('plate') && getComputedStyle(fl).backgroundColor };
         if (m.so?.state === 'done') for (const p of m.players) if (p.act) (out.moves[p.team === m.so.winner ? 'won' : 'lost'] ||= new Set()).add(p.act.kind);
@@ -1111,6 +1197,9 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     check('the tracker shows every kick; at the end the winners celebrate round their hero in at least three ways, the losers in at least three of their own, the camera wide as the winners run in, then on them, then the losers', !!r.end && r.end.dots === r.end.kicks
       && r.moves.won?.length >= 3 && r.moves.won.every(k => ['cheer', 'fist', 'wave', 'clap'].includes(k)) && r.moves.lost?.length >= 3 && r.moves.lost.every(k => ['kneel', 'hands', 'hips', 'dejected'].includes(k))
       && r.early > 9 && !!r.mid && Math.abs(r.mid.cam[0] - r.mid.hero[0]) < 3 && r.end.cam[0] < 10, JSON.stringify({ end: r.end, moves: r.moves, early: r.early, mid: r.mid }));
+    check('each kick says GOAL, SAVED or MISSED as it is decided, a goal just GOAL in the scorer\'s colour (the bots\' orange), one not in in the other\'s; at least one not in',
+      r.kicks.length === r.end?.kicks && r.kicks.some(k => k.result !== 'goal') && r.kicks.every(k => k.text === { goal: 'GOAL', saved: 'SAVED', missed: 'MISSED' }[k.result]
+        && k.colour === ((k.result === 'goal') === (k.team === 1) ? 'rgb(255, 138, 61)' : 'rgb(62, 230, 196)')), JSON.stringify(r.kicks));
     check('and the end card names the winners and the penalties', /^(BEHI|BOTS) WIN \d+-\d+ ON PENALTIES$/.test(r.card || '') && r.card.startsWith(r.end.winner ? 'BOTS' : 'BEHI'), r.card);
     check('its numbers are the match\'s: no shootout kick counted as a shot', r.stats.join() === '0GOALS,0SHOTS,0PASSES,0TACKLES', r.stats.join());
     // The toss either way (its draw at full time forced to each side): the flash names that side in its colour, the coin

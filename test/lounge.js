@@ -269,6 +269,16 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
         check('a handful of draws: eleven flames, the band along the logs, the coals and the opening\'s glow', box.meshes === 14, `${box.meshes} meshes`);
         check('it stays alight when the lamps go off', box.glow);
       }
+      // Each piece drawn once a frame: three draws a see-through two-sided material twice, back faces then front, and
+      // looks its shader up again each time (its version moving every frame).
+      const moved = await p.evaluate(async () => {
+        const mats = new Set();
+        __loft.scene.getObjectByName('hearth')?.traverse(o => { if (o.isMesh) mats.add(o.material); });
+        const v0 = [...mats].map(m => m.version);
+        for (let k = 0; k < 20; k++) await new Promise(r => requestAnimationFrame(r));
+        return [...mats].map((m, i) => m.version - v0[i]);
+      });
+      check('each piece of it is drawn in one pass, its shader not looked up again every frame', moved.length === 4 && moved.every(d => d === 0), moved.join(' '));
       const a = await p.evaluate(() => __hearth.flames);
       await p.waitForTimeout(400);
       const c = await p.evaluate(() => __hearth.flames);

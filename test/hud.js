@@ -182,6 +182,16 @@ const settle = p => p.waitForTimeout(900);
     return { colour: L.colour, want, none, holiday: L.holiday, today: h?.id ?? null, left, inHouse: !!__loft.scene.getObjectByName('holiday_lantern') };
   });
   check("the holiday desk's lantern glows in the day's colour, warm on a day with none, with no plain stand-ins left", lamp.inHouse && lamp.colour === lamp.want && lamp.holiday === lamp.today && lamp.none === '#ffcf8a' && lamp.left.length === 0, JSON.stringify(lamp));
+  // Its panes drawn once a frame: three draws a see-through two-sided material twice, back faces then front, and looks
+  // its shader up again each time (its version moving every frame).
+  const panes = await p.evaluate(async () => {
+    const mats = new Set();
+    __loft.scene.getObjectByName('holiday_lantern')?.traverse(o => { if (o.isMesh && o.material.transparent && o.material.side === 2) mats.add(o.material); });
+    const v0 = [...mats].map(m => m.version);
+    for (let k = 0; k < 20; k++) await new Promise(r => requestAnimationFrame(r));
+    return [...mats].map((m, i) => m.version - v0[i]);
+  });
+  check("the lantern's panes are drawn in one pass, their shader not looked up again every frame", panes.length === 1 && panes.every(d => d === 0), panes.join(' '));
 
   // A second visit starts with the button, not the card.
   await p.reload();
