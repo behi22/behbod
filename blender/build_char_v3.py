@@ -212,33 +212,6 @@ def patch(name, tree, grid_pts, d, lift, material, thickness=0.005):
     return o
 
 
-def body_copy(name, material):
-    o = body.copy()
-    o.data = body.data.copy()
-    o.name = name
-    SC.objects.link(o)
-    o.data.materials.clear()
-    o.data.materials.append(material)
-    return o
-
-
-def clean_copy(name, material, voxel=0.01):
-    # A watertight remesh of the toy body: no seams, flaps or double layers from the base's separate pieces.
-    o = body_copy(name, material)
-    for m in list(o.modifiers):
-        o.modifiers.remove(m)
-    rm = o.modifiers.new('rm', 'REMESH')
-    rm.mode, rm.voxel_size, rm.adaptivity = 'VOXEL', voxel, 0.0
-    dg = bpy.context.evaluated_depsgraph_get()
-    me = bpy.data.meshes.new_from_object(o.evaluated_get(dg))
-    o.modifiers.clear()
-    o.vertex_groups.clear()
-    o.data = me
-    me.materials.clear()
-    me.materials.append(material)
-    return o
-
-
 def cut(bm, co, no):
     bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=Vector(co), plane_no=Vector(no), clear_outer=True)
 
@@ -587,23 +560,6 @@ def build_hoodie(name, tw, td, hem_bottom):
 H = build_hoodie('V3_hoodie', TW, TD, HEM_BOTTOM)
 hood_o, pocket, HOOD_TREE, CUFF, rx0 = H['o'], H['pocket'], H['tree'], H['cuff'], H['r0x']
 COLLAR_TOP = neck_z + 0.052
-
-
-def ellipsoid(name, center, size, material, cuts=(), u=32, v=18):
-    b = bmesh.new()
-    bmesh.ops.create_uvsphere(b, u_segments=u, v_segments=v, radius=1.0)
-    bmesh.ops.scale(b, vec=Vector(size), verts=b.verts)
-    bmesh.ops.translate(b, vec=Vector(center), verts=b.verts)
-    for c in cuts:
-        cut(b, *c)
-    o = bpy.data.objects.new(name, bpy.data.meshes.new(name))
-    SC.objects.link(o)
-    b.to_mesh(o.data)
-    b.free()
-    o.data.materials.append(material)
-    for p in o.data.polygons:
-        p.use_smooth = True
-    return o
 
 
 # Hood up: one continuous shape that rises out of the collar, wraps the head and leaves a face opening.

@@ -165,7 +165,8 @@ function setPiece(kind) {
   m.owner = me; m.last = me; m.hands = false;
   const out = { apex: 0, fastest: 0, ev: [] };
   for (let i = 0; i < 120 * 3; i++) {
-    const ctl = { player: me, mx: 0, my: 0, pass: false, cross: false, shoot: false, save: false };
+    // Shoot held for half a second (a shot is held for power).
+    const ctl = { player: me, mx: 0, my: 0, pass: false, cross: false, shoot: false, save: false, charge: kind === 'shoot' && i < 60 };
     if (i === 0) ctl[kind] = true;
     out.ev.push(...stepMatch(m, r, ctl));
     // The kick's own flight: from the moment it leaves my foot until anyone else touches it.
@@ -201,9 +202,10 @@ function shotsIn(d, n) {
     const y = (rand() - 0.5) * 8;
     Object.assign(me, { x: HALF - d, y, face: 0, vx: 0, vy: 0, act: null }); Object.assign(k, { x: HALF - 0.4, y: y * 0.2, vx: 0, vy: 0, act: null });
     Object.assign(m, { owner: me, last: me, pass: null, shot: null }); Object.assign(m.ball, { x: HALF - d + 0.4, y, z: R, vx: 0, vy: 0, vz: 0 });
-    let shot = false;
+    let shot = false, held = 0;
     for (let s = 0; s < 5 / DT; s++) {
-      const ev = stepMatch(m, rand, !shot && m.owner === me ? ctl(me, { shoot: true, mx: 1 }) : ctl(me));
+      // Shoot held to about 25 m/s, as hard as a bot strikes one from distance.
+      const ev = stepMatch(m, rand, !shot && m.owner === me ? ctl(me, { shoot: held++ === 0, charge: held <= 85, mx: 1 }) : ctl(me));
       if (ev.some(e => e.kind === 'shot')) shot = true;
       if (ev.some(e => e.kind === 'goal')) { goals++; break; }
       if (ev.some(e => e.kind === 'save') || (shot && (m.phase !== 'play' || Math.hypot(m.ball.vx, m.ball.vy) < 0.5))) break;

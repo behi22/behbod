@@ -26,7 +26,7 @@ export function loadFootballers() {
 
 // The heads, as the house shows them with the hood down: no hoods on the pitch. The hood head is its whole black head
 // with the glowing eyes.
-export const HEADS = {
+const HEADS = {
   hood: ['V3_head_void_full'],
   visor: ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face', 'V3_socket'],
   tv: ['V3_head_tv', 'V3_head_tv_neck', 'V3_head_tv_antennas'],
@@ -615,7 +615,7 @@ function heightOf(sk, bm, i) {
 }
 // A cell's vertices lie within its diagonal of the one standing for it (7 cm at 4 cm cells).
 const NEAR = 0.075;
-export function lowestPoint(meshes, every = false) {
+function lowestPoint(meshes, every = false) {
   let low = Infinity;
   if (every) {
     for (const mesh of meshes) { const sk = skinOf(mesh), bm = mesh.skeleton.boneMatrices; for (let i = 0, n = mesh.geometry.attributes.position.count; i < n; i++) low = Math.min(low, heightOf(sk, bm, i)); }

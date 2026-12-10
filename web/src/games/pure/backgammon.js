@@ -12,7 +12,7 @@ export const clone = st => ({ b: [st.b[0].slice(), st.b[1].slice()] });
 export const onBoard = (st, side) => st.b[side].reduce((a, n) => a + n, 0);
 export const borneOff = (st, side) => 15 - onBoard(st, side);
 export const pipCount = (st, side) => st.b[side].reduce((a, n, i) => a + n * (i + 1), 0);
-export const allHome = own => { for (let i = 6; i <= BAR; i++) if (own[i]) return false; return true; };
+const allHome = own => { for (let i = 6; i <= BAR; i++) if (own[i]) return false; return true; };
 
 export function canMove(st, side, from, die) {
   const own = st.b[side], opp = st.b[1 - side];
@@ -43,7 +43,7 @@ export function applyMove(st, side, m) {
 
 export const applySeq = (st, side, seq) => seq.reduce((s, m) => applyMove(s, side, m), st);
 export const diceList = (d1, d2) => (d1 === d2 ? [d1, d1, d1, d1] : [d1, d2]);
-export const posKey = st => st.b[0].join(',') + '|' + st.b[1].join(',');
+const posKey = st => st.b[0].join(',') + '|' + st.b[1].join(',');
 
 // Every legal way to play the roll: as many dice as possible, and the larger one when only one of two can be used.
 export function legalSequences(st, side, d1, d2) {
@@ -128,7 +128,7 @@ export function winner(st) {
 const SHOTS = [0, 11, 12, 14, 15, 15, 17, 6, 6, 5, 3, 2, 3, 0, 0, 1, 1, 0, 1, 0, 1, 0, 0, 0, 1];
 
 // Higher is better for `side`. Weights are hand tuned: hit, make points, keep blots out of reach, race when ahead.
-export function evaluate(st, side) {
+function evaluate(st, side) {
   const own = st.b[side], opp = st.b[1 - side];
   const myPips = pipCount(st, side), oppPips = pipCount(st, 1 - side);
   let myBack = -1, oppBack = -1;

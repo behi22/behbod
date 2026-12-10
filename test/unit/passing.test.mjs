@@ -1,7 +1,6 @@
 // Passing, crossing and shooting as a person plays them: a pass goes to the teammate aimed at, firm along the grass, and
 // he comes to meet it; a cross is lofted to the one in the box aimed at, who heads it (a defender it reaches heads it
-// clear); a shot strays with distance, pressure and a body turned away. And the two ways to play the pass and the shot
-// he can pick between: a tap ('a') or held for power ('b').
+// clear); a shot strays with distance, pressure and a body turned away, and is held for power.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newMatch, stepMatch, passPace, DT, HALF, WIDE } from '../../web/src/games/pure/football.js';
@@ -9,16 +8,16 @@ import { offsideLine, LEVEL } from '../../web/src/games/pure/rules.js';
 
 // Warmed up: neighboring seeds give near-equal first draws from this generator.
 const seeded = s => { const r = () => ((s = (s * 16807) % 2147483647) / 2147483647); r(); r(); r(); return r; };
-const ctl = (player, more = {}) => ({ player, mx: 0, my: 0, pass: false, cross: false, shoot: false, save: false, charge: false, chargePass: false, ...more });
+const ctl = (player, more = {}) => ({ player, mx: 0, my: 0, pass: false, cross: false, shoot: false, save: false, charge: false, ...more });
 const segDist = (p, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L)); return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t); };
 const angOff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 
 // A scene somewhere on the pitch: our 22 (me) on the ball, our 10 `d` meters away in any direction, both standing or
 // on the move; the others anywhere, but none of theirs within 4 m of the pass's line or of my 10, my other teammates
 // well off its way, and my 10 onside. `press`: one of theirs `off` meters from the line, halfway along it.
-function passScene(rand, d, press = null, opts) {
+function passScene(rand, d, press = null) {
   for (let tries = 0; tries < 500; tries++) {
-    const m = newMatch({ opts }), ps = m.players, me = ps.find(p => p.team === 0 && p.num === 22), to = ps.find(p => p.team === 0 && p.num === 10);
+    const m = newMatch(), ps = m.players, me = ps.find(p => p.team === 0 && p.num === 22), to = ps.find(p => p.team === 0 && p.num === 10);
     const px = -14 + rand() * 24, py = (rand() - 0.5) * 16, th = (rand() - 0.5) * 2 * Math.PI, tx = px + Math.cos(th) * d, ty = py + Math.sin(th) * d;
     if (Math.abs(tx) > 16 || Math.abs(ty) > 10.5) continue;
     const runA = rand() * 2 * Math.PI, runS = rand() < 0.4 ? 0 : 1 + rand() * 4, myA = rand() * 2 * Math.PI, myS = rand() < 0.5 ? 0 : 1 + rand() * 3;
@@ -54,14 +53,14 @@ function passScene(rand, d, press = null, opts) {
   }
   throw new Error('no scene');
 }
-// One pass, J pressed with the nearest of the eight ways toward my 10 (held for power: pressed standing, held `hold`
-// steps and let go with that way held), then I am handed whoever it is for with the stick let go, as the match does.
+// One pass, J pressed with the nearest of the eight ways toward my 10, then I am handed whoever it is for with the stick
+// let go, as the match does.
 // Who has it within five seconds, how fast it left, and where my 10 took it.
-function pass(rand, d, press = null, { opts, hold = 0 } = {}) {
-  const { m, me, to, th, from } = passScene(rand, d, press, opts), q = Math.round(th / (Math.PI / 4)) * (Math.PI / 4);
+function pass(rand, d, press = null) {
+  const { m, me, to, th, from } = passScene(rand, d, press), q = Math.round(th / (Math.PI / 4)) * (Math.PI / 4);
   let you = me, out = null;
   for (let s = 0; s < 5 / DT; s++) {
-    const go = s === hold, ev = stepMatch(m, rand, you === me && !out ? ctl(me, { pass: s === 0, chargePass: s < hold, mx: go ? Math.cos(q) : 0, my: go ? Math.sin(q) : 0 }) : ctl(you));
+    const go = s === 0, ev = stepMatch(m, rand, you === me && !out ? ctl(me, { pass: go, mx: go ? Math.cos(q) : 0, my: go ? Math.sin(q) : 0 }) : ctl(you));
     if (!out && ev.some(e => e.kind === 'pass')) { out = { v: Math.hypot(m.ball.vx, m.ball.vy), z: m.ball.z, aimed: m.pass?.to === to }; if (m.pass?.to?.team === 0) you = m.pass.to; }
     if (out && m.owner) return { ...out, res: m.owner === to ? 'mate' : m.owner.team === 0 ? 'ours' : 'them', came: Math.hypot(to.x - me.x, to.y - me.y) < Math.hypot(from.x - me.x, from.y - me.y) };
     if (m.phase !== 'play') return { ...out, res: 'out' };
@@ -181,10 +180,11 @@ test('the cross goes to the one in the box it is aimed at; with no way held, to 
 });
 
 // Our 22 alone `d` meters out (their keeper in goal, the rest far off), standing `face` off the way to goal, maybe
-// with one of theirs `presser` meters to his side; a tap of shoot, or shoot held `hold` steps with the bar, the way
-// across held (`way`) as it goes.
-function shot(rand, d, { face = 0, presser = null, opts, hold = null, way = 0 } = {}) {
-  const m = newMatch({ opts }), me = m.players.find(p => p.team === 0 && p.num === 22), k = m.players.find(p => p.team === 1 && p.role === 'keeper');
+// with one of theirs `presser` meters to his side; shoot held `hold` steps with the bar (0 a tap; half the bar unless
+// said), the way across held (`way`) as it goes.
+const HALF_BAR = Math.round(0.45 / DT), FULL_BAR = Math.round(0.9 / DT);
+function shot(rand, d, { face = 0, presser = null, hold = HALF_BAR, way = 0 } = {}) {
+  const m = newMatch(), me = m.players.find(p => p.team === 0 && p.num === 22), k = m.players.find(p => p.team === 1 && p.role === 'keeper');
   for (const p of m.players) if (p !== me && p !== k) Object.assign(p, { x: -HALF + 3 + (p.id % 5), y: (p.id % 5) * 2 - 4, think: 99 });
   const y = (rand() - 0.5) * 8;
   Object.assign(me, { x: HALF - d, y, face, act: null }); Object.assign(k, { x: HALF - 0.4, y: y * 0.2, act: null });
@@ -194,7 +194,7 @@ function shot(rand, d, { face = 0, presser = null, opts, hold = null, way = 0 } 
   const out = { res: 'off', v: 0, z: 0, y: 0 };
   let struck = false;
   for (let s = 0; s < 6 / DT; s++) {
-    const ev = stepMatch(m, rand, ctl(me, { shoot: s === 0, charge: hold !== null && s < hold, my: s === (hold ?? 0) ? way : 0 }));
+    const ev = stepMatch(m, rand, ctl(me, { shoot: s === 0, charge: s < hold, my: s === hold ? way : 0 }));
     // Where it is headed across the goal line as it leaves the foot, and how high it goes.
     if (ev.some(e => e.kind === 'shot')) { struck = true; out.v = Math.hypot(m.ball.vx, m.ball.vy); out.y = m.ball.y + (m.ball.vy * (HALF - m.ball.x)) / m.ball.vx; }
     if (struck && m.last === me) out.z = Math.max(out.z, m.ball.z);
@@ -207,9 +207,11 @@ function shot(rand, d, { face = 0, presser = null, opts, hold = null, way = 0 } 
 const onTarget = (n, f) => { let on = 0; for (let i = 0; i < n; i++) if (f(i).res !== 'off') on++; return on; };
 
 test('a shot strays more under pressure and struck with the body turned away (for a person as for a bot), and turned it is weaker', () => {
-  const clean = onTarget(100, i => shot(seeded(800 + i * 13), 14)), pressed = onTarget(100, i => shot(seeded(800 + i * 13), 14, { presser: 1.6 }));
-  const turned = onTarget(100, i => shot(seeded(800 + i * 13), 14, { face: Math.PI / 2 }));
-  assert.ok(pressed <= clean - 15, `on target ${clean} of 100 clean, ${pressed} pressed`);
+  // Shot at 70% of the bar.
+  const hold = Math.round(0.63 / DT);
+  const clean = onTarget(100, i => shot(seeded(800 + i * 13), 14, { hold })), pressed = onTarget(100, i => shot(seeded(800 + i * 13), 14, { presser: 1.6, hold }));
+  const turned = onTarget(100, i => shot(seeded(800 + i * 13), 14, { face: Math.PI / 2, hold }));
+  assert.ok(pressed <= clean - 10, `on target ${clean} of 100 clean, ${pressed} pressed`);
   assert.ok(turned <= clean - 10, `on target ${clean} of 100 facing the goal, ${turned} turned away`);
   const weak = shot(seeded(5), 10, { face: Math.PI / 2 }).v, full = shot(seeded(5), 10).v;
   assert.ok(weak < full * 0.96, `struck at ${weak.toFixed(1)} m/s turned away, ${full.toFixed(1)} facing the goal`);
@@ -219,24 +221,14 @@ test('a shot from close in never flies off upward: from 0.4 to 3 m, any way he f
   let worst = 0, at = '';
   for (let i = 0; i < 200; i++) {
     const rand = seeded(1300 + i * 7), d = 0.4 + rand() * 2.6, face = (rand() - 0.5) * 2 * Math.PI, presser = rand() < 0.5 ? 0.8 + rand() : null;
-    const z = shot(rand, d, { face, presser, ...(i % 2 ? { opts: { pass: 'a', shoot: 'b' }, hold: Math.round(0.9 / DT) } : {}) }).z;
-    if (z > worst) { worst = z; at = `${d.toFixed(1)} m out, facing ${face.toFixed(1)}${presser ? ', pressed' : ''}${i % 2 ? ', held full' : ''}`; }
+    const hold = [0, HALF_BAR, FULL_BAR][i % 3], z = shot(rand, d, { face, presser, hold }).z;
+    if (z > worst) { worst = z; at = `${d.toFixed(1)} m out, facing ${face.toFixed(1)}${presser ? ', pressed' : ''}, held ${hold} steps`; }
   }
   assert.ok(worst < 5, `rose to ${worst.toFixed(1)} m (${at})`);
 });
 
-test("held for power ('b'): a pass's pace follows the bar (a tap the softest, full the hardest), to the same teammate", () => {
-  const b = { pass: 'b', shoot: 'a' }, at = h => pass(seeded(4100), 10, null, { opts: b, hold: h }), auto = pass(seeded(4100), 10);
-  const tap = at(0), half = at(Math.round(0.45 / DT)), full = at(Math.round(1 / DT));
-  assert.ok(tap.v < auto.v * 0.7 && full.v > auto.v * 1.3 && Math.abs(half.v - auto.v) < auto.v * 0.1, `tap ${tap.v.toFixed(1)}, half ${half.v.toFixed(1)}, full ${full.v.toFixed(1)}, a tap's pass ${auto.v.toFixed(1)} m/s`);
-  assert.ok(tap.aimed && half.aimed && full.aimed, 'to the one aimed at');
-  let mate = 0;
-  for (let n = 0; n < 50; n++) if (pass(seeded(9001 + n * 131), 10, null, { opts: b, hold: Math.round(0.45 / DT) }).res === 'mate') mate++;
-  assert.ok(mate >= 47, `half the bar reaches him ${mate} of 50 times`);
-});
-
-test("held for power ('b'): a shot's pace and height follow the bar, a tap from 30 m never goes in, and the way held picks the side", () => {
-  const b = { pass: 'a', shoot: 'b' }, at = (h, d = 10, way = 0, s = 31) => shot(seeded(s), d, { opts: b, hold: h, way });
+test("a shot is held for power: its pace and height follow the bar, a tap from 30 m never goes in, and the way held picks the side", () => {
+  const at = (h, d = 10, way = 0, s = 31) => shot(seeded(s), d, { hold: h, way });
   const tap = at(0), half = at(Math.round(0.45 / DT)), full = at(Math.round(1 / DT));
   assert.ok(tap.v < 16 && half.v > 19 && half.v < 23 && full.v > 26, `pace: tap ${tap.v.toFixed(1)}, half ${half.v.toFixed(1)}, full ${full.v.toFixed(1)} m/s`);
   assert.ok(tap.z < 0.6 && full.z > half.z + 0.6, `height: tap ${tap.z.toFixed(2)}, half ${half.z.toFixed(2)}, full ${full.z.toFixed(2)} m`);

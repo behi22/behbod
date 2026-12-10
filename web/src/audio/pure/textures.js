@@ -2,7 +2,7 @@ import { makeRng } from './rng.js';
 
 // Loop textures are rendered once in plain JS, so a loop costs one buffer source at run time.
 
-export function biquad(type, sr) {
+function biquad(type, sr) {
   let b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, x1 = 0, x2 = 0, y1 = 0, y2 = 0;
   const f = {
     set(freq, q) {
@@ -33,7 +33,7 @@ export function seamLoop(src, L, F) {
   return out;
 }
 
-export function normalize(a, peak) {
+function normalize(a, peak) {
   let m = 0;
   for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i]));
   if (m > 0) for (let i = 0; i < a.length; i++) a[i] *= peak / m;
@@ -47,7 +47,7 @@ function ring(s, i, sr, f, amp, dec, ph = 0) {
   for (let k = 0; k < len; k++) s[i + k] += amp * Math.exp(-k / dec) * Math.sin(ph + 2 * Math.PI * f * k / sr);
 }
 
-export function crackle(sr, seed = 'crackle') {
+function crackle(sr, seed = 'crackle') {
   const r = makeRng(seed), { L, F, N } = frame(sr, 5, 0.05), s = new Float32Array(N);
   const hp = biquad('hp', sr).set(1500, 0.7);
   for (let i = 0; i < N; i++) s[i] = hp.run(r.next() * 2 - 1) * 0.01;
@@ -80,7 +80,7 @@ export function rain(sr, seed = 'rain') {
   return chans;
 }
 
-export function fire(sr, seed = 'fire') {
+function fire(sr, seed = 'fire') {
   const r = makeRng(seed), { L, F, N } = frame(sr, 6, 0.08), s = new Float32Array(N);
   const lp = biquad('lp', sr).set(180, 0.7), hp = biquad('hp', sr).set(3000, 0.7);
   let brown = 0;
@@ -99,7 +99,7 @@ export function fire(sr, seed = 'fire') {
   return [normalize(seamLoop(s, L, F), 0.8)];
 }
 
-export function city(sr, seed = 'city') {
+function city(sr, seed = 'city') {
   const r = makeRng(seed), secs = 8, { L, F, N } = frame(sr, secs, 0.2), s = new Float32Array(N);
   const lp = biquad('lp', sr).set(220, 0.7), bp = biquad('bp', sr).set(600, 0.7), hp = biquad('hp', sr).set(2000, 0.7);
   let brown = 0;
@@ -127,7 +127,7 @@ export function waves(sr, seed = 'waves') {
   return [normalize(seamLoop(s, L, F), 0.7)];
 }
 
-export function wind(sr, seed = 'wind') {
+function wind(sr, seed = 'wind') {
   const r = makeRng(seed), secs = 10, { L, F, N } = frame(sr, secs, 0.2), s = new Float32Array(N);
   const bp = biquad('bp', sr), wh = biquad('bp', sr), lp = biquad('lp', sr).set(400, 0.7);
   let g = 0;
@@ -145,7 +145,7 @@ export function wind(sr, seed = 'wind') {
 }
 
 // A purr is a ~25 Hz train of soft noisy pulses, louder breathing out than in.
-export function purr(sr, seed = 'purr') {
+function purr(sr, seed = 'purr') {
   const r = makeRng(seed), cycle = [[1.5, 26, 1], [0.12, 0, 0], [1.0, 23, 0.6], [0.08, 0, 0]];
   const one = cycle.reduce((a, c) => a + c[0], 0), { L, F, N } = frame(sr, one * 2, 0.05), s = new Float32Array(N);
   const lp = biquad('lp', sr).set(700, 0.7), hp = biquad('hp', sr).set(30, 0.7);
@@ -166,7 +166,7 @@ export function purr(sr, seed = 'purr') {
 }
 
 // The printer's fan: soft air, a little brighter than the room's own hum, with the blades' faint low note.
-export function printerFan(sr, seed = 'printer-fan') {
+function printerFan(sr, seed = 'printer-fan') {
   const r = makeRng(seed), { L, F, N } = frame(sr, 4, 0.1), s = new Float32Array(N);
   const lp = biquad('lp', sr).set(1100, 0.6), hp = biquad('hp', sr).set(160, 0.7), bp = biquad('bp', sr).set(420, 1.2);
   for (let i = 0; i < N; i++) {

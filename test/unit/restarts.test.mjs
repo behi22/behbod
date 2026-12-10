@@ -121,7 +121,7 @@ for (const way of ['fetch', 'pass']) {
 }
 
 test('with no way picked the ball is put on its spot at once, as before', () => {
-  const rs = restarts(null, 2), out = rs.filter(r => ['kickin', 'goalkick', 'corner'].includes(r.kind));
+  const rs = restarts(null, 4), out = rs.filter(r => ['kickin', 'goalkick', 'corner'].includes(r.kind));
   assert.ok(out.length > 8 && rs.every(r => r.off < 1e-9) && out.every(r => r.placed), 'put in place');
 });
 

@@ -1,10 +1,11 @@
-// His games on the console unit beside the TV: twenty cases in a row between two steel bookends, one mesh, every spine
-// painted once into one shared texture. The texture is painted a few spines at a time in the page's quiet moments, a
-// few seconds after the house is up; until then the shelf shows the old blank cases the new row stands over.
+// His games on the console unit beside the TV: twenty cases in a row between two steel bookends, A to Z, one mesh,
+// every spine painted once into one shared texture. The texture is painted a few spines at a time in the page's quiet
+// moments, a few seconds after the house is up and its title font is in; until then the shelf shows the old blank
+// cases the new row stands over.
 import * as THREE from 'three';
 import { b2t } from './engine.js';
 import { GAMES, SHELF, shelfSlots } from './pure/shelf.js';
-import { paintSpine, coverCanvas, coverReady } from './covers.js';
+import { paintSpine, coverStep, coverReady, fontsReady } from './covers.js';
 
 // The texture: the spines side by side, each SW by SH (13 by 213 mm at about 3.6 px a mm), and a column of flat colours
 // for the other faces: each case's plastic top and its sides, and the bookends' steel.
@@ -85,6 +86,7 @@ export function makeGameShelf(scene, { adopt = () => {}, renderer = null } = {})
   }
   // A few spines each quiet moment, then the mesh goes in with the finished texture.
   function work(deadline) {
+    if (!fontsReady()) { later(work); return; }
     if (painted === 0) paintSwatches(g);
     const until = performance.now() + Math.min(SLICE, Math.max(1, deadline?.timeRemaining?.() ?? SLICE));
     while (painted < GAMES.length && performance.now() < until) {
@@ -93,11 +95,13 @@ export function makeGameShelf(scene, { adopt = () => {}, renderer = null } = {})
     }
     if (painted < GAMES.length) later(work); else later(build);
   }
-  // The covers for the games panel, a few each quiet moment.
+  // The covers for the games panel, half a cover at a time, as many halves as each quiet moment holds.
   function covers(deadline) {
-    const until = performance.now() + Math.min(SLICE, Math.max(1, deadline?.timeRemaining?.() ?? SLICE));
     const next = () => GAMES.findIndex(g => !coverReady(g));
-    for (let i = next(); i >= 0 && performance.now() < until; i = next()) coverCanvas(GAMES[i], i + 1);
+    if (fontsReady()) {
+      const until = performance.now() + Math.min(SLICE, Math.max(1, deadline?.timeRemaining?.() ?? SLICE));
+      for (let i = next(); i >= 0 && performance.now() < until; i = next()) coverStep(GAMES[i], i + 1);
+    }
     if (next() >= 0) later(covers);
   }
 

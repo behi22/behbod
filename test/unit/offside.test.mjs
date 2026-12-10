@@ -131,15 +131,39 @@ test('a block by one of theirs does not clear it; a kick-in or a corner is never
   }
 });
 
-test('forty bot matches: every offside called was past the line when the ball was played, and the bots seldom stray', () => {
+test('forty bot matches: the bots seldom stray offside', () => {
   let calls = 0;
   for (let i = 0; i < 40; i++) {
     const m = newMatch({ level: [0.72, 1, 1.32][i % 3] }), rand = seeded(900 + i * 17);
-    for (let t = 0; t < 180 && m.phase !== 'over'; t += DT) for (const e of stepMatch(m, rand)) {
-      if (e.kind !== 'offside') continue;
-      calls++;
-      assert.ok(e.was > e.line + LEVEL && e.line >= 0, JSON.stringify({ was: e.was, line: e.line }));
+    for (let t = 0; t < 180 && m.phase !== 'over'; t += DT) for (const e of stepMatch(m, rand)) if (e.kind === 'offside') calls++;
+  }
+  assert.ok(calls <= 4, `${calls} offsides in 40 matches`);
+});
+
+test('ten matches I play, passing to a teammate put near their line (onside or past it): offsides are called, each one past the line when my side last played it, from where everyone stood then', () => {
+  let calls = 0;
+  for (let g = 0; g < 10; g++) {
+    const m = newMatch(), rand = seeded(700 + g * 13), aim = seeded(31 + g);
+    let at = null, seen = null;
+    for (let t = 0; t < 120 && m.phase !== 'over'; t += DT) {
+      const me = m.owner?.team === 0 && m.phase === 'play' ? m.owner : null;
+      let control = null;
+      const q = me && aim() < 0.02 && m.players.find(p => p.team === 0 && p !== me && p.role !== 'keeper' && p.x > me.x);
+      if (q) {
+        const line = Math.max(0, m.ball.x, m.players.filter(p => p.team === 1).map(p => p.x).sort((a, b) => b - a)[1]);
+        Object.assign(q, { x: Math.min(HALF - 1, line - 1 + aim() * 3), vx: 0, vy: 0 });
+        control = { player: me, mx: q.x - me.x, my: q.y - me.y, pass: true, cross: false, shoot: false, save: false };
+      }
+      for (const e of stepMatch(m, rand, control)) {
+        if (e.kind !== 'offside' || e.by.team !== 0) continue;
+        calls++;
+        // The line worked out here from where everyone stood (the second-last of theirs, the ball, halfway), within a
+        // step's running of the moment it was played.
+        const line = Math.max(0, at.ball, at.xs.filter(p => p.team === 1).map(p => p.x).sort((a, b) => b - a)[1]), x = at.xs.find(p => p.id === e.by.id).x;
+        assert.ok(x > line + LEVEL - 0.1, JSON.stringify({ x, line, g, t }));
+      }
+      if (m.watch && m.watch !== seen) { seen = m.watch; if (m.watch.team === 0) at = { ball: m.ball.x, xs: m.players.map(p => ({ id: p.id, team: p.team, x: p.x })) }; }
     }
   }
-  assert.ok(calls < 40, `${calls} offsides in 40 matches`);
+  assert.ok(calls >= 20, `${calls} offsides called`);
 });

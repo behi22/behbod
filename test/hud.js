@@ -58,12 +58,12 @@ const settle = p => p.waitForTimeout(900);
   await p.evaluate(() => __loft.notes.clear());
   await p.evaluate(() => { __loft.progress.earn('piano'); });
   const ach = await p.evaluate(async () => {
-    __loft.notes.push({ kind: 'ach', title: 'Played the piano', count: __loft.progress.list().length, of: 21 });
+    __loft.notes.push({ kind: 'ach', title: 'Played the piano', count: __loft.progress.list().length, of: 22 });
     await new Promise(r => setTimeout(r, 700));
     const c = document.querySelector('#lane .nt'), r = c.getBoundingClientRect();
     return { cls: c.className, eb: c.querySelector('.eb').textContent, tt: c.querySelector('.tt').textContent, live: document.getElementById('toast').textContent, box: [r.left, r.top, r.right, r.bottom].map(Math.round), w: innerWidth, h: innerHeight };
   });
-  check('an achievement comes in at the top left, saying what and how many, and is read out whole', /nt-ach/.test(ach.cls) && /open/.test(ach.cls) && /^Achievement\d+ of 21$/.test(ach.eb) && ach.tt === 'Played the piano' && ach.live === 'Achievement: Played the piano' && ach.box[0] === 0 && ach.box[1] < 80 && ach.box[2] <= 420, JSON.stringify(ach));
+  check('an achievement comes in at the top left, saying what and how many, and is read out whole', /nt-ach/.test(ach.cls) && /open/.test(ach.cls) && /^Achievement\d+ of 22$/.test(ach.eb) && ach.tt === 'Played the piano' && ach.live === 'Achievement: Played the piano' && ach.box[0] === 0 && ach.box[1] < 80 && ach.box[2] <= 420, JSON.stringify(ach));
   const middle = ach.box[2] < ach.w / 3 || ach.box[3] < ach.h / 3;
   check('nothing comes in over the middle of the view', middle, JSON.stringify(ach.box));
   const who = await p.evaluate(async () => {
@@ -201,7 +201,7 @@ const settle = p => p.waitForTimeout(900);
   await toCouch(ph.p, 0.9);
   const use = await ph.p.evaluate(() => { const u = document.getElementById('use'), pr = document.getElementById('prompt'); return { near: __loft.near, use: u.textContent, hot: u.classList.contains('hot'), label: pr.lastChild.nodeValue, prompt: getComputedStyle(pr).display, ring: getComputedStyle(document.getElementById('pring')).display }; });
   check('phone: near the couch the Use button says "Sit on the couch", and no prompt shows over the room', use.near === 'couch_east' && use.use === use.label && use.hot && use.prompt === 'none' && use.ring === 'none', JSON.stringify(use));
-  await ph.p.evaluate(() => { __loft.notes.push({ kind: 'ach', title: 'Played the piano', count: 4, of: 21 }); __loft.toast('BH-22 brought you a glass of tea.'); });
+  await ph.p.evaluate(() => { __loft.notes.push({ kind: 'ach', title: 'Played the piano', count: 4, of: 22 }); __loft.toast('BH-22 brought you a glass of tea.'); });
   await settle(ph.p);
   const lay = await ph.p.evaluate(() => {
     const box = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); };

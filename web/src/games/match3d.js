@@ -5,7 +5,7 @@
 // keys and the touch pad, and runs the score bug, the controls card, the end card and the replay's controls; the
 // loading screen and a goal's replay screens are matchscreens.js.
 import * as THREE from 'three';
-import { newMatch, stepMatch, officiate, startShootout, HALF, WIDE, DT, PEN_HOLD, VIEW_UP } from './pure/football.js';
+import { newMatch, stepMatch, officiate, startShootout, penaltyDue, HALF, WIDE, DT, PEN_HOLD, VIEW_UP } from './pure/football.js';
 import { tally } from './pure/striker.js';
 import { pairKits, officialKit } from './pure/kits.js';
 import { homeKitId, awayKitId, levelId } from './kit.js';
@@ -136,10 +136,6 @@ const SKIP = 0.8, KEEP_UP = 2.8;
 // My goal's view a step to the side of me when I am this near its middle, so it never looks out over my back.
 const KEEP_SIDE = 0.9;
 const KEYS = { pass: ['KeyJ'], shoot: ['KeyK'], cross: ['KeyL'], save: ['Space'] };
-// How the pass and the shot are played, to try both on his page: ?pass=b holds J for the pass's power, ?shoot=b holds K
-// for the shot's (the bar, as a penalty's) and aims it with the way held.
-const OPTS = (q => ({ pass: q.get('pass') === 'b' ? 'b' : 'a', shoot: q.get('shoot') === 'b' ? 'b' : 'a' }))(new URLSearchParams(location.search));
-const HOLD_KEYS = [OPTS.pass === 'b' && 'J to pass', OPTS.shoot === 'b' && 'K to shoot'].filter(Boolean).join(' or ');
 const LEVEL = { easy: 0.72, normal: 1, hard: 1.32 };
 const NAMES = ['BEHI', 'BOTS'];
 
@@ -151,7 +147,7 @@ function myLook() {
 }
 
 // Each side's kit as a player wears it.
-export function kitFor(kits, team, keeper) {
+function kitFor(kits, team, keeper) {
   const k = team ? kits.away : kits.home, face = team ? '#ff9a52' : '#3ee6c4';
   return keeper
     ? { shirt: k.keeper, trim: k.keeperTrim, shorts: '#15161b', socks: k.keeper, boots: k.boots, ink: k.keeperTrim, skin: '#d4d1c9', face }
@@ -353,7 +349,7 @@ export function mount(body, api, mode, loader) {
     keeper
       ? h('div', { class: 'grid' }, k('WASD'), s('move'), k('Space', 'k2'), s('save, dive'), k('J'), s('throw it out'), k('L'), s('kick it long'), k('K'), s('kick it'), k('J', 'k2'), s('call for it'), k('C'), s('camera'), k('H'), s('this card'), k('Esc'), s('leave'))
       : h('div', { class: 'grid' }, k('WASD'), s('move'), k('J'), s('pass'), k('K'), s('shoot'), k('L'), s('cross'), k('J', 'k2'), s('switch player'), k('K', 'k2'), s('tackle'), k('C'), s('camera'), k('H'), s('this card'), k('Esc'), s('leave')),
-    h('p', { text: keeper ? 'Hold a way as you dive to pick a side. Without the ball, J calls for it. C changes the view.' : `You play whoever is nearest the ball.${HOLD_KEYS ? ` Hold ${HOLD_KEYS}: the longer you hold, the harder.` : ''} Without the ball, J switches player and K tackles. C changes the view.` }));
+    h('p', { text: keeper ? 'Hold a way as you dive to pick a side. Without the ball, J calls for it. C changes the view.' : 'You play whoever is nearest the ball. Hold K to shoot: the longer you hold, the harder. Without the ball, J switches player and K tackles. C changes the view.' }));
   const pill = h('button', { class: 'm3-pill', type: 'button', onclick: () => showCtl(true) }, 'Controls', h('kbd', { text: 'H' }));
   const joy = h('div', { class: 'm3-joy', 'aria-label': 'Move' }, h('i'));
   const actBtn = (key, label, x, y, big = false) => {
@@ -465,7 +461,7 @@ export function mount(body, api, mode, loader) {
       arena = await makeArena(stage, canvas, { phone, kits, progress, keeper, flags });
     }
     if (destroyed) { arena?.destroy(); return; }
-    m = newMatch({ kickoff: keeper ? 1 : 0, opts: OPTS, restart }); m.level = level;
+    m = newMatch({ kickoff: keeper ? 1 : 0, restart }); m.level = level;
     you = keeper ? m.players.find(p => p.team === 0 && p.role === 'keeper') : replay ? null : m.players.find(p => p.team === 0 && p.num === 22);
     if (replay && clip?.who === 'you') { arena.rehead(m.squad.findIndex(p => p.team === 0 && p.role === 'keeper'), true); arena.rehead(m.squad.findIndex(p => p.team === 0 && p.num === 22), false); }
     if (replay) setupReplay();
@@ -489,7 +485,7 @@ export function mount(body, api, mode, loader) {
 
   function start() {
     card?.remove(); card = null;
-    if (m.clock > 0) { Object.assign(m, newMatch({ kickoff: keeper ? 1 : 0, opts: OPTS, restart })); m.level = level; you = keeper ? m.players.find(p => p.team === 0 && p.role === 'keeper') : m.players.find(p => p.team === 0 && p.num === 22); }
+    if (m.clock > 0) { Object.assign(m, newMatch({ kickoff: keeper ? 1 : 0, restart })); m.level = level; you = keeper ? m.players.find(p => p.team === 0 && p.role === 'keeper') : m.players.find(p => p.team === 0 && p.num === 22); }
     film = makeFilm(); gr = null; goalSeen = null; holdT = 0; holdId = null; glide = null;
     stage.classList.remove('m3-goalrep'); hud.clear();
     left = TIME; over = false; cardsShown = null; penWas = null; penView = ''; soShown = ''; soFrom = null; toss.classList.remove('on'); stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
@@ -507,7 +503,6 @@ export function mount(body, api, mode, loader) {
   // The whole team: who you are follows the ball. A pass you make hands you the one it goes to; one of ours on the ball
   // is you; while they have it or it is loose, the one nearest it, changing only when another is clearly nearer.
   function follow(dt) {
-    if (replay) return;
     // A penalty is mine either way: I take ours and keep theirs; after it I am back to my part.
     if (m.pen && !m.pen.result) { you = m.pen.team === 0 ? m.pen.taker : m.pen.keeper; return; }
     if (keeper) { you = m.players.find(p => p.team === 0 && p.role === 'keeper'); return; }
@@ -528,8 +523,8 @@ export function mount(body, api, mode, loader) {
     const ml = Math.hypot(mx, my); if (ml > 1) { mx /= ml; my /= ml; }
     const c = { player: you, mx, my };
     for (const a of ['pass', 'shoot', 'cross', 'save']) c[a] = pulses.has(a) || held[a];
-    // Shoot held down: a penalty's power, or a shot's held for power; pass held down, a pass's.
-    c.charge = keys.has('KeyK') || down.has('shoot'); c.chargePass = keys.has('KeyJ') || down.has('pass');
+    // Shoot held down: a penalty's power, or a shot's.
+    c.charge = keys.has('KeyK') || down.has('shoot');
     pulses.clear(); for (const a of Object.keys(held)) held[a] = false;
     // On the whole team, Space is the switch: to whoever else is nearest the ball.
     // On the whole team, J without the ball switches to whoever else is nearest it, and keeps me there a moment
@@ -758,8 +753,8 @@ export function mount(body, api, mode, loader) {
       let n = 0;
       while (acc >= DT && n++ < 12) { acc -= DT; follow(DT); const evs = stepMatch(m, Math.random, auto ? null : control()); if (!m.so) { rec?.step(m, evs); film.step(m); } onEvents(evs); }
       offerSaves();
-      // Full time waits for a goal's replay.
-      if (left <= 0 && !m.so && !over && !m.hold) fullTime();
+      // Full time waits for a goal's replay, and for a penalty given to be taken.
+      if (left <= 0 && !m.so && !over && !m.hold && !penaltyDue(m)) fullTime();
       // The toss shown once PENALTIES has gone.
       if (m.so && soFrom !== null && m.clock - soFrom > 1.7) { soFrom = null; showToss(m.so.first === 'you' ? 0 : 1); }
       if (m.so && m.phase === 'over') finish();
@@ -784,7 +779,7 @@ export function mount(body, api, mode, loader) {
     const pv = penMode(), live = !!penWas && !m.pen && !m.so && m.phase === 'play' && !m.hands;
     if (live || (penWas && !m.pen && !m.so) || (m.pen && m.so && m.pen !== penWas) || (m.pen && m.pen === penWas && pv !== penView)) cut(live, pv === 'spot' && penView === 'walkup' ? VIEW_UP - 0.1 : Infinity);
     penWas = m.pen; penView = pv;
-    // The power bar: a penalty I take, or a pass or a shot I am holding for power.
+    // The power bar: a penalty I take, or a shot I am holding for power.
     const holding = !over && !auto && m.bar;
     power.classList.toggle('on', (before === 'take' && m.pen.ask) || !!holding);
     if (before === 'take' || holding) power.firstChild.style.width = `${Math.round((holding ? holding.power : m.pen.power) * 100)}%`;

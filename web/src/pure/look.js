@@ -3,8 +3,8 @@
 export const HEADS = ['hood', 'tv', 'visor', 'emoji', 'mosaic'];
 export const HEAD_NAMES = { hood: 'Hood', tv: 'TV', visor: 'Visor', emoji: 'Emoji', mosaic: 'Mosaic' };
 // The hood head lives under its hood and the real you hides behind the mosaic; the screen heads go hood down.
-export const DEFAULT_HOOD = { hood: true, tv: false, visor: false, emoji: false, mosaic: true };
-export const ACCESSORIES = ['headphones', 'watch', 'backpack'];
+const DEFAULT_HOOD = { hood: true, tv: false, visor: false, emoji: false, mosaic: true };
+const ACCESSORIES = ['headphones', 'watch', 'backpack'];
 // Gold is a colour you earn at the range (three stars on any one stage); once it is yours, any part may be gold.
 export const GOLD = 'gold';
 // The plain colour that stands in for gold where its finish is not drawn.

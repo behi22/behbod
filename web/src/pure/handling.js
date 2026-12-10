@@ -184,7 +184,7 @@ export function solveHolds(gunId) {
 }
 
 // The right hand: three fingers round the grip, the first on the trigger (or pulled, or straight), the thumb resting or pressing.
-export function solveRight(H) {
+function solveRight(H) {
   const shape = H.shape;
   let R = place('right', H.right, shape);
   for (const d of ['middle', 'ring', 'pinky']) R.digits[d] = wrap('right', d, R, shape, { from: [0, -0.1, 0, 0] });
@@ -212,7 +212,7 @@ function grasp(side, set, shape) {
 }
 
 // The free hand: over the right hand's fingers on the pistol, round the handguard on a long gun, and on what each works.
-export function solveLeft(H, R) {
+function solveLeft(H, R) {
   if (H.fore) {
     const magged = H.cup.alone ? H.mag : p => Math.min(H.mag(p), H.shape(p)), left = { grip: grasp('left', H.fore, H.shape), mag: grasp('left', H.cup, magged) };
     for (const [name, set] of Object.entries(H.extra || {})) left[name] = grasp('left', set, H.shape);

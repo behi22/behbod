@@ -19,7 +19,7 @@ export const sequence = id => {
 };
 
 // The per-record chain: instruments feed `in`, everything leaves through `fade` so a crossfade moves it all.
-export function chain(e, id, t0, { crackle = true } = {}) {
+function chain(e, id, t0, { crackle = true } = {}) {
   const ctx = e.ctx, fx = FX[id], seq = sequence(id), nodes = [], srcs = [];
   const n = x => (nodes.push(x), x);
   const fade = n(ctx.createGain());
@@ -61,7 +61,7 @@ export function chain(e, id, t0, { crackle = true } = {}) {
   };
 }
 
-export function needle(e, t, lift = false) {
+function needle(e, t, lift = false) {
   const S = shot(e, e.musicIn);
   const o = S.osc('sine', lift ? 90 : 55), g = S.gain();
   o.connect(g).connect(S.out);

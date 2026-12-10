@@ -18,7 +18,7 @@ const PLANE = [
   [0.5, 1.9, 0, 10.5, 1.8, 1.6, 7], [1.5, 3.6, 0, 2.2, 0.25, 15, 7], [-4.6, 3.6, 0, 1.6, 1.6, 0.2, 7],
   [-4.6, 3.6, 0, 1.4, 0.15, 4.6, 7], [0.8, 0, -1.4, 7.6, 0.7, 0.7, 5], [0.8, 0, 1.4, 7.6, 0.7, 0.7, 5],
 ];
-export const VESSELS = [SHIP, FERRY, PLANE];
+const VESSELS = [SHIP, FERRY, PLANE];
 
 // [kind 9, x, y, z, r, g, b, size, strobe phase, vessel]
 export function vesselLights() {

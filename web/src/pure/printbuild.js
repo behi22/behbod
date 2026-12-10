@@ -6,7 +6,7 @@ import { keychain } from './keychain.js';
 
 import { REACH, TALLEST, GROW, printColour } from './printer.js';
 
-export { REACH, TALLEST, GROW };
+export { REACH, TALLEST };
 const { PI, sin, cos, hypot, max, min, round, abs } = Math;
 const KEY = (() => { const v = [-0.5, 0.75, 0.62], l = hypot(...v); return v.map(c => c / l); })();
 

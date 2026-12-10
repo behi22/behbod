@@ -54,8 +54,7 @@ function cued(m, p) { const c = p.cue; if (!c || m.clock < c.at) return; if (!p.
 // A slide's pace through it: fast off the mark, slowing, then sitting on the grass.
 export const slideSpeed = t => (t < 0.6 ? 7 * (1 - t / 0.9) : 0.5);
 
-// `opts`: how a person's pass and shot are played, 'a' a tap (the pace and the power set for him) or 'b' held for power.
-export function newMatch({ kickoff = 0, level = 1, opts = { pass: 'a', shoot: 'a' }, restart = null } = {}) {
+export function newMatch({ kickoff = 0, level = 1, restart = null } = {}) {
   const players = [];
   for (const team of [0, 1]) SHAPE.forEach(([role, fx, fy], i) => {
     const s = team ? -1 : 1;
@@ -64,7 +63,7 @@ export function newMatch({ kickoff = 0, level = 1, opts = { pass: 'a', shoot: 'a
   });
   const m = { players, squad: players, ball: makeBall(), owner: null, hands: false, last: null, score: [0, 0], clock: 0, phase: 'play', wait: 0, level, set: null,
     shot: null, callFor: null, pass: null, kickoff, next: null, adv: null, booked: {}, cards: [], call: null, toShow: [], officials: newOfficials(), pen: null, penAims: [], so: null, watch: null, evs: [],
-    kick: null, passer: null, hold: false, held: false, opts, bar: null, restart, bring: null, gathered: null };
+    kick: null, passer: null, hold: false, held: false, bar: null, restart, bring: null, gathered: null };
   kickOff(m, kickoff);
   return m;
 }
@@ -76,7 +75,7 @@ const dirOf = team => (team ? -1 : 1);
 const guards = k => k.guard ?? ownGoal(k.team);
 export const keeperFaces = k => -Math.sign(guards(k));
 
-export function kickOff(m, team) {
+function kickOff(m, team) {
   for (const p of m.players) Object.assign(p, { x: p.hx, y: p.hy, vx: 0, vy: 0, face: p.team ? Math.PI : 0, act: null, down: 0, cool: 0, plan: null });
   Object.assign(m.ball, makeBall());
   m.passer = null;
@@ -99,7 +98,7 @@ function start(p, kind, extra = {}) {
 
 // The best teammate to pass to, looking along `ax, ay` when a direction is held (or the way they face).
 // A bot never picks one offside; a person's pass goes where it is aimed.
-export function pickMate(m, p, ax = Math.cos(p.face), ay = Math.sin(p.face), wantForward = true) {
+function pickMate(m, p, ax = Math.cos(p.face), ay = Math.sin(p.face), wantForward = true) {
   let best = null, bestScore = -Infinity;
   const line = p === m.controlled ? Infinity : offsideLine(m.players, p.team, m.ball.x) + LEVEL;
   for (const q of m.players) {
@@ -141,15 +140,15 @@ function laneOpen(m, p, q) {
 
 // The kicks, at the moment the foot meets the ball.
 // A pass along the grass to where the teammate will be as it arrives: firm (arriving at 7 to 11 m/s, more the longer it
-// is), so it beats a defender to the spot and is still taken cleanly. `pace` scales it (a pass held for power).
+// is), so it beats a defender to the spot and is still taken cleanly.
 const arrival = d => clamp(6 + d * 0.25, 7, 11);
 export function passPace(d) { return Math.min(21, passSpeed(d, arrival(d))); }
-function kickPass(m, p, to, pace = 1) {
+function kickPass(m, p, to) {
   const b = m.ball;
   let tx = to.x, ty = to.y, d = 1, v = 0;
   for (let i = 0; i < 3; i++) {
-    d = Math.hypot(tx - b.x, ty - b.y) || 1; v = passPace(d) * pace;
-    const t = Math.min(1.2, d / ((v + Math.max(1, arrival(d) * pace)) / 2));
+    d = Math.hypot(tx - b.x, ty - b.y) || 1; v = passPace(d);
+    const t = Math.min(1.2, d / ((v + Math.max(1, arrival(d))) / 2));
     tx = clamp(to.x + to.vx * t * 0.6, -HALF + 0.5, HALF - 0.5); ty = clamp(to.y + to.vy * t * 0.6, -WIDE + 0.5, WIDE - 0.5);
   }
   d = Math.hypot(tx - b.x, ty - b.y) || 1;
@@ -234,8 +233,7 @@ function goalFacts(m, team) {
 }
 
 // What a press of pass, cross or shoot does for whoever presses it, person or bot. `ax, ay`: the direction held. `extra`
-// goes on the kick: `mine` for a person's own press, `to` the teammate a bot picked, a held pass's `pace` and a held
-// shot's `power`.
+// goes on the kick: `mine` for a person's own press, `to` the teammate a bot picked, and a person's shot's `power`.
 function useBall(m, p, kind, ax, ay, rand, extra = {}) {
   const b = m.ball;
   if (p.act) return false;
@@ -278,7 +276,7 @@ function strike(m, p, rand, ev) {
       const to = (a.to && m.players.includes(a.to) && !a.to.down ? a.to : null) || (m.callFor && m.callFor.team === p.team && m.callFor !== p && !aimed ? m.callFor : null)
         || (a.mine ? aimedMate(m, p, ax / al, ay / al) : pickMate(m, p, ax, ay));
       // With nobody that way, into the space ahead along it.
-      if (to) kickPass(m, p, to, a.pace); else { const v = passPace(10) * (a.pace ?? 1); Object.assign(b, { vx: (ax / al) * v, vy: (ay / al) * v }); }
+      if (to) kickPass(m, p, to); else { const v = passPace(10); Object.assign(b, { vx: (ax / al) * v, vy: (ay / al) * v }); }
       struck(m, p, true); m.callFor = null; ev.push({ kind: 'pass', by: p });
     } else if (a.kind === 'cross') {
       const gx = goalX(p.team), d = dirOf(p.team);
@@ -291,7 +289,8 @@ function strike(m, p, rand, ev) {
       const tx = inBox ? inBox.x + d * 0.6 : gx - d * 4, ty = inBox ? inBox.y : far * 1.2;
       kickCross(m, p, tx, ty, inBox || null); struck(m, p, true); ev.push({ kind: 'cross', by: p });
     } else {
-      // Held for power: harder, higher and wilder the longer it was held; a tap is a soft one along the grass.
+      // A person's is held for power: harder, higher and wilder the longer it was held, a tap a soft one along the grass.
+      // A bot's power is set for it.
       const aim = aimFor(m, p, a.ay || 0, rand), d = Math.abs(goalX(p.team) - b.x), held = a.power !== undefined;
       kickShot(m, p, aim.y, !held ? aim.z : a.power < 0.2 ? R : 0.25 + a.power ** 2 * 1.9, held ? 14 + 14 * a.power : d > 14 ? 25 : 21, rand, held ? 0.6 + 0.6 * a.power : 1);
       struck(m, p, false); ev.push({ kind: 'shot', by: p });
@@ -652,8 +651,8 @@ function diveGap(k, b) {
   return best;
 }
 
-// One step of DT. `control`: { player, mx, my, pass, cross, shoot, save } (presses are one-step pulses), and `charge`
-// and `chargePass`: shoot and pass held down.
+// One step of DT. `control`: { player, mx, my, pass, cross, shoot, save } (presses are one-step pulses), and `charge`:
+// shoot held down.
 export function stepMatch(m, rand, control = null) {
   if (m.phase === 'over') return [];
   const ev = play(m, rand, control);
@@ -716,20 +715,19 @@ function play(m, rand, control) {
     const run = you.role === 'keeper' ? KEEP_RUN : (m.owner === you ? DRIBBLE + 0.4 : RUN);
     const mag = Math.min(1, Math.hypot(control.mx, control.my));
     if (meeting) meet(m, you); else { you.tx = you.x + control.mx * 3; you.ty = you.y + control.my * 3; you.want = mag * run; }
-    // A pass or a shot held for power (the 'b' options): on the ball the press starts the bar, it fills while held and the
-    // kick goes as it is let go (a tap is the softest); losing the ball, or the ball in my hands, drops it.
+    // A shot is held for power: on the ball the press starts the bar, it fills while held and the shot goes as it is let
+    // go (a tap is the softest); losing the ball, or the ball in my hands, drops it.
     const onBall = m.owner === you && !m.hands && !you.act;
     if (m.bar && (m.bar.who !== you || !onBall)) m.bar = null;
     for (const kind of ['pass', 'cross', 'shoot']) {
       if (!control[kind] || m.bar) continue;
       // Shoot (or cross) as a cross comes to me: the header waits for the ball, aimed the way held.
       if (meeting && m.pass.cross && kind !== 'pass') { m.pass.aim = control.my; continue; }
-      if (onBall && m.opts[kind] === 'b') m.bar = { who: you, kind, power: 0 }; else useBall(m, you, kind, control.mx, control.my, rand, { mine: true });
+      if (onBall && kind === 'shoot') m.bar = { who: you, power: 0 }; else useBall(m, you, kind, control.mx, control.my, rand, { mine: true });
     }
     if (m.bar) {
-      const bar = m.bar;
-      if (bar.kind === 'pass' ? control.chargePass : control.charge) bar.power = Math.min(1, bar.power + dt / CHARGE);
-      else { m.bar = null; useBall(m, you, bar.kind, control.mx, control.my, rand, { mine: true, ...(bar.kind === 'pass' ? { pace: 0.6 + 0.8 * bar.power } : { power: bar.power }) }); }
+      if (control.charge) m.bar.power = Math.min(1, m.bar.power + dt / CHARGE);
+      else { const power = m.bar.power; m.bar = null; useBall(m, you, 'shoot', control.mx, control.my, rand, { mine: true, power }); }
     }
     // The cross I am meeting, headed as it reaches me (or as I press shoot by it).
     if (meeting && m.pass.cross && !you.act && !(you.jumpAt > m.clock) && b.z > 1.1 && b.z < 2.3 && Math.hypot(b.x - you.x, b.y - you.y) < 1.0) start(you, 'header', { ay: m.pass.aim ?? 0 });
@@ -853,7 +851,7 @@ function play(m, rand, control) {
     if (!j) continue;
     if (j.call === 'foul') { a.fouled = true; foul(m, p, j.on, ev, true); if (m.phase !== 'play') return ev; continue; }
     if (!touch(m, p, ev)) return ev;
-    if (m.owner) { m.owner.cool = 0.8; m.owner = null; }
+    if (m.owner) { m.owner.cool = 0.8; m.owner.act = null; m.owner = null; }
     a.won = true; p.cool = 0.4;
     Object.assign(b, { vx: Math.cos(p.face) * 6 + (rand() - 0.5) * 2, vy: Math.sin(p.face) * 6 + (rand() - 0.5) * 2, vz: 0.4 });
     ev.push({ kind: 'tackle', by: p, won: true, slide: true });
@@ -1044,7 +1042,7 @@ const handFor = x => (x >= 0 ? 'r' : 'l');
 // only players, squad, ball, phase, set, toShow and officials).
 export function officiate(m, ev, dt = DT) {
   const [ref, line] = m.officials, b = m.ball, follow = m.phase === 'play' || m.phase === 'set';
-  const pen = m.pen ? m.pen.goal : m.phase === 'stop' && m.next?.kind === 'penalty' ? m.next.x : null;
+  const pen = m.pen ? m.pen.goal : m.phase === 'stop' && m.next?.kind === 'penalty' ? Math.sign(m.next.x) * HALF : null;
   for (const e of ev) {
     if (ref.act?.kind !== 'card' && e.kind === 'whistle') start(ref, 'whistle');
     else if (ref.act?.kind !== 'card' && e.kind === 'foul' && e.advantage) start(ref, 'advantage');
@@ -1332,6 +1330,8 @@ const AIM_Y = GOAL_W / 2 - 0.22, AIM_LOW = 0.2, AIM_HIGH = GOAL_H - 0.18, CHARGE
 export const VIEW_UP = 0.6;
 // How long a penalty's view stays on the ball once it is dead (in, held or gone out), so it is seen.
 export const PEN_HOLD = 2;
+// A penalty given and not yet taken: the half runs on until it is (the laws add the time it takes).
+export const penaltyDue = m => m.phase === 'pen' || (m.phase === 'set' && m.set?.kind === 'penalty') || (m.phase === 'stop' && m.next?.kind === 'penalty');
 // Facing: a diving keeper out of his goal; anyone moving where he goes; anyone standing the ball. Not while he makes a
 // move standing (a cheer, a fist, his hands on his head): he turns once it is over, never round on a planted foot.
 function look(p, b, dt) {

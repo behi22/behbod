@@ -26,7 +26,8 @@ export function makePanels(store) {
   let open = null, sized = 0, asked = 0;
   const NONE = Object.freeze({ right: 0, bottom: 0 });
   addEventListener('resize', () => { sized++; });
-  function show(title, build, variant = '', onClose = null) {
+  // `keys`, when given, sees each key first and returns true for one it used (the games' arrows).
+  function show(title, build, variant = '', onClose = null, keys = null) {
     close();
     const back = document.activeElement, box = el('div', { className: 'pn-box' });
     const shut = el('button', { type: 'button', textContent: 'Close' });
@@ -39,7 +40,8 @@ export function makePanels(store) {
     // Keys typed into the panel stay in it, Tab and Shift+Tab go round its own controls only, and Esc closes it.
     const onKey = e => {
       e.stopPropagation();
-      if (e.key === 'Escape') close();
+      if (keys?.(e)) e.preventDefault();
+      else if (e.key === 'Escape') close();
       else if (e.key === 'Tab') { e.preventDefault(); cycle(box, e.shiftKey ? -1 : 1); }
     };
     addEventListener('keydown', onKey, true);
@@ -47,7 +49,7 @@ export function makePanels(store) {
     open = { root, box, onKey, onClose, variant, back };
   }
   function cycle(box, dir) {
-    const all = [...box.querySelectorAll(FOCUSABLE)].filter(n => !n.disabled && n.getClientRects().length);
+    const all = [...box.querySelectorAll(FOCUSABLE)].filter(n => !n.disabled && n.tabIndex >= 0 && n.getClientRects().length);
     if (!all.length) return;
     const i = all.indexOf(document.activeElement);
     all[i < 0 ? (dir > 0 ? 0 : all.length - 1) : (i + dir + all.length) % all.length].focus();

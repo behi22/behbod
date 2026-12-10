@@ -37,7 +37,8 @@ const TOOLS = [['Languages', 'TypeScript JavaScript Python SQL'], ['Front end', 
 const sh = (i, t) => `<div class="ab-sh"><i>0${i}</i><h3>${t}</h3></div>`;
 
 const HTML = {
-  rail: `<div class="ab-me"><b>Behbod Babai</b><span>Vancouver, BC</span></div>
+  rail: `<div class="ab-id"><figure class="ab-photo"><img src="assets/behbod.webp" width="300" height="300" alt="Behbod in the evening sun, smiling and shading his eyes with his hand" decoding="async"><i class="l"></i><i class="r"></i></figure>
+<div class="ab-me"><b>Behbod Babai</b><span>Vancouver, BC</span></div></div>
 <nav class="ab-nav">${SECTIONS.map(([id, t], i) => `<a href="#${id}" data-to="${id}"${i ? '' : ' class="on"'}><i>0${i + 1}</i>${t}</a>`).join('')}</nav>
 <div class="ab-foot"><a href="${LINKS.linkedin}" ${out} aria-label="LinkedIn"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M4.98 3.5A2.5 2.5 0 1 1 5 8.5a2.5 2.5 0 0 1-.02-5zM3 9h4v12H3zM10 9h3.8v1.7h.05c.53-1 1.83-2.05 3.77-2.05 4.03 0 4.78 2.65 4.78 6.1V21h-4v-5.5c0-1.3-.02-3-1.83-3-1.83 0-2.11 1.43-2.11 2.9V21h-4z"/></svg></a><a href="${LINKS.github}" ${out} aria-label="GitHub"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2z"/></svg></a><a data-mail aria-label="Email me">${mail}</a></div>`,
   read: `<section id="ab-hi" class="ab-hero">${sh(1, 'Hello World')}
@@ -80,16 +81,30 @@ const CSS = `
 .pn-about .pn-box > h2 button:hover { background: var(--ink); color: var(--deep); }
 .pn-about a { color: inherit; text-decoration: none; }
 .pn-about :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
-.ab-rail { display: flex; flex-direction: column; gap: 24px; margin: 12px 0 12px 12px; padding: 26px 20px; border-right: 1px solid var(--rule2); min-height: 0; }
-.ab-me b { display: block; font: 900 16px 'Archivo', 'Arial Black', sans-serif; letter-spacing: .06em; text-transform: uppercase; }
-.ab-me span { color: var(--soft); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; }
+/* --r is 0 at 470 px tall and 210px from 680 up: the rail's print, words and gaps shrink with it, so it still fits. */
+.ab-rail { --r: clamp(0px, calc(100dvh - 470px), 210px); display: flex; flex-direction: column; gap: calc(14px + var(--r) * 10 / 210); margin: 12px 0 12px 12px;
+  padding: calc(16px + var(--r) * 10 / 210) 20px; border-right: 1px solid var(--rule2); min-height: 0; }
+.ab-id { display: grid; gap: calc(12px + var(--r) * 10 / 210); }
+/* My photo, a print taped in by two corners. */
+.ab-photo { --ph: calc(64px + var(--r) * 86 / 210); --pad: calc(var(--ph) * .047); position: relative; justify-self: center; margin: calc(6px + var(--r) * 2 / 210) 0 0; padding: var(--pad);
+  background: #f3efe6; transform: rotate(2deg); box-shadow: 0 14px 24px -8px rgba(0,0,0,.65), 0 2px 5px rgba(0,0,0,.35); }
+.ab-photo img { display: block; width: var(--ph); height: var(--ph); object-fit: cover; background: #cfc6b2; }
+.ab-photo::after { content: ""; position: absolute; inset: var(--pad); pointer-events: none; background: linear-gradient(135deg, rgba(255,255,255,.12), transparent 42%); }
+.ab-photo i { position: absolute; top: calc(var(--ph) * -.04); width: calc(var(--ph) * .313); height: calc(var(--ph) * .107); background: rgba(232,223,196,.8);
+  clip-path: polygon(3% 0, 97% 0, 100% 18%, 96% 36%, 100% 55%, 97% 74%, 100% 100%, 3% 100%, 0 82%, 4% 64%, 0 45%, 3% 26%, 0 8%); }
+.ab-photo .l { left: calc(var(--ph) * -.12); transform: rotate(-44deg); }
+.ab-photo .r { right: calc(var(--ph) * -.12); transform: rotate(42deg); }
+/* A small print starts where my name does. */
+@media (max-height: 610px) { .ab-photo { justify-self: start; } }
+.ab-me b { display: block; font: 900 calc(14px + var(--r) * 2 / 210) 'Archivo', 'Arial Black', sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+.ab-me span { color: var(--soft); font-size: calc(10px + var(--r) / 210); letter-spacing: .12em; text-transform: uppercase; }
 .ab-nav { display: grid; gap: 2px; }
-.ab-nav a { display: grid; grid-template-columns: 30px minmax(0, 1fr); padding: 8px 10px; font-size: 13px; color: var(--faint); border-left: 1px solid transparent; letter-spacing: .04em; transition: color .2s, background .2s; }
+.ab-nav a { display: grid; grid-template-columns: 30px minmax(0, 1fr); padding: calc(5px + var(--r) * 3 / 210) 10px; font-size: calc(12px + var(--r) / 210); color: var(--faint); border-left: 1px solid transparent; letter-spacing: .04em; transition: color .2s, background .2s; }
 .ab-nav a i { font-style: normal; font-size: 10.5px; }
 .ab-nav a:hover { color: var(--ink); }
 .ab-nav a.on { color: var(--ink); border-left-color: var(--ink); background: rgba(242,247,255,.05); }
 .ab-foot { margin-top: auto; display: flex; gap: 8px; }
-.ab-foot a, .pn-about .ab-foot button { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border: 1px solid var(--rule2); border-radius: 0; background: transparent; color: var(--soft); cursor: pointer; }
+.ab-foot a, .pn-about .ab-foot button { width: calc(30px + var(--r) * 4 / 210); height: calc(30px + var(--r) * 4 / 210); padding: 0; display: grid; place-items: center; border: 1px solid var(--rule2); border-radius: 0; background: transparent; color: var(--soft); cursor: pointer; }
 .ab-foot a:hover, .pn-about .ab-foot button:hover { background: var(--ink); color: var(--deep); }
 .ab-read { position: relative; overflow-y: auto; scroll-behavior: smooth; margin: 12px 12px 12px 0; padding: 0 44px 52px 52px; min-height: 0; scrollbar-width: thin; scrollbar-color: rgba(181,207,242,.3) transparent; }
 .ab-read section { padding-top: 42px; }
@@ -166,12 +181,16 @@ const CSS = `
 .ab-sig text { font: 400 78px 'Allura', 'Segoe Script', cursive; fill: currentColor; fill-opacity: 0; stroke: currentColor; stroke-width: .9; stroke-dasharray: 900; stroke-dashoffset: 900; }
 .ab-sig.in text { animation: ab-pen 2.4s cubic-bezier(.55,.1,.35,1) forwards, ab-ink .9s ease 1.7s forwards; }
 @keyframes ab-pen { to { stroke-dashoffset: 0; } } @keyframes ab-ink { to { fill-opacity: 1; stroke-width: 0; } }
-@media (max-width: 760px) {
+/* A phone, or a screen too short for the rail (a phone held sideways): the top bar. */
+@media (max-width: 760px), (max-height: 469px) {
   .pn-about { padding: 0; }
   .pn-about .pn-box { width: 100%; height: 100dvh; border-radius: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .pn-about .pn-box::before, .pn-about .pn-box::after { display: none; }
   .pn-about .pn-box > h2 { top: 14px; right: 14px; }
-  .ab-rail { margin: 0; border-right: 0; border-bottom: 1px solid var(--rule2); padding: 16px 16px 10px; gap: 12px; padding-top: calc(16px + env(safe-area-inset-top, 0px)); }
+  .ab-rail { --r: 210px; margin: 0; border-right: 0; border-bottom: 1px solid var(--rule2); padding: 16px 16px 10px; gap: 12px; padding-top: calc(16px + env(safe-area-inset-top, 0px)); }
+  .ab-id { display: flex; align-items: center; gap: 16px; }
+  .ab-photo { --ph: 46px; --pad: 3px; flex: none; margin: 2px 0 0; box-shadow: 0 5px 9px -3px rgba(0,0,0,.6), 0 1px 2px rgba(0,0,0,.35); }
+  .ab-photo i { top: -2px; width: 18px; height: 6px; } .ab-photo .l { left: -7px; } .ab-photo .r { right: -7px; }
   .ab-nav { display: flex; overflow-x: auto; gap: 6px; scrollbar-width: none; }
   .ab-nav a { display: block; white-space: nowrap; padding: 6px 12px; border: 1px solid var(--rule2); }
   .ab-nav a i, .ab-foot { display: none; }

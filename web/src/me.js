@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 import { LOCO, CROUCH, STRIDE, blendWeights, strideRate } from './pure/blend.js';
-import { HEADS as ORDER, HEAD_NAMES as NAMES, GOLD, sanitizeLook, hoodUp, wornColours, accessoryPart } from './pure/look.js';
+import { HEADS as ORDER, GOLD, sanitizeLook, hoodUp, wornColours, accessoryPart } from './pure/look.js';
 import { veilRadius, mirrorImage } from './pure/veil.js';
 import { livePicture } from './canvastex.js';
 import { prepare } from './range/room.js';
 import { whenIdle } from './pure/slices.js';
 
 const HEADS = { hood: ['V3_head_void'], tv: ['V3_head_tv', 'V3_head_tv_neck'], visor: ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], emoji: ['V3_head_emoji'], mosaic: ['V3_head_toy', 'V3_head_toy_neck'] };
-export const HEAD_NAMES = Object.fromEntries(Object.entries(NAMES).map(([k, v]) => [k, 'Head: ' + v]));
 // His picked proportions: 90% height overall and the head at 90%.
 const HEIGHT = 0.9, HEAD_SIZE = 0.9;
 const ONCE = ['Jump_Start', 'Jump_Land', 'Sitting_Enter', 'Sitting_Exit', 'Interact', 'Roll'];
@@ -55,7 +54,7 @@ function radialShadow() {
 // down (standing, an in-between, seated: 1 s), the idle loop (seated, breathe and look one way, seated, the other way:
 // 4 s) and standing up. Built here so the file holds a few dozen poses rather than thirty clips.
 const ease = u => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
-export function sitClips(anims, info) {
+function sitClips(anims, info) {
   const src = anims.find(c => c.name === 'SitPoses');
   if (!src || !info?.families) return [];
   const fps = info.fps || 24, STEPS = 8;

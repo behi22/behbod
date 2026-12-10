@@ -1,5 +1,4 @@
 export const midiToFreq = m => 440 * Math.pow(2, (m - 69) / 12);
-export const freqToMidi = f => 69 + 12 * Math.log2(f / 440);
 
 const LETTER = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 export function noteToMidi(name) {
@@ -42,7 +41,7 @@ export function voiceChord(root, intervals, center) {
   }).sort((a, b) => a - b);
 }
 
-export const PIANO_KEYS = ['KeyA', 'KeyW', 'KeyS', 'KeyE', 'KeyD', 'KeyF', 'KeyT', 'KeyG', 'KeyY', 'KeyH', 'KeyU', 'KeyJ', 'KeyK', 'KeyO', 'KeyL', 'KeyP', 'Semicolon'];
+const PIANO_KEYS = ['KeyA', 'KeyW', 'KeyS', 'KeyE', 'KeyD', 'KeyF', 'KeyT', 'KeyG', 'KeyY', 'KeyH', 'KeyU', 'KeyJ', 'KeyK', 'KeyO', 'KeyL', 'KeyP', 'Semicolon'];
 
 // Pass the KeyboardEvent itself on keydown and keyup: a key releases the note it started even after an octave shift.
 export function makeKeyMap(base = 60) {

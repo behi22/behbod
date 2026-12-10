@@ -9,15 +9,17 @@
 //   jessi    the toy at my feet, howling with the piano, the spin and a nap on her back, the head tilt as I type,
 //            begging at the tea bar, the hard wag, chasing her tail
 //   bh22     dancing, vacuuming, watering, the telescope, low power at night
+//   nudge    BH-22 comes over once to point me to the about page: never during a game, a panel, a seat or its own
+//            errand, and only once
 //   set      what sets them off: the piano, standing still, the tea bar
-//   phone    a few of them on a phone
+//   phone    a few of them on a phone, and no nudge once the about page has been read
 //   LOFT_URL=http://127.0.0.1:8866 node test/residents.js [outdir] [only: parts, comma-separated]
 const fs = require('fs'), path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const OUT = process.argv[2] || 'test-output/residents';
-const ONLY = process.argv[3] || 'tree,one,pishi,edges,jessi,bh22,set,phone';
+const ONLY = process.argv[3] || 'tree,one,pishi,edges,jessi,bh22,nudge,set,phone';
 fs.mkdirSync(OUT, { recursive: true });
 const want = part => ONLY === 'all' || ONLY.split(',').includes(part);
 let fails = 0;
@@ -85,6 +87,12 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
 (async () => {
   const { GAP } = await import('../web/src/pure/moments.js');
   const { TREE, PEN, HOWL, TEA, SUN_SPOTS, PLANTS } = await import('../web/src/pure/residents.js');
+  const { NUDGE } = await import('../web/src/pure/bh22.js');
+  const LINE = 'BH-22: ' + NUDGE.line;
+  // Every line the lane is given, and the nudge's clock wound on by a minute's walk about the house.
+  const lanes = p => p.evaluate(() => { const n = __loft.notes, push = n.push; window.__lines = []; n.push = c => { __lines.push(typeof c === 'string' ? c : c.text); return push(c); }; });
+  const walkedOn = p => p.evaluate(() => { __loft.creatures.nudge.tick(performance.now() / 1000, 61, true, true); return __loft.creatures.nudge.due; });
+  const nudged = (p, line) => p.evaluate(l => ({ told: __lines.filter(x => x === l).length, m: __loft.creatures.moment, st: __loft.creatures.bh22.state }), line);
   const b = await launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
   try {
     const { ctx, p, errs } = await open(b, DESK);
@@ -316,6 +324,53 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       check('bh22: no furniture rolled through', bad.length === 0, bad.slice(0, 3).join(' | '));
     }
 
+    // ---------- BH-22's nudge to read the about page ----------
+    if (want('nudge')) {
+      await lanes(p);
+      const none = async what => { const s = await nudged(p, LINE); check(`nudge: ${what}`, s.told === 0 && s.m !== 'nudge' && s.st !== 'nudge', JSON.stringify(s)); };
+      // No moment of the house's own in the meantime (they would hold the slot).
+      await C(() => { window.__r0 = Math.random; Math.random = () => 0.99; __loft.creatures.hour = 12; __calm(); __me([6.2, 2.35, 0]); __put('bh22', [8.0, 4.0, 0], 'startle', { timer: 1 }); __openGap('nudge'); });
+      // Sat down (it is busy for a moment, so no tea or story comes), then a panel, then a game: it stays away.
+      await C(() => __loft.act('read_chair'));
+      await p.waitForTimeout(1500);
+      const due = await walkedOn(p);
+      await p.waitForTimeout(3000);
+      await none(`not while I sit (a minute walked: ${due})`);
+      await C(() => __loft.stand());
+      await p.waitForTimeout(1500);
+      await C(() => { __me([8, 6, 0], Math.PI); __loft.act('book'); });
+      await p.waitForTimeout(3000);
+      await none('not while a panel is open');
+      await p.keyboard.press('Escape');
+      await C(() => __loft.act('holochess'));
+      await p.waitForTimeout(3000);
+      await none('not while a game is open');
+      await p.keyboard.press('Escape');
+      await p.waitForTimeout(4000);
+      await none('not straight after the game closes');
+      // Out on an errand (a glass of tea) when the ten calm seconds are up: it finishes that first.
+      await C(() => __put('bh22', [8.0, 9.0, 0], 'tea'));
+      await p.waitForTimeout(9000);
+      await none('not while BH-22 is out on an errand');
+      // Back from it: it comes over, stops short of me, says psst, and the lane says where to read about me.
+      await C(() => __put('bh22', [8.0, 9.0, 0], 'pause', { timer: 60 }));
+      const came = await until(p, l => __lines.includes(l), LINE, 25000);
+      const at = await C(() => { const r = __loft.creatures.bh22, me = __loft.pos; return { st: r.state, m: __loft.creatures.moment, d: Math.hypot(r.pos.x - me.x, r.pos.z - me.z) }; });
+      await p.waitForTimeout(1200);
+      const card = await C(() => { const nt = document.querySelector('#lane .nt'); return { eb: nt?.querySelector('.eb').textContent, tt: nt?.querySelector('.tt').textContent, mood: __loft.creatures.mood }; });
+      check('nudge: then it comes over, stops short of me and says where to read about me', came && at.st === 'talk' && at.m === 'nudge' && at.d > 0.8 && at.d < 1.9, JSON.stringify(at));
+      check('nudge: the lane shows it as BH-22 speaking, and its eyes are hearts', card.eb === 'BH-22' && card.tt === NUDGE.line && card.mood === 'love', JSON.stringify(card));
+      await p.waitForTimeout(4000);
+      await C(() => __openGap('nudge'));
+      await walkedOn(p);
+      await p.waitForTimeout(6000);
+      const again = await nudged(p, LINE);
+      check('nudge: only once a visit', again.told === 1 && again.st !== 'nudge', JSON.stringify(again));
+      await C(() => { Math.random = __r0; __loft.creatures.hour = null; __calm(); });
+      const bad = clipped(await walksOf(p));
+      check('nudge: no furniture rolled through', bad.length === 0, bad.slice(0, 3).join(' | '));
+    }
+
     // ---------- what sets them off ----------
     if (want('set')) {
       // The piano starts: Jessi howls along (or BH-22 dances).
@@ -344,7 +399,18 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
     // ---------- a phone ----------
     if (want('phone')) {
       const { ctx: c2, p: q, errs: e2 } = await open(b, UPRIGHT);
-      await q.evaluate(() => { __calm(); __me([6, 9, 0]); __put('pishi', [6.5, 14.0, 0], 'sit'); __loft.creatures.force('zoomies'); });
+      // The about page read: however long I walk about, BH-22 never comes to point me to it.
+      await lanes(q);
+      await q.evaluate(() => { __loft.creatures.hour = 12; __calm(); __me([8, 6, 0]); __loft.act('about'); });
+      await q.waitForTimeout(800);
+      await q.keyboard.press('Escape');
+      await q.evaluate(() => { __put('bh22', [8.0, 9.0, 0], 'pause', { timer: 60 }); __openGap('nudge'); });
+      // Wound on again and again for six seconds, in case a slow frame counts as busy.
+      let due = false;
+      for (let i = 0; i < 12; i++) { due = (await walkedOn(q)) || due; await q.waitForTimeout(500); }
+      const s = await nudged(q, LINE);
+      check('phone: once the about page has been read, BH-22 never comes to nudge me', due && s.told === 0 && s.m !== 'nudge' && s.st !== 'nudge', JSON.stringify({ due, ...s }));
+      await q.evaluate(() => { __loft.creatures.hour = null; __calm(); __me([6, 9, 0]); __put('pishi', [6.5, 14.0, 0], 'sit'); __loft.creatures.force('zoomies'); });
       const z = await until(q, () => __loft.creatures.moment === null, null, 25000);
       await q.evaluate(() => { __put('bh22', [8.0, 8.0, 0], 'pause', { timer: 60 }); __loft.creatures.force('dance'); });
       const d = await until(q, () => __loft.creatures.bh22.state === 'pause', null, 9000);

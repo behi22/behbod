@@ -28,7 +28,7 @@ export function weekKey(date = new Date(), timeZone = 'America/Vancouver') {
 
 // ---------- filming saves ----------
 // One frame: [ball x, y, z, q0..q3], then per player [x, y, face, vx, vy, move, move time, dive side, dive lift].
-export function snapshot(m) {
+function snapshot(m) {
   const b = m.ball;
   return {
     b: [r3(b.x), r3(b.y), r3(b.z), ...b.q.map(r3)],
@@ -48,8 +48,12 @@ export function makeRecorder({ keeperTeam = 0, length = 360 } = {}) {
   const ring = [], keep = Math.ceil((BEFORE + AFTER) * HZ) + 4, waiting = [], clips = [];
   let acc = 0, frame = 0, shot = null;
   const cut = w => {
-    const frames = ring.slice(-Math.round((BEFORE + AFTER) * HZ));
-    clips.push({ frames, saveAt: Math.max(0, Math.min(frames.length - 1, frames.length - 1 - (frame - 1 - w.at))), points: savePoints(w.info), ...w.info });
+    let frames = ring.slice(-Math.round((BEFORE + AFTER) * HZ)), at = Math.max(0, Math.min(frames.length - 1, frames.length - 1 - (frame - 1 - w.at)));
+    // Never across a ball or players put in place for a restart: the clip ends before one after the save, starts after one before it.
+    const end = frames.findIndex((f, i) => i > at && jumped(frames[i - 1], f));
+    if (end > 0) frames = frames.slice(0, end);
+    for (let i = at; i > 0; i--) if (jumped(frames[i - 1], frames[i])) { frames = frames.slice(i); at -= i; break; }
+    clips.push({ frames, saveAt: at, points: savePoints(w.info), ...w.info });
   };
   return {
     clips,
@@ -57,7 +61,7 @@ export function makeRecorder({ keeperTeam = 0, length = 360 } = {}) {
     step(m, evs) {
       for (const e of evs) {
         const k = m.players.find(p => p.team === keeperTeam && p.role === 'keeper');
-        if (e.kind === 'shot' && e.by.team !== keeperTeam) shot = { kx: k.x, ky: k.y, distance: Math.hypot(m.ball.x - k.x, m.ball.y - k.y), frame };
+        if (e.kind === 'shot' && e.by.team !== keeperTeam) shot = { kx: k.x, ky: k.y, distance: Math.hypot(m.ball.x - k.x, m.ball.y - k.y) };
         if (e.kind === 'save' && e.by.team === keeperTeam && shot) {
           const minute = Math.min(90, Math.floor((m.clock / length) * 90));
           waiting.push({ until: frame + Math.round(AFTER * HZ), at: frame, info: { moved: Math.hypot(k.x - shot.kx, k.y - shot.ky), dived: k.act?.kind === 'dive', distance: shot.distance, held: !!e.held, minute } });
@@ -164,7 +168,7 @@ export function same(fn) {
 
 // ---------- the house's save of the week ----------
 // A string to a seed, the same everywhere.
-export function seedOf(text) { let h = 2166136261; for (const c of String(text)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return (h % 2147483646) + 1; }
+function seedOf(text) { let h = 2166136261; for (const c of String(text)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return (h % 2147483646) + 1; }
 
 // Its match for the week (the same seed and the same sums for everyone), played until BEHI FC's keeper has made four
 // saves or six minutes have gone, the best of them kept. `run(steps)` plays a slice; done says when.
