@@ -51,7 +51,8 @@ function cued(m, p) { const c = p.cue; if (!c || m.clock < c.at) return; if (!p.
 // A slide's pace through it: fast off the mark, slowing, then sitting on the grass.
 export const slideSpeed = t => (t < 0.6 ? 7 * (1 - t / 0.9) : 0.5);
 
-export function newMatch({ kickoff = 0, level = 1 } = {}) {
+// `opts`: how a person's pass and shot are played, 'a' a tap (the pace and the power set for him) or 'b' held for power.
+export function newMatch({ kickoff = 0, level = 1, opts = { pass: 'a', shoot: 'a' } } = {}) {
   const players = [];
   for (const team of [0, 1]) SHAPE.forEach(([role, fx, fy], i) => {
     const s = team ? -1 : 1;
@@ -60,7 +61,7 @@ export function newMatch({ kickoff = 0, level = 1 } = {}) {
   });
   const m = { players, squad: players, ball: makeBall(), owner: null, hands: false, last: null, score: [0, 0], clock: 0, phase: 'play', wait: 0, level, set: null,
     shot: null, callFor: null, pass: null, kickoff, next: null, adv: null, booked: {}, cards: [], call: null, toShow: [], officials: newOfficials(), pen: null, penAims: [], so: null, watch: null, evs: [],
-    kick: null, passer: null, hold: false, held: false };
+    kick: null, passer: null, hold: false, held: false, opts, bar: null };
   kickOff(m, kickoff);
   return m;
 }
@@ -102,26 +103,67 @@ export function pickMate(m, p, ax = Math.cos(p.face), ay = Math.sin(p.face), wan
     if (q.team !== p.team || q === p || q.role === 'keeper' || q.down || q.x * dirOf(p.team) > line) continue;
     const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1, along = (dx * ax + dy * ay) / d;
     if (d < 3 || d > 30) continue;
-    // Open: nobody from the other side close to the line of the pass.
-    let open = 3;
-    for (const o of m.players) if (o.team !== p.team) {
-      const t = clamp(((o.x - p.x) * dx + (o.y - p.y) * dy) / (d * d), 0, 1);
-      open = Math.min(open, Math.hypot(o.x - (p.x + dx * t), o.y - (p.y + dy * t)));
-    }
     const forward = wantForward ? (dx * dirOf(p.team)) / 12 : 0;
-    const score = along * 2.2 + Math.min(open, 2.5) * 0.9 + forward - d / 18;
+    const score = along * 2.2 + Math.min(laneOpen(m, p, q), 2.5) * 1.6 + forward - d / 18;
     if (score > bestScore) { bestScore = score; best = q; }
   }
   return best;
 }
 
+// A person's pass goes to the teammate nearest the way it is aimed (within 60 degrees of it), the nearer of two that
+// are close to that way.
+function aimedMate(m, p, ax, ay) {
+  let best = null, bestScore = Infinity;
+  for (const q of m.players) {
+    if (q.team !== p.team || q === p || q.role === 'keeper' || q.down) continue;
+    const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
+    if (d < 2 || d > 36) continue;
+    const off = Math.acos(clamp((dx * ax + dy * ay) / d, -1, 1)), score = off + d / 60;
+    if (off < 1.05 && score < bestScore) { bestScore = score; best = q; }
+  }
+  return best;
+}
+
+// How open the way from `p` to `q` is: how near the nearest of the other side is to the line of a pass (at most 3 m).
+// One behind the ball as it goes cannot get to it.
+function laneOpen(m, p, q) {
+  const dx = q.x - p.x, dy = q.y - p.y, d2 = dx * dx + dy * dy || 1;
+  let open = 3;
+  for (const o of m.players) if (o.team !== p.team) {
+    const t = ((o.x - p.x) * dx + (o.y - p.y) * dy) / d2;
+    if (t > 0) open = Math.min(open, Math.hypot(o.x - (p.x + dx * Math.min(t, 1)), o.y - (p.y + dy * Math.min(t, 1))));
+  }
+  return open;
+}
+
 // The kicks, at the moment the foot meets the ball.
-function kickPass(m, p, to) {
-  const b = m.ball, lead = 0.55 + dist(p, to) / 22;
-  const tx = clamp(to.x + to.vx * lead + dirOf(p.team) * 0.8, -HALF + 0.5, HALF - 0.5), ty = clamp(to.y + to.vy * lead, -WIDE + 0.5, WIDE - 0.5);
-  const d = Math.hypot(tx - b.x, ty - b.y) || 1, v = Math.min(19, passSpeed(d, 3.2));
+// A pass along the grass to where the teammate will be as it arrives: firm (arriving at 7 to 11 m/s, more the longer it
+// is), so it beats a defender to the spot and is still taken cleanly. `pace` scales it (a pass held for power).
+const arrival = d => clamp(6 + d * 0.25, 7, 11);
+export function passPace(d) { return Math.min(21, passSpeed(d, arrival(d))); }
+function kickPass(m, p, to, pace = 1) {
+  const b = m.ball;
+  let tx = to.x, ty = to.y, d = 1, v = 0;
+  for (let i = 0; i < 3; i++) {
+    d = Math.hypot(tx - b.x, ty - b.y) || 1; v = passPace(d) * pace;
+    const t = Math.min(1.2, d / ((v + Math.max(1, arrival(d) * pace)) / 2));
+    tx = clamp(to.x + to.vx * t * 0.6, -HALF + 0.5, HALF - 0.5); ty = clamp(to.y + to.vy * t * 0.6, -WIDE + 0.5, WIDE - 0.5);
+  }
+  d = Math.hypot(tx - b.x, ty - b.y) || 1;
   Object.assign(b, { vx: ((tx - b.x) / d) * v, vy: ((ty - b.y) / d) * v, vz: 0, z: R });
   m.pass = { to, from: p, x: tx, y: ty };
+}
+// The one a pass is for comes to meet it, to the first point on its way low enough to take that he can get to in time
+// (never waiting for it to run past him), or to where it stops; a cross he meets where it comes down.
+function meet(m, p) {
+  const ps = m.pass;
+  p.want = RUN;
+  if (ps.cross) { p.tx = ps.x; p.ty = ps.y; return; }
+  if (!ps.path || m.clock - ps.pathAt > 0.2) { ps.path = predict(m.ball, 3, HALF, 1 / 30); ps.pathAt = m.clock; }
+  const age = m.clock - ps.pathAt, reach = t => (t < 0.5 ? 6.4 * t * t : RUN * (t - 0.25));
+  let at = ps.path[ps.path.length - 1];
+  for (const s of ps.path) if (s.t >= age && s.z < 0.75 && Math.hypot(s.x - p.x, s.y - p.y) - REACH * 0.5 <= reach(s.t - age) * 0.9) { at = s; break; }
+  p.tx = clamp(at.x, -HALF + 0.3, HALF - 0.3); p.ty = clamp(at.y, -WIDE + 0.3, WIDE - 0.3);
 }
 // A cross: lofted high (it comes down at head height where it was aimed), whipped in with a little curl away from the
 // keeper, and for the teammate it was aimed at, who runs to meet it.
@@ -131,13 +173,18 @@ function kickCross(m, p, tx, ty, to) {
   b.wz = -Math.sign(ty - b.y || 1) * dirOf(p.team) * 4;
   m.pass = { to, from: p, x: tx, y: ty, cross: true };
 }
-function kickShot(m, p, aimY, aimZ, pace, rand) {
-  const b = m.ball, gx = goalX(p.team), d = Math.abs(gx - b.x);
-  // Further out and under pressure, the shot strays.
-  const err = 0.25 + d * 0.045 + (p.pressed || 0) * 0.5;
-  const ty = aimY + (rand() - 0.5) * err * 2, tz = clamp(aimZ + (rand() - 0.5) * err, 0.15, 2.6);
-  const t = Math.hypot(gx - b.x, ty - b.y) / pace;
-  Object.assign(b, launch(b, gx, ty, tz, t, HALF));
+// Those of the other side close in front of `p` (not behind him): pressing him.
+const pressOn = (m, p) => m.players.filter(o => o.team !== p.team && o.role !== 'keeper' && dist(o, p) < 2.4 && (o.x - p.x) * dirOf(p.team) > -0.5).length;
+// A shot: further out, under pressure and struck across the body (facing away from the goal) it strays; struck turning
+// it is weaker. `spread` scales the straying (a shot held for power is wilder the harder it is hit).
+function kickShot(m, p, aimY, aimZ, pace, rand, spread = 1) {
+  const b = m.ball, gx = goalX(p.team), d = Math.abs(gx - b.x), turn = Math.abs(angDiff(Math.atan2(-b.y, gx - b.x), p.face));
+  const err = (0.25 + d * 0.045 + pressOn(m, p) * 0.5 + Math.max(0, turn - 0.9) * 0.6) * spread;
+  pace *= 1 - 0.15 * clamp((turn - 0.9) / 1.5, 0, 1);
+  const ty = aimY + (rand() - 0.5) * err * 2, tz = clamp(aimZ + (rand() - 0.5) * err, 0.15, 2.6), L = Math.hypot(gx - b.x, ty - b.y);
+  // Aimed at the grass, it is rolled along it.
+  if (aimZ <= R) Object.assign(b, { vx: ((gx - b.x) / L) * pace, vy: ((ty - b.y) / L) * pace, vz: 0 });
+  else Object.assign(b, launch(b, gx, ty, tz, L / pace, HALF));
   b.wz = (rand() - 0.5) * 6; b.wx = 0; b.wy = 0;
   m.shot = { team: p.team, by: p, t: 0 };
   m.pass = null;
@@ -157,6 +204,8 @@ function touch(m, p, ev, how) {
   m.watch = o.watch;
   if (m.last && m.last.team !== p.team) m.shot = null;
   if (m.passer && m.passer.team !== p.team) m.passer = null;
+  // A pass anyone else gets a touch to is no longer that pass.
+  if (m.pass && p !== m.pass.from && p !== m.pass.to) m.pass = null;
   m.last = p;
   return true;
 }
@@ -177,8 +226,10 @@ function goalFacts(m, team) {
     speed: mine ? mine.speed : Math.hypot(b.vx, b.vy, b.vz), distance: mine ? Math.hypot(goalX(team) - mine.x, mine.y) : null, shotAt: mine ? mine.at : null };
 }
 
-// What a press of pass, cross or shoot does for whoever presses it, person or bot. `ax, ay`: the direction held.
-function useBall(m, p, kind, ax, ay, rand) {
+// What a press of pass, cross or shoot does for whoever presses it, person or bot. `ax, ay`: the direction held. `extra`
+// goes on the kick: `mine` for a person's own press, `to` the teammate a bot picked, a held pass's `pace` and a held
+// shot's `power`.
+function useBall(m, p, kind, ax, ay, rand, extra = {}) {
   const b = m.ball;
   if (p.act) return false;
   if (m.owner !== p) {
@@ -192,14 +243,14 @@ function useBall(m, p, kind, ax, ay, rand) {
     // A keeper without the ball calls for it: the teammate on the ball plays it back.
     if (kind === 'pass' && p.role === 'keeper') { m.callFor = p; return true; }
     // A ball in the air close by goes for a volley or a header.
-    if ((kind === 'shoot' || kind === 'cross') && b.z > 0.5 && Math.hypot(b.x - p.x, b.y - p.y) < 1.4) { start(p, 'header'); return true; }
+    if ((kind === 'shoot' || kind === 'cross') && !(p.jumpAt > m.clock) && b.z > 0.5 && Math.hypot(b.x - p.x, b.y - p.y) < 1.4) { start(p, 'header', { ay }); return true; }
     return false;
   }
   if (m.hands) {
     start(p, kind === 'pass' ? 'throw' : 'punt', { mode: kind, ax, ay });
     return true;
   }
-  start(p, kind, { ax, ay });
+  start(p, kind, { ax, ay, ...extra });
   return true;
 }
 
@@ -214,25 +265,39 @@ function strike(m, p, rand, ev) {
     // The ball sits at the foot as it is struck.
     const cp = carryPoint(p); b.x = cp.x; b.y = cp.y; b.z = R; b.vz = 0;
     if (a.kind === 'pass') {
-      const to = (m.callFor && m.callFor.team === p.team && m.callFor !== p && !a.ax && !a.ay ? m.callFor : null) || pickMate(m, p, a.ax || Math.cos(p.face), a.ay || Math.sin(p.face));
-      if (to) kickPass(m, p, to); else { const v = 11; Object.assign(b, { vx: Math.cos(p.face) * v, vy: Math.sin(p.face) * v }); }
+      const aimed = !!(a.ax || a.ay), ax = aimed ? a.ax : Math.cos(p.face), ay = aimed ? a.ay : Math.sin(p.face), al = Math.hypot(ax, ay) || 1;
+      const to = (a.to && m.players.includes(a.to) && !a.to.down ? a.to : null) || (m.callFor && m.callFor.team === p.team && m.callFor !== p && !aimed ? m.callFor : null)
+        || (a.mine ? aimedMate(m, p, ax / al, ay / al) : pickMate(m, p, ax, ay));
+      // With nobody that way, into the space ahead along it.
+      if (to) kickPass(m, p, to, a.pace); else { const v = passPace(10) * (a.pace ?? 1); Object.assign(b, { vx: (ax / al) * v, vy: (ay / al) * v }); }
       struck(m, p, true); m.callFor = null; ev.push({ kind: 'pass', by: p });
     } else if (a.kind === 'cross') {
       const gx = goalX(p.team), d = dirOf(p.team);
-      // To a teammate in the box if there is one, else the far post.
-      const line = p === m.controlled ? Infinity : offsideLine(m.players, p.team, b.x) + LEVEL;
-      const inBox = m.players.filter(q => q.team === p.team && q !== p && q.role !== 'keeper' && Math.abs(gx - q.x) < 9 && q.x * d <= line).sort((u, v) => Math.abs(u.y) - Math.abs(v.y))[0];
+      // To a teammate in the box: for a person's, the one it is aimed at (or the most central), else the far post.
+      const line = p === m.controlled ? Infinity : offsideLine(m.players, p.team, b.x) + LEVEL, aimed = a.mine && (a.ax || a.ay);
+      const off = q => (aimed ? Math.abs(angDiff(Math.atan2(q.y - p.y, q.x - p.x), Math.atan2(a.ay, a.ax))) : Math.abs(q.y) / 10);
+      const inBox = m.players.filter(q => q.team === p.team && q !== p && q.role !== 'keeper' && Math.abs(gx - q.x) < (a.mine ? 12 : 9) && Math.abs(q.y) < (a.mine ? 8 : WIDE) && q.x * d <= line && off(q) < 1.2)
+        .sort((u, v) => off(u) - off(v))[0];
       const far = -(Math.sign(p.y) || 1);
       const tx = inBox ? inBox.x + d * 0.6 : gx - d * 4, ty = inBox ? inBox.y : far * 1.2;
       kickCross(m, p, tx, ty, inBox || null); struck(m, p, true); ev.push({ kind: 'cross', by: p });
     } else {
-      const aim = aimFor(m, p, a.ay || 0, rand), d = Math.abs(goalX(p.team) - b.x);
-      kickShot(m, p, aim.y, aim.z, d > 14 ? 25 : 21, rand); struck(m, p, false); ev.push({ kind: 'shot', by: p });
+      // Held for power: harder, higher and wilder the longer it was held; a tap is a soft one along the grass.
+      const aim = aimFor(m, p, a.ay || 0, rand), d = Math.abs(goalX(p.team) - b.x), held = a.power !== undefined;
+      kickShot(m, p, aim.y, !held ? aim.z : a.power < 0.2 ? R : 0.25 + a.power ** 2 * 1.9, held ? 14 + 14 * a.power : d > 14 ? 25 : 21, rand, held ? 0.6 + 0.6 * a.power : 1);
+      struck(m, p, false); ev.push({ kind: 'shot', by: p });
     }
   } else if (a.kind === 'header') {
-    if (Math.hypot(b.x - p.x, b.y - p.y) > 1.3 || b.z < 0.3 || b.z > 2.4 || !touch(m, p, ev)) return;
+    // Never a ball someone else has struck since he went up for it (headed away first, it has gone).
+    if (Math.hypot(b.x - p.x, b.y - p.y) > 1.3 || b.z < 0.3 || b.z > 2.4 || (m.kick && m.kick.by !== p && m.kick.at > m.clock - a.t) || !touch(m, p, ev)) return;
     m.owner = null; p.cool = 0.3;
-    const aim = aimFor(m, p, 0, rand);
+    // Far from the goal he attacks it is headed clear, up the pitch and out wide.
+    if (Math.abs(goalX(p.team) - p.x) > 16) {
+      Object.assign(b, launch(b, clamp(p.x + dirOf(p.team) * (10 + rand() * 6), -HALF + 2, HALF - 2), clamp(b.y * 1.6 + (rand() - 0.5) * 6, -WIDE + 1, WIDE - 1), R, 1.2, HALF));
+      m.shot = null; struck(m, p, false); ev.push({ kind: 'clear', by: p });
+      return;
+    }
+    const aim = aimFor(m, p, a.ay || 0, rand);
     kickShot(m, p, aim.y, Math.min(aim.z, 0.9), b.z > 1.2 ? 13 : 19, rand); struck(m, p, false); ev.push({ kind: 'shot', by: p, header: b.z > 1.2 });
   } else if (a.kind === 'tackle') {
     if (m.hands) return;
@@ -298,13 +363,14 @@ function think(m, p, rand) {
   if (m.owner === p) {
     // On the ball: shoot when close and the angle is good, cross from wide and deep, pass when pressed, else run at goal.
     const dg = Math.abs(gx - p.x), angle = Math.abs(p.y) < 7 + (14 - dg) * 0.3, mates = m.players.filter(q => q.team === p.team && q !== p && q.role !== 'keeper');
-    const press = m.players.filter(o => o.team !== p.team && o.role !== 'keeper' && dist(o, p) < 2.4 && (o.x - p.x) * d > -0.5).length;
-    p.pressed = press;
+    const press = pressOn(m, p);
     const boost = levelOf(m, p);
     if (dg < 13 && angle && (dg < 8.5 || rand() < 0.35 * boost)) { useBall(m, p, 'shoot', 0, 0, rand); return; }
     if (dg < 14 && Math.abs(p.y) > 4.5 && mates.some(q => Math.abs(gx - q.x) < 9 && Math.abs(q.y) < 4) && rand() < 0.5) { useBall(m, p, 'cross', 0, 0, rand); return; }
     const called = m.callFor && m.callFor.team === p.team && m.callFor !== p;
-    if (called || (press && rand() < 0.55) || rand() < 0.08) { const to = pickMate(m, p, d, 0); if (to) { useBall(m, p, 'pass', 0, 0, rand); return; } }
+    // To the keeper when he calls for it, else to the one picked.
+    if (called) { useBall(m, p, 'pass', 0, 0, rand); return; }
+    if ((press && rand() < 0.55) || rand() < 0.08) { const to = pickMate(m, p, d, 0); if (to) { useBall(m, p, 'pass', 0, 0, rand, { to }); return; } }
     // Dribble at goal, bending away from the nearest defender.
     const foe = m.players.filter(o => o.team !== p.team && o.role !== 'keeper').sort((u, v) => dist(u, p) - dist(v, p))[0];
     let ty = p.y * 0.6;
@@ -313,8 +379,8 @@ function think(m, p, rand) {
     return;
   }
   const mates = m.players.filter(q => q.team === p.team && q.role !== 'keeper'), foes = m.players.filter(q => q.team !== p.team && q.role !== 'keeper');
-  // A cross for me: go to where it is aimed, to meet it there with my head (not to under it on its way).
-  if (loose && m.pass?.cross && m.pass.to === p) { p.tx = m.pass.x; p.ty = m.pass.y; p.want = RUN; return; }
+  // A pass or a cross for me: I go to meet it.
+  if (loose && m.pass?.to === p) { meet(m, p); return; }
   // The one nearest the ball (by the time to reach it) goes for it when it is loose or theirs.
   const chaser = mates.filter(q => !q.down && q !== m.controlled).sort((u, v) => reachTime(m, u) - reachTime(m, v))[0];
   if ((loose || !us) && chaser === p && !(m.pass && m.pass.to && m.pass.to.team === p.team && m.pass.to !== p && loose)) {
@@ -324,8 +390,6 @@ function think(m, p, rand) {
     p.want = RUN;
     return;
   }
-  // The pass is for me: go to where it is heading.
-  if (loose && m.pass && m.pass.to === p) { p.tx = m.pass.x ?? b.x; p.ty = m.pass.y ?? b.y; p.want = RUN; return; }
   const ballX = b.x, shift = clamp(ballX * 0.55, -HALF * 0.5, HALF * 0.5);
   if (us || (loose && m.last?.team === p.team)) {
     // Attacking: forwards run beyond the ball and into the box, backs stay behind it as an outlet.
@@ -579,7 +643,8 @@ function diveGap(k, b) {
   return best;
 }
 
-// One step of DT. `control`: { player, mx, my, pass, cross, shoot, save } (presses are one-step pulses).
+// One step of DT. `control`: { player, mx, my, pass, cross, shoot, save } (presses are one-step pulses), and `charge`
+// and `chargePass`: shoot and pass held down.
 export function stepMatch(m, rand, control = null) {
   if (m.phase === 'over') return [];
   const ev = play(m, rand, control);
@@ -631,14 +696,32 @@ function play(m, rand, control) {
     if (p.role === 'keeper') keeperDive(m, p, rand);
     // A keeper holding the ball looks up, then throws it out (once a penalty's view is off him).
     if (p.role === 'keeper' && m.owner === p && m.hands && !p.act && !m.pen && (p.heldFor = (p.heldFor || 0) + dt) > 1.3) { p.heldFor = 0; useBall(m, p, rand() < 0.7 ? 'pass' : 'cross', 0, 0, rand); }
-    // A bot arriving at a loose ball in the air goes for the header.
-    if (!m.owner && !p.act && p.role !== 'keeper' && b.z > 1.1 && b.z < 2.3 && Math.hypot(b.x - p.x, b.y - p.y) < 1.0 && Math.abs(goalX(p.team) - p.x) < 10) start(p, 'header');
+    // A bot arriving at a loose ball in the air goes for the header: at goal near the one he attacks, clear near his own.
+    if (!m.owner && !p.act && !p.down && !(p.jumpAt > m.clock) && p.role !== 'keeper' && b.z > 1.1 && b.z < 2.3 && Math.hypot(b.x - p.x, b.y - p.y) < 1.0 && (Math.abs(goalX(p.team) - p.x) < 10 || Math.abs(ownGoal(p.team) - p.x) < 12)) start(p, 'header');
   }
+  // A pass or a cross on its way to me: I go to meet it on my own until it is mine (in goal, it comes to me).
+  const meeting = !!you && you.role !== 'keeper' && !m.owner && m.pass?.to === you;
   if (you) {
     const run = you.role === 'keeper' ? KEEP_RUN : (m.owner === you ? DRIBBLE + 0.4 : RUN);
     const mag = Math.min(1, Math.hypot(control.mx, control.my));
-    you.tx = you.x + control.mx * 3; you.ty = you.y + control.my * 3; you.want = mag * run;
-    for (const kind of ['pass', 'cross', 'shoot']) if (control[kind]) useBall(m, you, kind, control.mx, control.my, rand);
+    if (meeting) meet(m, you); else { you.tx = you.x + control.mx * 3; you.ty = you.y + control.my * 3; you.want = mag * run; }
+    // A pass or a shot held for power (the 'b' options): on the ball the press starts the bar, it fills while held and the
+    // kick goes as it is let go (a tap is the softest); losing the ball, or the ball in my hands, drops it.
+    const onBall = m.owner === you && !m.hands && !you.act;
+    if (m.bar && (m.bar.who !== you || !onBall)) m.bar = null;
+    for (const kind of ['pass', 'cross', 'shoot']) {
+      if (!control[kind] || m.bar) continue;
+      // Shoot (or cross) as a cross comes to me: the header waits for the ball, aimed the way held.
+      if (meeting && m.pass.cross && kind !== 'pass') { m.pass.aim = control.my; continue; }
+      if (onBall && m.opts[kind] === 'b') m.bar = { who: you, kind, power: 0 }; else useBall(m, you, kind, control.mx, control.my, rand, { mine: true });
+    }
+    if (m.bar) {
+      const bar = m.bar;
+      if (bar.kind === 'pass' ? control.chargePass : control.charge) bar.power = Math.min(1, bar.power + dt / CHARGE);
+      else { m.bar = null; useBall(m, you, bar.kind, control.mx, control.my, rand, { mine: true, ...(bar.kind === 'pass' ? { pace: 0.6 + 0.8 * bar.power } : { power: bar.power }) }); }
+    }
+    // The cross I am meeting, headed as it reaches me (or as I press shoot by it).
+    if (meeting && m.pass.cross && !you.act && !(you.jumpAt > m.clock) && b.z > 1.1 && b.z < 2.3 && Math.hypot(b.x - you.x, b.y - you.y) < 1.0) start(you, 'header', { ay: m.pass.aim ?? 0 });
     if (control.save && you.role === 'keeper' && !you.act && !you.down && !(m.owner === you && m.hands)) saveDive(m, you, control, ev);
   }
 
@@ -658,7 +741,7 @@ function play(m, rand, control) {
       const dx = p.tx - p.x, dy = p.ty - p.y, d = Math.hypot(dx, dy);
       let want = p.want * (a ? (a.kind === 'throw' || a.kind === 'punt' ? 0 : 0.45) : 1);
       // Easing into his place; a keeper getting across to a shot (quick) only slows for it at the last.
-      if (p !== you) want = p.quick ? Math.min(want, SHUFFLE, d * 8) : Math.min(want, d * 2.2);
+      if (p !== you || meeting) want = p.quick ? Math.min(want, SHUFFLE, d * 8) : Math.min(want, d * 2.2);
       if (d > 0.02) { wx = (dx / d) * want; wy = (dy / d) * want; }
       const ex = wx - p.vx, ey = wy - p.vy, e = Math.hypot(ex, ey), lim = ACC * dt * (Math.hypot(wx, wy) < Math.hypot(p.vx, p.vy) ? 1.4 : 1);
       if (e > lim) { p.vx += (ex / e) * lim; p.vy += (ey / e) * lim; } else { p.vx = wx; p.vy = wy; }
@@ -678,7 +761,8 @@ function play(m, rand, control) {
       const before = a.t;
       a.t += dt;
       if (before < a.at && a.t >= a.at) strike(m, p, rand, ev);
-      if (a.t >= a.dur) { if (a.kind === 'slide') p.down = 0.45; p.act = null; }
+      // Down from a header he steadies himself a moment before he can go up again (`jumpAt`).
+      if (a.t >= a.dur) { if (a.kind === 'slide') p.down = 0.45; if (a.kind === 'header') p.jumpAt = m.clock + 0.25; p.act = null; }
     }
     if (p.act?.kind === 'dive') clearPosts(p);
   }
@@ -716,10 +800,10 @@ function play(m, rand, control) {
     let best = null, bd = Infinity;
     for (const p of m.players) {
       if (p.cool || p.down || (p.act && ['slide', 'dive', 'header'].includes(p.act.kind)) || p.role === 'keeper') continue;
-      const d = Math.hypot(b.x - p.x, b.y - p.y);
-      if (d > REACH || b.z > 0.75) continue;
+      const d = Math.hypot(b.x - p.x, b.y - p.y), mine = m.pass?.to === p;
+      if (d > REACH + (mine ? 0.2 : 0) || b.z > 0.75) continue;
       const rel = Math.hypot(b.vx - p.vx, b.vy - p.vy);
-      if (rel > 15) {
+      if (rel > (mine ? 20 : 15)) {
         // A block: off the body, losing most of its pace.
         const nx = (b.x - p.x) / (d || 1), ny = (b.y - p.y) / (d || 1), vn = b.vx * nx + b.vy * ny;
         if (vn < 0) {
