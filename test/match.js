@@ -746,6 +746,18 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       return { result: pen?.result, frames: out.length, off: out.filter(([x, y]) => Math.abs(x - 8.6) > 0.3 || Math.abs(y - 2) > 0.1).slice(0, 3), next: !!m.pen && m.pen !== pen };
     });
     check('a shootout kick I keep: the view stays behind the taker until the next kick', !!soKeep.result && soKeep.frames > 60 && !soKeep.off.length && soKeep.next, JSON.stringify(soKeep));
+    // Time up with a penalty given: it is taken before full time (the laws add the time), level or not.
+    await open(page, 'team');
+    await give(page, 1);
+    const timeUp = await page.evaluate(() => {
+      const M = __m3d, m = M.m;
+      M.auto = true; m.score = [1, 1]; M.left = 0.01;
+      const over = () => !!m.so || !!document.querySelector('.m3-end');
+      let pen = null, takenFirst = false;
+      for (let i = 0; i < 900 && !over(); i++) { M.frame(1 / 30); pen ||= m.pen; if (pen?.kickAt != null && !over()) takenFirst = true; }
+      return { taken: pen?.kickAt != null, takenFirst, over: over(), shootout: !!m.so };
+    });
+    check('time up with a penalty given: it is taken first, then full time', timeUp.taken && timeUp.takenFirst && timeUp.over, JSON.stringify(timeUp));
     // On a phone, playing in goal: the pad has SHOOT alone for ours and SAVE alone for theirs.
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     phone.on('pageerror', e => errs.push(e.message));

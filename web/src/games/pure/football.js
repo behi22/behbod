@@ -858,7 +858,7 @@ function play(m, rand, control) {
     if (!j) continue;
     if (j.call === 'foul') { a.fouled = true; foul(m, p, j.on, ev, true); if (m.phase !== 'play') return ev; continue; }
     if (!touch(m, p, ev)) return ev;
-    if (m.owner) { m.owner.cool = 0.8; m.owner = null; }
+    if (m.owner) { m.owner.cool = 0.8; m.owner.act = null; m.owner = null; }
     a.won = true; p.cool = 0.4;
     Object.assign(b, { vx: Math.cos(p.face) * 6 + (rand() - 0.5) * 2, vy: Math.sin(p.face) * 6 + (rand() - 0.5) * 2, vz: 0.4 });
     ev.push({ kind: 'tackle', by: p, won: true, slide: true });
@@ -1049,7 +1049,7 @@ const handFor = x => (x >= 0 ? 'r' : 'l');
 // only players, squad, ball, phase, set, toShow and officials).
 export function officiate(m, ev, dt = DT) {
   const [ref, line] = m.officials, b = m.ball, follow = m.phase === 'play' || m.phase === 'set';
-  const pen = m.pen ? m.pen.goal : m.phase === 'stop' && m.next?.kind === 'penalty' ? m.next.x : null;
+  const pen = m.pen ? m.pen.goal : m.phase === 'stop' && m.next?.kind === 'penalty' ? Math.sign(m.next.x) * HALF : null;
   for (const e of ev) {
     if (ref.act?.kind !== 'card' && e.kind === 'whistle') start(ref, 'whistle');
     else if (ref.act?.kind !== 'card' && e.kind === 'foul' && e.advantage) start(ref, 'advantage');
@@ -1344,6 +1344,8 @@ const AIM_Y = GOAL_W / 2 - 0.22, AIM_LOW = 0.2, AIM_HIGH = GOAL_H - 0.18, CHARGE
 export const VIEW_UP = 0.6;
 // How long a penalty's view stays on the ball once it is dead (in, held or gone out), so it is seen.
 export const PEN_HOLD = 2;
+// A penalty given and not yet taken: the half runs on until it is (the laws add the time it takes).
+export const penaltyDue = m => m.phase === 'pen' || (m.phase === 'set' && m.set?.kind === 'penalty') || (m.phase === 'stop' && m.next?.kind === 'penalty');
 // Facing: a diving keeper out of his goal; anyone moving where he goes; anyone standing the ball. Not while he makes a
 // move standing (a cheer, a fist, his hands on his head): he turns once it is over, never round on a planted foot.
 function look(p, b, dt) {

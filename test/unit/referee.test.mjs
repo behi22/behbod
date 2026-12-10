@@ -89,6 +89,20 @@ function slideOut(s, o, ball, ov = [0, 0]) {
   return null;
 }
 
+test('a slide that wins the ball off him stops his own kick: a pass he was winding up never goes', () => {
+  const m = newMatch(), rand = seeded(3);
+  for (const p of m.players) Object.assign(p, { x: p.team ? 15 : -15, y: (p.id % 5 - 2) * 4, vx: 0, vy: 0, think: 99 });
+  const [p, mate, s] = [3, 4, 8].map(id => m.players.find(q => q.id === id));
+  Object.assign(p, { x: 0, y: 0, face: 0, act: { kind: 'pass', t: 0.05, ...ACTS.pass, ax: 0, ay: 0 } });
+  Object.assign(mate, { x: 8, y: 3 });
+  Object.assign(s, { x: 1.3, y: 0, face: Math.PI, act: { kind: 'slide', t: 0.05, ...ACTS.slide } });
+  Object.assign(m, { owner: p, last: p, phase: 'play' }); Object.assign(m.ball, { x: 0.5, y: 0, z: R, vx: 0, vy: 0, vz: 0 });
+  const ev = [];
+  for (let t = 0; t < 0.6; t += DT) ev.push(...stepMatch(m, rand));
+  assert.ok(ev.some(e => e.kind === 'tackle' && e.by === s && e.won), 'the slide won it');
+  assert.ok(!ev.some(e => e.kind === 'pass' && e.by === p), 'his pass went anyway');
+});
+
 test('a slide at the ball from in front or the side is clean; from behind it meets the legs first and is a foul (1,000 each)', () => {
   const rand = seeded(15);
   for (let n = 0; n < 1000; n++) {

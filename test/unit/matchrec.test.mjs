@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isoWeek, weekKey, sinSame, cosSame, atan2Same, hypotSame, same, savePoints, makeRecorder, makeWeekSearch, pack, unpack, choose, HZ, BEFORE, AFTER, KINDS } from '../../web/src/games/pure/matchrec.js';
-import { newMatch, stepMatch } from '../../web/src/games/pure/football.js';
+import { newMatch, stepMatch, DT } from '../../web/src/games/pure/football.js';
 
 const seeded = (s = 9) => () => ((s = (s * 16807) % 2147483647) / 2147483647);
 const week = '2026-W47';
@@ -111,6 +111,23 @@ test('only BEHI FC\'s keeper\'s saves are filmed, each with the seconds round it
     assert.ok(Number.isInteger(c.minute) && c.minute >= 0 && c.minute <= 90);
     assert.ok(unpack(pack({ ...c, week }), week), 'a clip filmed in play passes the checks for storage');
   }
+});
+
+test('a save\'s clip never runs across a ball put in place: it starts after one before the save and ends before one after it', () => {
+  // The ball drifts 3 cm a step, so each frame says when it was filmed; it is put 5 m away a second before the save and
+  // half a second after it.
+  const m = newMatch(), rec = makeRecorder(), k = m.players.find(p => p.team === 0 && p.role === 'keeper'), them = m.players.find(p => p.team === 1);
+  const steps = s => { for (let i = 0; i < Math.round(s / DT); i++) { m.ball.y += 0.03; rec.step(m, []); } };
+  steps(2); m.ball.x += 5; steps(0.6);
+  rec.step(m, [{ kind: 'shot', by: them }]); steps(0.4);
+  const savedAt = m.ball.y;
+  rec.step(m, [{ kind: 'save', by: k, held: false }]); steps(0.5); m.ball.x += 5; steps(1.5);
+  rec.flush();
+  assert.equal(rec.clips.length, 1);
+  const { frames, saveAt } = rec.clips[0];
+  for (let i = 1; i < frames.length; i++) assert.ok(Math.abs(frames[i].b[0] - frames[i - 1].b[0]) < 1.5, `put in place at frame ${i} of ${frames.length}`);
+  assert.ok(Math.abs(frames[saveAt].b[1] - savedAt) < 0.1, `the save is at ${frames[saveAt].b[1]}, the ball was at ${savedAt}`);
+  assert.ok(frames.length > 30 && frames.length < 50, `${frames.length} frames`);
 });
 
 test('a kept save comes back exactly, and anything else in storage is ignored', () => {
