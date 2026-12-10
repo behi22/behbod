@@ -13,7 +13,7 @@
 // A ball out of play goes on until the boards, the dugouts or a fan stop it (./ground.js), then is brought back to its
 // restart's spot (bringBall).
 // `m.squad` is all ten, always in the same order (drawn and filmed by place); `m.players` those still on the pitch.
-import { R, GOAL_W, GOAL_H, POST, makeBall, stepBall, goalFrames, predict, passSpeed, launch } from './ball.js';
+import { R, GOAL_W, GOAL_H, POST, makeBall, stepBall, goalFrames, goalPosts, predict, passSpeed, launch } from './ball.js';
 import { judgeTackle, judgeSlide, foresee, inArea, cardFor, book, offsideLine, offsideTouch, SPOT, AREA, LEVEL } from './rules.js';
 import { keeperPlan, botAim, newShootout, recordKick, nextTurn, outcome, HALF as BIG_W, GOAL_H as BIG_H } from './striker.js';
 import { stepDead, reachable, inGround, fromCrowd } from './ground.js';
@@ -64,6 +64,7 @@ export function newMatch({ kickoff = 0, level = 1 } = {}) {
   const m = { players, squad: players, ball: makeBall(), owner: null, hands: false, last: null, score: [0, 0], clock: 0, phase: 'play', wait: 0, level, set: null,
     shot: null, callFor: null, pass: null, kickoff, next: null, adv: null, booked: {}, cards: [], call: null, toShow: [], officials: newOfficials(), pen: null, penAims: [], so: null, watch: null, evs: [],
     kick: null, passer: null, hold: false, held: false, bar: null, bring: null, gathered: null };
+  Object.assign(kicker(m, kickoff), { x: -dirOf(kickoff) * MARK, y: 0 });
   kickOff(m, kickoff);
   return m;
 }
@@ -75,15 +76,46 @@ const dirOf = team => (team ? -1 : 1);
 const guards = k => k.guard ?? ownGoal(k.team);
 export const keeperFaces = k => -Math.sign(guards(k));
 
+// Play from a kickoff, everyone in his half and the ball on the spot: after a goal they walk back and it is brought
+// there (goalBack), never put there.
 function kickOff(m, team) {
-  for (const p of m.players) Object.assign(p, { x: p.hx, y: p.hy, vx: 0, vy: 0, face: p.team ? Math.PI : 0, act: null, down: 0, cool: 0, plan: null });
-  Object.assign(m.ball, makeBall());
+  for (const p of m.players) Object.assign(p, { act: null, down: 0, cool: 0, plan: null });
   m.passer = null;
-  // The 22 (or their 9) kicks off; with him sent off, a forward, or whoever is left.
-  const out = m.players.filter(p => p.team === team && p.role !== 'keeper');
-  const f = out.find(p => p.num === (team ? 9 : 22)) || out.find(p => p.role === 'fwd') || out[0];
-  f.x = -dirOf(team) * 0.5; f.y = 0; f.face = team ? Math.PI : 0;
+  const f = kicker(m, team);
   m.owner = f; m.hands = false; m.last = f; m.phase = 'play'; m.shot = null; m.pass = null; m.set = null; m.adv = null; m.watch = null; m.pen = null; m.call = null; m.bring = null;
+}
+// After a goal each side has its moment (GOAL_BACK), then everyone walks back to his place for the kickoff (a jog from
+// far off) while one of the side kicking off fetches the ball out of the net and brings it to the spot, and the kicker
+// goes round it to his mark. Ready to kick off once he stands over it with everyone in his own half and the officials
+// off the pitch (or GOAL_MOST seconds on, whoever is still on his way).
+const GOAL_WAIT = 3.2, GOAL_BACK = 1.6, GOAL_MOST = 11;
+function goalBack(m, dt) {
+  const since = GOAL_WAIT - m.wait, team = m.kickoff, f = kicker(m, team), ahead = team ? Math.PI : 0, mark = { x: -dirOf(team) * MARK, y: 0 };
+  if (since > GOAL_BACK) bringTo(m, 'kickoff', team, 0, 0);
+  for (const p of m.players) {
+    if (bringing(m, p)) continue;
+    if (since < GOAL_BACK || p.down) {
+      // Slowing down; stopped at once for a move made standing.
+      const k = p.act && STAND.has(p.act.kind) ? Math.max(0, 1 - dt * 14) : 0.97;
+      p.vx *= k; p.vy *= k;
+    } else {
+      if (p === f && !m.bring) { const w = roundBall(p, m.ball, mark); p.tx = w.x; p.ty = w.y; } else headFor(p, { x: p.hx, y: p.hy });
+      p.want = Math.hypot(p.tx - p.x, p.ty - p.y) > 2.5 ? JOG : WALK;
+      walk(p, dt);
+      if (p === f && dist(p, mark) < 0.3) p.face += clamp(angDiff(ahead, p.face), -8 * dt, 8 * dt); else look(p, m.ball, dt);
+    }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.down = Math.max(0, p.down - dt);
+    if (p.act) { p.act.t += dt; if (p.act.t > p.act.dur) p.act = null; }
+    cued(m, p);
+  }
+  const over = !m.bring && dist(f, mark) < 0.25 && Math.hypot(f.vx, f.vy) < 0.3 && Math.abs(angDiff(ahead, f.face)) < 0.2;
+  return over && (since > GOAL_MOST || (m.players.every(p => p === f || p.x * dirOf(p.team) < -0.3) && m.officials.every(o => Math.abs(o.y) >= WIDE)));
+}
+// Who kicks off: the 22 (or their 9); with him sent off, a forward, or whoever is left. He stands MARK behind the spot.
+const MARK = 0.5;
+function kicker(m, team) {
+  const out = m.players.filter(p => p.team === team && p.role !== 'keeper');
+  return out.find(p => p.num === (team ? 9 : 22)) || out.find(p => p.role === 'fwd') || out[0];
 }
 
 // Where the dribbler keeps the ball: just ahead of the stronger foot, further ahead the faster they run.
@@ -668,14 +700,8 @@ function play(m, rand, control) {
     m.wait -= dt;
     // Brought back to the free kick's or the penalty's spot while play is stopped, once any card has been shown.
     if (m.phase === 'stop' && !m.toShow.length) bringTo(m, m.next.kind, m.next.team, m.next.x, m.next.y);
-    if (m.phase === 'stop') gather(m, dt);
-    else for (const p of m.players) {
-      // Slowing down; stopped at once for a move made standing.
-      const k = p.act && STAND.has(p.act.kind) ? Math.max(0, 1 - dt * 14) : 0.97;
-      p.vx *= k; p.vy *= k; p.x += p.vx * dt; p.y += p.vy * dt; p.down = Math.max(0, p.down - dt);
-      if (p.act) { p.act.t += dt; if (p.act.t > p.act.dur) p.act = null; }
-      cued(m, p);
-    }
+    let ready = true;
+    if (m.phase === 'goal') ready = goalBack(m, dt); else gather(m, dt);
     separate(m);
     if (m.bring) bringBall(m, dt, ev);
     else { stepDead(b, dt, HALF, WIDE); offBystanders(m, b); }
@@ -683,6 +709,9 @@ function play(m, rand, control) {
     // replay (`hold`), not until it is let go.
     if (m.wait <= 0 && !m.toShow.length && !m.squad.some(p => p.off && Math.abs(p.y) < WIDE + 0.3)) {
       if (m.phase === 'goal' && m.hold) { m.held = true; return ev; }
+      // Celebrated (and replayed): a penalty's view gives way to the walk back.
+      if (m.phase === 'goal') m.pen = null;
+      if (m.phase === 'goal' && !ready) return ev;
       m.call = null;
       if (m.phase === 'goal') { kickOff(m, m.kickoff); ev.push({ kind: 'kickoff' }); } else { const n = m.next; m.next = null; setPiece(m, n.kind, n.team, n.x, n.y, ev, n.indirect); }
     }
@@ -819,7 +848,7 @@ function play(m, rand, control) {
     }
     if (!m.owner && before && Math.abs(b.x) >= HALF + R && Math.abs(b.y) < GOAL_W / 2 && b.z < GOAL_H) {
       const team = b.x > 0 ? 0 : 1;
-      m.score[team]++; m.phase = 'goal'; m.wait = 3.2; m.kickoff = 1 - team; m.adv = null;
+      m.score[team]++; m.phase = 'goal'; m.wait = GOAL_WAIT; m.kickoff = 1 - team; m.adv = null;
       ev.push({ kind: 'goal', team, ...goalFacts(m, team) });
       return ev;
     }
@@ -1048,7 +1077,10 @@ const handFor = x => (x >= 0 ? 'r' : 'l');
 // A step of the officials after the match's, reacting to its events. Also run on a replay's frames (`m` then needs
 // only players, squad, ball, phase, set, toShow and officials).
 export function officiate(m, ev, dt = DT) {
-  const [ref, line] = m.officials, b = m.ball, follow = m.phase === 'play' || m.phase === 'set';
+  // After a goal they go back to the halfway line for the kickoff, at a jog; at a stop, back to the line once any card
+  // is shown.
+  const [ref, line] = m.officials, b = m.ball, back = m.phase === 'goal', at = back ? 0 : b.x;
+  const follow = m.phase === 'play' || m.phase === 'set' || back || (m.phase === 'stop' && !m.toShow.length);
   const pen = m.pen ? m.pen.goal : m.phase === 'stop' && m.next?.kind === 'penalty' ? Math.sign(m.next.x) * HALF : null;
   for (const e of ev) {
     if (ref.act?.kind !== 'card' && e.kind === 'whistle') start(ref, 'whistle');
@@ -1080,17 +1112,18 @@ export function officiate(m, ev, dt = DT) {
       // In a shootout he stands by the area at its end.
       tx = m.so.goal - Math.sign(m.so.goal) * 7.5; ty = -4.5;
     } else if (o === ref && follow) {
-      tx = clamp(b.x, -HALF + 1, HALF - 1); ty = REF_Y;
+      tx = clamp(at, -HALF + 1, HALF - 1); ty = REF_Y;
     } else if (o === line && pen !== null) {
       tx = pen; ty = -(GOAL_W / 2 + AREA);
     } else if (o === line && follow) {
-      tx = clamp(b.x, -HALF + 0.5, HALF - 0.5); ty = -LINE_Y;
+      tx = clamp(at, -HALF + 0.5, HALF - 0.5); ty = -LINE_Y;
     }
-    // Back from the pitch (a card, a penalty) straight off it first, then along the line.
-    if (follow && !m.so && !(o === line && pen !== null) && Math.abs(o.y) < WIDE) tx = o.x;
+    // Back from the pitch (a card, a penalty) straight off it first, then along the line; not while on his way to show
+    // one owed at a restart.
+    if (follow && !(o === ref && job) && !m.so && !(o === line && pen !== null) && Math.abs(o.y) < WIDE) tx = o.x;
     o.tx = tx; o.ty = ty;
     // The card, the flag and the arm out wait for him to stop (braking hard): his legs are still for them.
-    const still = !!o.due || ['card', 'flag', 'point'].includes(o.act?.kind), dx = tx - o.x, dy = ty - o.y, d = Math.hypot(dx, dy), v = still ? 0 : Math.min(REF_RUN, d * 5);
+    const still = !!o.due || ['card', 'flag', 'point'].includes(o.act?.kind), dx = tx - o.x, dy = ty - o.y, d = Math.hypot(dx, dy), v = still ? 0 : Math.min(back ? JOG : REF_RUN, d * 5);
     const wx = d > 0.02 ? (dx / d) * v : 0, wy = d > 0.02 ? (dy / d) * v : 0, ex = wx - o.vx, ey = wy - o.vy, e = Math.hypot(ex, ey), lim = ACC * (still ? 3 : 1) * dt;
     if (e > lim) { o.vx += (ex / e) * lim; o.vy += (ey / e) * lim; } else { o.vx = wx; o.vy = wy; }
     o.x += o.vx * dt; o.y = clamp(o.y + o.vy * dt, -OFF_MOST, OFF_MOST);
@@ -1132,8 +1165,9 @@ function setPiece(m, kind, team, x, y, ev, indirect = false) {
   for (const p of m.players) if (p !== m.bring?.by) p.act = null;
   ev.push({ kind, team });
 }
-// Who takes a set piece: the keeper a goal kick, else the nearest outfield player of that side.
+// Who takes a set piece: the keeper a goal kick, the kicker a kickoff, else the nearest outfield player of that side.
 function takerFor(m, kind, team, x, y) {
+  if (kind === 'kickoff') return kicker(m, team);
   return m.players.filter(p => p.team === team && (kind === 'goalkick' ? p.role === 'keeper' : p.role !== 'keeper')).sort((u, v) => Math.hypot(u.x - x, u.y - y) - Math.hypot(v.x - x, v.y - y))[0];
 }
 
@@ -1215,15 +1249,17 @@ function bringBall(m, dt, ev) {
   br.t = (br.t || 0) + dt;
   if (!b.crowd && (br.t > 20 || !inGround(b, HALF, WIDE))) { fromCrowd(b, spot, HALF, WIDE); Object.assign(br, { t: 0, state: 'loose', by: null }); }
   const free = br.state === 'loose' && reachable(b, HALF, WIDE) && !b.crowd;
+  // A kickoff's is fetched by the side kicking off, a keeper too (from his own net); any other by an outfield player.
+  const may = p => (br.kind === 'kickoff' ? p.team === br.team : p.role !== 'keeper' || p === t);
   // Anyone a loose one comes to low and slow enough stops it (on the grass, or out of the air as it drops) and brings it.
   // The taker goes for it himself unless another is well nearer it, chosen again a few times a second until one is close.
   if (free && !br.rest && b.z < 1.6 && Math.hypot(b.vx, b.vy) < 7) {
-    const near = m.players.find(p => !p.down && (p.role !== 'keeper' || p === t) && dist(p, b) < 0.5);
+    const near = m.players.find(p => !p.down && may(p) && dist(p, b) < 0.5);
     if (near) { br.rest = true; br.by = near; }
   }
   if (br.state === 'loose' && (br.pick -= dt) <= 0 && !(br.by && dist(br.by, b) < 2)) {
     br.pick = 0.25;
-    const can = m.players.filter(p => !p.down && !(p.act && STAND.has(p.act.kind)) && (p.role !== 'keeper' || p === t));
+    const can = m.players.filter(p => !p.down && !(p.act && STAND.has(p.act.kind)) && may(p));
     const near = can.sort((u, v) => dist(u, b) - dist(v, b))[0];
     br.by = !free ? null : dist(t, b) < dist(near, b) + NEARER ? t : near;
   }
@@ -1235,11 +1271,14 @@ function bringBall(m, dt, ev) {
     // Taken round him with the sole as he turns with it (never through his feet), then rolled along at his feet.
     const cp = carryPoint(by), a0 = Math.atan2(b.y - by.y, b.x - by.x), turn = angDiff(Math.atan2(cp.y - by.y, cp.x - by.x), a0);
     if (Math.abs(turn) > 0.5) {
-      const a = a0 + clamp(turn, -9 * dt, 9 * dt), r = clamp(dist(b, by), 0.4, 0.55), x = by.x + Math.cos(a) * r, y = by.y + Math.sin(a) * r;
+      // (eased out from under him, or in from too far, never jumped there).
+      const a = a0 + clamp(turn, -9 * dt, 9 * dt), d = dist(b, by), r = d + clamp(clamp(d, 0.4, 0.55) - d, -3 * dt, 3 * dt), x = by.x + Math.cos(a) * r, y = by.y + Math.sin(a) * r;
       Object.assign(b, { vx: (x - b.x) / dt, vy: (y - b.y) / dt, vz: 0, z: R, x, y, inNet: false });
+      goalPosts(b, HALF);
     } else {
       b.vx = by.vx + (cp.x - b.x) * 9; b.vy = by.vy + (cp.y - b.y) * 9; b.vz = 0; b.z = R;
-      if (b.inNet) { b.inNet = false; b.x += b.vx * dt; b.y += b.vy * dt; } else stepBall(b, dt, HALF);
+      // Let out of the net (never through a post).
+      if (b.inNet) { b.inNet = false; b.x += b.vx * dt; b.y += b.vy * dt; goalPosts(b, HALF); } else stepBall(b, dt, HALF);
     }
   } else if (br.state === 'set') {
     const k = Math.min(1, dt * 10);
@@ -1553,7 +1592,7 @@ function stepPenalty(m, rand, ev, control) {
     ev.push({ kind: 'kick', team: pen.team, by: pen.taker, result });
     Object.assign(m.so, { state: 'after', wait: 2.4 }); m.phase = 'shootout'; m.owner = null; m.hands = false;
   } else if (result === 'goal') {
-    m.score[pen.team]++; Object.assign(m, { phase: 'goal', wait: 3.2, kickoff: 1 - pen.team, adv: null, owner: null });
+    m.score[pen.team]++; Object.assign(m, { phase: 'goal', wait: GOAL_WAIT, kickoff: 1 - pen.team, adv: null, owner: null });
     ev.push({ kind: 'goal', team: pen.team, ...goalFacts(m, pen.team), by: pen.taker, penalty: true });
   } else if (!m.owner && isOut(b)) pen.restart = restartFor(m, b);
   else { m.phase = 'play'; if (!m.owner) m.pen = null; }

@@ -133,7 +133,7 @@ test('a rebound put in: a goal in play, his, with no penalty left through it and
     const goal = ev.find(e => e.kind === 'goal');
     assert.ok(goal && goal.team === team && goal.by === by, `team ${team}: the goal his`);
     assert.equal(m.pen, null, `team ${team}: no penalty at the goal`);
-    run(m, rand, 6, () => m.phase === 'play');
+    run(m, rand, 14, () => m.phase === 'play');
     assert.deepEqual([m.phase, m.pen], ['play', null], `team ${team}: kicked off`);
   }
 });

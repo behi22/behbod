@@ -92,18 +92,18 @@ test('a penalty scored in a match: the taker\'s, from the spot, at its pace, no 
   assert.ok(goals >= 3, `${goals} penalties in`);
 });
 
-test('held for its replay, a goal\'s kickoff waits until it is let go; without the hold it comes after the celebration', () => {
+test('held for its replay, a goal\'s kickoff waits until it is let go; without the hold it comes after the celebration, once they are back', () => {
   for (const hold of [false, true]) {
     const m = newMatch(), rand = seeded(5);
     m.players = m.players.filter(p => p.role !== 'keeper');
     Object.assign(m, { owner: null, last: find(m, 0, 22), hold });
     Object.assign(m.ball, { x: HALF - 1, y: 0.5, z: 0.4, vx: 9, vy: 0, vz: 0 });
     run(m, rand, 1, (m, e) => e.some(x => x.kind === 'goal'));
-    const at = m.clock, ev = run(m, rand, 8, (m, e) => e.some(x => x.kind === 'kickoff'));
-    if (!hold) { assert.ok(ev.some(e => e.kind === 'kickoff') && Math.abs(m.clock - at - 3.2) < 0.05, `kicked off ${(m.clock - at).toFixed(2)} s after`); continue; }
+    const at = m.clock, ev = run(m, rand, hold ? 8 : 12, (m, e) => e.some(x => x.kind === 'kickoff'));
+    if (!hold) { assert.ok(ev.some(e => e.kind === 'kickoff') && m.clock - at > 3.2 && m.clock - at < 11, `kicked off ${(m.clock - at).toFixed(2)} s after`); continue; }
     assert.ok(!ev.some(e => e.kind === 'kickoff') && m.phase === 'goal' && m.held, 'still held 8 s on');
     m.hold = false; m.held = false;
-    const go = stepMatch(m, rand);
+    const go = run(m, rand, 8, (m, e) => e.some(x => x.kind === 'kickoff'));
     assert.ok(go.some(e => e.kind === 'kickoff') && m.phase === 'play', 'kicked off once let go');
   }
 });

@@ -74,6 +74,34 @@ test('bots play a match with nobody off the pitch (but to bring a ball back, ins
   assert.equal(goals, m.score[0] + m.score[1]);
 });
 
+test('after a goal everyone walks back to his place and the ball is brought to the spot, never put there: the kicker over it and all in their half for the kickoff, a few seconds on', () => {
+  const times = [], worst = { p: 0, b: 0 };
+  let early = 0;
+  for (let g = 0; g < 6; g++) {
+    const m = newMatch({ kickoff: g % 2 }), rand = seeded(700 + g);
+    let goal = null;
+    for (let i = 0; i < 180 * 120 && m.phase !== 'over'; i++) {
+      const b0 = { x: m.ball.x, y: m.ball.y }, p0 = new Map(m.players.map(p => [p, { x: p.x, y: p.y }]));
+      const ev = stepMatch(m, rand);
+      if (ev.some(e => e.kind === 'goal')) goal = m.clock;
+      // From half a second on (the shot itself goes on into the net).
+      if (goal === null || m.clock - goal < 0.5) continue;
+      worst.b = Math.max(worst.b, Math.hypot(m.ball.x - b0.x, m.ball.y - b0.y));
+      for (const p of m.players) worst.p = Math.max(worst.p, Math.hypot(p.x - p0.get(p).x, p.y - p0.get(p).y));
+      if (!ev.some(e => e.kind === 'kickoff')) continue;
+      const f = m.owner, d = f.team ? -1 : 1, tag = `game ${g} at ${m.clock.toFixed(1)} s`;
+      assert.ok(m.ball.x === 0 && m.ball.y === 0, `${tag}: the ball on the spot`);
+      assert.ok(Math.hypot(f.x + d * 0.5, f.y) < 0.25 && Math.abs(Math.cos(f.face) - d) < 0.05, `${tag}: the kicker behind it facing up the pitch`);
+      if (!m.players.every(p => p === f || p.x * (p.team ? -1 : 1) < 0)) early++;
+      times.push(m.clock - goal); goal = null;
+    }
+  }
+  const s = times.slice().sort((a, b) => a - b), mid = s[s.length >> 1];
+  assert.ok(times.length > 15 && worst.b < 0.15 && worst.p < 0.15, `${times.length} kickoffs; the most the ball moved in a step ${worst.b.toFixed(3)} m, a player ${worst.p.toFixed(3)} m`);
+  assert.ok(early <= times.length / 10, `${early} of ${times.length} kicked off with someone still in the wrong half`);
+  assert.ok(mid > 5 && mid < 9 && s.at(-1) < 15, `goal to kickoff: ${mid.toFixed(1)} s half the time, at most ${s.at(-1).toFixed(1)} s`);
+});
+
 test('a kick never jumps the ball: struck where it is, brought to his foot as he winds up (a set piece\'s from its spot, he steps into it)', () => {
   let kicks = 0, sets = 0;
   for (let g = 0; g < 4; g++) {

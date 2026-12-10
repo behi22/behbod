@@ -4,7 +4,7 @@
 // his chest.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { R, makeBall } from '../../web/src/games/pure/ball.js';
+import { R, GOAL_W, POST, makeBall } from '../../web/src/games/pure/ball.js';
 import { BOARD, STAND, HOLD, SHORT, stepDead, offGround, reachable, inGround, fromCrowd } from '../../web/src/games/pure/ground.js';
 import { newMatch, stepMatch, DT, HALF, WIDE } from '../../web/src/games/pure/football.js';
 
@@ -29,6 +29,25 @@ test('a ball out of play comes off the boards, low or on their top edge, never t
   const d = { ...makeBall(), x: 1, y: -(FACE_Y - R), vx: 5 };
   for (let t = 0; t < 1.5; t += DT) { stepDead(d, DT, HALF, WIDE); assert.ok(d.x < 3.5 - 0.04 - R + 0.01 || Math.abs(d.y) < WIDE + 2.6 - 0.95 - R, 'into the dugout'); }
   assert.equal(offGround({ ...makeBall() }, HALF, WIDE), false, 'nothing on the pitch');
+});
+
+test('a fan throws a ball back to land on the pitch, never in the strip by the boards where the officials run', () => {
+  for (const want of [{ x: 17.7, y: WIDE - 0.05 }, { x: -6, y: -(WIDE - 0.05) }, { x: HALF - 0.4, y: WIDE - 0.4 }, { x: -(HALF - 5.5), y: 2 }]) {
+    const b = { ...makeBall(), x: want.x, y: want.y };
+    fromCrowd(b, want, HALF, WIDE);
+    let landed = null;
+    for (let t = 0; t < 6 && !landed; t += DT) { stepDead(b, DT, HALF, WIDE, want); if (b.crowd?.thrown === false) continue; if (b.z <= R + 1e-3) landed = { x: b.x, y: b.y }; }
+    assert.ok(landed && Math.abs(landed.x) <= HALF + 0.05 && Math.abs(landed.y) <= WIDE + 0.05, `for ${JSON.stringify(want)}: landed at ${landed?.x.toFixed(2)}, ${landed?.y.toFixed(2)}`);
+  }
+});
+
+test('a ball come to rest on top of the boards or a dugout\'s roof is taken by a fan, never left there', () => {
+  for (const [tag, at] of [['side boards', { x: 5, y: WIDE + BOARD.side, z: BOARD.h + R }], ['end boards', { x: -(HALF + BOARD.end), y: 3, z: BOARD.h + R }], ['dugout', { x: -6.5, y: -(WIDE + 2.6), z: 1.96 + R }]]) {
+    const b = { ...makeBall(), ...at };
+    let caught = false;
+    for (let t = 0; t < 2 && !caught; t += DT) { stepDead(b, DT, HALF, WIDE); caught = !!b.crowd; }
+    assert.ok(caught, `${tag}: still at ${b.x.toFixed(2)}, ${b.y.toFixed(2)}, ${b.z.toFixed(2)}`);
+  }
 });
 
 test('a ball over the boards is caught by a fan, held up over his row, and thrown back over the boards to land by where it is wanted', () => {
@@ -86,8 +105,9 @@ function restarts(games, secs = 150) {
         // A ball lost out of the ground (a fan nearest the spot has another): counted apart.
         const step = Math.hypot(b.x - prev.x, b.y - prev.y, b.z - prev.z);
         if (step > 0.25 && !inGround(prev, HALF, WIDE)) cur.lost++; else cur.worst = Math.max(cur.worst, step);
-        if (m.phase === 'play' && set && m.owner) {
-          Object.assign(cur, { secs: m.clock - cur.at, off: Math.hypot(b.x - set.x, b.y - set.y), taker: m.owner, set });
+        // Taken: the taker on the ball in play, or a penalty struck (the ball still on the spot that step).
+        if (set && ((m.phase === 'play' && m.owner) || m.phase === 'pen')) {
+          Object.assign(cur, { secs: m.clock - cur.at, off: Math.hypot(b.x - set.x, b.y - set.y), taker: m.phase === 'pen' ? m.pen.taker : m.owner, set });
           out.push(cur); cur = null; set = null;
         }
       }
@@ -150,6 +170,35 @@ test("a keeper's throw takes the ball up from his chest over his head, never a j
   }
   assert.ok(thrown, 'thrown');
   assert.ok(worst < 0.04, `the ball rose ${worst.toFixed(3)} m in a step`);
+});
+
+test('a ball under the feet of whoever brings it back is eased out round him, never jumped clear (a goal kick\'s, and a kickoff\'s from the net by its post)', () => {
+  // The keeper on a goal kick's ball (gone out off theirs), his back to it; theirs on a ball in the corner of his net
+  // after a goal.
+  const kick = newMatch(), k0 = kick.players.find(p => p.team === 0 && p.role === 'keeper');
+  Object.assign(kick, { owner: null, last: kick.players.find(p => p.team === 1 && p.role !== 'keeper') });
+  Object.assign(kick.ball, { x: -HALF + 0.2, y: 6, z: R, vx: -3, vy: 0, vz: 0 });
+  const net = newMatch(), k1 = net.players.find(p => p.team === 1 && p.role === 'keeper');
+  Object.assign(net, { phase: 'goal', wait: 1, kickoff: 1, owner: null });
+  Object.assign(net.ball, { x: HALF + 0.3, y: 2.3, z: R, vx: 0, vy: 0, vz: 0, inNet: true });
+  Object.assign(k1, { x: HALF + 0.28, y: 2.25, face: -Math.PI / 2, vx: 0, vy: 0 });
+  for (const [tag, m, by] of [['goal kick', kick, k0], ['kickoff', net, k1]]) {
+    const rand = seeded(3);
+    let worst = 0, post = Infinity, brought = false;
+    // Until it is taken (play again once brought).
+    for (let t = 0; t < 8 && !(brought && m.phase === 'play'); t += DT) {
+      if (m === kick && m.bring && !m.bring.under) { m.bring.under = true; Object.assign(m.ball, { vx: 0, vy: 0 }); Object.assign(by, { x: m.ball.x + 0.05, y: m.ball.y, face: 0, vx: 0, vy: 0 }); }
+      const prev = { ...m.ball }, was = m.bring?.state;
+      stepMatch(m, rand);
+      const carried = [was, m.bring?.state].some(s => s === 'has' || s === 'round');
+      if (m.bring?.by === by && m.bring.state !== 'loose') brought = true;
+      // At his feet (passed on, it goes at a pass's pace).
+      if (carried) worst = Math.max(worst, Math.hypot(m.ball.x - prev.x, m.ball.y - prev.y));
+      for (const py of [-GOAL_W / 2, GOAL_W / 2]) post = Math.min(post, Math.hypot(Math.abs(m.ball.x) - HALF, m.ball.y - py));
+    }
+    assert.ok(brought && worst < 0.06, `${tag}: brought by him, the ball at his feet moving up to ${worst.toFixed(3)} m in a step`);
+    assert.ok(post >= POST + R - 1e-6, `${tag}: ${post.toFixed(3)} m from a post's middle`);
+  }
 });
 
 test('a set piece\'s taker walks round the ball on its spot to get behind it, never over it', () => {

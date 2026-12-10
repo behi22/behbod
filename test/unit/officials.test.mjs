@@ -68,6 +68,18 @@ test('a ball out: the whistle, the referee stopped square to the pitch with his 
   }
 });
 
+test('a card owed when the ball goes out (advantage played) is shown before the restart, the referee on the pitch going across to the player', () => {
+  const m = scene((m, ps) => { Object.assign(m.ball, { x: 4, y: WIDE - 0.2, vx: 0.4, vy: 4, z: R }); m.last = ps[8]; });
+  // The player booked stands far along from the referee, who is on the pitch.
+  const [ref] = m.officials, who = m.squad[6], stay = () => Object.assign(who, { x: -12, y: -6, vx: 0, vy: 0 });
+  Object.assign(ref, { x: 2, y: 3, vx: 0, vy: 0 });
+  m.toShow.push({ who, card: 'yellow' });
+  let shown = null;
+  const ev = play(m, 14, m => { stay(); if (ref.act?.kind === 'card') shown ??= Math.hypot(ref.x - who.x, ref.y - who.y); });
+  assert.ok(shown !== null && shown < 2, `shown ${shown?.toFixed(2)} m from him`);
+  assert.ok(!m.toShow.length && ev.some(e => e.kind === 'pass' || e.kind === 'cross'), 'then the kick-in');
+});
+
 test('a yellow: the referee goes to the player and holds it up to him, he protests, and play restarts only after', () => {
   const m = fromBehind(3);
   const { shows, ev } = untilShown(m);

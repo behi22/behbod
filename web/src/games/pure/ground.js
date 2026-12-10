@@ -13,7 +13,7 @@ export const STAND = { gap: 2.2, rise: 0.42, deep: 0.85, rows: 10, near: 4, reac
 export const DUGOUT = { at: [-6.5, 6.5], out: 2.6 };
 // How long a fan takes to lift the ball up over his head (a ball caught further back is passed down over the fans' heads
 // to the front row, `DOWN` meters a second), and holds it there before he throws it back; it is thrown to land `SHORT`
-// before where it is wanted (it rolls on to it), never nearer the boards than 0.8 m.
+// before where it is wanted (it rolls on to it), never off the pitch (where the officials run, by the boards).
 export const LIFT = 0.35, DOWN = 3, HOLD = 0.7, SHORT = 1;
 
 // Everything solid a dead ball meets, as boxes [x0, x1, y0, y1, z0, z1], made once for a pitch.
@@ -117,16 +117,17 @@ export function stepDead(b, dt, half, wide, back = null) {
     const k = Math.min(1, c.t / c.lift), e = k * k * (3 - 2 * k);
     Object.assign(b, { x: c.from.x + (c.at.x - c.from.x) * e, y: c.from.y + (c.at.y - c.from.y) * e, z: c.from.z + (c.at.z - c.from.z) * e, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 });
     if (back && c.t >= c.lift + HOLD) {
-      const dx = back.x - b.x, dy = back.y - b.y, d = Math.hypot(dx, dy) || 1, lx = half + BOARD.end - 0.8, ly = wide + BOARD.side - 0.8;
-      Object.assign(b, launch(b, clamp(back.x - (dx / d) * SHORT, -lx, lx), clamp(back.y - (dy / d) * SHORT, -ly, ly), R, 0.8 + d / 10, half + 50));
+      const dx = back.x - b.x, dy = back.y - b.y, d = Math.hypot(dx, dy) || 1;
+      Object.assign(b, launch(b, clamp(back.x - (dx / d) * SHORT, -half, half), clamp(back.y - (dy / d) * SHORT, -wide, wide), R, 0.8 + d / 10, half + 50));
       c.thrown = true;
     }
     return [];
   }
-  const ev = stepBall(b, dt, half);
-  if (offGround(b, half, wide)) ev.push('board');
-  // Come to rest behind the boards, it is picked up by the nearest fan in the front row.
-  const still = Math.hypot(b.vx, b.vy, b.vz) < 0.05 && b.z < R + 0.01;
+  const ev = stepBall(b, dt, half), on = offGround(b, half, wide);
+  if (on) ev.push('board');
+  // Come to rest behind the boards (or on top of them, or of a dugout), it is picked up by the nearest fan in the front
+  // row.
+  const still = Math.hypot(b.vx, b.vy, b.vz) < 0.05 && (b.z < R + 0.01 || on);
   if (!c) {
     const at = catchAt(b, half, wide) || (still && !reachable(b, half, wide) && inGround(b, half, wide) ? frontRow(b.x, b.y, half, wide) : null);
     if (at) b.crowd = { t: 0, lift: Math.max(LIFT, Math.hypot(at.x - b.x, at.y - b.y, at.z - b.z) / DOWN), thrown: false, from: { x: b.x, y: b.y, z: b.z }, at };
