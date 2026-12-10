@@ -40,11 +40,12 @@ function scored(last, kick) {
 
 test('a goal says who scored it, the assist, the strike\'s pace and its distance: our 10 to our 22, who scores', () => {
   const { m, rand, ten, me, away } = chance();
-  let passed = false;
+  let passed = false, held = 0;
   const ev = run(m, rand, 5, (m, e) => e.some(x => x.kind === 'goal'), m => {
     away();
     if (!passed) { if (m.pass) passed = true; return ctl(ten, { pass: true, mx: 0, my: -1 }); }
-    return m.owner === me ? ctl(me, { shoot: true, mx: 1, my: -1 }) : ctl(me);
+    // Shoot held for half a second (a little over half the bar), then let go.
+    return m.owner === me ? ctl(me, { shoot: held++ === 0, charge: held <= 60, mx: 1, my: -1 }) : ctl(me);
   });
   const goal = ev.find(e => e.kind === 'goal'), shot = ev.find(e => e.kind === 'shot');
   assert.ok(goal && shot, `a pass, a shot and a goal: ${ev.map(e => e.kind).join(' ')}`);
