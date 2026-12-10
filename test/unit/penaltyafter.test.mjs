@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newMatch, stepMatch, DT, HALF, PEN_HOLD } from '../../web/src/games/pure/football.js';
 import { SPOT } from '../../web/src/games/pure/rules.js';
-import { GOAL_W, GOAL_H, launch } from '../../web/src/games/pure/ball.js';
+import { R, GOAL_W, GOAL_H, launch } from '../../web/src/games/pure/ball.js';
+import { BOARD, STAND } from '../../web/src/games/pure/ground.js';
 
 const seeded = s => () => ((s = (s * 16807) % 2147483647) / 2147483647);
 // A penalty to `team` set up: the foul given in their area, stepped to the set piece.
@@ -50,22 +51,27 @@ test('a penalty held: the view stays on the keeper while he holds it, PEN_HOLD s
   assert.ok(held >= 3, `${held} held`);
 });
 
-test('a penalty gone wide or over: the ball goes on out while everyone stands and the view stays on it, PEN_HOLD seconds, then the goal kick (both ends)', () => {
+test('a penalty gone wide or over: the ball goes on out (off the boards behind the goal, never through them) while everyone stands and the view stays on it, PEN_HOLD seconds, then the goal kick (both ends)', () => {
   for (const team of [0, 1]) for (const [y, z] of [[GOAL_W / 2 + 1.2, 0.5], [1, GOAL_H + 1.2]]) {
     const { m, rand, pen } = forced(team, { y: -y, z, pace: 18 });
     run(m, rand, 3, () => !!pen.result);
     const tag = `team ${team} at ${y.toFixed(1)}, ${z.toFixed(1)}`;
     assert.equal(pen.result, 'missed', tag);
-    const end = pen.end, past = [];
+    const end = pen.end;
+    let through = false, far = 0, caught = false;
     let restart = null;
     for (let t = 0; t < 4 && !restart; t += DT) {
-      const x = m.ball.x;
+      const x = m.ball.x, wasIn = !m.ball.crowd;
       stepMatch(m, rand);
-      if (m.phase === 'pen') { past.push(Math.abs(m.ball.x) > Math.abs(x) || Math.hypot(m.ball.vx, m.ball.vy) < 0.05); assert.ok(m.players.every(p => Math.hypot(p.vx, p.vy) < 0.3), `${tag}: everyone stands`); }
+      caught = caught || (wasIn && !!m.ball.crowd);
+      // Over the boards only above them, and then into the crowd, never past the back of the stand.
+      const face = HALF + BOARD.end - BOARD.t / 2 - R;
+      if (m.phase === 'pen') { far = Math.max(far, Math.abs(m.ball.x)); if (Math.abs(x) < face && Math.abs(m.ball.x) >= face + 0.01) through = through || m.ball.z < BOARD.h + R; assert.ok(m.players.every(p => Math.hypot(p.vx, p.vy) < 0.3), `${tag}: everyone stands`); }
       else restart = { at: m.clock - end, phase: m.phase, kind: m.set?.kind, team: m.set?.team, pen: m.pen };
     }
     assert.ok(restart && Math.abs(restart.at - PEN_HOLD) < 2 * DT, `${tag}: restarted ${restart?.at.toFixed(2)} s after it went out`);
-    assert.ok(past.every(Boolean) && Math.abs(m.ball.x) < HALF, `${tag}: the ball went on out, then onto the goal kick spot`);
+    const back = HALF + BOARD.end + STAND.gap + STAND.rows * STAND.deep;
+    assert.ok(far > HALF + 1 && !through && far < back && (z < BOARD.h || caught) && Math.abs(m.ball.x) < HALF, `${tag}: the ball went on out (to ${far.toFixed(2)} m), off the boards or over them into the crowd, then onto the goal kick spot`);
     assert.deepEqual([restart.phase, restart.kind, restart.team, restart.pen], ['set', 'goalkick', 1 - team, null], tag);
   }
 });

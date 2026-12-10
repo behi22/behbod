@@ -8,7 +8,8 @@
 // does nothing, the phone's button says which; my head is on our keeper in goal and on our 22 on the whole team; and in
 // goal the low broadcast camera keeps me in view, on a computer and on a phone. And bodies: nothing goes through
 // anything (hands, heads, chests and the loose ball), and a diving keeper's body for the ball is the one drawn. And the
-// crowd: on the GPU, every fan posed as pure/crowd.js says (a goal, a wave). The referee and his assistants are held to
+// crowd: on the GPU, every fan posed as pure/crowd.js says (a goal, a wave), the flags held clear of everybody, and a
+// ball over the boards caught and thrown back by a fan. The referee and his assistants are held to
 // the same: their moves (the whistle, advantage, the card, the flag) on the grass and clear of their own heads. And
 // penalties: in both modes I take ours (the camera low behind me, the aim ring and the hint, K strikes it where I
 // aimed) and keep theirs (the camera behind my goal, Space with a way dives that way), and on a phone the pad shows
@@ -440,6 +441,120 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     });
     check(`a goal: the scorers' fans up, the others sitting (${r.fans} fans)`, r.goal.home === 1 && r.goal.away === 0, JSON.stringify(r.goal));
     check('a wave: the fans it has just reached up, nobody away from it', r.band > 10 && r.near === r.band && r.far === 0, JSON.stringify(r));
+    // The crowd's flags as drawn, each way of holding them (?flags=a hand flags, b big flags, c both), on a computer and
+    // a phone: through calm, a goal each way, a wave starting at a flag's holder and a chance, every cloth (sampled over
+    // each square of it) and every pole stays clear of every fan near it (head, body and arms as posed), of its holder's
+    // own head and body, of the stand under it and its roof, and of the other flags.
+    const flagsDrawn = async (p, flags) => {
+      await p.goto(`${BASE}/dev/match3d.html?g=match-team&flags=${flags}`, { waitUntil: 'load' });
+      await p.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
+      return p.evaluate(async () => {
+        const THREE = await import('three'), { FAN, armJoints } = await import('/src/games/pure/crowd.js'), { standAt, STAND } = await import('/src/games/pure/ground.js'), { HALF, WIDE } = await import('/src/games/pure/football.js');
+        const M = __m3d, S = M.stadium(); M.pause();
+        let mesh, cloth, poles;
+        M.scene.traverse(o => { if (o.isInstancedMesh && o.geometry.attributes.aBody) mesh = o; if (o.name === 'crowd flags') cloth = o; if (o.name === 'crowd flag poles') poles = o; });
+        const hs = S.flagHolders, g = mesh.geometry, body = g.attributes.aBody.array, arm = g.attributes.aArm.array, mats = [];
+        for (let i = 0; i < mesh.count; i++) { const m = new THREE.Matrix4(); mesh.getMatrixAt(i, m); mats.push(m); }
+        const V = (x, y, z) => new THREE.Vector3(x, y, z), pos = i => V(0, 0, 0).setFromMatrixPosition(mats[i]);
+        const near = hs.map(h => { const p = pos(h.i), out = []; for (let i = 0; i < mesh.count; i++) if (i !== h.i && pos(i).distanceTo(p) < 3.5) out.push(i); return out; });
+        // A fan as posed: the head, the body (an upright oval 0.37 m wide and 0.24 deep from the hips to the shoulders,
+        // as built) and the arms.
+        const partsOf = i => {
+          const o = i * 4, up = body[o], lift = V(FAN.rise[0] * up, FAN.rise[1] * up + body[o + 1], FAN.rise[2] * up), a = [arm[o], arm[o + 1], arm[o + 2], arm[o + 3]];
+          const w = q => V(q[0], q[1], q[2]).add(lift).applyMatrix4(mats[i]), L = armJoints(a, 1), Rr = armJoints(a, -1), inv = mats[i].clone().invert();
+          return { head: w(FAN.head), torso: q => { const l = q.clone().applyMatrix4(inv).sub(lift), y = Math.max(0.23, Math.min(0.72, l.y)); return Math.hypot(l.x, (l.z - 0.01) * 0.185 / 0.12, l.y - y) * 0.12 / 0.185 - 0.12; },
+            arms: [[w(L.S), w(L.E), 0.052], [w(L.E), w(L.H), 0.05], [w(Rr.S), w(Rr.E), 0.052], [w(Rr.E), w(Rr.H), 0.05]] };
+        };
+        const segPt = (q, a, b) => { const ab = b.clone().sub(a), t = Math.max(0, Math.min(1, q.clone().sub(a).dot(ab) / ab.lengthSq())); return q.distanceTo(a.clone().addScaledVector(ab, t)); };
+        const segSeg = (a, b, c, d) => { let m = Infinity; for (let k = 0; k <= 16; k++) m = Math.min(m, segPt(a.clone().lerp(b, k / 16), c, d)); return m; };
+        const segBody = (a, b, f) => { let m = Infinity; for (let k = 0; k <= 24; k++) m = Math.min(m, f.torso(a.clone().lerp(b, k / 24))); return m; };
+        const HEAD = FAN.headR * 1.06, POLE = { hand: 0.012, big: 0.02 }, worst = {}, note = (k, d, what) => { if (!worst[k] || d < worst[k].d) worst[k] = { d: +d.toFixed(3), what }; };
+        const samples = h => {
+          const q = cloth.geometry.attributes.position.array, out = [], at = (i, j) => V(q[(h.o + j * h.nu + i) * 3], q[(h.o + j * h.nu + i) * 3 + 1], q[(h.o + j * h.nu + i) * 3 + 2]);
+          for (let j = 0; j < h.nv - 1; j++) for (let i = 0; i < h.nu - 1; i++) {
+            const a = at(i, j), b = at(i + 1, j), c = at(i, j + 1), d = at(i + 1, j + 1);
+            for (const [u, v] of [[0, 0], [0.5, 0], [0, 0.5], [0.5, 0.5], [1, 1]]) out.push(a.clone().lerp(b, u).lerp(c.clone().lerp(d, u), v));
+          }
+          return out;
+        };
+        const poleAt = n => { const m = new THREE.Matrix4(); poles.getMatrixAt(n, m); return [V(0, 0, 0).applyMatrix4(m), V(0, 1, 0).applyMatrix4(m)]; };
+        const look = scene => {
+          const all = hs.map(samples), ps = hs.map((h, n) => poleAt(n));
+          hs.forEach((h, n) => {
+            const own = partsOf(h.i), [pb, pt] = ps[n], pr = POLE[h.kind];
+            for (const q of all[n]) {
+              note('cloth into its holder', Math.min(q.distanceTo(own.head) - HEAD, own.torso(q)), scene);
+              const st = standAt(q.x, -q.z, HALF, WIDE);
+              if (st && st.row >= 0 && st.row < st.rows) note('cloth into the stand', q.y - st.top, scene);
+              if (st && st.rows === STAND.rows) note('cloth into the roof', STAND.rise * STAND.rows + 5.2 - q.y, scene);
+            }
+            note('pole into its holder\'s head or body', Math.min(segPt(own.head, pb, pt) - HEAD, segBody(pb, pt, own)) - pr, scene);
+            for (const i of near[n]) {
+              const f = partsOf(i);
+              let d = Infinity;
+              for (const q of all[n]) { d = Math.min(d, q.distanceTo(f.head) - HEAD, f.torso(q)); for (const [a, c, r] of f.arms) d = Math.min(d, segPt(q, a, c) - r); }
+              note('cloth into a fan', d, `${scene}, fan ${i} by ${h.kind} flag ${n}`);
+              let e = Math.min(segPt(f.head, pb, pt) - HEAD, segBody(pb, pt, f));
+              for (const [a, c, r] of f.arms) e = Math.min(e, segSeg(pb, pt, a, c) - r);
+              note('pole into a fan', e - pr, `${scene}, fan ${i}`);
+            }
+            hs.forEach((h2, n2) => {
+              if (n2 <= n || pos(h2.i).distanceTo(pos(h.i)) > 6) return;
+              let d = Infinity;
+              for (const q of all[n]) { d = Math.min(d, segPt(q, ...ps[n2]) - POLE[h2.kind]); for (const q2 of all[n2]) d = Math.min(d, q.distanceTo(q2)); }
+              note('flag into another flag', d, scene);
+            });
+          });
+        };
+        const c = S.crowd, step = (secs, scene) => { for (let k = 0; k < secs * 30; k++) { M.frame(1 / 30); if (k % 3 === 0) look(scene); } };
+        // A wave starting just past the first holder of each kind: the fan beside him is up a whole lap before him.
+        const roundOf = i => { const q = pos(i); return (Math.atan2(-q.z, q.x) / (Math.PI * 2) + 1) % 1; };
+        step(2, 'calm');
+        S.sees('goal', 0); step(3, 'home goal');
+        c.joy = [0, 0]; S.sees('goal', 1); step(3, 'away goal');
+        for (const kind of ['hand', 'big']) { const h = hs.find(h => h.kind === kind); if (h) { c.joy = [0, 0]; c.wave = { from: roundOf(h.i) + 0.0005, at: roundOf(h.i) + 0.0005 }; step(2.5, `wave at a ${kind} flag`); } }
+        S.sees('shot', 0); step(1.5, 'chance');
+        return { holders: hs.map(h => h.kind), worst };
+      });
+    };
+    const phoneCrowd = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    phoneCrowd.on('pageerror', e => errs.push(e.message));
+    for (const [p, where] of [[page, 'computer'], [phoneCrowd, 'phone']]) for (const flags of ['a', 'b', 'c']) {
+      const f = await flagsDrawn(p, flags), close = Object.entries(f.worst).sort((a, b) => a[1].d - b[1].d);
+      const kinds = { a: ['hand'], b: ['big'], c: ['big', 'hand'] }[flags];
+      check(`flags ${flags} (${where}, ${f.holders.length}: ${kinds.join(' and ')}): every cloth and pole clear of every fan, its holder, the stand, its roof and the other flags (closest ${close[0][0]} ${close[0][1].d} m)`,
+        kinds.every(k => f.holders.includes(k)) && close.every(([, v]) => v.d > 0), JSON.stringify(close.slice(0, 3)));
+    }
+    await phoneCrowd.close();
+    // A ball out of play over the far boards (the taker to fetch it, ?restart=a): the nearest fan stands, holds it up
+    // in his hands, throws it back over the boards, and the ball drawn never jumps.
+    await page.goto(`${BASE}/dev/match3d.html?g=match-team&restart=a`, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
+    const caught = await page.evaluate(async () => {
+      const THREE = await import('three'), { FAN, armJoints } = await import('/src/games/pure/crowd.js');
+      const M = __m3d, S = M.stadium(), m = M.m; M.pause(); M.auto = true;
+      let mesh; M.scene.traverse(o => { if (o.isInstancedMesh && o.geometry.attributes.aBody) mesh = o; });
+      Object.assign(m, { owner: null, last: m.players.find(p => p.team === 1 && p.role !== 'keeper'), pass: null, shot: null });
+      Object.assign(m.ball, { x: 0, y: 11.9, z: 1.9, vx: 0, vy: 9, vz: 3, wx: 0, wy: 0, wz: 0 });
+      const ball = M.scene.children.flatMap(o => o.children || []).find(o => o.isGroup && o.children.some(c => c.geometry?.type === 'SphereGeometry' && c.material?.map));
+      let held = 0, worstHands = 0, jump = 0, up = 1, last = null, thrown = false, back = false;
+      for (let k = 0; k < 30 * 8 && !back; k++) {
+        M.frame(1 / 30);
+        const at = ball.getWorldPosition(new THREE.Vector3()), c = m.ball.crowd, i = S.catcher;
+        if (last) jump = Math.max(jump, at.distanceTo(last));
+        last = at.clone();
+        if (c && i !== null && !c.thrown && c.t > c.lift + 0.1) {
+          const g = mesh.geometry.attributes, o = i * 4, a = [...g.aArm.array.slice(o, o + 4)], lift = new THREE.Vector3(0, FAN.rise[1] * g.aBody.array[o] + g.aBody.array[o + 1], FAN.rise[2] * g.aBody.array[o]);
+          const m4 = new THREE.Matrix4(); mesh.getMatrixAt(i, m4);
+          const hand = s => new THREE.Vector3(...armJoints(a, s).H).add(lift).applyMatrix4(m4), mid = hand(1).add(hand(-1)).multiplyScalar(0.5);
+          held++; worstHands = Math.max(worstHands, at.distanceTo(mid)); up = Math.min(up, g.aBody.array[o]);
+        }
+        thrown = thrown || !!c?.thrown;
+        back = thrown && !c && Math.abs(m.ball.y) < 13.7;
+      }
+      return { held, worstHands: +worstHands.toFixed(3), up: +up.toFixed(2), jump: +jump.toFixed(3), thrown, back };
+    });
+    check('a ball over the boards: a fan stands and holds it up in his hands, throws it back over them, and the ball never jumps', caught.held > 10 && caught.worstHands < 0.02 && caught.up > 0.95 && caught.back && caught.jump < 0.6, JSON.stringify(caught));
   }
   if (want('controls')) {
     const key = (code, p = page) => p.evaluate(c => { dispatchEvent(new KeyboardEvent('keydown', { code: c })); dispatchEvent(new KeyboardEvent('keyup', { code: c })); }, code);

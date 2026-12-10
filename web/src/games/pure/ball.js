@@ -7,7 +7,7 @@ const DRAG = 0.0125, MAGNUS = 0.0055, BOUNCE = 0.56, GRIP = 0.35, ROLL_A = 1.5, 
 export const GOAL_W = 5, GOAL_H = 2, NET_D = 1.2, POST = 0.06;
 
 export function makeBall() {
-  return { x: 0, y: 0, z: R, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, q: [0, 0, 0, 1], inNet: false };
+  return { x: 0, y: 0, z: R, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, q: [0, 0, 0, 1], inNet: false, crowd: null };
 }
 
 export const speed = b => Math.hypot(b.vx, b.vy, b.vz);

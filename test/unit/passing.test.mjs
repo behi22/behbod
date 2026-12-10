@@ -215,6 +215,16 @@ test('a shot strays more under pressure and struck with the body turned away (fo
   assert.ok(weak < full * 0.96, `struck at ${weak.toFixed(1)} m/s turned away, ${full.toFixed(1)} facing the goal`);
 });
 
+test('a shot from close in never flies off upward: from 0.4 to 3 m, any way he faces, pressed or not, tapped or held full, it stays below 5 m', () => {
+  let worst = 0, at = '';
+  for (let i = 0; i < 200; i++) {
+    const rand = seeded(1300 + i * 7), d = 0.4 + rand() * 2.6, face = (rand() - 0.5) * 2 * Math.PI, presser = rand() < 0.5 ? 0.8 + rand() : null;
+    const z = shot(rand, d, { face, presser, ...(i % 2 ? { opts: { pass: 'a', shoot: 'b' }, hold: Math.round(0.9 / DT) } : {}) }).z;
+    if (z > worst) { worst = z; at = `${d.toFixed(1)} m out, facing ${face.toFixed(1)}${presser ? ', pressed' : ''}${i % 2 ? ', held full' : ''}`; }
+  }
+  assert.ok(worst < 5, `rose to ${worst.toFixed(1)} m (${at})`);
+});
+
 test("held for power ('b'): a pass's pace follows the bar (a tap the softest, full the hardest), to the same teammate", () => {
   const b = { pass: 'b', shoot: 'a' }, at = h => pass(seeded(4100), 10, null, { opts: b, hold: h }), auto = pass(seeded(4100), 10);
   const tap = at(0), half = at(Math.round(0.45 / DT)), full = at(Math.round(1 / DT));

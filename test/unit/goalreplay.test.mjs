@@ -151,6 +151,19 @@ test('a clip never runs across a ball or a player put in place (a restart set, a
   assert.equal(whole.frames.length, (GOAL_BEFORE + GOAL_AFTER) * HZ);
 });
 
+test('a clip never runs across a ball in a fan\'s hands (drawn there only live): it starts after he has thrown it back', () => {
+  const m = newMatch(), rand = seeded(8), film = makeFilm(), secs = s => { for (let t = 0; t < s - 1e-9; t += DT) { stepMatch(m, rand); film.step(m); } };
+  secs(2);
+  m.ball.crowd = { t: 0, lift: 0.35, thrown: false, from: { x: 0, y: 16, z: 2 }, at: { x: 0, y: 16.5, z: 2.3 } };
+  secs(0.5);
+  m.ball.crowd = null;
+  secs(1.5);
+  film.goal();
+  secs(1.05);
+  const clip = film.take();
+  assert.ok(Math.abs(clip.goalAt - 1.5 * HZ) <= 1, `from the throw: ${clip.goalAt} frames before the goal`);
+});
+
 test('the replay: three passes (the broadcast side, behind the scorer, behind the net), the last slowed round the strike, about twelve seconds', () => {
   for (const before of [8, 15, 30]) {
     const n = 180, goalAt = 150, shotAt = goalAt - before, plan = replayPlan(n, goalAt, shotAt);
