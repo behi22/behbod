@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MOODS, heart, arch, cross, holoNow, HOLO_ODDS, HOLO_TEXT } from '../../web/src/pure/bh22.js';
+import { MOODS, heart, arch, cross, holoNow, HOLO_ODDS, HOLO_TEXT, NUDGE, makeNudge } from '../../web/src/pure/bh22.js';
 
 const box = pts => pts.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [Infinity, Infinity, -Infinity, -Infinity]);
 // Twice the signed area: positive for an outline that runs anticlockwise (the side a flat shape faces).
@@ -54,4 +54,74 @@ test('the message is plain and short: no dashes, no emoji, a few words a line', 
     assert.ok(s.length <= 24, `${s} is ${s.length} long`);
   }
   assert.ok(HOLO_TEXT.lines.length <= 3);
+});
+
+// The nudge's clock at 60 frames a second from t: `secs` of frames, me free or not, walking or not.
+const FRAME = 1 / 60;
+function frames(n, from, secs, free, walking) {
+  let t = from;
+  for (let i = 0; i < Math.round(secs / FRAME); i++) { t += FRAME; n.tick(t, FRAME, free, walking); }
+  return t;
+}
+
+test('the nudge comes after a minute of walking about, with nothing open for the last ten seconds', () => {
+  const n = makeNudge();
+  let t = frames(n, 0, NUDGE.walk - 1, true, true);
+  assert.equal(n.due, false, 'a second short of the minute');
+  t = frames(n, t, 1.1, true, true);
+  assert.equal(n.due, true);
+  assert.equal(NUDGE.walk, 60);
+  assert.equal(NUDGE.calm, 10);
+});
+
+test('standing still does not count toward the minute, but counts as calm', () => {
+  const n = makeNudge();
+  let t = frames(n, 0, 30, true, true);
+  t = frames(n, t, 300, true, false);
+  assert.equal(n.due, false, 'thirty seconds walking and five minutes standing');
+  t = frames(n, t, 30.1, true, true);
+  assert.equal(n.due, true);
+});
+
+test('anything open, a seat or the desk, holds it back until ten calm seconds after', () => {
+  const n = makeNudge();
+  let t = frames(n, 0, 70, true, true);
+  t = frames(n, t, 5, false, false);
+  assert.equal(n.due, false, 'while a panel is open');
+  t = frames(n, t, NUDGE.calm - 0.5, true, false);
+  assert.equal(n.due, false, 'not yet ten seconds after it closed');
+  t = frames(n, t, 0.6, true, false);
+  assert.equal(n.due, true);
+});
+
+test('frames that stop (a game, the film, the about page, a hidden tab) count as busy', () => {
+  const n = makeNudge();
+  let t = frames(n, 0, 70, true, true);
+  assert.equal(n.due, true);
+  t = frames(n, t + 120, FRAME, true, false);
+  assert.equal(n.due, false, 'the first frame after two minutes of none');
+  t = frames(n, t, NUDGE.calm + 0.1, true, false);
+  assert.equal(n.due, true);
+  // A long frame on a slow phone is a stop too; the minute walked before it still counts.
+  t = frames(n, t + 0.6, FRAME, true, true);
+  assert.equal(n.due, false);
+  frames(n, t, NUDGE.calm + 0.1, true, false);
+  assert.equal(n.due, true);
+});
+
+test('once told, never again that visit', () => {
+  const n = makeNudge();
+  let t = frames(n, 0, 70, true, true);
+  assert.equal(n.due, true);
+  n.done();
+  t = frames(n, t, 600, true, true);
+  assert.equal(n.due, false);
+});
+
+test("the nudge's words: its bubble a few letters, the lane's line plain and short, pointing to the board by the front door", () => {
+  assert.ok(NUDGE.say.length <= 8 && /^[a-z!?]+$/.test(NUDGE.say), NUDGE.say);
+  const l = NUDGE.line;
+  assert.ok(/^[\x20-\x7e]+$/.test(l) && !/--/.test(l), l);
+  assert.ok(l.length <= 90, `${l.length} long`);
+  assert.ok(/Behbod/.test(l) && /board by the front door/.test(l));
 });

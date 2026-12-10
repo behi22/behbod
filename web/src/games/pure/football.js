@@ -75,7 +75,7 @@ const dirOf = team => (team ? -1 : 1);
 const guards = k => k.guard ?? ownGoal(k.team);
 export const keeperFaces = k => -Math.sign(guards(k));
 
-export function kickOff(m, team) {
+function kickOff(m, team) {
   for (const p of m.players) Object.assign(p, { x: p.hx, y: p.hy, vx: 0, vy: 0, face: p.team ? Math.PI : 0, act: null, down: 0, cool: 0, plan: null });
   Object.assign(m.ball, makeBall());
   m.passer = null;
@@ -98,7 +98,7 @@ function start(p, kind, extra = {}) {
 
 // The best teammate to pass to, looking along `ax, ay` when a direction is held (or the way they face).
 // A bot never picks one offside; a person's pass goes where it is aimed.
-export function pickMate(m, p, ax = Math.cos(p.face), ay = Math.sin(p.face), wantForward = true) {
+function pickMate(m, p, ax = Math.cos(p.face), ay = Math.sin(p.face), wantForward = true) {
   let best = null, bestScore = -Infinity;
   const line = p === m.controlled ? Infinity : offsideLine(m.players, p.team, m.ball.x) + LEVEL;
   for (const q of m.players) {

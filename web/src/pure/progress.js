@@ -5,7 +5,7 @@ import { GUN, gunsFor } from './arsenal.js';
 import { COMBO } from './saber.js';
 
 export const ACHIEVEMENTS = {
-  welcome: 'Welcome home', whoami: 'The real you', secret: 'Found the secret door', balcony: 'Out on the balcony',
+  welcome: 'Welcome home', about: 'Met Behbod', whoami: 'The real you', secret: 'Found the secret door', balcony: 'Out on the balcony',
   piano: 'Played the piano', record: 'Put on a record', book: 'Read the story', telescope: 'Looked through the telescope',
   deploy: 'Hit DEPLOY', tea: 'Had a glass of tea', seat: 'Took a seat', pishi: 'Petted Pishi', jessi: 'Played fetch with Jessi',
   bh22: 'Said hi to BH-22', chess: 'Beat the holochess bot', backgammon: 'Won at backgammon', striker: 'Won a shootout',
@@ -22,7 +22,7 @@ export const UNLOCK_RULES = {
   vault: best => legend(best),
 };
 // The scores of the first range (a holo round) that unlocked the same things: anyone who earned them then keeps them.
-export const UNLOCKS = [['kit', 20], ['gold', 35], ['visor', 50], ['vault', 50]];
+const UNLOCKS = [['kit', 20], ['gold', 35], ['visor', 50], ['vault', 50]];
 
 const KEY = 'loft.progress';
 

@@ -25,8 +25,8 @@ test('a name inside the line, or a longer word starting with one, is not taken f
 });
 
 test('an achievement says what and how many, and is read out as before', () => {
-  const n = noteOf({ kind: 'ach', title: 'Played the piano', count: 4, of: 21 });
-  assert.deepEqual([n.eyebrow, n.title, n.meta, n.text], ['Achievement', 'Played the piano', '4 of 21', 'Achievement: Played the piano']);
+  const n = noteOf({ kind: 'ach', title: 'Played the piano', count: 4, of: 22 });
+  assert.deepEqual([n.eyebrow, n.title, n.meta, n.text], ['Achievement', 'Played the piano', '4 of 22', 'Achievement: Played the piano']);
   assert.equal(noteOf({ kind: 'ach', title: 'Welcome home' }).meta, null);
 });
 

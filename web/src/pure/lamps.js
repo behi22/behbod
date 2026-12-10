@@ -2,13 +2,13 @@
 
 // Stair-tread night lights and the balcony's string lights are not on it, so the dark house stays walkable.
 const ON_SWITCH = /^(ceiling_light|downlight|\w*_bulb|pianolamp_glow|video_lamp\d*_glow|lightbar_glow|shelf_led|island_led|tea_cabinet_glow|kilim_light_glow|trophy_led)/;
-export const WARM = ['E_warm', 'E_warm_soft'];
+const WARM = ['E_warm', 'E_warm_soft'];
 export const onSwitch = (name, material) => WARM.includes(material) && ON_SWITCH.test(name);
 
 // What the window still gives with the lamps off, in linear light: a dim moonlit room by night, most of it by day.
 export const OFF = { night: [0.09, 0.105, 0.16], day: [0.5, 0.53, 0.6] };
-export const BULB_OFF = { night: 0.05, day: 0.16 };
-export const FILL_OFF = { night: 0.3, day: 0.75 };
+const BULB_OFF = { night: 0.05, day: 0.16 };
+const FILL_OFF = { night: 0.3, day: 0.75 };
 
 const mix = (a, b, t) => a + (b - a) * t;
 // At lamps = 1 every level is exactly 1, whatever the day, so the house with the lamps on looks as it always has.

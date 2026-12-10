@@ -1,6 +1,9 @@
 // The entry in a real Chrome: each thing by the door answers on its own, the umbrella hangs by the door only on rainy
 // days and takes the lamps like the room, the mailbox's plate is painted, the guestbook faces the hall, the GitHub
-// frame is gone, and the fish tank's fish swim inside the water with only a few bubbles.
+// frame is gone, the fish tank's fish swim inside the water with only a few bubbles, and the about board's page has
+// my photo taped into its rail, fetched only when the page opens, clear of everything on a computer and a phone, and
+// earns its achievement the first time it opens, its card told once the page closes. A window too short for the
+// rail (a phone held sideways) gets the phone's top bar.
 //   LOFT_URL=http://127.0.0.1:8819 node test/entry.js [outdir]
 const fs = require('fs'), path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
@@ -31,6 +34,31 @@ async function open(b, query) {
   await p.waitForTimeout(800);
   return { ctx, p, errs };
 }
+// The about page's rail: where the photo, its tapes and my name sit (screen pixels), what overlaps them, and whether
+// the rail fits. FACE is my head in the photo, as parts of its width and height.
+const FACE = [0.18, 0.17, 0.67, 0.66];
+const railOf = p => p.evaluate(FACE => {
+  const R = e => { const q = e?.getBoundingClientRect(); return q && q.width ? [q.left, q.top, q.right, q.bottom] : null; };
+  const over = (a, o) => Math.min(a[2], o[2]) - Math.max(a[0], o[0]) > 0.5 && Math.min(a[3], o[3]) - Math.max(a[1], o[1]) > 0.5;
+  const $ = s => document.querySelector(s), img = $('.ab-photo img'), rail = $('.ab-rail'), cs = getComputedStyle(rail);
+  const fig = $('.ab-photo'), photo = R(fig), tapes = [...document.querySelectorAll('.ab-photo i')].map(R).filter(Boolean), pic = R(img);
+  const others = [...document.querySelectorAll('.ab-me b, .ab-me span, .ab-nav a, .ab-foot a, .pn-box > h2 button, .ab-read')].filter(e => R(e));
+  const hits = [];
+  for (const a of photo ? [photo, ...tapes] : []) for (const e of others) if (over(a, R(e))) hits.push(e.className || e.tagName);
+  const face = pic && [pic[0] + FACE[0] * (pic[2] - pic[0]), pic[1] + FACE[1] * (pic[3] - pic[1]), pic[0] + FACE[2] * (pic[2] - pic[0]), pic[1] + FACE[3] * (pic[3] - pic[1])];
+  const r = R(rail), low = Math.max(...[...rail.children].map(R).filter(Boolean).map(q => q[3]));
+  return {
+    shown: !!photo && img.complete && img.naturalWidth === 300 && /\/assets\/behbod\.webp$/.test(img.currentSrc) && img.alt.length > 20 && img.offsetWidth === img.offsetHeight && getComputedStyle(img).transform === 'none',
+    photo, tapes, name: R($('.ab-me b')), me: R($('.ab-me')), rail: r, box: R($('.pn-about .pn-box')), close: R($('.pn-box > h2 button')), hits,
+    // Where the print sits across the rail (its own box, not the tilt): from my name's left edge, and from the middle.
+    left: fig.offsetLeft - $('.ab-me').offsetLeft, middle: fig.offsetLeft + fig.offsetWidth / 2 - ($('.ab-id').offsetLeft + $('.ab-id').offsetWidth / 2),
+    bar: getComputedStyle($('.ab-nav')).display === 'flex' && Math.abs(r[2] - r[0] - innerWidth) < 1, read: R($('.ab-read'))?.[3] - R($('.ab-read'))?.[1],
+    onFace: !!face && tapes.some(t => over(t, face)),
+    fits: rail.scrollHeight <= rail.clientHeight + 1 && low <= r[3] - parseFloat(cs.paddingBottom) + 1,
+    flat: document.documentElement.scrollWidth <= innerWidth && rail.scrollWidth <= rail.clientWidth,
+  };
+}, FACE);
+const r1 = q => q && q.map(v => Math.round(v));
 // The umbrella's outline in Blender axes, or null when there is none.
 const umbrellaBox = p => p.evaluate(async () => {
   const THREE = await import('three'), g = __umbrella.group;
@@ -131,6 +159,65 @@ const umbrellaBox = p => p.evaluate(async () => {
       check('only a few bubbles at a time', t1.bubbles <= 5 && t2.bubbles <= 5, `${t1.bubbles} ${t2.bubbles}`);
       check('the tank light ripples on the gravel', t2.caustics);
       check('the things by the door: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
+      await ctx.close();
+    }
+    // ---------- the about page: my photo in its rail, and its achievement ----------
+    for (const [label, opts] of [['a computer', { viewport: { width: 1440, height: 900 } }], ['a phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]]) {
+      const ctx = await b.newContext(opts), p = await ctx.newPage(), errs = [], asked = [];
+      watch(p, errs);
+      p.on('request', r => { if (/\/assets\/behbod\.webp$/.test(r.url())) asked.push(r.url()); });
+      await p.goto(`${BASE}/?auto&q=${opts.isMobile ? 'medium' : 'high'}&weather=clear`);
+      await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
+      await p.waitForTimeout(1500);
+      check(`${label}: my photo is not fetched with the house`, asked.length === 0, String(asked.length));
+      // Every card the lane is given, to find the achievement's.
+      await p.evaluate(() => { const n = __loft.notes, push = n.push; window.__cards = []; n.push = c => { __cards.push(c); return push(c); }; });
+      check(`${label}: before the about page opens, its achievement is not earned`, !(await p.evaluate(() => __loft.progress.has('about'))));
+      await p.evaluate(() => __loft.act('about'));
+      await p.waitForFunction(() => { const i = document.querySelector('.ab-photo img'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 10000 }).catch(() => {});
+      await p.waitForTimeout(700);
+      check(`${label}: it is fetched once, when the about page opens`, asked.length === 1, String(asked.length));
+      const earned = await p.evaluate(() => ({ has: __loft.progress.has('about'), cards: __cards.filter(c => c.kind === 'ach').length }));
+      check(`${label}: opening it earns its achievement, the card held while the page covers the lane`, earned.has && earned.cards === 0, JSON.stringify(earned));
+      // Laptop windows of every common height keep the rail and the print, both a little smaller as the height drops.
+      const sizes = opts.isMobile ? [[390, 844], [320, 568]] : [[1920, 969], [1536, 730], [1440, 900], [1366, 657], [1280, 720], [1366, 650], [1280, 610], [1280, 590], [1280, 540], [1280, 500], [1280, 470]];
+      for (const [w, h] of sizes) {
+        await p.setViewportSize({ width: w, height: h });
+        await p.waitForTimeout(400);
+        const r = await railOf(p), at = `${label} ${w}x${h}`;
+        // A computer: above my name, inside the sheet's frame. A phone: beside my name, clear of the close button.
+        const placed = !r.photo ? false : opts.isMobile
+          ? r.photo[2] < r.name[0] && Math.abs((r.photo[1] + r.photo[3]) / 2 - (r.me[1] + r.me[3]) / 2) < 8 && [r.photo, ...r.tapes].every(q => q[0] >= 0 && q[1] >= 0 && q[2] < r.close[0])
+          : r.photo[3] < r.name[1] && [r.photo, ...r.tapes].every(q => q[0] >= r.box[0] + 12 && q[1] >= r.box[1] + 12 && q[2] <= r.rail[2]);
+        check(`${at}: my photo shows whole and square, in the rail`, r.shown && placed, JSON.stringify({ photo: r1(r.photo), tapes: r.tapes.map(r1), name: r1(r.name), rail: r1(r.rail), box: r1(r.box) }));
+        check(`${at}: nothing overlaps the photo or its tapes, and the tapes keep off my face`, r.hits.length === 0 && !r.onFace, r.hits.join(' | '));
+        check(`${at}: the rail fits and nothing runs sideways`, r.fits && r.flat);
+        // A small print (610 tall and less) starts where my name does; a bigger one is centered.
+        if (!opts.isMobile) check(`${at}: the print ${h <= 610 ? 'lines up with my name on the left' : 'is centered'}`, !r.bar && Math.abs(h <= 610 ? r.left : r.middle) < 1, JSON.stringify({ left: r.left, middle: r.middle, bar: r.bar }));
+      }
+      if (!opts.isMobile) {
+        // Too short for the rail (a phone held sideways, a window dragged very short): the phone's top bar, nothing cut off.
+        for (const [w, h] of [[1280, 469], [844, 390], [812, 340]]) {
+          await p.setViewportSize({ width: w, height: h });
+          await p.waitForTimeout(400);
+          const r = await railOf(p), at = `a computer ${w}x${h}`;
+          const beside = !!r.photo && r.photo[2] < r.name[0] && Math.abs((r.photo[1] + r.photo[3]) / 2 - (r.me[1] + r.me[3]) / 2) < 8 && [r.photo, ...r.tapes].every(q => q[0] >= 0 && q[1] >= 0 && q[2] < r.close[0]);
+          check(`${at}: too short for the rail, it becomes the top bar with my photo beside my name`, r.bar && r.shown && beside, JSON.stringify({ bar: r.bar, photo: r1(r.photo), name: r1(r.name) }));
+          check(`${at}: nothing overlaps, nothing is cut off, nothing runs sideways, and there is room to read`, r.hits.length === 0 && r.fits && r.flat && r.rail[3] <= h && r.read > 150, JSON.stringify({ hits: r.hits, rail: r1(r.rail), read: r.read }));
+        }
+      }
+      // Closed, the card comes up in the house; opened and closed again, nothing more.
+      await p.setViewportSize(opts.viewport);
+      await p.click('.pn-box > h2 button');
+      await p.waitForTimeout(1200);
+      const got = await p.evaluate(() => { const a = __cards.filter(c => c.kind === 'ach'), nt = document.querySelector('#lane .nt-ach'); return { a, tt: nt?.querySelector('.tt').textContent, eb: nt?.querySelector('.eb').textContent }; });
+      check(`${label}: once the page closes, Met Behbod comes up in the lane, one of 22`, got.a.length === 1 && got.a[0].title === 'Met Behbod' && got.a[0].of === 22 && got.tt === 'Met Behbod' && / of 22$/.test(got.eb), JSON.stringify(got));
+      await p.evaluate(() => __loft.act('about'));
+      await p.waitForTimeout(500);
+      await p.click('.pn-box > h2 button');
+      await p.waitForTimeout(1200);
+      check(`${label}: opened again, it is not earned twice`, (await p.evaluate(() => __cards.filter(c => c.kind === 'ach').length)) === 1);
+      check(`${label}: the about page: no error`, errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
     }
   } finally {

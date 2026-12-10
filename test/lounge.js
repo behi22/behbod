@@ -1,14 +1,14 @@
-// The lounge's half of R4 in a real Chrome: the khatam on the backgammon boards, the game shelf and its covers, the
+// The lounge's half of R4 in a real Chrome: the khatam on the backgammon boards, the fire, the game shelf and its covers, the
 // Shahnameh on the mezzanine opening the reader, and the project frames up the stairs, at a desk and on phones.
 //   LOFT_URL=http://127.0.0.1:8823 node test/lounge.js [outdir] [parts]
-// Parts: covers, khatam, game, shelf, reader, frames, phone, and inlay and smooth (they time the page: run them alone,
+// Parts: covers, khatam, game, fire, shelf, reader, frames, phone, and inlay and smooth (they time the page: run them alone,
 // under `timing`).
 const fs = require('fs'), path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const OUT = process.argv[2] || 'test-output/lounge';
-const ONLY = process.argv[3] || 'covers,khatam,game,shelf,reader,frames,phone';
+const ONLY = process.argv[3] || 'covers,khatam,game,fire,shelf,reader,frames,phone';
 fs.mkdirSync(OUT, { recursive: true });
 const want = part => ONLY === 'all' || ONLY.split(',').includes(part);
 const b2t = (x, y, z) => ({ x, y: z, z: -y });
@@ -244,6 +244,39 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       await wk?.close();
     }
 
+    if (want('fire')) {
+      // The fire in the firebox: the page's coals and flames sit in the baked firebox, move, stay alight with the lamps
+      // off, and cost a handful of draws.
+      const { p, errs } = await open(b, DESK);
+      await standAt(p, [2.6, 10.6, 0], [0.3, 10.6, 0.5]);
+      await p.evaluate(() => { __loft.me.root.visible = false; });
+      await p.waitForTimeout(1200);
+      const box = await p.evaluate(() => {
+        const g = __loft.scene.getObjectByName('hearth');
+        if (!g) return null;
+        g.updateMatrixWorld(true);
+        const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+        g.traverse(o => { if (!o.geometry) return; o.geometry.computeBoundingBox(); const bb = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
+          for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], ['x', 'y', 'z'].map(k => bb.min[k])[i]); hi[i] = Math.max(hi[i], ['x', 'y', 'z'].map(k => bb.max[k])[i]); } });
+        let n = 0; g.traverse(o => { if (o.isMesh) n++; });
+        return { lo, hi, meshes: n, glow: g.children.every(o => o.material.userData.lamp === 'glow') };
+      });
+      check('the fire is there', !!box);
+      if (box) {
+        // Three's x, y, z are Blender's x, z, -y: the firebox runs x 0.15 to 0.45, y 9.8 to 11.4, z 0.35 to 0.75.
+        check('it sits inside the firebox', box.lo[0] > 0.15 && box.hi[0] < 0.47 && box.lo[1] > 0.34 && box.hi[1] < 0.76 && -box.hi[2] > 9.8 && -box.lo[2] < 11.4,
+          `x ${box.lo[0].toFixed(2)} to ${box.hi[0].toFixed(2)}, height ${box.lo[1].toFixed(2)} to ${box.hi[1].toFixed(2)}`);
+        check('a handful of draws: eleven flames, the band along the logs, the coals and the opening\'s glow', box.meshes === 14, `${box.meshes} meshes`);
+        check('it stays alight when the lamps go off', box.glow);
+      }
+      const a = await p.evaluate(() => __hearth.flames);
+      await p.waitForTimeout(400);
+      const c = await p.evaluate(() => __hearth.flames);
+      check('the flames move', a.some((f, k) => Math.abs(f[1] - c[k][1]) > 0.01), a.map((f, k) => (c[k][1] - f[1]).toFixed(3)).join(' '));
+      await p.screenshot({ path: path.join(OUT, 'fire.png') });
+      check('fire: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
+      await p.close();
+    }
     if (want('shelf')) {
       const { p, errs } = await open(b, DESK);
       check('the shelf is not built while the house loads', !(await p.evaluate(() => !!__loft.scene.getObjectByName('game_shelf'))));
@@ -279,10 +312,10 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
         const before = await p.evaluate(() => __loft.pos.toArray());
         await p.keyboard.press('KeyE'); await p.waitForTimeout(300);
         const pn = await panel(p);
-        check('E opens my games', pn?.title === 'MY GAMES', JSON.stringify(pn));
+        check('E opens my games', pn?.title === 'My favorite games', JSON.stringify(pn));
         await p.waitForTimeout(1200);
-        const covers = await p.evaluate(() => [...document.querySelectorAll('.pn .lp-cover')].map(card => { const c = card.querySelector('canvas'); if (!c) return { label: card.getAttribute('aria-label'), lit: 0, w: 0 }; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let lit = 0; for (let i = 0; i < d.length; i += 16) if (d[i] + d[i + 1] + d[i + 2] > 90) lit++; return { label: card.getAttribute('aria-label'), lit, w: c.width, shown: card.getBoundingClientRect().width }; }));
-        check('twenty covers, each painted and named for a screen reader', covers.length === 20 && covers.every(c => c.lit > 100 && c.w === 160 && c.shown > 100 && / /.test(c.label)), covers.map(c => c.lit).join(' '));
+        const covers = await p.evaluate(() => [...document.querySelectorAll('.pn .gf-item')].map(card => { const c = card.querySelector('canvas'); if (!c) return { label: card.getAttribute('aria-label'), lit: 0, w: 0 }; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let lit = 0; for (let i = 0; i < d.length; i += 16) if (d[i] + d[i + 1] + d[i + 2] > 90) lit++; return { label: card.getAttribute('aria-label'), lit, w: c.width, shown: card.getBoundingClientRect().width }; }));
+        check('twenty covers, each painted and named for a screen reader', covers.length === 20 && covers.every(c => c.lit > 100 && c.w === 256 && c.shown > 100 && / /.test(c.label)), covers.map(c => c.lit).join(' '));
         await p.screenshot({ path: path.join(OUT, 'games-panel.png') });
         await p.keyboard.press('Escape'); await p.waitForTimeout(300);
         const after = await p.evaluate(() => [__loft.pos.toArray(), __loft.mode, !!document.querySelector('.pn')]);
@@ -290,7 +323,7 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
         check('the prompt comes back', (await promptIs(p, 'Look at my games')) === 'Look at my games');
         // Reopening costs nothing: the covers are kept.
         await p.keyboard.press('KeyE'); await p.waitForTimeout(150);
-        const kept = await p.evaluate(() => [...document.querySelectorAll('.pn .lp-cover')].filter(c => c.querySelector('canvas')).length);
+        const kept = await p.evaluate(() => [...document.querySelectorAll('.pn .gf-item')].filter(c => c.querySelector('canvas')).length);
         check('opened again, the covers are already painted', kept === 20, `${kept} of 20`);
         await p.keyboard.press('Escape'); await p.waitForTimeout(200);
         // A click on the cases from across the room walks over and opens them.
@@ -298,8 +331,8 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
         await p.waitForTimeout(1200);
         const at = await onScreen(p, [0.69, 12.47, 1.18]);
         await p.mouse.click(at.x, at.y);
-        await p.waitForFunction(() => document.querySelector('.pn h2')?.firstChild?.nodeValue === 'MY GAMES', null, { timeout: 15000 }).catch(() => {});
-        check('a click on the cases walks me over and opens them', (await panel(p))?.title === 'MY GAMES', JSON.stringify(at));
+        await p.waitForFunction(() => document.querySelector('.pn h2')?.firstChild?.nodeValue === 'My favorite games', null, { timeout: 15000 }).catch(() => {});
+        check('a click on the cases walks me over and opens them', (await panel(p))?.title === 'My favorite games', JSON.stringify(at));
         await p.keyboard.press('Escape'); await p.waitForTimeout(200);
         await shot(p, 'shelf-close', [1.25, 12.47, 1.3], [0.6, 12.47, 1.18], 960, 600, 45);
         await shot(p, 'shelf-angle', [1.3, 12.95, 1.45], [0.6, 12.45, 1.17], 960, 600, 45);
@@ -412,13 +445,13 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       for (const [name, opts] of [['upright', UPRIGHT], ['sideways', SIDEWAYS]]) {
         const { p, errs } = await open(b, opts);
         const use = async () => { const r = await p.evaluate(() => { const e = document.getElementById('use').getBoundingClientRect(); return [e.x + e.width / 2, e.y + e.height / 2]; }); await p.touchscreen.tap(...r); await p.waitForTimeout(500); };
-        for (const [spot, title] of [[BOOK.spot, 'SHAHNAMEH'], [[0.75, 6.42, 1.5], 'PROJECTS'], [SHELF.spot, 'MY GAMES']]) {
+        for (const [spot, title] of [[BOOK.spot, 'SHAHNAMEH'], [[0.75, 6.42, 1.5], 'PROJECTS'], [SHELF.spot, 'My favorite games']]) {
           await standAt(p, spot);
           await use();
           await p.waitForTimeout(900);
           const pn = await panel(p);
           check(`${name}: Use opens ${title}, inside the screen, nothing sideways`, pn?.title === title && pn.box[0] >= 0 && pn.box[2] <= pn.w + 0.5 && pn.box[3] <= pn.h + 0.5 && !pn.sideways, JSON.stringify(pn));
-          await p.screenshot({ path: path.join(OUT, `phone-${name}-${title.toLowerCase().replace(' ', '-')}.png`) });
+          await p.screenshot({ path: path.join(OUT, `phone-${name}-${title.toLowerCase().replace(/ /g, '-')}.png`) });
           const close = await p.evaluate(() => { const e = document.querySelector('.pn h2 button').getBoundingClientRect(); return [e.x + e.width / 2, e.y + e.height / 2, e.height]; });
           await p.touchscreen.tap(close[0], close[1]); await p.waitForTimeout(300);
           check(`${name}: Close is big enough to tap and closes ${title}`, !(await panel(p)) && close[2] >= 24, `${close[2]} px tall`);

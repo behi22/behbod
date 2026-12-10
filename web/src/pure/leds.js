@@ -55,7 +55,7 @@ export function goalStart(f, t) {
   const beat = x => f.at + Math.ceil((x - f.at) / GOAL_BEAT - 1e-9) * GOAL_BEAT;
   return { at: f.at, from: t < f.until ? f.from : beat(t), until: beat(t + GOAL_TIME) };
 }
-export const goalShows = (f, t, still = false) => (f && t >= f.from && t < f.until ? goalFlash(t - f.at, still) : null);
+const goalShows = (f, t, still = false) => (f && t >= f.from && t < f.until ? goalFlash(t - f.at, still) : null);
 
 // What the strips show: a change waits until GOAL_GAP after the last one seen, so a late frame never brings two closer.
 export const GOAL_GAP = 0.2;

@@ -58,7 +58,6 @@ export function isOpen(item, stars = 0, has = null) {
 // What a locked item asks for, in words.
 export const lockLine = item => (item?.unlock?.stars !== undefined ? `${item.unlock.stars} range stars` : item?.unlock?.achievement ? 'An achievement' : '');
 
-export const BLANK = Object.freeze({ att: Object.freeze([]), camo: 'factory', charm: 'none' });
 // What the browser kept may be old, edited or broken: only real attachments and open finishes and charms come back.
 export function readKit(raw, stars = 0, has = null) {
   const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};

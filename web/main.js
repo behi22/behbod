@@ -16,7 +16,7 @@ import { makeCmdFill } from './src/cmdfill.js';
 import { forIme } from './src/pure/ime.js';
 import { makeWardrobe } from './src/wardrobe.js';
 import { makeCreatures } from './src/creatures.js';
-import { openGame } from './src/games/index.js';
+import { openGame, isGameOpen } from './src/games/index.js';
 import { makeAudio } from './src/audio/index.js';
 import { makeOutside3d } from './src/outside3d.js';
 import { makeRange } from './src/range/index.js';
@@ -26,7 +26,8 @@ import { makeMetronome } from './src/metronome.js';
 import { makePianoLamp } from './src/pianolamp.js';
 import { makeSheetMusic } from './src/sheetmusic.js';
 import { makePanels } from './src/panel.js';
-import { makeLiveVideo } from './src/livevideo.js';
+import { makeWallLoops } from './src/wallloops.js';
+import { makeScreening } from './src/screening.js';
 import { makeFleet } from './src/fleet.js';
 import { makePrinter } from './src/printer.js';
 import { makeRubik } from './src/rubik.js';
@@ -62,6 +63,7 @@ import { makePrompt } from './src/prompt.js';
 import { makeControls } from './src/controls.js';
 import { makeShellFinish } from './src/shellfinish.js';
 import { makeLantern } from './src/lantern.js';
+import { makeHearth } from './src/hearth.js';
 import { tierStep, ease, makeQualityNotice, refreshFrom } from './src/pure/tier.js';
 import { dayCard } from './src/pure/calendar.js';
 import { lastMoved, waits } from './src/pure/still.js';
@@ -102,13 +104,13 @@ const meta = await load.json('assets/world.json');
 const persiaAt = addPersia(meta, feastAt(new Date(), params.get('holiday')));
 // Where each sitting style puts the hips, and which poses build its motions.
 const sitInfo = await load.json('assets/sitposes.json').catch(() => null);
-// My YouTube videos for the TV and the screening wall: [{ id, title, by }].
-const media = await fetch('media.json').then(r => (r.ok ? r.json() : {})).catch(() => ({}));
-const videos = () => (media.videos || []).filter(v => /^[A-Za-z0-9_-]{11}$/.test(v.id || ''));
 // The house's zones come first; a lit zone (the range) is fetched once the house is up.
 const [zoneGltfs, meGltf] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb, z.id))), load.glb('assets/behbod_v3.glb', 'me')]);
 
-const screens = makeCanvases(meta, { videos, awake: key => awakeFor(key), holiday: params.get('holiday') });
+const screens = makeCanvases(meta, { awake: key => awakeFor(key), holiday: params.get('holiday') });
+// The screening wall's screen shows the films' loops; its picture is handed over before the house is built.
+const wall = makeWallLoops({ meta, camera });
+screens.textures.video0 = wall.texture;
 const col = makeCollision(meta);
 const phys = await makePhysics(col);
 const physName = phys ? phys.name : 'boxes';
@@ -199,14 +201,17 @@ const keyboard = () => {
 const creatures = makeCreatures(scene, meta, {
   findPath, clear: (a, b) => nav.clear(a, b), groundAt: col.groundAt, sound, fx: audio.sfx, keyboard, toast,
   fan: world.fanAt && { spot: FAN_SPOT, at: world.fanAt }, holo: params.has('holo'),
-  house: { piano: audio.piano, music: () => (audio.piano.playing || audio.piano.idle < 2 ? 'piano' : sound.on && audio.music.current ? 'record' : null), sun: () => (sunbeams.on && sunbeams.k > 0.3 ? sunbeams.sun : null), dark: () => !!out3d && out3d.light.dayK < 0.15, clear: () => outside.weather === 'clear' },
+  house: { piano: audio.piano, music: () => (audio.piano.playing || audio.piano.idle < 2 ? 'piano' : sound.on && audio.music.current ? 'record' : null), sun: () => (sunbeams.on && sunbeams.k > 0.3 ? sunbeams.sun : null), dark: () => !!out3d && out3d.light.dayK < 0.15, clear: () => outside.weather === 'clear', about: () => progress.has('about') },
   onEvent: (name, data) => { if (name === 'pishi_keys') { if (mode === 'desk') screens.type(data); } else if (name === 'fan') { deskBits.fanOn(performance.now() / 1000); audio.sfx.click(world.fanAt); } else earn(name); },
 });
 function toast(text) { notes.push(text); }
 function earn(id) {
   const title = progress.earn(id);
-  if (title) setTimeout(() => { notes.push({ kind: 'ach', title, count: progress.list().length, of: Object.keys(ACHIEVEMENTS).length }); audio.sfx.achievement(); }, 400);
+  if (title) tellEarned(title);
 }
+function tellEarned(title) { setTimeout(() => { notes.push({ kind: 'ach', title, count: progress.list().length, of: Object.keys(ACHIEVEMENTS).length }); audio.sfx.achievement(); }, 400); }
+// Opening the about page earns its achievement; the page covers the lane, so the card waits until I am back in the house.
+let heldAch = null;
 // What a run or the saber unlocks is told once I am back in the house, where I can go and wear it.
 const UNLOCK_SAY = { kit: ['The keeper kit', 'wear'], gold: ['The gold colorway', 'wear'], visor: ['The red visor', 'wear'], vault: ['The secret room', 'Its door is at the range'] };
 let toldUnlocks = new Set(progress.unlocked()), unlockQueue = [];
@@ -254,7 +259,6 @@ const sheetMusic = makeSheetMusic({ scene, meta, sheet: world.pianoParts.sheet, 
 const pianoMode = makePianoMode(audio.piano, { onExit: () => stand(), onPlay: () => earn('piano'), onLearned: title => toast(`You played ${title} all the way through.`), metronome, store });
 window.__piano = { metronome, lamp: pianoLamp, sheet: sheetMusic };
 const panels = makePanels(store);
-const liveVideo = makeLiveVideo({ scene, camera, meta, videos, canvas });
 const fleet = makeFleet(scene, meta, { sound });
 const persia = makePersia(scene, { feast: persiaAt.feast, day: () => out3d?.light.dayK ?? 0 }); window.__persia = persia;
 const printer = makePrinter({ scene, meta, parts: world.printParts, store, b2t, renderer, sfx: audio.sfx, coarse });
@@ -408,7 +412,7 @@ const spots = makeSpots({ scene, meta, panels, desktop: screens.desktop, adopt: 
 const umbrella = makeUmbrella(scene, { outside, adopt: o => lights.adopt(o) }); window.__umbrella = umbrella;
 const aquarium = makeAquarium(scene); window.__aquarium = aquarium;
 // What the residents need to know about me each frame.
-const cctx = { player: pos, mode: 'walk', facing, stand: null };
+const cctx = { player: pos, mode: 'walk', facing, stand: null, free: false };
 me.root.position.copy(pos);
 me.root.rotation.set(0, facing, 0);
 phys?.place(pos);
@@ -416,6 +420,7 @@ phys?.place(pos);
 const deskBits = makeDeskBits({ scene, meta, world, screens, creatures, onDeploy: () => { audio.sfx.deploy(); earn('deploy'); } });
 const jar = makeTreatJar(scene, { creatures, sfx: audio.sfx });
 const lantern = makeLantern(scene, { force: params.get('holiday') }); window.__lantern = lantern;
+const hearth = makeHearth(scene, meta.fire); window.__hearth = hearth;
 things.items.push(deskBits.spot, jar.spot); window.__desk = deskBits; window.__jar = jar;
 
 const followPose = makeFollowCam(col, meta.regions);
@@ -597,49 +602,43 @@ function act(it) {
   if (it.id === 'range') return enterRange();
   if (it.id === 'tea') { earn('tea'); audio.sfx.pour(at); }
   if (it.id === 'book') { earn('book'); return panels.book(); }
-  if (it.id === 'about' || it.id === 'guestbook' || it.id === 'mailbox') return panels[it.id]();
+  if (it.id === 'about') { heldAch = progress.earn('about') || heldAch; return panels.about(); }
+  if (it.id === 'guestbook' || it.id === 'mailbox') return panels[it.id]();
   if (it.id === 'printer' && printer) return enterPrinter();
   if (it.id === 'secret_room' && progress.unlocked().includes('vault')) { earn('vault'); return toast('The secret room is yours.'); }
   // The TV shows the live match: join it as striker or keeper, or watch the save of the week.
   if (it.id === 'tv') return playGame('tv');
-  if (/^video\d$/.test(it.id)) return playVideo(+it.id.slice(5));
+  if (it.id === 'video0') return watch();
   if (it.id === 'rg_bench') return enterRange(true);
   { const said = lights.poke(it.id); if (said) return toast(said); }
   { const said = hello.poke(it.id); if (said) return toast(said); }
-  { const read = shah.read(it.id); if (read) return toast(read); }
+  { const read = shah.read(it.id); if (read) return it.id === 'plaque_chess' ? readPlaque(it.id, 'holochess') : toast(read); }
   { const said = range.poke(it.id); if (said) return toast(said); }
   if (spots.act(it.id)) return;
   toast(SAY[it.id] || it.label);
 }
-// YouTube's own player over the room, so nothing is copied; only real video ids ever reach the address.
-function playVideo(i) {
-  const v = videos()[i];
-  if (!v) return toast('No videos to play.');
+// The chess plaque read up close on a brass card, its game one press away; the room holds still behind it.
+let plaqueOpen = false;
+function readPlaque(id, game) {
+  if (plaqueOpen) return;
+  keys.clear(); route = null;
+  plaqueOpen = true;
+  restJudge();
+  const it = things.items.find(i => i.id === game);
+  import('./src/plaquecard.js').then(m => {
+    if (!m.openPlaque(id, { label: it?.label, play: it && (() => act(it)), onClose: () => { plaqueOpen = false; restJudge(); } })) plaqueOpen = false;
+  }, () => { plaqueOpen = false; toast(shah.read(id)); });
+}
+// The screening corner: pick one of my three films and watch it from the start. The room holds still while it is
+// open, the wall's loops stop, and the house goes quiet while a film plays (a film starts muted if the house is).
+const screening = makeScreening({ store, muted: () => !sound.on,
+  onOpen: () => { wall.pause(); restJudge(); }, onClose: () => { wall.resume(); restJudge(); },
+  onPlay: () => hush(true), onStop: () => hush(false) });
+function watch() {
+  if (film.playing || screening.isOpen) return;
   wardrobe.hide();
-  // One player at a time: a new one replaces the old.
-  document.querySelector('.video')?.remove();
-  const box = document.createElement('div');
-  box.className = 'video';
-  const frame = document.createElement('iframe');
-  frame.src = `https://www.youtube-nocookie.com/embed/${v.id}?autoplay=1&rel=0`;
-  frame.allow = 'autoplay; encrypted-media; picture-in-picture';
-  frame.allowFullscreen = true;
-  frame.title = v.title || 'Video';
-  const close = document.createElement('button');
-  close.className = 'chip'; close.textContent = 'Close';
-  liveVideo.pause(); restJudge();
-  box.tabIndex = -1; box.style.outline = 'none';
-  let tabbed = false;
-  const shut = () => { box.remove(); removeEventListener('keydown', onKey, true); removeEventListener('blur', onBlur); liveVideo.resume(); restJudge(); };
-  // While it plays, keys stay with the player (no walking about behind it); Esc closes it.
-  const onKey = e => { if (!box.isConnected) { removeEventListener('keydown', onKey, true); return; } e.stopPropagation(); tabbed = e.key === 'Tab'; if (e.key === 'Escape') shut(); };
-  // YouTube's player can take the keyboard on its own, and keys inside it never reach Esc above; only a Tab may keep it there.
-  const onBlur = () => setTimeout(() => { if (!box.isConnected) removeEventListener('blur', onBlur); else if (document.activeElement === frame && !tabbed) box.focus({ preventScroll: true }); });
-  close.addEventListener('click', shut);
-  addEventListener('keydown', onKey, true);
-  addEventListener('blur', onBlur);
-  box.append(frame, close);
-  document.body.append(box);
+  keys.clear(); route = null;
+  screening.open();
 }
 // My story over the room, from the TV or the computer. The house goes quiet and the screening wall pauses while it
 // plays; with the house's sound switched off it starts muted.
@@ -647,8 +646,8 @@ function playFilm(muted = !sound.on) {
   if (film.playing) return Promise.resolve();
   wardrobe.hide();
   keys.clear(); route = null;
-  liveVideo.pause(); hush(true);
-  return film.open({ muted }).then(() => { hush(false); liveVideo.resume(); });
+  wall.pause(); hush(true);
+  return film.open({ muted }).then(() => { hush(false); wall.resume(); });
 }
 function hush(quiet) {
   if (!sound.ctx) return;
@@ -921,6 +920,7 @@ function walk(dt, now) {
   if (coarse) { const say = offer ? near.label : 'Use'; if ($('use').textContent !== say) $('use').textContent = say; $('use').classList.toggle('hot', offer); }
   controls.tick(dt, hs > 0.3);
   if (unlockQueue.length && !panels.open) tellUnlocks();
+  if (heldAch && !panels.open) { tellEarned(heldAch); heldAch = null; }
   return hs;
 }
 
@@ -966,9 +966,10 @@ const qualityNotice = makeQualityNotice({ seen: () => !!store.get('home.qnote'),
 // The automatic quality moves to another level (the judge in the frame loop calls this).
 function autoTierTo(next) { heldTier = null; qualityNotice.stepped(tierName, next); tierName = next; engine.setTier(next); }
 function step() {
-  // Under my story, the about page or the saber's card the room holds still (a weak phone spends itself on what is in front, and nothing
-  // behind blinks mid-read); the pause must not count as slow frames, or the automatic quality would step down.
-  if (film.playing || panels.variant === 'about' || saber?.still) { clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); requestAnimationFrame(step); return; }
+  // Under my story, the films' corner, the about page, my games, the saber's card, a game or a plaque read up close the room
+  // holds still (a weak phone spends itself on what is in front, and nothing behind blinks mid-read); the pause must not
+  // count as slow frames, or the automatic quality would step down.
+  if (film.playing || screening.isOpen || panels.variant === 'about' || panels.variant === 'games' || saber?.still || isGameOpen() || plaqueOpen) { clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); requestAnimationFrame(step); return; }
   const dt = Math.min(clock.getDelta(), 1 / 20), now = performance.now(), t = now / 1000;
   renderer.info.reset();
   const hs = mode === 'walk' ? walk(dt, now) : 0;
@@ -1022,7 +1023,7 @@ function step() {
   // At the firing line the range holds the camera (my eye, the aim, the kick of each shot).
   if (mode === 'range') range.pose(dt, camLook); else if (mode === 'saber') saber.pose(dt, camLook); else camera.lookAt(camLook);
   range.tick(dt, t); scope.tick(dt); saber?.tick(dt, t, saberEye.copy(pos).setY(pos.y + 1.6));
-  liveVideo.tick();
+  wall.tick();
   fleet.tick(dt, t, camera.position);
   printer?.tick(dt, camera.position);
   rubik?.tick(dt, camera.position);
@@ -1039,8 +1040,8 @@ function step() {
   deskView.tick(mode === 'desk' && !desk.gliding);
   deskHands.tick(dt, mode === 'desk' || mode === 'leaving', me.root.visible);
   world.tick(dt, t, mode === 'desk', camera.position, pos, creatures.positions);
-  deskBits.tick(dt, t, cctx); jar.tick(t); lantern.tick(dt);
-  cctx.mode = mode; cctx.facing = facing; cctx.stand = seat ? seat.at : null;
+  deskBits.tick(dt, t, cctx); jar.tick(t); lantern.tick(dt); hearth.tick(dt);
+  cctx.mode = mode; cctx.facing = facing; cctx.stand = seat ? seat.at : null; cctx.free = mode === 'walk' && door.inside && !panels.open && !wardrobe.open;
   // The page knows the mode, so the walking controls strip can step aside while a game or the desk has the screen.
   if (document.body.dataset.mode !== mode) document.body.dataset.mode = mode;
   creatures.tick(dt, t, cctx);
@@ -1116,20 +1117,20 @@ camera.position.copy(start.p); camLook.copy(start.l);
 door.progress(0.92);
 await breathe();
 // The heavy graphics work stalls the page, so it waits while my story plays, until its closing card (a still
-// picture) or until it is skipped or ends.
+// picture) or until it is skipped or ends, and while the screening corner is open.
 await door.quiet();
 // The room warming up (the checks wait for this mark to lose the graphics context mid-way).
 door.progress(0.95); $('gate').dataset.stage = 'warming';
 lights.adopt();
 await engine.warmUp();
-screens.contrib.start(() => !film.playing);
+screens.contrib.start(() => !film.playing && !screening.isOpen);
 function goIn() { $('gate').classList.add('gone'); qualityNotice.opened(); sound.start(); soundShown(true); earn('welcome'); controls.start(); rangeLater(); }
 $('enter').classList.add('ready');
 const matchday = makeMatchday({ world, store, clock: () => (out3d ? out3d.clock() : new Date()) }); matchday.start(); window.__matchday = matchday;
 // In through the door: straight from Enter, or from my story's end; the sound comes up as I step in.
 door.ready(() => { hush(false); goIn(); });
 if (params.has('auto')) { door.skip(); $('gate').classList.add('gone'); qualityNotice.opened(); controls.start(); rangeLater(); }
-window.__loft = { pos, keys, useDesk, leaveDesk, nextHead: () => me.nextHead(), renderer, camera, scene, meta, world, me, progress, creatures, range, scope, audio, out3d, pianoMode, liveVideo, printer, rubik, act: id => act(things.items.find(i => i.id === id)), stand,
+window.__loft = { pos, keys, useDesk, leaveDesk, nextHead: () => me.nextHead(), renderer, camera, scene, meta, world, me, progress, creatures, range, scope, audio, out3d, pianoMode, wall, screening, printer, rubik, act: id => act(things.items.find(i => i.id === id)), stand,
   walkTo: (x, y, z) => walkTo(b2t(x, y, z)), goTo, chair, get route() { return route ? route.points.length : 0; }, wardrobe,
   get near() { return near?.id ?? null; }, get facing() { return facing; }, get dressing() { return dressCam ? (dressCam.closing ? 'closing' : 'open') : null; },
   get head() { return me.head; }, get mode() { return mode; }, get tier() { return tierName; }, get tierHeld() { return heldTier?.to ?? null; }, setQuality, autoTierTo, get physics() { return physName; },

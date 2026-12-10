@@ -149,4 +149,3 @@ export function makeCharm(id, size = 1) {
   root.traverse(o => { o.frustumCulled = false; });
   return { id, root, len: (0.0085 + half) * size };
 }
-export const CHARM_IDS = Object.keys(PENDANTS);

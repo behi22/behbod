@@ -1,4 +1,4 @@
-import { C, cover, goldSky, nightSky, cloud, ground, rocks, cypress, tree, figure, horse, rider, simorgh, div, flames, cartouche, border, rng, shade } from './art.js';
+import { C, cover, goldSky, nightSky, cloud, ground, rocks, cypress, tree, figure, rider, simorgh, div, flames, cartouche, border, rng, shade } from './art.js';
 import { storyById } from '../pure/shahnameh.js';
 
 // ---------- the reader's pictures, one per story, painted at 600 by 600 and fitted to the box ----------
