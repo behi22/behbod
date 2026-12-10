@@ -133,16 +133,17 @@ function scene(set) {
 const play = (m, secs, each) => { const ev = []; for (let t = 0; t < secs; t += DT) { const e = stepMatch(m, seeded(5)); ev.push(...e); each?.(m, e); } return ev; };
 const tackleNow = (t, face) => Object.assign(t, { face, act: { kind: 'tackle', t: ACTS.tackle.at - DT / 2, ...ACTS.tackle } });
 
-test('a foul from behind on the player on the ball: he goes down, the whistle, a free kick on the spot it happened', () => {
+test('a foul from behind on the player on the ball: he goes down, the whistle, a free kick on the spot it happened, taken from there', () => {
   const m = scene((m, ps) => {
     const a = ps[3], t = ps[8];
     Object.assign(a, { x: 2, y: 4, face: 0 }); m.owner = a; m.last = a; Object.assign(m.ball, { x: 2.5, y: 4.05 });
     Object.assign(t, { x: 1.2, y: 4 }); tackleNow(t, 0);
   });
-  let spot = null, wall = null;
+  let spot = null, wall = null, from = null, was = null;
   const a = m.players[3], ev = play(m, 6, (m, e) => {
     if (e.some(x => x.kind === 'freekick')) spot = { x: m.set.x, y: m.set.y };
-    if (!wall && spot && e.some(x => x.kind === 'pass' || x.kind === 'shot')) wall = m.players.filter(p => p.team === 1).map(p => +Math.hypot(p.x - spot.x, p.y - spot.y).toFixed(2));
+    if (!wall && spot && e.some(x => x.kind === 'pass' || x.kind === 'shot')) { wall = m.players.filter(p => p.team === 1).map(p => +Math.hypot(p.x - spot.x, p.y - spot.y).toFixed(2)); from = was; }
+    was = { x: m.ball.x, y: m.ball.y };
   });
   const f = ev.find(e => e.kind === 'foul');
   assert.ok(f && f.on === a && f.by === m.players[8] && !f.penalty && !f.advantage);
@@ -150,6 +151,7 @@ test('a foul from behind on the player on the ball: he goes down, the whistle, a
   const fk = ev.find(e => e.kind === 'freekick');
   assert.ok(fk && fk.team === 0);
   assert.ok(spot && Math.abs(spot.x - f.x) < 1e-9 && Math.abs(spot.y - f.y) < 1e-9, 'its spot');
+  assert.ok(from && Math.hypot(from.x - spot.x, from.y - spot.y) < 1e-9, `kicked ${Math.hypot(from.x - spot.x, from.y - spot.y).toFixed(3)} m from its spot`);
   assert.ok(wall && wall.every(d => d > 4.7), `theirs 5 m back when it is taken: ${wall}`);
 });
 

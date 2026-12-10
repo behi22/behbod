@@ -105,7 +105,7 @@ test('a block by one of theirs does not clear it; a kick-in or a corner is never
   const m = pass([10, 5]);
   let step = 0;
   const ev = play(m, 3, m => {
-    if (step === 0 && m.ball.x > 4) { step = 1; m.ball.vx *= 3; m.ball.vy *= 3; Object.assign(m.squad[7], { x: m.ball.x + 0.3, y: m.ball.y, vx: 0, vy: 0 }); }
+    if (step === 0 && m.ball.x > 4) { step = 1; const v = Math.hypot(m.ball.vx, m.ball.vy); Object.assign(m.squad[7], { x: m.ball.x + (m.ball.vx / v) * 0.3, y: m.ball.y + (m.ball.vy / v) * 0.3, vx: 0, vy: 0 }); m.ball.vx *= 3; m.ball.vy *= 3; }
     if (step === 1 && ev1(m)) { step = 2; const b = m.squad[4]; Object.assign(m.ball, { x: b.x - 0.4, y: b.y, vx: 0, vy: 0, z: R }); m.squad[7].x -= 3; }
   });
   function ev1(m) { return m.last === m.squad[7] && !m.owner; }

@@ -66,11 +66,11 @@ test('the house\'s save of the week: a real save by BEHI FC\'s keeper, the same 
 });
 
 test('a week whose keeper has made no save by the end of its search plays on, up to twice as long, for one', () => {
-  // This week's first save comes after six minutes.
-  assert.ok(house.minute === 90);
-  const s = makeWeekSearch(week, { maxClock: 30 });
-  while (!s.run(500));
-  assert.ok(s.best === null && s.clock >= 60 && s.clock < 61, `${s.clock}`);
+  const searched = opts => { const s = makeWeekSearch(week, opts); while (!s.run(500)); return s; };
+  // When its first save is filmed; a search ending before that plays on to it, unless it would take twice as long.
+  const at = searched({ maxClock: Infinity, maxSaves: 1 }).clock, on = searched({ maxClock: at * 0.75 }), off = searched({ maxClock: at / 3 });
+  assert.ok(on.best && Math.abs(on.clock - at) < 1e-9, `on to ${on.clock.toFixed(2)} s for the save filmed at ${at.toFixed(2)} s`);
+  assert.ok(off.best === null && Math.abs(off.clock - (2 * at) / 3) < 0.01, `given up at ${off.clock.toFixed(2)} s`);
 });
 
 test('it comes out the same whatever the browser\'s own sine, cosine, atan2 and hypot round to', () => {

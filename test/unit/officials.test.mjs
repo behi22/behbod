@@ -37,6 +37,37 @@ function untilShown(m, secs = 12, each) {
   return { shows, ev };
 }
 
+test('a ball out: the whistle, the referee stopped square to the pitch with his arm out the way it goes, the assistant\'s flag up; the rest walk back into shape and the ball sits still on its spot a moment before it is taken', () => {
+  // Off whom it goes out, where and how: the restart, and his arm (he faces the pitch from the far side: right is -x).
+  for (const [kind, off, ball, hand] of [['kickin', 8, { x: 4, y: WIDE - 0.2, vx: 0.9, vy: 4 }, 'l'], ['kickin', 3, { x: -3, y: WIDE - 0.2, vx: -0.9, vy: 4 }, 'r'],
+    ['corner', 8, { x: HALF - 0.2, y: 4, vx: 4, vy: 0.5 }, 'l'], ['goalkick', 8, { x: -HALF + 0.2, y: -4, vx: -4, vy: -0.5 }, 'r']]) {
+    const m = scene((m, ps) => { Object.assign(m.ball, ball, { z: R }); m.last = ps[off]; });
+    const [ref, line] = m.officials, tag = `${kind} off ${off}`;
+    let out = null, whistled = false, point = null, flag = false, fast = 0, still = 0, kick = null;
+    const bringers = new Set(), far = new Map();
+    play(m, 16, (m, e) => {
+      if (kick) return;
+      if (!out && e.some(x => x.kind === kind)) { out = m.clock; whistled = ref.act?.kind === 'whistle'; }
+      if (!out) return;
+      if (ref.act?.kind === 'point') { point ??= { hand: ref.act.hand, at: m.clock - out }; assert.ok(Math.hypot(ref.vx, ref.vy) < 0.3 && Math.abs(ref.face + Math.PI / 2) < 0.3, `${tag}: still, square to the pitch`); }
+      flag ||= line.act?.kind === 'flag';
+      // Those not bringing it ease to a walk (a second after the ball goes out, or after coming within 6 m of their place).
+      if (m.bring?.by) bringers.add(m.bring.by);
+      if (m.phase === 'set') for (const p of m.players) {
+        if (Math.hypot(p.tx - p.x, p.ty - p.y) > 6) far.set(p, m.clock);
+        if (!bringers.has(p) && p !== m.set.taker && m.clock - Math.max(out, far.get(p) ?? -9) > 1) fast = Math.max(fast, Math.hypot(p.vx, p.vy));
+      }
+      still = m.phase === 'set' && !m.bring && Math.hypot(m.ball.x - m.set.x, m.ball.y - m.set.y) < 1e-9 ? still + DT : m.phase === 'set' ? 0 : still;
+      if (e.some(x => x.kind === 'pass' || x.kind === 'cross')) kick = still;
+    });
+    assert.ok(out !== null && whistled, `${tag}: the whistle`);
+    assert.ok(point && point.hand === hand && point.at < 1.2, `${tag}: his arm out ${JSON.stringify(point)}`);
+    assert.ok(flag, `${tag}: the flag`);
+    assert.ok(fast < 1.62, `${tag}: walked back at up to ${fast.toFixed(2)} m/s`);
+    assert.ok(kick >= 0.8, `${tag}: still on its spot ${kick?.toFixed(2)} s before it is taken`);
+  }
+});
+
 test('a yellow: the referee goes to the player and holds it up to him, he protests, and play restarts only after', () => {
   const m = fromBehind(3);
   const { shows, ev } = untilShown(m);

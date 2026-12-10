@@ -432,6 +432,15 @@ const MOVES = {
   ],
 };
 MOVES.Flag_L = mirror(MOVES.Flag_R);
+// The referee's arm out level the way a ball out of play goes, held, and down. This is the right arm's; the left's is it
+// mirrored.
+MOVES.Point_R = [
+  { t: 0, b: {} },
+  { t: 0.3, b: { upperarm_r: [-24, 0, -74], lowerarm_r: [-6], spine_01: [2] } },
+  { t: 1.15, b: { upperarm_r: [-24, 0, -74], lowerarm_r: [-6], spine_01: [2] } },
+  { t: 1.5, b: {} },
+];
+MOVES.Point_L = mirror(MOVES.Point_R);
 // The dive to the keeper's left (z+): pushed off, stretched out with the hands to the ball (the top arm swung forward
 // and up past the face, never through the head or across the chest), down on the side, then up again. `lift` is how
 // high it flies (DIVE_LIFTS): 0 skims the grass, 0.5 flies flat at the waist, 1 flies slanted up at the top corner.
@@ -694,15 +703,16 @@ export function makeSquadKit(src, { heads = { 0: 'visor', 1: 'tv' }, cut = 'shor
   return { body, material, clips, gltf, heads, numberAt, faces, grips };
 }
 
-const ONCE = new Set(['Cheer', 'Fist', 'Clap', 'Hips', 'Hands', 'Wave', 'Kneel', 'Throw', 'Pass', 'Shoot', 'Cross', 'Tackle', 'Header', 'Slide_Start', 'Fall', 'Booked', 'Protest', 'Whistle', 'Advantage', 'Card', 'Flag_R', 'Flag_L', 'Swap', 'Dejected', ...DIVE_LIFTS.flatMap(l => [`Dive${l}_L`, `Dive${l}_R`])]);
+const ONCE = new Set(['Cheer', 'Fist', 'Clap', 'Hips', 'Hands', 'Wave', 'Kneel', 'Throw', 'Pass', 'Shoot', 'Cross', 'Tackle', 'Header', 'Slide_Start', 'Fall', 'Booked', 'Protest', 'Whistle', 'Advantage', 'Card', 'Flag_R', 'Flag_L', 'Point_R', 'Point_L', 'Swap', 'Dejected', ...DIVE_LIFTS.flatMap(l => [`Dive${l}_L`, `Dive${l}_R`])]);
 // Moves of the arms and body only: the legs go on walking or running under them, or stay set in a keeper's crouch.
-const UPPER = new Set(['Whistle', 'Advantage', 'Swap', 'Fist', 'Clap', 'Hips', 'Hands', 'Wave']);
+const UPPER = new Set(['Whistle', 'Advantage', 'Point_R', 'Point_L', 'Swap', 'Fist', 'Clap', 'Hips', 'Hands', 'Wave']);
 const LEGS = /^(pelvis|thigh|calf|foot|ball)/;
 // The sim's actions and the clip each plays (the slide is the library's own, start then out).
 const ACT_CLIP = { pass: 'Pass', shoot: 'Shoot', cross: 'Cross', tackle: 'Tackle', header: 'Header', throw: 'Throw', punt: 'Shoot', slide: 'Slide_Start', fall: 'Fall',
   booked: 'Booked', protest: 'Protest', whistle: 'Whistle', advantage: 'Advantage', card: 'Card', swap: 'Swap', cheer: 'Cheer', dejected: 'Dejected',
   fist: 'Fist', clap: 'Clap', hips: 'Hips', hands: 'Hands', wave: 'Wave', kneel: 'Kneel' };
-const clipFor = act => (act.kind === 'flag' ? `Flag_${(act.hand || 'r').toUpperCase()}` : ACT_CLIP[act.kind]);
+const SIDED = { flag: 'Flag', point: 'Point' };
+const clipFor = act => (SIDED[act.kind] ? `${SIDED[act.kind]}_${(act.hand || 'r').toUpperCase()}` : ACT_CLIP[act.kind]);
 
 // A hand's own frame, from its fingers as my idle holds them: kx toward the curled fingers, ky along the hand, kz out of
 // the thumb side, in metres, as a matrix from that frame into the hand bone's.

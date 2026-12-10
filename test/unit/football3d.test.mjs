@@ -74,6 +74,29 @@ test('bots play a match with nobody off the pitch (but to bring a ball back, ins
   assert.equal(goals, m.score[0] + m.score[1]);
 });
 
+test('a kick never jumps the ball: struck where it is, brought to his foot as he winds up (a set piece\'s from its spot, he steps into it)', () => {
+  let kicks = 0, sets = 0;
+  for (let g = 0; g < 4; g++) {
+    const m = newMatch({ kickoff: g % 2 }), rand = seeded(40 + g);
+    let prev = { ...m.ball }, set = null;
+    for (let i = 0; i < 120 * 120 && m.phase !== 'over'; i++) {
+      if (m.phase === 'set' && !m.pen) set = { x: m.set.x, y: m.set.y, by: m.set.taker };
+      const ev = stepMatch(m, rand), b = m.ball, kick = ev.find(e => ['pass', 'cross'].includes(e.kind) || (e.kind === 'shot' && e.header === undefined));
+      // Struck and blocked in the one step, it went its pace to the body.
+      if (kick && !ev.some(e => e.kind === 'block')) {
+        kicks++;
+        const step = Math.hypot(b.x - prev.x, b.y - prev.y, b.z - prev.z), pace = Math.max(Math.hypot(b.vx, b.vy, b.vz), Math.hypot(prev.vx, prev.vy, prev.vz));
+        assert.ok(step <= pace * DT + 1e-3, `${kick.kind}: the ball went ${step.toFixed(3)} m in a step at ${pace.toFixed(1)} m/s`);
+        assert.ok(Math.hypot(prev.x - kick.by.x, prev.y - kick.by.y) < 0.8, `${kick.kind}: at his foot`);
+        if (set?.by === kick.by) { sets++; assert.ok(Math.hypot(prev.x - set.x, prev.y - set.y) < 1e-9, `${kick.kind}: from its spot`); }
+      }
+      if (kick) set = null;
+      prev = { ...b };
+    }
+  }
+  assert.ok(kicks > 200 && sets > 10, `${kicks} kicks, ${sets} from set pieces`);
+});
+
 test('the same seed plays the same match', () => {
   const play = () => { const m = newMatch(), r = seeded(11); for (let i = 0; i < 120 * 30; i++) stepMatch(m, r); return [m.score.join(), m.ball.x.toFixed(6), m.players.map(p => p.x.toFixed(4)).join()]; };
   assert.deepEqual(play(), play());
