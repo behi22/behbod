@@ -24,7 +24,9 @@ export function makeHearth(scene, fire) {
   const w = fire.w, d = fire.d;
   const tex = paint();
   const additive = (map, opacity) => {
-    const m = new THREE.MeshBasicMaterial({ map, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: true });
+    // One pass: three draws a see-through two-sided material twice (back faces, then front), looking its shader up
+    // again each time; added light comes out the same in any order.
+    const m = new THREE.MeshBasicMaterial({ map, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: true });
     m.userData.lamp = 'glow';
     return m;
   };
