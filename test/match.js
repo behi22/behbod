@@ -861,10 +861,12 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     await open(phone);
     await goal(phone);
     await watch(phone, '!!M.goalReplay');
+    const tagAt = await phone.evaluate(() => { const t = document.querySelector('.m3-grtag').getBoundingClientRect(), b = document.querySelector('.m3-bug').getBoundingClientRect(); return { tag: Math.round(t.top), bug: Math.round(b.bottom) }; });
     const tapped = await watch(phone, 'i >= 40', 'const s = document.querySelector(".m3-stage"); if (i === 0) s.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 9, bubbles: true })); if (i === 10) s.dispatchEvent(new PointerEvent("pointerup", { pointerId: 9, bubbles: true }));');
     const pressed = await watch(phone, 'i > 3 && M.m.phase === "play"', 'const s = document.querySelector(".m3-stage"); if (i === 0) s.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 9, bubbles: true }));');
     check('on a phone: "Hold to skip", a short press does nothing, held 0.8 s anywhere it skips to the kickoff; the pad hidden meanwhile', tapped.every(x => x.angle && x.skip.replace(/\s+/g, " ").trim() === "Hold to skip") && pressed.findIndex(x => !x.angle) >= 24 && pressed.findIndex(x => !x.angle) <= 36 && pressed.at(-1).phase === 'play',
       JSON.stringify({ skip: tapped[0].skip, endsAt: pressed.findIndex(x => !x.angle) }));
+    check('on a phone REPLAY sits under the score bug, clear of it', tagAt.tag >= tagAt.bug + 4, JSON.stringify(tagAt));
     await phone.close();
     // A penalty scored in a match.
     await open(page);

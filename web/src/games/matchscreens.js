@@ -75,7 +75,7 @@ const STYLE = { id: 'matchscreens', css: `
 .m3-lead.out b { display: none; }
 
 @media (max-width: 640px) { .m3-third { left: 10px; right: 10px; bottom: 70px; min-width: 0; } .m3-third .no { font-size: 20px; padding-left: 12px; } .m3-third .side { font-size: 13px; } .m3-third .kind { padding: 0 10px; font-size: 12px; }
-  .m3-third .stats div { padding: 6px 10px 7px; } .m3-skip { right: auto; left: 50%; transform: translateX(-50%); } .m3-grtag { top: 56px; right: 10px; } }
+  .m3-third .stats div { padding: 6px 10px 7px; } .m3-skip { right: auto; left: 50%; transform: translateX(-50%); } .m3-rlive.m3-grtag { top: 56px; right: 10px; } }
 ` };
 
 // ---------- the loading screen ----------
