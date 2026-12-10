@@ -16,10 +16,9 @@ export const SITES = [
   { id: 'voice-microsite', title: 'Voice microsite', url: 'https://aic-voice-microsite.vercel.app/', voice: true },
 ];
 const BY = Object.fromEntries(SITES.map(s => [s.id, s]));
-// Every origin a frame on the page may show: the browser's sites, and the player the videos use.
+// Every origin a frame on the page may show: the browser's sites.
 export const SITE_ORIGINS = [...new Set(SITES.map(s => new URL(s.url).origin))];
-export const VIDEO_ORIGIN = 'https://www.youtube-nocookie.com';
-export const CSP = `frame-src ${[...SITE_ORIGINS, VIDEO_ORIGIN].join(' ')}`;
+export const CSP = `frame-src ${SITE_ORIGINS.join(' ')}`;
 // What the frame's page may do: run its own scripts and be itself (keep its own storage). Nothing else is granted:
 // no allow-popups, allow-top-navigation, allow-forms, allow-downloads, allow-modals, allow-pointer-lock.
 export const SANDBOX = 'allow-scripts allow-same-origin';
@@ -50,7 +49,7 @@ export function go(b, id) {
 
 const PILL_H = 30, PILL_PAD = 12, FOOT = 44;
 const pillW = label => textWidth(label, STYLE.small) + 2 * PILL_PAD;
-export const NOTE = 'page blank or blocked?', VOICE = 'to talk to it, use a new tab', NEW_TAB = 'Open in a new tab', ONLY = 'approved sites only';
+const NOTE = 'page blank or blocked?', VOICE = 'to talk to it, use a new tab', NEW_TAB = 'Open in a new tab', ONLY = 'approved sites only';
 // Where things go in the browser's window: a row of site buttons under the title (wrapping if the window is narrow),
 // the page, and under it the address, the note for a page that will not show here, and the button that opens it in
 // a tab of its own. The button and the note always have room; the address takes what is left.

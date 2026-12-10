@@ -10,7 +10,7 @@ import { BOARD, STAND, DUGOUT } from './pure/ground.js';
 import { FLAGS, BREEZE, poleArms, gripAt, waveFlag, poleOf, shapeCloth, pickHolders } from './pure/flags.js';
 
 const ACCENT = '#3ee6c4', PURPLE = '#b49cff';
-export const toThree = (x, y, z = 0) => new THREE.Vector3(x, z, -y);
+const toThree = (x, y, z = 0) => new THREE.Vector3(x, z, -y);
 
 function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 function tex(c, { srgb = true, repeat = null, aniso = 8 } = {}) {

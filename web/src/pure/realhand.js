@@ -7,7 +7,7 @@
 // a finger's [spread, knuckle, middle, end] from straight along its palm bone, a thumb's [out, across, knuckle, end,
 // roll] from its rest; cup closes the palm's little-finger side round a grip.
 import { BONES, JOINTS, NAILS, PADS, PALM, POINTS } from './handrig.js';
-import { qAxis, qMul, qConj, qRot, qFrame, qSlerp, add, sub, scale, dot, len, norm, lerp, rod } from './hands.js';
+import { qAxis, qMul, qConj, qRot, qFrame, qSlerp, add, sub, scale, len, norm, lerp, rod } from './hands.js';
 
 export { BONES };
 export const FINGERS = ['index', 'middle', 'ring', 'pinky'];

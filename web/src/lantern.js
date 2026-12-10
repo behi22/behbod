@@ -7,7 +7,7 @@ import { b2t } from './engine.js';
 import { holidayAt, dayWords } from './pure/calendar.js';
 
 // On the desk under the holiday screen (entry.py: the console's top at 0.78 m, its middle 0.2 m out from the wall).
-export const LANTERN_AT = [0.2, 1.45, 0.78];
+const LANTERN_AT = [0.2, 1.45, 0.78];
 const WARM = '#ffcf8a';
 const BRASS = '#b8913f', BRASS_DARK = '#8c6a28', WAX = '#efe6d3';
 

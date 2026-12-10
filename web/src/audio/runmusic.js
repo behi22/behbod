@@ -1,7 +1,7 @@
 // Streamed, since six minutes decoded up front would take over 100 MB on a phone; through the house's sound, so Sound off silences it.
-export const RUN_MUSIC = 'assets/range/music/run.mp3';
+const RUN_MUSIC = 'assets/range/music/run.mp3';
 // The file is at his song's loudness (-13.1 LUFS); this puts it at -14.9 at the speakers, where the records sit (-12.1 to -16.4).
-export const LEVEL = 0.9;
+const LEVEL = 0.9;
 
 export function makeRunMusic(env) {
   let el = null, gain = null, on = false, timer = 0, failed = false;

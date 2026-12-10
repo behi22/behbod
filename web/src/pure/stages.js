@@ -26,7 +26,7 @@ export const STAGES = [
 ];
 export const STAGE = Object.fromEntries(STAGES.map(s => [s.id, s]));
 // Stars are measured against the stage's plain total (every target, no streak): a good run with streaks beats it.
-export const STAR_MARKS = [0.4, 0.75, 1.1];
+const STAR_MARKS = [0.4, 0.75, 1.1];
 export const MAX_STARS = STAGES.length * 3;
 
 // A small seeded generator (mulberry32): the same seed always gives the same stage.

@@ -25,7 +25,7 @@ export function rng(seed) {
   };
 }
 
-export function ihash(i, j) {
+function ihash(i, j) {
   let h = (Math.imul(i | 0, 374761393) + Math.imul(j | 0, 668265263)) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
@@ -234,7 +234,7 @@ export function windowLit(seed, col, row, frac, t) {
 }
 
 export const FW_SLOTS = 8, FW_EVERY = 1.6, FW_LIFE = 5.5, FW_RISE = 2.2;
-export const FW_DAYS = ['newyear', 'canada', 'lights'];
+const FW_DAYS = ['newyear', 'canada', 'lights'];
 
 export function fireworksOn(id, v, elev, forced = false) {
   if (forced) return true;
@@ -317,7 +317,7 @@ function vnoise(x, y) {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 
-export function ridged(x, y, oct = 5) {
+function ridged(x, y, oct = 5) {
   let s = 0, amp = 0.5, norm = 0, f = 1;
   for (let o = 0; o < oct; o++) {
     const n = 1 - Math.abs(2 * vnoise(x * f + o * 17.1, y * f - o * 9.3) - 1);
@@ -327,7 +327,7 @@ export function ridged(x, y, oct = 5) {
 }
 
 // [dx, dn, height, spread]: the named North Shore summits, so the skyline reads as the real one.
-export const PEAKS = [
+const PEAKS = [
   [-350, 10300, 1231, 2100], [1600, 10000, 1185, 1700], [-2000, 13900, 1504, 1500], [100, 13300, 1401, 1300],
   [3400, 10700, 1000, 1500], [6900, 12600, 1449, 2200], [4800, 14900, 1441, 1600], [-8200, 8800, 1325, 2400],
   [-10500, 9900, 1454, 2000], [-10050, 21300, 1380, 1900], [-10400, 21500, 1646, 330], [-9650, 21250, 1606, 320],
@@ -416,7 +416,7 @@ export function bridgePoint(s, side = 0, out = [0, 0]) {
   return out;
 }
 
-export const CRUISE = [[815, 330], [640, 760], [-150, 1290], [-1150, 1830], [-2050, 2150], [-2950, 2160], [-4400, 1900]];
+const CRUISE = [[815, 330], [640, 760], [-150, 1290], [-1150, 1830], [-2050, 2150], [-2950, 2160], [-4400, 1900]];
 export const FERRY = [[880, 300], [770, 900], [540, 1700], [410, 2225]];
 
 function pathInfo(path) {
@@ -478,7 +478,7 @@ export const cruiseAt = (sec, out = makeVessel()) => timetable(CRUISE, CRUISE_LE
 export const ferryAt = (sec, out = makeVessel()) => timetable(FERRY, FERRY_LEGS, FERRY_CYCLE, sec, out);
 
 // A landing is a take-off played backwards on a mirrored route, so it comes in from the other side.
-export const PLANE_CYCLE = 300, PLANE_RUN = 100;
+const PLANE_CYCLE = 300, PLANE_RUN = 100;
 export function floatplaneAt(sec, out = makeVessel()) {
   const k = Math.floor(sec / PLANE_CYCLE), t = sec - k * PLANE_CYCLE;
   if (t >= PLANE_RUN) { out.on = 0; return out; }

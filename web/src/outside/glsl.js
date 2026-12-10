@@ -23,7 +23,7 @@ export function makeUniforms() {
   };
 }
 
-export const COMMON = /* glsl */ `
+const COMMON = /* glsl */ `
 #define WATER_Y ${f(WATER_Y)}
 #define LAT ${f(LAT * Math.PI / 180)}
 uniform float uScope, uLow, uTime, uRes, uPx, uCloud, uNight, uStars, uMoonK, uHazeD, uFog, uRain, uSnow, uRough, uAurora, uWinFrac, uOffFrac, uSnowLine, uSki, uLst, uSeason;
@@ -94,7 +94,7 @@ vec2 deckXZ(float s, float side) {
 `;
 
 // Clouds are a texture plane seen through the dome; fragment stages only.
-export const CLOUDS = /* glsl */ `
+const CLOUDS = /* glsl */ `
 float cloudAt(vec3 d) {
   if (d.y < 0.004) return uCloud * 0.85;
   vec2 p = d.xz / (d.y + 0.07) * 0.3 + uCloudOff;

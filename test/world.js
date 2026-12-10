@@ -48,46 +48,32 @@ const VIEWS = { spawn: [2.55, 1.2, 0, 0.15], lounge: [10.6, 11.6, 0, -2.0], stud
     if (it.id === 'desk' || it.id === 'secret') continue;
     await p.keyboard.press('KeyE');
     await p.waitForTimeout(250);
-    // Esc backs out of whatever it opened: a seat, the piano, a game, the range, the telescope, a video.
+    // Esc backs out of whatever it opened: a seat, the piano, a game, the range, the telescope, the films.
     await p.keyboard.press('Escape');
     // Sitting down and standing back up take a second each.
     await p.waitForFunction(() => __loft.mode !== 'sit' && __loft.mode !== 'rising', null, { timeout: 4000 }).catch(() => {});
     await p.waitForTimeout(300);
-    const left = await p.evaluate(() => ({ mode: __loft.mode, overlay: !!document.querySelector('.g-overlay, .video, .rg, .ts-veil, .pm, .pn') }));
+    const left = await p.evaluate(() => ({ mode: __loft.mode, overlay: !!document.querySelector('.g-overlay, .video, .scr, .rg, .ts-veil, .pm, .pn') }));
     if (left.mode !== 'walk' || left.overlay) missed.push(`${it.id} (Esc left mode ${left.mode}${left.overlay ? ' and an overlay' : ''})`);
   }
   console.log('things you can use', items.length, missed.length ? 'NOT REACHABLE: ' + missed.join(', ') : 'all reachable PASS');
 
-  // Videos: the big frame and the TV open YouTube's player from the start; the TV flips through all of them in order.
-  // The TV opens its match menu first; its last entry switches it over to the videos.
-  const tvVideos = async () => { await p.waitForSelector('.g-menu'); await p.click('.g-menu button:text-is("Go")'); };
-  const src = async id => { await p.evaluate(i => __loft.act(i), id); if (id === 'tv') await tvVideos(); await p.waitForTimeout(300); const u = await p.evaluate(() => document.querySelector('.video iframe')?.src || ''); await p.keyboard.press('Escape'); await p.waitForTimeout(200); return u.match(/embed\/([\w-]{11})/)?.[1] || null; };
-  const vids = await p.evaluate(() => fetch('media.json').then(r => r.json()).then(m => m.videos.map(v => v.id)));
-  const frame = await src('video0');
-  const tv = [await src('tv'), await src('tv'), await src('tv')];
-  const i0 = vids.indexOf(tv[0]);
-  const vidOk = frame === vids[0] && i0 >= 0 && tv.every((id, k) => id === vids[(i0 + k) % vids.length]);
-  console.log('videos: frame', frame, '| tv', tv.join(' '), vidOk ? 'PASS' : 'FAIL');
-  // Regression: YouTube's player can take the keyboard by itself and then Esc never closed it; here it is handed it on purpose.
-  await p.evaluate(() => __loft.act('video0')); await p.waitForTimeout(300);
-  await p.evaluate(() => document.querySelector('.video iframe').focus()); await p.waitForTimeout(200);
-  const vidFocus = await p.evaluate(() => document.activeElement?.tagName);
+  // The screening corner: E at the big screen opens the picker of my three films, each square playing its loop with no
+  // sound, and Esc closes it. The screen plays the loops when you walk up to it and stops when you leave.
+  await p.evaluate(() => __loft.act('video0')); await p.waitForTimeout(600);
+  const tiles = await p.evaluate(() => [...document.querySelectorAll('.scr-tile')].map(t => t.textContent));
   await p.keyboard.press('Escape'); await p.waitForTimeout(200);
-  const vidShut = await p.evaluate(() => !document.querySelector('.video'));
-  if (!vidShut) await p.evaluate(() => document.querySelector('.video .chip')?.click());
-  console.log('Esc closes a video even after its player takes the keyboard: keyboard on', vidFocus, '| closed', vidShut, vidShut && vidFocus !== 'IFRAME' ? 'PASS' : 'FAIL');
-  // The big frame goes live (YouTube's player seen through the screen) when you walk up, and stops when you leave.
+  const pickShut = await p.evaluate(() => !document.querySelector('.scr'));
+  console.log('the screening corner: picker of', tiles.join(', '), '| Esc closes it', pickShut, tiles.join() === 'My Story,Meet Bex,Paradox' && pickShut ? 'PASS' : 'FAIL');
   await p.evaluate(q => { __loft.pos.set(q.x, q.y + 0.05, q.z); __loft.yaw = -Math.PI / 2; }, b2t(19.4, 7.65, 0));
-  await p.waitForFunction(() => __loft.liveVideo.live, null, { timeout: 8000 }).catch(() => {});
-  const liveNear = await p.evaluate(() => __loft.liveVideo.live);
-  await p.waitForFunction(() => __loft.scene.getObjectByName('screen_video0').material.opacity === 0, null, { timeout: 20000 }).catch(() => {});
-  const showing = await p.evaluate(() => __loft.scene.getObjectByName('screen_video0').material.opacity === 0);
+  await p.waitForFunction(() => __loft.wall.live, null, { timeout: 8000 }).catch(() => {});
+  const liveNear = await p.evaluate(() => __loft.wall.live);
   await p.waitForTimeout(2500);
   await p.screenshot({ path: `${OUT}/w-videos.png` });
   await p.evaluate(q => { __loft.pos.set(q.x, q.y + 0.05, q.z); }, b2t(2.55, 1.2, 0));
   await p.waitForTimeout(1500);
-  const liveAway = await p.evaluate(() => __loft.liveVideo.live);
-  console.log('live frame: near', liveNear, 'player showing', showing, '| far away', liveAway, liveNear && showing && !liveAway ? 'PASS' : 'FAIL');
+  const liveAway = await p.evaluate(() => __loft.wall.live);
+  console.log('wall loops: near', liveNear, '| far away', liveAway, liveNear && !liveAway ? 'PASS' : 'FAIL');
 
   // The secret bookcase: closed it blocks the way, open it lets you walk into the range.
   const tryWalk = async () => {
@@ -523,14 +509,13 @@ const VIEWS = { spawn: [2.55, 1.2, 0, 0.15], lounge: [10.6, 11.6, 0, -2.0], stud
   const cubeOk = started && new Set(turns).size > 2;
   console.log("Rubik's cube:", new Set(turns).size, 'different moments,', turns[turns.length - 1], cubeOk ? 'PASS' : 'FAIL');
 
-  // Regression: a second video used to open on top of the first, both playing.
-  await p.evaluate(() => { __loft.act('video0'); __loft.act('tv'); });
-  await tvVideos();
+  // Regression: a second player used to open on top of the first, both playing; the corner opens once.
+  await p.evaluate(() => { __loft.act('video0'); __loft.act('video0'); });
   await p.waitForTimeout(300);
-  const players = await p.evaluate(() => document.querySelectorAll('.video').length);
+  const players = await p.evaluate(() => document.querySelectorAll('.scr').length);
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);
-  const playersAfter = await p.evaluate(() => document.querySelectorAll('.video').length);
-  console.log('one video at a time:', players, 'then', playersAfter, 'after Esc', players === 1 && playersAfter === 0 ? 'PASS' : 'FAIL');
+  const playersAfter = await p.evaluate(() => document.querySelectorAll('.scr').length);
+  console.log('one picker at a time:', players, 'then', playersAfter, 'after Esc', players === 1 && playersAfter === 0 ? 'PASS' : 'FAIL');
 
   // On a phone the monitor does not fit the view, so the desktop fills the view instead and stays inside it.
   const pp = await b.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

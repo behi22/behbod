@@ -12,7 +12,7 @@ const gap = (a, b) => Math.hypot(...sub(a, b));
 
 // The mouse on the window (0 to 1 each way from the top left) to the blade's pointer (-1 to 1, up positive): the blade
 // is at its full reach with the mouse EDGE in from each side, so reaching never takes the mouse off the window.
-export const EDGE = 0.1;
+const EDGE = 0.1;
 export function pointerAt(fx, fy) {
   const k = 1 / (1 - 2 * EDGE), f = v => (Number.isFinite(v) ? v : 0.5);
   return { x: clamp((f(fx) * 2 - 1) * k, -1, 1) || 0, y: clamp((1 - f(fy) * 2) * k, -1, 1) || 0 };
