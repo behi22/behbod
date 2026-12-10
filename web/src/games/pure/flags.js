@@ -5,16 +5,21 @@ import { armJoints } from './crowd.js';
 
 // A hand flag (many, through the stands) and a big flag (a few, from the front row, leaning out over the front): the
 // pole below and above the hands, the cloth along it (`fly`) and down the pole (`hoist`), how far the pole leans out
-// toward the pitch, how wide it is swung on a goal (radians each way), and whether the cloth may fly out over the front
-// (only from the front row: further back, the row in front is there).
+// toward the pitch, how wide it is swung on a goal (radians each way) and how many swings a second it makes when calm
+// (a big flag's the narrowest and the slowest), and whether the cloth may fly out over the front (only from the front
+// row: further back, the row in front is there).
 export const FLAGS = {
-  hand: { below: 0.12, above: 1.45, fly: 0.75, hoist: 0.5, lean: 0.12, swing: 0.45, front: false },
-  big: { below: 0.12, above: 2.65, fly: 1.5, hoist: 1, lean: 0.42, swing: 0.6, front: true },
+  hand: { below: 0.12, above: 1.45, fly: 0.75, hoist: 0.5, lean: 0.12, swing: 0.3, hz: 0.42, front: false },
+  big: { below: 0.12, above: 2.65, fly: 1.5, hoist: 1, lean: 0.42, swing: 0.2, hz: 0.3, front: true },
 };
 // The pole in both fists: in front of the face sitting, raised over the head standing (arms as crowd.js ARMS).
 export const POLE_ARMS = { low: [1.85, -0.5, 0.95, -0.25], high: [2.15, -0.4, 0.8, -0.2] };
 // The breeze over the ground (m/s, the sim's x and y).
 export const BREEZE = [1.3, 0.4];
+// The air a cloth feels follows the breeze less its tip's own motion over FOLLOW seconds, so it trails the pole's swing
+// smoothly and never whips round it.
+export const FOLLOW = 0.7;
+const AIR = [BREEZE[0], 0, -BREEZE[1]];
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -36,17 +41,24 @@ export function gripAt(up, out = [0, 0, 0]) {
   return out;
 }
 
-// How a flag is waved for its side's mood (crowd.js): swung wide and fast on a goal, a little as a chance comes, gently
-// swaying when calm, and lowered, still, when the other side scores. `f` keeps its own swing between calls.
+// How a flag is waved for its side's mood (crowd.js): in slow, even swings, wider and quicker on a goal, a little as a
+// chance comes, gently swaying when calm, and lowered, still, when the other side scores. `f` keeps its own swing
+// between calls; it eases into a new mood over a second or so.
 export function waveFlag(c, f, side, dt, kind) {
   const k = FLAGS[kind], joy = c.joy[side], hope = c.hope[side] * (1 - joy), clap = c.clap[side];
   const gloom = c.joy[1 - side] * smooth(0.45, 0.6, c.joy[1 - side]);
-  const amp = (k.swing * Math.max(joy, hope * 0.45, clap * 0.35) + 0.07) * (1 - gloom), hz = 0.35 + joy * 1.25 + hope * 0.55;
-  f.amp = f.amp === undefined ? amp : f.amp + (amp - f.amp) * Math.min(1, dt * 3);
-  f.hz = f.hz === undefined ? hz : f.hz + (hz - f.hz) * Math.min(1, dt * 3);
+  const amp = (k.swing * Math.max(joy, hope * 0.45, clap * 0.35) + 0.05) * (1 - gloom), hz = k.hz * (1 + joy * 1.2 + hope * 0.5);
+  f.amp = f.amp === undefined ? amp : f.amp + (amp - f.amp) * Math.min(1, dt * 1.5);
+  f.hz = f.hz === undefined ? hz : f.hz + (hz - f.hz) * Math.min(1, dt * 1.5);
   f.phase = (f.phase || 0) + Math.PI * 2 * f.hz * dt;
   f.tilt = f.amp * Math.sin(f.phase);
   f.lower = gloom;
+}
+
+// The air on a cloth, `w` (three's axes, kept between calls), as its pole's tip goes from `was` to `tip` in `dt`.
+export function followAir(w, tip, was, dt) {
+  const k = Math.min(1, dt / FOLLOW);
+  for (let i = 0; i < 3; i++) w[i] += (AIR[i] - (tip[i] - was[i]) / dt - w[i]) * k;
 }
 
 // The pole's way up and its ends, from where the fists hold it: leaning out toward the pitch (`away`, a unit vector
@@ -81,7 +93,8 @@ export function shapeCloth(dst, o, tip, up, wind, away, t, phase, kind, nu, nv, 
   const w = Math.min(1, Math.max(0.15, Math.hypot(wind[0], wind[1], wind[2]) / 4));
   // Its face: across the pole and the fly.
   const nx = up[1] * fz - up[2] * fy, ny = up[2] * fx - up[0] * fz, nz = up[0] * fy - up[1] * fx;
-  const ripple = (0.035 + 0.09 * w) * k.fly, speed = 6 + 7 * w;
+  // Ripples running out along it, slower along a longer cloth.
+  const ripple = (0.03 + 0.05 * w) * k.fly, speed = (2.4 + 2.4 * w) / k.fly;
   for (let i = 0; i < nu; i++) {
     // Each line down the cloth droops alike, the more the further out it is.
     const u = i / (nu - 1), droop = (1 - w) * 1.15 * (0.55 + 0.45 * u), a = u * k.fly, cd = Math.cos(droop) * a, sd = Math.sin(droop) * a;
