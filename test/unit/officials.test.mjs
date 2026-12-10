@@ -136,9 +136,15 @@ test('at a penalty the assistant is on the goal line by the area when it is take
     Object.assign(a, { x: HALF - 4, y: 1, face: 0 }); m.owner = a; m.last = a; Object.assign(m.ball, { x: HALF - 3.5, y: 1, z: R });
     Object.assign(t, { x: HALF - 4.8, y: 1, face: 0, act: { kind: 'tackle', t: ACTS.tackle.at - DT / 2, ...ACTS.tackle } });
   });
-  let at = null, set = false;
-  play(m, 9, (m, e) => { set ||= e.some(x => x.kind === 'penalty'); if (set && !at && m.phase === 'play') at = { x: m.officials[1].x, y: m.officials[1].y }; });
+  let at = null, set = false, heading = [];
+  play(m, 9, (m, e) => {
+    set ||= e.some(x => x.kind === 'penalty');
+    if (m.phase === 'stop' && m.next?.kind === 'penalty') heading.push(m.officials[1].tx);
+    if (set && !at && m.phase === 'play') at = { x: m.officials[1].x, y: m.officials[1].y };
+  });
   assert.ok(at && Math.abs(at.x - HALF) < 0.3 && Math.abs(at.y + GOAL_W / 2 + AREA) < 0.3, JSON.stringify(at));
+  // From the whistle he heads for the goal line, never the spot first.
+  assert.ok(heading.length > 10 && heading.every(x => x === HALF), JSON.stringify([...new Set(heading)]));
 });
 
 test('ten bot matches: the two officials off the pitch in play (but on the way back from a card or a penalty), the referee level with the ball on the far side, the assistant level with it on the near side, and nobody inside one', () => {

@@ -5,7 +5,7 @@
 // keys and the touch pad, and runs the score bug, the controls card, the end card and the replay's controls; the
 // loading screen and a goal's replay screens are matchscreens.js.
 import * as THREE from 'three';
-import { newMatch, stepMatch, officiate, startShootout, HALF, WIDE, DT, PEN_HOLD, VIEW_UP } from './pure/football.js';
+import { newMatch, stepMatch, officiate, startShootout, penaltyDue, HALF, WIDE, DT, PEN_HOLD, VIEW_UP } from './pure/football.js';
 import { tally } from './pure/striker.js';
 import { pairKits, officialKit } from './pure/kits.js';
 import { homeKitId, awayKitId, levelId } from './kit.js';
@@ -493,7 +493,6 @@ export function mount(body, api, mode = 'team') {
   // The whole team: who you are follows the ball. A pass you make hands you the one it goes to; one of ours on the ball
   // is you; while they have it or it is loose, the one nearest it, changing only when another is clearly nearer.
   function follow(dt) {
-    if (replay) return;
     // A penalty is mine either way: I take ours and keep theirs; after it I am back to my part.
     if (m.pen && !m.pen.result) { you = m.pen.team === 0 ? m.pen.taker : m.pen.keeper; return; }
     if (keeper) { you = m.players.find(p => p.team === 0 && p.role === 'keeper'); return; }
@@ -740,8 +739,8 @@ export function mount(body, api, mode = 'team') {
       let n = 0;
       while (acc >= DT && n++ < 12) { acc -= DT; follow(DT); const evs = stepMatch(m, Math.random, auto ? null : control()); if (!m.so) { rec?.step(m, evs); film.step(m); } onEvents(evs); }
       offerSaves();
-      // Full time waits for a goal's replay.
-      if (left <= 0 && !m.so && !over && !m.hold) fullTime();
+      // Full time waits for a goal's replay, and for a penalty given to be taken.
+      if (left <= 0 && !m.so && !over && !m.hold && !penaltyDue(m)) fullTime();
       // The toss shown once PENALTIES has gone.
       if (m.so && soFrom !== null && m.clock - soFrom > 1.7) { soFrom = null; showToss(m.so.first === 'you' ? 0 : 1); }
       if (m.so && m.phase === 'over') finish();

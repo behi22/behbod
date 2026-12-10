@@ -2,7 +2,7 @@
 // or guesses as Striker 22's does, and what saves is the keeper's body as it is drawn, met anywhere along the ball's path.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newMatch, stepMatch, diveBody, ACTS, DT, HALF, WIDE } from '../../web/src/games/pure/football.js';
+import { newMatch, stepMatch, diveBody, penaltyDue, ACTS, DT, HALF, WIDE } from '../../web/src/games/pure/football.js';
 import { inArea, SPOT } from '../../web/src/games/pure/rules.js';
 import { R, GOAL_W, GOAL_H, makeBall, stepBall, launch } from '../../web/src/games/pure/ball.js';
 
@@ -147,6 +147,18 @@ test('the bot keeper reads or guesses: corners hit hard mostly beaten, some save
   assert.ok(corners >= 0.03 && corners < 0.3, `corners saved ${corners}`);
   assert.ok(middle > corners, `middle ${middle} against corners ${corners}`);
   assert.ok(soft > corners, `soft corners ${soft} against hard ${corners}`);
+});
+
+test('a penalty given is due from the whistle until it is taken and done, so time up waits for it (60 seeded, both ends)', () => {
+  for (let i = 0; i < 60; i++) {
+    const team = i % 2, d = team ? -1 : 1, m = newMatch(), rand = seeded(500 + i);
+    Object.assign(m, { phase: 'stop', wait: 0.5, next: { kind: 'penalty', team, x: d * (HALF - SPOT), y: 0 }, owner: null, last: null, pass: null, shot: null });
+    let pen = null, t = 0;
+    for (; t < 14 && penaltyDue(m); t += DT) { stepMatch(m, rand); pen ||= m.pen; }
+    assert.ok(!penaltyDue(m), `still due after 14 s (${m.phase})`);
+    assert.ok(pen && pen.kickAt != null && pen.result, `due only until it was taken: ${m.phase} at ${t.toFixed(2)} s`);
+  }
+  assert.ok(!penaltyDue(newMatch()), 'nothing due at a kickoff');
 });
 
 test('a penalty is decided when the ball is dead or the keeper gets to it, its view gone a moment later, and bots alone still take and keep them', () => {
