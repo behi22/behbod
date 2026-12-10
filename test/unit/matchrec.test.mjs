@@ -65,6 +65,14 @@ test('the house\'s save of the week: a real save by BEHI FC\'s keeper, the same 
   assert.notDeepEqual(played('2026-W48').frames, house.frames);
 });
 
+test('a week whose keeper has made no save by the end of its search plays on, up to twice as long, for one', () => {
+  // This week's first save comes after six minutes.
+  assert.ok(house.minute === 90);
+  const s = makeWeekSearch(week, { maxClock: 30 });
+  while (!s.run(500));
+  assert.ok(s.best === null && s.clock >= 60 && s.clock < 61, `${s.clock}`);
+});
+
 test('it comes out the same whatever the browser\'s own sine, cosine, atan2 and hypot round to', () => {
   const { sin, cos, atan2, hypot } = Math;
   Object.assign(Math, { sin: x => sin(x) * (1 + 2e-16), cos: x => cos(x) * (1 - 2e-16), atan2: (y, x) => atan2(y, x) * (1 + 2e-16), hypot: (...v) => hypot(...v) * (1 + 2e-16) });

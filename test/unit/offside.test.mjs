@@ -63,7 +63,7 @@ test('a pass to a teammate past the line is offside when he takes it: an indirec
   const m = pass([10, 5]);
   let spot = null, taken = null;
   const ev = play(m, 6, (m, e) => {
-    if (e.some(x => x.kind === 'freekick')) spot = { x: m.ball.x, y: m.ball.y, indirect: m.set.indirect };
+    if (e.some(x => x.kind === 'freekick')) spot = { x: m.set.x, y: m.set.y, indirect: m.set.indirect };
     for (const x of e) if (x.kind === 'pass' && spot && !taken) taken = x;
   });
   const off = ev.find(e => e.kind === 'offside');

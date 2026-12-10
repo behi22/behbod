@@ -1,7 +1,7 @@
 // A ball out of play and how it comes back (pure/ground.js, pure/football.js bringBall): the boards, the dugouts and the
-// fans stop it; with a way picked ('fetch', 'pass') it is brought to the restart's spot and never put there, by the
-// right player, in a time like a real one; with none it is put there at once, as before. And the two jumps found with
-// it: a ball carried over the line is out, and a keeper's throw lifts the ball from his chest.
+// fans stop it, and it is brought to the restart's spot and never put there, by the right player, in a time like a real
+// one. And the two jumps found with it: a ball carried over the line is out, and a keeper's throw lifts the ball from
+// his chest.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { R, makeBall } from '../../web/src/games/pure/ball.js';
@@ -72,11 +72,11 @@ test('a ball over the boards is caught by a fan, held up over his row, and throw
   assert.ok(lost.crowd && Math.abs(lost.x + 9) < 1e-9 && lost.y < -(WIDE + BOARD.side + STAND.gap) && lost.z > 2, JSON.stringify(lost));
 });
 
-// Bot matches with a way of bringing the ball back: every restart from the ball going out (or the whistle) to its kick.
-function restarts(way, games, secs = 150) {
+// Bot matches: every restart from the ball going out (or the whistle) to its kick.
+function restarts(games, secs = 150) {
   const out = [];
   for (let g = 0; g < games; g++) {
-    const m = newMatch({ kickoff: g % 2, restart: way }), rand = seeded(31 + g);
+    const m = newMatch({ kickoff: g % 2 }), rand = seeded(31 + g);
     let cur = null, prev = { ...m.ball }, set = null;
     for (let t = 0; t < secs && m.phase !== 'over'; t += DT) {
       const ev = stepMatch(m, rand), b = m.ball;
@@ -99,30 +99,23 @@ function restarts(way, games, secs = 150) {
 }
 const median = a => [...a].sort((x, y) => x - y)[a.length >> 1];
 
-for (const way of ['fetch', 'pass']) {
-  test(`'${way}': each restart is brought to its spot, never put there (the ball moves no further in a step than a kick takes it), taken by the right player, in a real restart's time`, () => {
-    const rs = restarts(way, 10), lost = rs.reduce((a, r) => a + r.lost, 0);
-    assert.ok(rs.length > 30 && !rs.some(r => r.placed), `${rs.length} restarts`);
-    for (const r of rs) {
-      const tag = `${r.kind} ${r.secs.toFixed(1)} s`;
-      assert.ok(r.worst <= 0.25, `${tag}: the ball moved ${r.worst.toFixed(2)} m in a step`);
-      assert.ok(r.off < 0.005, `${tag}: kicked ${r.off.toFixed(3)} m from its spot`);
-      assert.ok(r.taker === r.set.taker && r.taker.team === r.set.team && (r.kind === 'goalkick') === (r.taker.role === 'keeper'), `${tag}: by ${r.taker.team}/${r.taker.role}, not ${r.set.team}'s taker`);
-    }
-    // The odd ball lost out of the ground is rare.
-    assert.ok(lost <= 1, `${lost} lost in ${rs.length}`);
-    const by = k => rs.filter(r => r.kind === k).map(r => r.secs);
-    for (const [k, med, most] of [['kickin', 3.5, 9], ['corner', 5.5, 11], ['goalkick', 7, 10], ['freekick', 6, 14]]) {
-      const s = by(k);
-      if (!s.length) continue;
-      assert.ok((s.length < 5 || median(s) < med) && Math.max(...s) < most, `${k}: median ${median(s).toFixed(1)} s, longest ${Math.max(...s).toFixed(1)} s over ${s.length}`);
-    }
-  });
-}
-
-test('with no way picked the ball is put on its spot at once, as before', () => {
-  const rs = restarts(null, 2), out = rs.filter(r => ['kickin', 'goalkick', 'corner'].includes(r.kind));
-  assert.ok(out.length > 8 && rs.every(r => r.off < 1e-9) && out.every(r => r.placed), 'put in place');
+test('each restart is brought to its spot, never put there (the ball moves no further in a step than a kick takes it), taken by the right player, in a real restart\'s time', () => {
+  const rs = restarts(10), lost = rs.reduce((a, r) => a + r.lost, 0);
+  assert.ok(rs.length > 30 && !rs.some(r => r.placed), `${rs.length} restarts`);
+  for (const r of rs) {
+    const tag = `${r.kind} ${r.secs.toFixed(1)} s`;
+    assert.ok(r.worst <= 0.25, `${tag}: the ball moved ${r.worst.toFixed(2)} m in a step`);
+    assert.ok(r.off < 0.005, `${tag}: kicked ${r.off.toFixed(3)} m from its spot`);
+    assert.ok(r.taker === r.set.taker && r.taker.team === r.set.team && (r.kind === 'goalkick') === (r.taker.role === 'keeper'), `${tag}: by ${r.taker.team}/${r.taker.role}, not ${r.set.team}'s taker`);
+  }
+  // The odd ball lost out of the ground is rare.
+  assert.ok(lost <= 1, `${lost} lost in ${rs.length}`);
+  const by = k => rs.filter(r => r.kind === k).map(r => r.secs);
+  for (const [k, med, most] of [['kickin', 3.5, 9], ['corner', 5.5, 11], ['goalkick', 7, 10], ['freekick', 6, 14]]) {
+    const s = by(k);
+    if (!s.length) continue;
+    assert.ok((s.length < 5 || median(s) < med) && Math.max(...s) < most, `${k}: median ${median(s).toFixed(1)} s, longest ${Math.max(...s).toFixed(1)} s over ${s.length}`);
+  }
 });
 
 test('a ball carried over the touchline is out at once (a kick-in to the other side), never played on from past the line', () => {
@@ -166,10 +159,10 @@ test('a set piece\'s taker walks round the ball on its spot to get behind it, ne
     let cur = null;
     for (let t = 0; t < 150 && m.phase !== 'over'; t += DT) {
       stepMatch(m, rand);
-      if (m.phase !== 'set' || m.pen) continue;
+      if (m.phase !== 'set' || m.pen || m.bring) continue;
       const k = m.set.taker, d = Math.hypot(k.x - m.ball.x, k.y - m.ball.y);
       if (cur !== m.set) { cur = m.set; cur.from = d; sets++; }
-      // From wherever he stood more than a stride away, until he strikes it.
+      // From wherever he stood more than a stride away once it is on its spot, until he strikes it.
       if (cur.from > 0.6 && !k.act) worst = Math.min(worst, d);
     }
   }
@@ -179,7 +172,7 @@ test('a set piece\'s taker walks round the ball on its spot to get behind it, ne
 test('the ball never jumps into a keeper\'s hands or out of them, nor down to a player\'s foot as he brings it out of the air', () => {
   const worst = { hands: 0, foot: 0 };
   let catches = 0, drops = 0;
-  for (let g = 0; g < 10; g++) {
+  for (let g = 0; g < 20; g++) {
     const m = newMatch({ kickoff: g % 2 }), rand = seeded(91 + g);
     let prev = { ...m.ball }, held = false, owner = null;
     for (let t = 0; t < 150 && m.phase !== 'over'; t += DT) {

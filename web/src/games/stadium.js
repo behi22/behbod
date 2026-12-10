@@ -222,9 +222,8 @@ function grassNormal() {
   return t;
 }
 
-// `phone`: fewer people and a smaller pitch texture. `flags`: how the crowd's flags are held ('a' hand flags through
-// the stands, 'b' big flags from the front rows, 'c' both; none, the flags as they were).
-export function makeStadium(scene, { half, wide, phone = false, kits, flags = null }) {
+// `phone`: fewer people and a smaller pitch texture.
+export function makeStadium(scene, { half, wide, phone = false, kits }) {
   const group = new THREE.Group(), run = 3.5, rnd = seeded(5);
   scene.add(group);
   // The sky: a deep night with a purple glow low down where the city is.
@@ -602,48 +601,31 @@ export function makeStadium(scene, { half, wide, phone = false, kits, flags = nu
   }
   paintScreen('BEHI 0 - 0 BOTS');
 
-  // In the crowd: flags, and camera flashes going off. As they were: cloths above fans, flapping. Otherwise each held
-  // up on its pole by a fan (pure/flags.js) and waved with the crowd: hand flags through the stands, big flags from the
-  // front rows leaning out over the front, or both.
-  const crowdFlags = [], held = [], v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), grip = [0, 0, 0], air = [0, 0, 0], pole = { up: [0, 0, 0], base: [0, 0, 0], tip: [0, 0, 0] };
-  if (!flags) {
-    const flagGeo = new THREE.PlaneGeometry(1.2, 0.8, 6, 1); flagGeo.translate(0.6, 0, 0);
-    for (let i = 0; i < (phone ? 10 : 22); i++) {
-      const f = fans[Math.floor(rnd() * fans.length)];
-      const col = (f.home ? [kits[0].shirt, kits[0].trim] : [kits[1].shirt, kits[1].trim])[i % 2];
-      const m = new THREE.Mesh(flagGeo.clone(), new THREE.MeshStandardMaterial({ color: col, side: THREE.DoubleSide, roughness: 0.8 }));
-      m.position.copy(f.v).add(new THREE.Vector3(0, 2.1, 0)); m.rotation.y = f.ry + Math.PI / 2; group.add(m);
-      crowdFlags.push({ m, rest: m.geometry.attributes.position.array.slice(), ph: rnd() * 6 });
-    }
-  } else {
-    // Big flags spread along the far side's front (the broadcast's backdrop) and each end's.
-    const fz = -(by + gap + 0.5), ex = bx + gap + 0.5, far = xs => xs.map(x => ({ x, z: fz })), ends = zs => zs.flatMap(z => [{ x: -ex, z }, { x: ex, z }]);
-    const count = {
-      a: [{ hand: 22 }, { hand: 10 }],
-      b: [{ bigAt: [...far([-15, -5, 5, 15]), ...ends([-6, 6])] }, { bigAt: [...far([-9, 9]), ...ends([0])] }],
-      c: [{ bigAt: [...far([-12, 0, 12]), ...ends([0])], hand: 14 }, { bigAt: [...far([0]), ...ends([0])], hand: 6 }],
-    }[flags][phone ? 1 : 0];
-    const grid = { hand: [8, 5], big: [11, 7] }, pos = [], uv = [], idx = [];
-    for (const h of pickHolders(fans, { ...count, rand: rnd })) {
-      const [nu, nv] = grid[h.kind], o = pos.length / 3, design = h.kind === 'big' ? 3 : Math.floor(h.fan.seed * 7) % 3;
-      for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { pos.push(0, 0, 0); uv.push((design + i / (nu - 1)) / 4, 1 - (h.fan.side + j / (nv - 1)) / 2); }
-      for (let j = 0; j < nv - 1; j++) for (let i = 0; i < nu - 1; i++) { const a = o + j * nu + i; idx.push(a, a + nu, a + 1, a + 1, a + nu, a + nu + 1); }
-      const beside = fans.flatMap((f, j) => (f !== h.fan && Math.abs(f.v.y - h.fan.v.y) < 0.1 && Math.hypot(f.v.x - h.fan.v.x, f.v.z - h.fan.v.z) < 1.4 ? [j] : []));
-      const c = Math.cos(h.fan.ry), sn = Math.sin(h.fan.ry);
-      held.push({ ...h, i: fans.indexOf(h.fan), beside, o: o * 3, nu, nv, away: [-sn, 0, -c], along: [c, 0, -sn], wave: {}, wind: new THREE.Vector3(BREEZE[0], 0, -BREEZE[1]), tip: null, phase: h.fan.seed * 6.3 });
-    }
-    const cloth = new THREE.BufferGeometry();
-    cloth.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage)); cloth.setAttribute('normal', new THREE.Float32BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
-    cloth.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); cloth.setIndex(idx);
-    const clothMesh = new THREE.Mesh(cloth, new THREE.MeshStandardMaterial({ map: tex(flagTexture(kits)), side: THREE.DoubleSide, roughness: 0.85 }));
-    clothMesh.frustumCulled = false; clothMesh.name = 'crowd flags'; group.add(clothMesh);
-    // The poles, light alloy, and a gilt knob on each.
-    const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 6, 1).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: '#c9ccd2', roughness: 0.35, metalness: 0.6 }), held.length);
-    const knobs = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshStandardMaterial({ color: '#d8b45a', roughness: 0.3, metalness: 0.8 }), held.length);
-    for (const m of [poles, knobs]) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(m); }
-    poles.name = 'crowd flag poles';
-    Object.assign(held, { cloth, poles, knobs });
+  // In the crowd: flags, and camera flashes going off. Each flag held up on its pole by a fan (pure/flags.js) and waved
+  // with the crowd: a few big flags from the front rows leaning out over the front, and hand flags through the stands.
+  const held = [], v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), grip = [0, 0, 0], air = [0, 0, 0], pole = { up: [0, 0, 0], base: [0, 0, 0], tip: [0, 0, 0] };
+  // Big flags spread along the far side's front (the broadcast's backdrop) and each end's.
+  const fz = -(by + gap + 0.5), ex = bx + gap + 0.5, far = xs => xs.map(x => ({ x, z: fz })), ends = zs => zs.flatMap(z => [{ x: -ex, z }, { x: ex, z }]);
+  const count = phone ? { bigAt: [...far([0]), ...ends([0])], hand: 6 } : { bigAt: [...far([-12, 0, 12]), ...ends([0])], hand: 14 };
+  const grid = { hand: [8, 5], big: [11, 7] }, pos = [], uv = [], idx = [];
+  for (const h of pickHolders(fans, { ...count, rand: rnd })) {
+    const [nu, nv] = grid[h.kind], o = pos.length / 3, design = h.kind === 'big' ? 3 : Math.floor(h.fan.seed * 7) % 3;
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { pos.push(0, 0, 0); uv.push((design + i / (nu - 1)) / 4, 1 - (h.fan.side + j / (nv - 1)) / 2); }
+    for (let j = 0; j < nv - 1; j++) for (let i = 0; i < nu - 1; i++) { const a = o + j * nu + i; idx.push(a, a + nu, a + 1, a + 1, a + nu, a + nu + 1); }
+    const beside = fans.flatMap((f, j) => (f !== h.fan && Math.abs(f.v.y - h.fan.v.y) < 0.1 && Math.hypot(f.v.x - h.fan.v.x, f.v.z - h.fan.v.z) < 1.4 ? [j] : []));
+    const c = Math.cos(h.fan.ry), sn = Math.sin(h.fan.ry);
+    held.push({ ...h, i: fans.indexOf(h.fan), beside, o: o * 3, nu, nv, away: [-sn, 0, -c], along: [c, 0, -sn], wave: {}, wind: new THREE.Vector3(BREEZE[0], 0, -BREEZE[1]), tip: null, phase: h.fan.seed * 6.3 });
   }
+  const cloth = new THREE.BufferGeometry();
+  cloth.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage)); cloth.setAttribute('normal', new THREE.Float32BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+  cloth.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); cloth.setIndex(idx);
+  const clothMesh = new THREE.Mesh(cloth, new THREE.MeshStandardMaterial({ map: tex(flagTexture(kits)), side: THREE.DoubleSide, roughness: 0.85 }));
+  clothMesh.frustumCulled = false; clothMesh.name = 'crowd flags'; group.add(clothMesh);
+  // The poles, light alloy, and a gilt knob on each.
+  const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 6, 1).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: '#c9ccd2', roughness: 0.35, metalness: 0.6 }), held.length);
+  const knobs = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshStandardMaterial({ color: '#d8b45a', roughness: 0.3, metalness: 0.8 }), held.length);
+  for (const m of [poles, knobs]) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(m); }
+  poles.name = 'crowd flag poles';
   const flashC = canvas(32, 32), fc = flashC.getContext('2d'), fgr = fc.createRadialGradient(16, 16, 0, 16, 16, 16);
   fgr.addColorStop(0, 'rgba(255,255,255,1)'); fgr.addColorStop(0.3, 'rgba(220,230,255,.5)'); fgr.addColorStop(1, 'rgba(255,255,255,0)'); fc.fillStyle = fgr; fc.fillRect(0, 0, 32, 32);
   const flashMat = new THREE.SpriteMaterial({ map: tex(flashC), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
@@ -668,16 +650,16 @@ export function makeStadium(scene, { half, wide, phone = false, kits, flags = nu
       stepCrowd(mood, dt, Math.random); posedAgo += dt;
       const posed = posedAgo >= 1 / 40, since = Math.min(posedAgo, 0.1);
       if (posed) { posedAgo = 0; poseCrowd(b); }
-      // Flags flap: a travelling wave along each cloth, stronger at its free end.
-      for (const f of [...cornerFlags, ...crowdFlags]) {
-        const p = (f.flag || f.m).geometry.attributes.position;
-        for (let i = 0; i < p.count; i++) { const x = f.rest[i * 3]; p.setZ(i, Math.sin(t * 6 + x * 7 + f.ph) * 0.06 * x * (f.m ? 1.6 : 1)); }
+      // The corner flags flap: a travelling wave along each cloth, stronger at its free end.
+      for (const f of cornerFlags) {
+        const p = f.flag.geometry.attributes.position;
+        for (let i = 0; i < p.count; i++) { const x = f.rest[i * 3]; p.setZ(i, Math.sin(t * 6 + x * 7 + f.ph) * 0.06 * x); }
         p.needsUpdate = true;
       }
       // The crowd's flags on their poles, moved as the crowd is posed: waved as it feels, the cloth in the breeze and the
       // swing's own air.
-      if (held.length && posed && since > 0) {
-        const pos = held.cloth.attributes.position.array, nrm = held.cloth.attributes.normal.array;
+      if (posed && since > 0) {
+        const at = cloth.attributes.position.array, nrm = cloth.attributes.normal.array;
         for (const [n, h] of held.entries()) {
           const f = h.fan, o = h.i * 4, up = body[o], g = gripAt(up, grip);
           waveFlag(mood, h.wave, f.side, since, h.kind);
@@ -687,14 +669,14 @@ export function makeStadium(scene, { half, wide, phone = false, kits, flags = nu
           v2.set(...p.tip);
           if (h.tip) h.wind.lerp(v3.set(BREEZE[0], 0, -BREEZE[1]).addScaledVector(v2, -1 / since).addScaledVector(h.tip, 1 / since), Math.min(1, since * 5)); else h.tip = new THREE.Vector3();
           h.tip.copy(v2); air[0] = h.wind.x; air[1] = h.wind.y; air[2] = h.wind.z;
-          shapeCloth(pos, h.o, p.tip, p.up, air, h.away, t, h.phase, h.kind, h.nu, h.nv, nrm);
+          shapeCloth(at, h.o, p.tip, p.up, air, h.away, t, h.phase, h.kind, h.nu, h.nv, nrm);
           const k = FLAGS[h.kind], r = h.kind === 'big' ? 0.02 : 0.012;
           q.setFromUnitVectors(Y, v3.set(...p.up));
-          held.poles.setMatrixAt(n, m4.compose(v1.set(...p.base), q, v2.set(r, k.below + k.above, r)));
-          held.knobs.setMatrixAt(n, m4.compose(v1.set(...p.tip), q, v2.setScalar(r * 2)));
+          poles.setMatrixAt(n, m4.compose(v1.set(...p.base), q, v2.set(r, k.below + k.above, r)));
+          knobs.setMatrixAt(n, m4.compose(v1.set(...p.tip), q, v2.setScalar(r * 2)));
         }
-        held.cloth.attributes.position.needsUpdate = true; held.cloth.attributes.normal.needsUpdate = true;
-        held.poles.instanceMatrix.needsUpdate = true; held.knobs.instanceMatrix.needsUpdate = true;
+        cloth.attributes.position.needsUpdate = true; cloth.attributes.normal.needsUpdate = true;
+        poles.instanceMatrix.needsUpdate = true; knobs.instanceMatrix.needsUpdate = true;
       }
       for (const f of flashes) {
         f.t -= dt;

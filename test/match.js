@@ -441,12 +441,12 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     });
     check(`a goal: the scorers' fans up, the others sitting (${r.fans} fans)`, r.goal.home === 1 && r.goal.away === 0, JSON.stringify(r.goal));
     check('a wave: the fans it has just reached up, nobody away from it', r.band > 10 && r.near === r.band && r.far === 0, JSON.stringify(r));
-    // The crowd's flags as drawn, each way of holding them (?flags=a hand flags, b big flags, c both), on a computer and
-    // a phone: through calm, a goal each way, a wave starting at a flag's holder and a chance, every cloth (sampled over
-    // each square of it) and every pole stays clear of every fan near it (head, body and arms as posed), of its holder's
-    // own head and body, of the stand under it and its roof, and of the other flags.
-    const flagsDrawn = async (p, flags) => {
-      await p.goto(`${BASE}/dev/match3d.html?g=match-team&flags=${flags}`, { waitUntil: 'load' });
+    // The crowd's flags as drawn (big flags and hand flags), on a computer and a phone: through calm, a goal each way, a
+    // wave starting at a flag's holder and a chance, every cloth (sampled over each square of it) and every pole stays
+    // clear of every fan near it (head, body and arms as posed), of its holder's own head and body, of the stand under it
+    // and its roof, and of the other flags.
+    const flagsDrawn = async p => {
+      await p.goto(`${BASE}/dev/match3d.html?g=match-team`, { waitUntil: 'load' });
       await p.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
       return p.evaluate(async () => {
         const THREE = await import('three'), { FAN, armJoints } = await import('/src/games/pure/crowd.js'), { standAt, STAND } = await import('/src/games/pure/ground.js'), { HALF, WIDE } = await import('/src/games/pure/football.js');
@@ -519,16 +519,15 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     };
     const phoneCrowd = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     phoneCrowd.on('pageerror', e => errs.push(e.message));
-    for (const [p, where] of [[page, 'computer'], [phoneCrowd, 'phone']]) for (const flags of ['a', 'b', 'c']) {
-      const f = await flagsDrawn(p, flags), close = Object.entries(f.worst).sort((a, b) => a[1].d - b[1].d);
-      const kinds = { a: ['hand'], b: ['big'], c: ['big', 'hand'] }[flags];
-      check(`flags ${flags} (${where}, ${f.holders.length}: ${kinds.join(' and ')}): every cloth and pole clear of every fan, its holder, the stand, its roof and the other flags (closest ${close[0][0]} ${close[0][1].d} m)`,
-        kinds.every(k => f.holders.includes(k)) && close.every(([, v]) => v.d > 0), JSON.stringify(close.slice(0, 3)));
+    for (const [p, where] of [[page, 'computer'], [phoneCrowd, 'phone']]) {
+      const f = await flagsDrawn(p), close = Object.entries(f.worst).sort((a, b) => a[1].d - b[1].d);
+      check(`the flags (${where}, ${f.holders.length}: big and hand): every cloth and pole clear of every fan, its holder, the stand, its roof and the other flags (closest ${close[0][0]} ${close[0][1].d} m)`,
+        ['big', 'hand'].every(k => f.holders.includes(k)) && close.every(([, v]) => v.d > 0), JSON.stringify(close.slice(0, 3)));
     }
     await phoneCrowd.close();
-    // A ball out of play over the far boards (the taker to fetch it, ?restart=a): the nearest fan stands, holds it up
-    // in his hands, throws it back over the boards, and the ball drawn never jumps.
-    await page.goto(`${BASE}/dev/match3d.html?g=match-team&restart=a`, { waitUntil: 'load' });
+    // A ball out of play over the far boards: the nearest fan stands, holds it up in his hands, throws it back over the
+    // boards, and the ball drawn never jumps.
+    await page.goto(`${BASE}/dev/match3d.html?g=match-team`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
     const caught = await page.evaluate(async () => {
       const THREE = await import('three'), { FAN, armJoints } = await import('/src/games/pure/crowd.js');

@@ -167,7 +167,8 @@ export function same(fn) {
 export function seedOf(text) { let h = 2166136261; for (const c of String(text)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return (h % 2147483646) + 1; }
 
 // Its match for the week (the same seed and the same sums for everyone), played until BEHI FC's keeper has made four
-// saves or six minutes have gone, the best of them kept. `run(steps)` plays a slice; done says when.
+// saves or six minutes have gone (up to twelve while he has made none), the best of them kept. `run(steps)` plays a
+// slice; done says when.
 export function makeWeekSearch(week, { maxClock = 360, maxSaves = 4 } = {}) {
   let s = seedOf(week);
   const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
@@ -179,7 +180,7 @@ export function makeWeekSearch(week, { maxClock = 360, maxSaves = 4 } = {}) {
         return this.done;
       });
     },
-    get done() { return m.clock >= maxClock || m.phase === 'over' || rec.clips.length >= maxSaves; },
+    get done() { return (m.clock >= maxClock && (rec.clips.length || m.clock >= 2 * maxClock)) || m.phase === 'over' || rec.clips.length >= maxSaves; },
     get best() { const c = rec.clips.reduce((a, c) => (!a || c.points > a.points ? c : a), null); return c && { ...c, week, who: 'house' }; },
     get clock() { return m.clock; },
   };

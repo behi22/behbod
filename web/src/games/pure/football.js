@@ -10,8 +10,8 @@
 // A draw at full time can go to a shootout at one end, the home end (startShootout): five each in turn, then sudden death.
 // Keepers guard their own goal, or in a shootout the shootout's (`guard`), and every keeper rule takes that goal.
 // One player can be driven by a person through `control`. Plain numbers only: tested and replayed headless.
-// A ball out of play goes on until the boards, the dugouts or a fan stop it (./ground.js); `restart` says how it comes
-// back to its restart's spot (bringBall).
+// A ball out of play goes on until the boards, the dugouts or a fan stop it (./ground.js), then is brought back to its
+// restart's spot (bringBall).
 // `m.squad` is all ten, always in the same order (drawn and filmed by place); `m.players` those still on the pitch.
 import { R, GOAL_W, GOAL_H, POST, makeBall, stepBall, goalFrames, predict, passSpeed, launch } from './ball.js';
 import { judgeTackle, judgeSlide, foresee, inArea, cardFor, book, offsideLine, offsideTouch, SPOT, AREA, LEVEL } from './rules.js';
@@ -55,7 +55,7 @@ function cued(m, p) { const c = p.cue; if (!c || m.clock < c.at) return; if (!p.
 export const slideSpeed = t => (t < 0.6 ? 7 * (1 - t / 0.9) : 0.5);
 
 // `opts`: how a person's pass and shot are played, 'a' a tap (the pace and the power set for him) or 'b' held for power.
-export function newMatch({ kickoff = 0, level = 1, opts = { pass: 'a', shoot: 'a' }, restart = null } = {}) {
+export function newMatch({ kickoff = 0, level = 1, opts = { pass: 'a', shoot: 'a' } } = {}) {
   const players = [];
   for (const team of [0, 1]) SHAPE.forEach(([role, fx, fy], i) => {
     const s = team ? -1 : 1;
@@ -64,7 +64,7 @@ export function newMatch({ kickoff = 0, level = 1, opts = { pass: 'a', shoot: 'a
   });
   const m = { players, squad: players, ball: makeBall(), owner: null, hands: false, last: null, score: [0, 0], clock: 0, phase: 'play', wait: 0, level, set: null,
     shot: null, callFor: null, pass: null, kickoff, next: null, adv: null, booked: {}, cards: [], call: null, toShow: [], officials: newOfficials(), pen: null, penAims: [], so: null, watch: null, evs: [],
-    kick: null, passer: null, hold: false, held: false, opts, bar: null, restart, bring: null, gathered: null };
+    kick: null, passer: null, hold: false, held: false, opts, bar: null, bring: null, gathered: null };
   kickOff(m, kickoff);
   return m;
 }
@@ -670,7 +670,7 @@ function play(m, rand, control) {
   if (m.phase === 'goal' || m.phase === 'stop') {
     m.wait -= dt;
     // Brought back to the free kick's or the penalty's spot while play is stopped, once any card has been shown.
-    if (m.phase === 'stop' && m.restart && !m.bring && !m.toShow.length) m.bring = newBring(m, m.next.kind, m.next.team, m.next.x, m.next.y);
+    if (m.phase === 'stop' && !m.toShow.length) bringTo(m, m.next.kind, m.next.team, m.next.x, m.next.y);
     if (m.phase === 'stop') gather(m, dt);
     else for (const p of m.players) {
       // Slowing down; stopped at once for a move made standing.
@@ -1097,21 +1097,22 @@ export function officiate(m, ev, dt = DT) {
     if (a.t >= a.dur) { o.act = null; if (a.kind === 'card') { m.toShow.shift(); if (a.card === 'red') a.who.walk = true; } }
   }
   // The officials give way: never inside a player (on the pitch or sent off) or each other, nor back into the boards
-  // (along the touchline instead).
+  // (along the touchline instead, till clear: a lean is toward where the other is, so the room needed moves with him).
   for (const o of m.officials) for (const q of [...m.squad, ...m.officials]) {
     const ex = o.x - q.x, ey = o.y - q.y, e = Math.hypot(ex, ey), min = q === o ? 0 : minApart(o, q);
     if (e < 1e-6 || e >= min) continue;
     o.x = q.x + (ex / e) * min; o.y = q.y + (ey / e) * min;
-    if (Math.abs(o.y) > OFF_MOST) { o.y = Math.sign(o.y) * OFF_MOST; o.x = q.x + (Math.sign(ex) || 1) * Math.sqrt(Math.max(0, min * min - (o.y - q.y) ** 2)); }
+    if (Math.abs(o.y) > OFF_MOST) {
+      o.y = Math.sign(o.y) * OFF_MOST;
+      for (let k = 0; k < 6; k++) o.x = q.x + (Math.sign(ex) || 1) * Math.sqrt(Math.max(0, (minApart(o, q) + 2e-3) ** 2 - (o.y - q.y) ** 2));
+    }
   }
 }
 
-// A set piece: the ball goes on its spot (or is brought there, bringBall), the taker walks to it and plays it on;
-// everyone else takes up a shape.
+// A set piece: the ball is brought to its spot (bringBall), the taker walks to it and plays it on; everyone else takes
+// up a shape.
 function setPiece(m, kind, team, x, y, ev, indirect = false) {
-  const b = m.ball, bring = !!m.restart;
-  if (!bring) Object.assign(b, makeBall(), { x, y });
-  else if (!m.bring && Math.hypot(b.x - x, b.y - y) > 1e-6) m.bring = newBring(m, kind, team, x, y);
+  bringTo(m, kind, team, x, y);
   const taker = m.bring?.taker || takerFor(m, kind, team, x, y);
   m.phase = 'set'; m.set = { kind, team, taker, wait: kind === 'penalty' ? 1 : 0.5, age: 0, indirect, x, y }; m.owner = null; m.hands = false; m.shot = null; m.pass = null; m.adv = null; m.watch = null; m.passer = null;
   m.pen = kind === 'penalty' ? newPen(m, team, taker, goalX(team)) : null;
@@ -1124,14 +1125,13 @@ function takerFor(m, kind, team, x, y) {
 }
 
 // ---------- the ball brought back ----------
-// How a ball out of play (or played on after a foul) comes back to its restart's spot, by `m.restart`: 'fetch', the
-// taker goes and brings it back at his feet; 'pass', whoever is nearest it gets it and plays it to the taker waiting on
-// the spot (or brings it himself when he is the taker). Behind the boards or in the crowd a fan throws it back to the
-// spot first. Nothing is ever put in place: the ball rolls, is carried or flies there, and is stopped on the spot.
+// How a ball out of play (or played on after a foul) comes back to its restart's spot: whoever is nearest it gets it and
+// plays it to the taker waiting on the spot (or brings it himself when he is the taker). Behind the boards or in the
+// crowd a fan throws it back to the spot first. Nothing is ever put in place: the ball rolls, is carried or flies there,
+// and is stopped on the spot.
 const CARRY = 4.5, TRAP = 0.3, NEARER = 4;
-function newBring(m, kind, team, x, y) {
-  const taker = takerFor(m, kind, team, x, y);
-  return { kind, team, x, y, taker, by: m.restart === 'fetch' ? taker : null, state: 'loose', pick: 0 };
+function bringTo(m, kind, team, x, y) {
+  if (!m.bring && Math.hypot(m.ball.x - x, m.ball.y - y) > 1e-6) m.bring = { kind, team, x, y, taker: takerFor(m, kind, team, x, y), by: null, state: 'loose', pick: 0 };
 }
 // The bringer and the taker are moved by bringBall, not the stop's gathering or the set piece's places.
 const bringing = (m, p) => !!m.bring && (p === m.bring.by || p === m.bring.taker);
@@ -1197,19 +1197,18 @@ function roundBall(p, b, to, r = 0.45) {
 // A step of the ball being brought back (during the stop after a foul, then the set piece): the ball, the bringer and
 // the taker. Done once it sits on the spot.
 function bringBall(m, dt, ev) {
-  const br = m.bring, b = m.ball, spot = { x: br.x, y: br.y }, t = br.taker, pass = m.restart === 'pass';
+  const br = m.bring, b = m.ball, spot = { x: br.x, y: br.y }, t = br.taker;
   // Gone out of the ground (or, should it ever be, still not brought in twenty seconds): a fan nearest the spot throws one.
   br.t = (br.t || 0) + dt;
-  if (!b.crowd && (br.t > 20 || !inGround(b, HALF, WIDE))) { fromCrowd(b, spot, HALF, WIDE); Object.assign(br, { t: 0, state: 'loose', by: m.restart === 'fetch' ? t : null }); }
+  if (!b.crowd && (br.t > 20 || !inGround(b, HALF, WIDE))) { fromCrowd(b, spot, HALF, WIDE); Object.assign(br, { t: 0, state: 'loose', by: null }); }
   const free = br.state === 'loose' && reachable(b, HALF, WIDE) && !b.crowd;
-  // Anyone a loose one comes to low and slow enough stops it (on the grass, or out of the air as it drops): in 'pass'
-  // he brings it, in 'fetch' he leaves it for the taker. In 'pass' the taker goes for it himself unless another is well
-  // nearer it, chosen again a few times a second until one is close.
+  // Anyone a loose one comes to low and slow enough stops it (on the grass, or out of the air as it drops) and brings it.
+  // The taker goes for it himself unless another is well nearer it, chosen again a few times a second until one is close.
   if (free && !br.rest && b.z < 1.6 && Math.hypot(b.vx, b.vy) < 7) {
     const near = m.players.find(p => !p.down && (p.role !== 'keeper' || p === t) && dist(p, b) < 0.5);
-    if (near) { br.rest = true; if (pass) br.by = near; }
+    if (near) { br.rest = true; br.by = near; }
   }
-  if (pass && br.state === 'loose' && (br.pick -= dt) <= 0 && !(br.by && dist(br.by, b) < 2)) {
+  if (br.state === 'loose' && (br.pick -= dt) <= 0 && !(br.by && dist(br.by, b) < 2)) {
     br.pick = 0.25;
     const can = m.players.filter(p => !p.down && !(p.act && STAND.has(p.act.kind)) && (p.role !== 'keeper' || p === t));
     const near = can.sort((u, v) => dist(u, b) - dist(v, b))[0];

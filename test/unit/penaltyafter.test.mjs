@@ -9,10 +9,11 @@ import { R, GOAL_W, GOAL_H, launch } from '../../web/src/games/pure/ball.js';
 import { BOARD, STAND } from '../../web/src/games/pure/ground.js';
 
 const seeded = s => () => ((s = (s * 16807) % 2147483647) / 2147483647);
-// A penalty to `team` set up: the foul given in their area, stepped to the set piece.
+// A penalty to `team` set up: the foul given in their area (the ball on the spot), stepped to the set piece.
 function penaltyFor(team, seed = 5) {
   const m = newMatch(), rand = seeded(seed), d = team ? -1 : 1;
   m.players.forEach((p, i) => { if (p.role !== 'keeper') Object.assign(p, { x: d * (HALF - SPOT - 3 - (i % 5) * 0.8), y: (i % 5) * 1.6 - 3.2 + (p.team ? 0.8 : 0), vx: 0, vy: 0, act: null, think: 10 }); });
+  Object.assign(m.ball, { x: d * (HALF - SPOT), y: 0 });
   Object.assign(m, { phase: 'stop', wait: DT / 2, next: { kind: 'penalty', team, x: d * (HALF - SPOT), y: 0 }, owner: null, last: null, pass: null, shot: null });
   stepMatch(m, rand);
   return { m, rand };
@@ -51,7 +52,7 @@ test('a penalty held: the view stays on the keeper while he holds it, PEN_HOLD s
   assert.ok(held >= 3, `${held} held`);
 });
 
-test('a penalty gone wide or over: the ball goes on out (off the boards behind the goal, never through them) while everyone stands and the view stays on it, PEN_HOLD seconds, then the goal kick (both ends)', () => {
+test('a penalty gone wide or over: the ball goes on out (off the boards behind the goal, never through them) while everyone stands and the view stays on it, PEN_HOLD seconds, then the goal kick, the ball brought to its spot (both ends)', () => {
   for (const team of [0, 1]) for (const [y, z] of [[GOAL_W / 2 + 1.2, 0.5], [1, GOAL_H + 1.2]]) {
     const { m, rand, pen } = forced(team, { y: -y, z, pace: 18 });
     run(m, rand, 3, () => !!pen.result);
@@ -70,9 +71,11 @@ test('a penalty gone wide or over: the ball goes on out (off the boards behind t
       else restart = { at: m.clock - end, phase: m.phase, kind: m.set?.kind, team: m.set?.team, pen: m.pen };
     }
     assert.ok(restart && Math.abs(restart.at - PEN_HOLD) < 2 * DT, `${tag}: restarted ${restart?.at.toFixed(2)} s after it went out`);
-    const back = HALF + BOARD.end + STAND.gap + STAND.rows * STAND.deep;
-    assert.ok(far > HALF + 1 && !through && far < back && (z < BOARD.h || caught) && Math.abs(m.ball.x) < HALF, `${tag}: the ball went on out (to ${far.toFixed(2)} m), off the boards or over them into the crowd, then onto the goal kick spot`);
+    const back = HALF + BOARD.end + STAND.gap + STAND.rows * STAND.deep, spot = { x: m.set.x, y: m.set.y };
+    assert.ok(far > HALF + 1 && !through && far < back && (z < BOARD.h || caught), `${tag}: the ball went on out (to ${far.toFixed(2)} m), off the boards or over them into the crowd`);
     assert.deepEqual([restart.phase, restart.kind, restart.team, restart.pen], ['set', 'goalkick', 1 - team, null], tag);
+    run(m, rand, 15, m => m.phase === 'play');
+    assert.ok(m.phase === 'play' && Math.hypot(m.ball.x - spot.x, m.ball.y - spot.y) < 0.3, `${tag}: the goal kick taken from its spot`);
   }
 });
 

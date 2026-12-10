@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { R, GOAL_W, GOAL_H, NET_D, POST, makeBall, stepBall, passSpeed, launch, netDepth } from '../../web/src/games/pure/ball.js';
 import { newMatch, stepMatch, minApart, hitBody, HALF, WIDE } from '../../web/src/games/pure/football.js';
+import { BOARD } from '../../web/src/games/pure/ground.js';
 
 const DT = 1 / 120;
 const run = (b, secs, half = 20) => { const ev = []; for (let t = 0; t < secs; t += DT) ev.push(...stepBall(b, DT, half)); return ev; };
@@ -49,12 +50,13 @@ test('the post sends the ball back and the net holds a goal', () => {
   assert.ok(goal.x > 20 && goal.x < 20 + NET_D, 'in the goal'); assert.ok(Math.abs(goal.y) < GOAL_W / 2 && goal.z < GOAL_H);
 });
 
-test('bots play a match with nobody off the pitch or inside anybody (in every phase), the ball never inside a post or the bar, and every goal counted once', () => {
+test('bots play a match with nobody off the pitch (but to bring a ball back, inside the boards) or inside anybody (in every phase), the ball never inside a post or the bar, and every goal counted once', () => {
   const m = newMatch({ kickoff: 0 }), rand = seeded(3);
   let goals = 0;
   for (let i = 0; i < 120 * 120; i++) {
     for (const e of stepMatch(m, rand)) if (e.kind === 'goal') goals++;
-    for (const p of m.players) assert.ok(Math.abs(p.x) <= HALF + 1.5 && Math.abs(p.y) <= WIDE + 1);
+    const [ex, ey] = m.phase === 'set' ? [HALF + BOARD.end - 0.3, WIDE + BOARD.side - 0.3] : [HALF + 1.5, WIDE + 1];
+    for (const p of m.players) assert.ok(Math.abs(p.x) <= ex && Math.abs(p.y) <= ey, `${p.x.toFixed(2)}, ${p.y.toFixed(2)} (${m.phase})`);
     assert.ok(Number.isFinite(m.ball.x) && Number.isFinite(m.ball.z));
     // Never inside a post or the crossbar.
     const b = m.ball, hw = GOAL_W / 2;

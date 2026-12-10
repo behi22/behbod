@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { judgeTackle, judgeSlide, inArea, cardFor, book, LEGS, FOOT, POKE, SPOT } from '../../web/src/games/pure/rules.js';
 import { newMatch, stepMatch, slideSpeed, ACTS, DT, HALF, WIDE } from '../../web/src/games/pure/football.js';
 import { R } from '../../web/src/games/pure/ball.js';
+import { BOARD } from '../../web/src/games/pure/ground.js';
 
 const seeded = s => () => ((s = (s * 16807) % 2147483647) / 2147483647);
 const between = (rand, a, b) => a + (b - a) * rand();
@@ -140,7 +141,7 @@ test('a foul from behind on the player on the ball: he goes down, the whistle, a
   });
   let spot = null, wall = null;
   const a = m.players[3], ev = play(m, 6, (m, e) => {
-    if (e.some(x => x.kind === 'freekick')) spot = { x: m.ball.x, y: m.ball.y };
+    if (e.some(x => x.kind === 'freekick')) spot = { x: m.set.x, y: m.set.y };
     if (!wall && spot && e.some(x => x.kind === 'pass' || x.kind === 'shot')) wall = m.players.filter(p => p.team === 1).map(p => +Math.hypot(p.x - spot.x, p.y - spot.y).toFixed(2));
   });
   const f = ev.find(e => e.kind === 'foul');
@@ -148,7 +149,7 @@ test('a foul from behind on the player on the ball: he goes down, the whistle, a
   assert.ok(ev.some(e => e.kind === 'whistle' && e.for === 'freekick'));
   const fk = ev.find(e => e.kind === 'freekick');
   assert.ok(fk && fk.team === 0);
-  assert.ok(spot && Math.abs(spot.x - f.x) < 1e-9 && Math.abs(spot.y - f.y) < 1e-9, 'the ball on the spot');
+  assert.ok(spot && Math.abs(spot.x - f.x) < 1e-9 && Math.abs(spot.y - f.y) < 1e-9, 'its spot');
   assert.ok(wall && wall.every(d => d > 4.7), `theirs 5 m back when it is taken: ${wall}`);
 });
 
@@ -189,7 +190,7 @@ test("advantage: a late foul after a pass lets play go on; the free kick is give
   let given = null, spot = null;
   ev = play(m, 4, (m, e) => {
     if (!given && m.adv && m.clock > 0.6) { m.owner = m.players[9]; m.last = m.players[9]; given = m.clock; }
-    if (e.some(x => x.kind === 'freekick')) spot = { x: m.ball.x, y: m.ball.y };
+    if (e.some(x => x.kind === 'freekick')) spot = { x: m.set.x, y: m.set.y };
   });
   const f = ev.find(e => e.kind === 'foul'), fk = ev.find(e => e.kind === 'freekick');
   assert.ok(given && ev.some(e => e.kind === 'whistle') && fk && fk.team === 0);
@@ -210,11 +211,13 @@ test('a red card: once the referee has shown it, the player walks off to the far
   assert.ok(s.off && !m.players.includes(s) && m.squad.includes(s) && m.squad.length === 10 && m.players.length === 9);
   assert.ok(Math.abs(s.y - (WIDE + 1.45)) < 0.05, 'by the far touchline');
   assert.equal(partner.hy, 0, 'his partner moves to the middle');
-  // The rest of a match four against five: nobody inside anybody, and the sent-off player never joins in.
+  // The rest of a match four against five: nobody inside anybody (off the pitch only to bring a ball back, inside the
+  // boards), and the sent-off player never joins in.
   const rand = seeded(9);
   for (let t = 0; t < 120; t += DT) {
     for (const e of stepMatch(m, rand)) assert.ok(!(e.by === s || e.on === s), 'he takes no part');
-    for (const p of m.players) assert.ok(Math.abs(p.y) <= WIDE + 1 + 1e-9 && Math.hypot(p.x - s.x, p.y - s.y) >= 0.6 - 1e-9, 'nobody inside him');
+    const ey = m.phase === 'set' ? WIDE + BOARD.side - 0.3 : WIDE + 1;
+    for (const p of m.players) assert.ok(Math.abs(p.y) <= ey + 1e-9 && Math.hypot(p.x - s.x, p.y - s.y) >= 0.6 - 1e-9, 'nobody inside him');
   }
   assert.ok(Math.abs(s.y - (WIDE + 1.45)) < 0.05);
 });
@@ -260,8 +263,8 @@ test('forty bot matches: keepers never tackle or foul, every foul is on an oppon
       }
       if ((e.kind === 'freekick' || e.kind === 'penalty') && last) {
         assert.equal(e.kind === 'penalty', last.penalty);
-        if (e.kind === 'freekick') assert.ok(Math.abs(m.ball.x - Math.max(-HALF + 0.5, Math.min(HALF - 0.5, last.x))) < 1e-9);
-        else assert.ok(Math.abs(Math.abs(m.ball.x) - (HALF - SPOT)) < 1e-9 && m.ball.y === 0);
+        if (e.kind === 'freekick') assert.ok(Math.abs(m.set.x - Math.max(-HALF + 0.5, Math.min(HALF - 0.5, last.x))) < 1e-9);
+        else assert.ok(Math.abs(Math.abs(m.set.x) - (HALF - SPOT)) < 1e-9 && m.set.y === 0);
         last = null;
       }
     }
