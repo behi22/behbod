@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { R, GOAL_W, POST, makeBall } from '../../web/src/games/pure/ball.js';
-import { BOARD, STAND, HOLD, SHORT, stepDead, offGround, reachable, inGround, fromCrowd } from '../../web/src/games/pure/ground.js';
+import { BOARD, STAND, HOLD, SHORT, THROW, stepDead, offGround, reachable, inGround, fromCrowd } from '../../web/src/games/pure/ground.js';
 import { newMatch, stepMatch, DT, HALF, WIDE } from '../../web/src/games/pure/football.js';
 
 const seeded = s => () => ((s = (s * 16807) % 2147483647) / 2147483647);
@@ -39,6 +39,19 @@ test('a fan throws a ball back to land on the pitch, never in the strip by the b
     for (let t = 0; t < 6 && !landed; t += DT) { stepDead(b, DT, HALF, WIDE, want); if (b.crowd?.thrown === false) continue; if (b.z <= R + 1e-3) landed = { x: b.x, y: b.y }; }
     assert.ok(landed && Math.abs(landed.x) <= HALF + 0.05 && Math.abs(landed.y) <= WIDE + 0.05, `for ${JSON.stringify(want)}: landed at ${landed?.x.toFixed(2)}, ${landed?.y.toFixed(2)}`);
   }
+});
+
+test('a fan far from where a ball is wanted throws it THROW meters out toward it, never the length of the ground', () => {
+  // Behind one end, wanted at the other's penalty spot.
+  const b = { ...makeBall(), x: -(HALF + BOARD.end + 1.2), y: 1 }, want = { x: HALF - 6, y: 0 };
+  let from = null, landed = null;
+  for (let t = 0; t < 8 && !landed; t += DT) {
+    stepDead(b, DT, HALF, WIDE, want);
+    if (b.crowd?.thrown && !from) from = { x: b.x, y: b.y };
+    if (from && !b.crowd?.thrown && b.z <= R + 1e-3) landed = { x: b.x, y: b.y };
+  }
+  const far = landed && Math.hypot(landed.x - from.x, landed.y - from.y);
+  assert.ok(landed && Math.abs(landed.x) <= HALF && far > THROW - 3 && far < THROW + 1, `thrown ${far?.toFixed(1)} m to ${landed?.x.toFixed(1)}, ${landed?.y.toFixed(1)}`);
 });
 
 test('a ball come to rest on top of the boards or a dugout\'s roof is taken by a fan, never left there', () => {
@@ -199,6 +212,25 @@ test('a ball under the feet of whoever brings it back is eased out round him, ne
     assert.ok(brought && worst < 0.06, `${tag}: brought by him, the ball at his feet moving up to ${worst.toFixed(3)} m in a step`);
     assert.ok(post >= POST + R - 1e-6, `${tag}: ${post.toFixed(3)} m from a post's middle`);
   }
+});
+
+test('a ball come down at whoever brings it back is kept on the grass under his foot and passed from there, never snapped down to it', () => {
+  const m = newMatch(), rand = seeded(5), p = m.players.find(q => q.team === 1 && q.role === 'back');
+  Object.assign(m, { owner: null, last: p });
+  Object.assign(m.ball, { x: 4, y: WIDE - 0.2, z: R, vx: 0, vy: 4, vz: 0 });
+  for (let t = 0; t < 3 && !m.bring; t += DT) stepMatch(m, rand);
+  // Out for our kick-in: come down hard (as a long throw lands) at one of theirs, who brings it.
+  Object.assign(p, { x: 6, y: WIDE - 1.5, vx: 0, vy: 0, act: null, down: 0 });
+  Object.assign(m.ball, { x: 6.3, y: WIDE - 1.5, z: 1.2, vx: 0, vy: 0, vz: -10, crowd: null });
+  let struck = null, worst = 0;
+  for (let t = 0; t < 6 && !struck; t += DT) {
+    const b = { ...m.ball }, was = m.bring?.state;
+    stepMatch(m, rand);
+    if (m.bring?.by === p && ['stop', 'kick'].includes(was)) worst = Math.max(worst, Math.hypot(m.ball.x - b.x, m.ball.y - b.y, m.ball.z - b.z) - Math.hypot(b.vx, b.vy, b.vz) * DT);
+    if (was === 'kick' && m.bring?.state === 'passed') struck = { by: m.bring.by, z: b.z };
+  }
+  assert.ok(struck?.by === p, 'passed on by him');
+  assert.ok(struck.z < R + 0.02 && worst < 0.03, `struck ${(struck.z - R).toFixed(3)} m off the grass, moving up to ${worst.toFixed(3)} m more than its pace in a step`);
 });
 
 test('a set piece\'s taker walks round the ball on its spot to get behind it, never over it', () => {

@@ -681,6 +681,23 @@ function diveGap(k, b) {
   return best;
 }
 
+// The ball in the keeper's hands: held at the chest, gathered into them from where he took it; for a throw raised over
+// his head and drawn back up as he throws, for a kick out of his hands dropped to his foot (never a jump: it leaves from
+// where it is held).
+function inHands(m, dt) {
+  const o = m.owner, f = Math.cos(o.face), s = Math.sin(o.face), a = o.act, t = a?.t || 0;
+  const lift = 1.05 + (a?.kind === 'throw' ? Math.min(0.45, t * 3) + Math.min(0.5, t) : a?.kind === 'punt' ? -Math.min(0.45, t * 1.2) : 0), ahead = 0.32 + (a?.kind === 'punt' ? Math.min(0.18, t * 0.5) : 0);
+  let x = o.x + f * ahead, y = o.y + s * ahead, z = lift;
+  const g = m.gathered;
+  if (g) {
+    g.t += dt;
+    const u = Math.min(1, g.t / 0.2), e = u * u * (3 - 2 * u);
+    x = g.x + (x - g.x) * e; y = g.y + (y - g.y) * e; z = g.z + (z - g.z) * e;
+    if (u >= 1) m.gathered = null;
+  }
+  Object.assign(m.ball, { x, y, z, vx: o.vx, vy: o.vy, vz: 0, wx: 0, wy: 0, wz: 0 });
+}
+
 // One step of DT. `control`: { player, mx, my, pass, cross, shoot, save } (presses are one-step pulses), and `charge`:
 // shoot held down.
 export function stepMatch(m, rand, control = null) {
@@ -811,21 +828,8 @@ function play(m, rand, control) {
 
   // The ball: at the dribbler's feet, in the keeper's hands, or loose.
   const o = m.owner;
-  if (o && m.hands) {
-    // Held at the chest, gathered into his hands from where he took it; for a throw raised over his head and drawn back
-    // up as he throws, for a kick out of his hands dropped to his foot (never a jump: it leaves from where it is held).
-    const f = Math.cos(o.face), s = Math.sin(o.face), a = o.act, t = a?.t || 0;
-    const lift = 1.05 + (a?.kind === 'throw' ? Math.min(0.45, t * 3) + Math.min(0.5, t) : a?.kind === 'punt' ? -Math.min(0.45, t * 1.2) : 0), ahead = 0.32 + (a?.kind === 'punt' ? Math.min(0.18, t * 0.5) : 0);
-    let x = o.x + f * ahead, y = o.y + s * ahead, z = lift;
-    const g = m.gathered;
-    if (g) {
-      g.t += dt;
-      const u = Math.min(1, g.t / 0.2), e = u * u * (3 - 2 * u);
-      x = g.x + (x - g.x) * e; y = g.y + (y - g.y) * e; z = g.z + (z - g.z) * e;
-      if (u >= 1) m.gathered = null;
-    }
-    Object.assign(b, { x, y, z, vx: o.vx, vy: o.vy, vz: 0, wx: 0, wy: 0, wz: 0 });
-  } else if (o) {
+  if (o && m.hands) inHands(m, dt);
+  else if (o) {
     // Touched along: the ball is steered to the carry point and rolls there; it is never glued to the foot. As he winds
     // up a kick it is brought to where his foot will be as it meets it (a set piece's stays on its spot: he steps into
     // it). Brought down out of the air, it drops to his foot and does not bounce back up off it.
@@ -1177,8 +1181,8 @@ function takerFor(m, kind, team, x, y) {
 // crowd a fan throws it back to the spot first. Nothing is ever put in place: the ball rolls, is carried or flies there,
 // and is stopped on the spot.
 const CARRY = 4.5, TRAP = 0.3, NEARER = 4;
-function bringTo(m, kind, team, x, y) {
-  if (!m.bring && Math.hypot(m.ball.x - x, m.ball.y - y) > 1e-6) m.bring = { kind, team, x, y, taker: takerFor(m, kind, team, x, y), by: null, state: 'loose', pick: 0 };
+function bringTo(m, kind, team, x, y, taker = null) {
+  if (!m.bring && Math.hypot(m.ball.x - x, m.ball.y - y) > 1e-6) m.bring = { kind, team, x, y, taker: taker || takerFor(m, kind, team, x, y), by: null, state: 'loose', pick: 0 };
 }
 // The bringer and the taker are moved by bringBall, not the stop's gathering or the set piece's places.
 const bringing = (m, p) => !!m.bring && (p === m.bring.by || p === m.bring.taker);
@@ -1249,8 +1253,9 @@ function bringBall(m, dt, ev) {
   br.t = (br.t || 0) + dt;
   if (!b.crowd && (br.t > 20 || !inGround(b, HALF, WIDE))) { fromCrowd(b, spot, HALF, WIDE); Object.assign(br, { t: 0, state: 'loose', by: null }); }
   const free = br.state === 'loose' && reachable(b, HALF, WIDE) && !b.crowd;
-  // A kickoff's is fetched by the side kicking off, a keeper too (from his own net); any other by an outfield player.
-  const may = p => (br.kind === 'kickoff' ? p.team === br.team : p.role !== 'keeper' || p === t);
+  // A kickoff's is fetched by the side kicking off, a keeper too (from his own net); a shootout's by its taker or the
+  // keeper facing it (most often from the net, as the keepers change over); any other by an outfield player.
+  const may = p => (br.kind === 'kickoff' ? p.team === br.team : m.so ? p === t || (p.role === 'keeper' && p.team !== br.team) : p.role !== 'keeper' || p === t);
   // Anyone a loose one comes to low and slow enough stops it (on the grass, or out of the air as it drops) and brings it.
   // The taker goes for it himself unless another is well nearer it, chosen again a few times a second until one is close.
   if (free && !br.rest && b.z < 1.6 && Math.hypot(b.vx, b.vy) < 7) {
@@ -1261,7 +1266,7 @@ function bringBall(m, dt, ev) {
     br.pick = 0.25;
     const can = m.players.filter(p => !p.down && !(p.act && STAND.has(p.act.kind)) && may(p));
     const near = can.sort((u, v) => dist(u, b) - dist(v, b))[0];
-    br.by = !free ? null : dist(t, b) < dist(near, b) + NEARER ? t : near;
+    br.by = !free || !near ? null : dist(t, b) < dist(near, b) + NEARER ? t : near;
   }
   const by = br.by;
   if (free && by && dist(by, b) < 0.55 && Math.hypot(b.vx, b.vy) < 7 && b.z < R + 0.05) { br.state = by === t ? 'has' : clearOf(b, spot) ? 'round' : 'stop'; br.rest = false; }
@@ -1285,7 +1290,8 @@ function bringBall(m, dt, ev) {
     Object.assign(b, { x: b.x + (spot.x - b.x) * k, y: b.y + (spot.y - b.y) * k, z: R, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 });
     if (Math.hypot(b.x - spot.x, b.y - spot.y) < 0.003) { Object.assign(b, spot); m.bring = null; return; }
   } else {
-    if (br.rest || br.state === 'stop' || br.state === 'kick') { const k = Math.max(0, 1 - dt * 10); b.vx *= k; b.vy *= k; }
+    // Stopped, it is kept still under his foot (never bouncing up again, to be struck off the grass).
+    if (br.rest || br.state === 'stop' || br.state === 'kick') { const k = Math.max(0, 1 - dt * 10); b.vx *= k; b.vy *= k; if (b.z < R + 0.05) b.vz = Math.min(b.vz, 0); }
     for (const e of stepDead(b, dt, HALF, WIDE, spot)) ev.push({ kind: e });
     for (const p of m.players) if (p !== by && hitBody(b, p) && br.state === 'passed') br.state = 'loose';
     offBystanders(m, b);
@@ -1329,7 +1335,8 @@ function bringBall(m, dt, ev) {
     p.x += p.vx * dt; p.y += p.vy * dt;
     const sp = Math.hypot(p.vx, p.vy);
     face ??= sp > 0.6 ? Math.atan2(p.vy, p.vx) : Math.atan2(b.y - p.y, b.x - p.x);
-    p.face += clamp(angDiff(face, p.face), -8 * dt, 8 * dt);
+    // (Not while he makes a move standing: he turns once it is over.)
+    if (!(p.act && STAND.has(p.act.kind))) p.face += clamp(angDiff(face, p.face), -8 * dt, 8 * dt);
     if (p.act) {
       const before = p.act.t;
       p.act.t += dt;
@@ -1585,12 +1592,10 @@ function stepPenalty(m, rand, ev, control) {
   m.shot = null;
   react(m, pen, result);
   if (m.so) {
-    // Held, the ball is put down at the keeper's feet.
-    const o = m.owner;
-    if (o) Object.assign(b, { x: o.x + Math.cos(o.face) * 0.35, y: o.y + Math.sin(o.face) * 0.35, z: R, vx: Math.cos(o.face) * 1.2, vy: Math.sin(o.face) * 1.2, vz: 0 });
+    // Held, the keeper keeps it in his hands until he throws it out (stepShootout).
     m.so.st = recordKick(m.so.st, m.so.turn, result === 'goal' ? 'goal' : 'miss');
     ev.push({ kind: 'kick', team: pen.team, by: pen.taker, result });
-    Object.assign(m.so, { state: 'after', wait: 2.4 }); m.phase = 'shootout'; m.owner = null; m.hands = false;
+    Object.assign(m.so, { state: 'after', wait: 2.4 }); m.phase = 'shootout';
   } else if (result === 'goal') {
     m.score[pen.team]++; Object.assign(m, { phase: 'goal', wait: GOAL_WAIT, kickoff: 1 - pen.team, adv: null, owner: null });
     ev.push({ kind: 'goal', team: pen.team, ...goalFacts(m, pen.team), by: pen.taker, penalty: true });
@@ -1606,7 +1611,8 @@ function react(m, pen, result) {
   const scored = result === 'goal', t = pen.taker, k = pen.keeper, n = m.so ? m.so.st.kicks.length : m.score[0] + m.score[1];
   if (!m.so && !scored) return;
   cue(m, t, scored ? (t.num % 2 ? 'cheer' : 'fist') : 'hands', 0.15);
-  cue(m, k, scored ? 'hips' : 'fist', 0.3);
+  // (A keeper holding a shootout's kick throws it out instead.)
+  if (m.owner !== k) cue(m, k, scored ? 'hips' : 'fist', 0.3);
   for (const p of m.players) {
     if (p === t || p === k || (p.id + n) % 3 === 0) continue;
     const list = (p.team === pen.team) === scored ? GLAD : SORRY;
@@ -1625,7 +1631,9 @@ export function startShootout(m, rand) {
   m.so = { st: newShootout(), first: rand() < 0.5 ? 'you' : 'them', order, taken: [0, 0], goal: SO_GOAL, state: 'walk', wait: 3, turn: null, winner: null, hero: null };
   Object.assign(m, { phase: 'shootout', owner: null, hands: false, shot: null, pass: null, set: null, pen: null, adv: null, next: null, watch: null, call: null, bring: null });
   for (const p of m.players) { p.act = null; p.down = 0; p.cool = 0; p.plan = null; p.cue = null; }
-  Object.assign(m.ball, makeBall(), { x: SO_GOAL - SPOT, y: 0 });
+  // The ball is brought to the spot as they gather, never put there.
+  const { team, taker } = nextKick(m.so);
+  bringTo(m, 'penalty', team, SO_GOAL - SPOT, 0, taker);
   if (m.officials[0].act?.kind !== 'card') start(m.officials[0], 'whistle');
 }
 // In a shootout a keeper not in the kick waits on the goal line by the area, the two side by side; everyone else in the
@@ -1677,40 +1685,72 @@ function celebrate(m, p) {
   c.next = m.clock + ACTS[p.act.kind].dur + 0.25 + (p.id % 4) * 0.15;
 }
 
-// The next kick: its side's taker to the spot, the other side's keeper into the shootout's goal.
+// The next kick's side and taker: each side's players in turn, round again if it goes on.
+function nextKick(so) {
+  const turn = nextTurn(so.st, so.first), team = turn === 'you' ? 0 : 1;
+  return { turn, team, taker: so.order[team][so.taken[team] % so.order[team].length] };
+}
+// The next kick: its side's taker to the spot, the other side's keeper into the shootout's goal, and the ball brought to
+// the spot (picked out of the net, fetched, or thrown out by the keeper who held it), never put there (stepShootout
+// starts that as they react).
 function shootoutKick(m) {
-  const so = m.so, turn = nextTurn(so.st, so.first), team = turn === 'you' ? 0 : 1, taker = so.order[team][so.taken[team]++ % so.order[team].length];
+  const so = m.so, { turn, team, taker } = nextKick(so);
+  so.taken[team]++;
   for (const k of m.players) if (k.role === 'keeper') k.guard = k.team !== team ? so.goal : undefined;
-  Object.assign(m.ball, makeBall(), { x: so.goal - Math.sign(so.goal) * SPOT, y: 0 });
+  bringTo(m, 'penalty', team, so.goal - Math.sign(so.goal) * SPOT, 0, taker);
   Object.assign(m, { phase: 'set', set: { kind: 'penalty', team, taker, wait: 1, age: 0 }, pen: newPen(m, team, taker, so.goal), owner: null, hands: false, shot: null });
   Object.assign(so, { state: 'kick', turn });
 }
 // The shootout between kicks (each kick is a penalty: stepSet, then stepPenalty): everyone back to his place at a walk
-// once his reaction is over, the ball rolling on off any body. Then the next kick, and at the end the winners
-// celebrating, the losers down, until the whistle.
-const WALK = 1.6;
+// once his reaction is over, the ball rolling on off any body, or held by the keeper who caught it until he is up and
+// throws it out. Then the next kick, and at the end the winners celebrating, the losers down, until the whistle.
+const WALK = 1.6, FETCH = 1.2;
 function stepShootout(m, ev) {
-  const dt = DT, so = m.so, b = m.ball;
+  const dt = DT, so = m.so, b = m.ball, first = so.state === 'walk' && !m.bring && nextKick(so).taker;
+  // The next kick's ball is fetched once the reactions are under way (thrown out first if held), unless that was the
+  // last kick.
+  if (so.state === 'after' && !m.bring && !m.owner && m.clock - m.pen.end > FETCH && !outcome(so.st)) {
+    const { team, taker } = nextKick(so);
+    bringTo(m, 'penalty', team, so.goal - Math.sign(so.goal) * SPOT, 0, taker);
+  }
   for (const p of m.players) {
     p.cool = Math.max(0, p.cool - dt); p.down = Math.max(0, p.down - dt);
     cued(m, p);
+    if (bringing(m, p)) continue;
     if (so.state === 'done') celebrate(m, p);
+    // The first kick's taker waits where he is once its ball is on the spot; a keeper holding the ball stands to throw.
+    else if (p === first || p === m.owner) { p.tx = p.x; p.ty = p.y; }
     else if (p.role === 'keeper') soWait(m, p); else lineUp(m, p);
     if (so.state !== 'done') p.want = so.state === 'walk' ? (p.role === 'keeper' ? RUN : JOG) : WALK;
     if (p.act?.kind === 'dive') { p.vx = 0; p.vy = p.act.side * diveSpeed(p.act); } else walk(p, dt);
     p.x += p.vx * dt; p.y += p.vy * dt;
     look(p, b, dt);
-    if (p.act) { p.act.t += dt; if (p.act.t > p.act.dur) p.act = null; }
+    if (p.act) {
+      const before = p.act.t;
+      p.act.t += dt;
+      if (p === m.owner && p.act.kind === 'throw' && before < p.act.at && p.act.t >= p.act.at) throwOut(m, p);
+      if (p.act.t > p.act.dur) p.act = null;
+    }
     if (p.act?.kind === 'dive') clearPosts(p);
+    if (p === m.owner && !p.act && !p.down && m.clock - m.pen.end > 0.6) start(p, 'throw');
   }
   separate(m);
-  for (const e of stepDead(b, dt, HALF, WIDE)) ev.push({ kind: e });
-  for (const p of m.players) hitBody(b, p);
-  offBystanders(m, b);
-  // The first kick once everyone has gathered (a few seconds at least, the keepers running to that end).
-  if (so.state === 'walk') { so.wait -= dt; if (so.wait <= 0 && (so.wait < -10 || m.players.every(p => Math.hypot(p.x - p.tx, p.y - p.ty) < 1))) shootoutKick(m); return ev; }
+  if (m.bring) bringBall(m, dt, ev);
+  else if (m.owner) inHands(m, dt);
+  else {
+    for (const e of stepDead(b, dt, HALF, WIDE)) ev.push({ kind: e });
+    for (const p of m.players) hitBody(b, p);
+    offBystanders(m, b);
+  }
+  // The first kick once everyone has gathered and its ball is on the spot (a few seconds at least, the keepers running
+  // to that end).
+  if (so.state === 'walk') {
+    so.wait -= dt;
+    if (so.wait <= 0 && !m.bring && (so.wait < -10 || m.players.every(p => p === first || Math.hypot(p.x - p.tx, p.y - p.ty) < 1))) shootoutKick(m);
+    return ev;
+  }
   if (so.state === 'after') {
-    if ((so.wait -= dt) > 0) return ev;
+    if ((so.wait -= dt) > 0 || m.owner) return ev;
     const end = outcome(so.st);
     if (!end) { shootoutKick(m); return ev; }
     so.winner = end === 'win' ? 0 : 1; so.state = 'done'; so.wait = FINALE;
@@ -1721,4 +1761,10 @@ function stepShootout(m, ev) {
   }
   if (so.state === 'done' && (so.wait -= dt) <= 0) m.phase = 'over';
   return ev;
+}
+// Out of his hands to the spot, a soft throw to land short of it and roll on toward it.
+function throwOut(m, k) {
+  const b = m.ball, to = { x: m.so.goal - Math.sign(m.so.goal) * SPOT, y: 0 }, d = dist(b, to) || 1, land = Math.max(0, d - 2);
+  Object.assign(m, { owner: null, hands: false, gathered: null });
+  Object.assign(b, launch(b, b.x + ((to.x - b.x) / d) * land, b.y + ((to.y - b.y) / d) * land, R, 0.8, HALF));
 }
