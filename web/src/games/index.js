@@ -2,15 +2,18 @@
 import { injectStyles, h, button } from './ui.js';
 import { kitRow } from './kit.js';
 import { tvMenu } from './tvmenu.js';
+import { makeLoader } from './matchscreens.js';
 
+// The 3D match opens on its own loading screen (`cover`), up while the game itself is fetched and built.
+const match = (title, mode) => ({ title, cover: () => makeLoader(mode), load: () => import('./match3d.js').then(m => ({ mount: (b, api, cover) => m.mount(b, api, mode, cover) })) });
 const GAMES = {
   // The arcade cabinet's own menu: its two games side by side.
   arcade: { title: 'ARCADE', menu: [['skills', 'Skills Shooter', 'The Claude game. Shoot the skills, dodge the bugs, catch Claude.'], ['striker', 'Striker 22', 'Five penalties to take, five to save, then sudden death.', 'kit']] },
   // The TV's menu: the match's setup, then play the whole team, play in goal, or watch the save of the week (all 3D).
   tv: { title: 'MATCH NIGHT', custom: open => tvMenu({ open }) },
-  'match-team': { title: 'MATCH NIGHT', load: () => import('./match3d.js').then(m => ({ mount: (b, api) => m.mount(b, api, 'team') })) },
-  'match-keeper': { title: 'MATCH NIGHT', load: () => import('./match3d.js').then(m => ({ mount: (b, api) => m.mount(b, api, 'keeper') })) },
-  replay: { title: 'SAVE OF THE WEEK', load: () => import('./match3d.js').then(m => ({ mount: (b, api) => m.mount(b, api, 'replay') })) },
+  'match-team': match('MATCH NIGHT', 'team'),
+  'match-keeper': match('MATCH NIGHT', 'keeper'),
+  replay: match('SAVE OF THE WEEK', 'replay'),
   skills: { title: 'SKILLS SHOOTER', load: () => import('./skills.js') },
   striker: { title: 'STRIKER 22', load: () => import('./striker.js') },
   holochess: { title: 'HOLOCHESS', load: () => import('./holochess.js') },
@@ -28,7 +31,8 @@ export function openGame(name, { onClose, onEvent } = {}) {
 
   const before = document.activeElement;
   const score = h('div', { class: 'g-score', 'aria-live': 'polite' });
-  const body = h('div', { class: 'g-body' }, h('div', { class: 'g-stage' }, h('p', { class: 'g-dim', style: 'text-align:center;margin-top:30vh', text: 'Loading' })));
+  const cover = def.cover?.();
+  const body = h('div', { class: 'g-body' }, cover ? cover.el : h('div', { class: 'g-stage' }, h('p', { class: 'g-dim', style: 'text-align:center;margin-top:30vh', text: 'Loading' })));
   const root = h('div', { class: 'g-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': def.title, tabindex: '-1', oncontextmenu: e => e.preventDefault() },
     h('div', { class: 'g-head' }, h('div', { class: 'g-title', text: def.title }), score, button('Close', () => handle.close())),
     body);
@@ -93,11 +97,13 @@ export function openGame(name, { onClose, onEvent } = {}) {
   }
   def.load().then(m => {
     if (!open) return;
-    body.replaceChildren();
-    game = m.mount(body, api);
+    if (!cover) body.replaceChildren();
+    game = m.mount(body, api, cover);
   }).catch(err => {
     console.error(err);
-    if (open) body.replaceChildren(h('p', { class: 'g-dim', style: 'text-align:center;margin-top:30vh', text: 'This game could not load. Close it and try again.' }));
+    if (!open) return;
+    if (cover) cover.fail();
+    else body.replaceChildren(h('p', { class: 'g-dim', style: 'text-align:center;margin-top:30vh', text: 'This game could not load. Close it and try again.' }));
   });
   return handle;
 }

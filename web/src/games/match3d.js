@@ -15,8 +15,10 @@ import { loadFootballers, makeSquadKit, makeFootballer } from './footballers.js'
 import { KINDS, HZ, REPLAY_SLOW, makeRecorder, makeFilm, replayPlan, weekKey } from './pure/matchrec.js';
 import { glidePath, glideAt, pathLength, pathTurn, glideTime, ease, inGoal } from './pure/glide.js';
 import { weekSave } from '../weeksave.js';
-import { makeLoader, makeReplayHud } from './matchscreens.js';
-import { looksFrom, goalCard } from './pure/screens.js';
+import { useAhead } from '../useahead.js';
+import { inSlices, breathe } from '../pure/slices.js';
+import { makeReplayHud } from './matchscreens.js';
+import { goalCard } from './pure/screens.js';
 import { h, injectStyles, ACCENT, PURPLE, DIM, INK, MONO } from './ui.js';
 
 const STYLE = { id: 'match3d', css: `
@@ -38,7 +40,7 @@ const STYLE = { id: 'match3d', css: `
 .m3-flash.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 .m3-flash.bad { color: #ff8a3d; text-shadow: 0 0 30px rgba(255,138,61,.5); }
 .m3-flash.plate { padding: 10px 24px 10px calc(24px + .24em); border-radius: 14px; background: rgba(10,13,20,.86); border: 1px solid rgba(255,255,255,.12); box-shadow: 0 12px 40px rgba(0,0,0,.45); backdrop-filter: blur(8px); }
-.m3-flash.yellow { color: #ffd34d; text-shadow: 0 0 30px rgba(255,211,77,.55); } .m3-flash.red { color: #ff4d5e; text-shadow: 0 0 30px rgba(255,77,94,.55); }
+.m3-flash.yellow, .m3-flash .yellow { color: #ffd34d; text-shadow: 0 0 30px rgba(255,211,77,.55); } .m3-flash.red { color: #ff4d5e; text-shadow: 0 0 30px rgba(255,77,94,.55); }
 .m3-ctl { position: absolute; left: 16px; bottom: 16px; width: 356px; max-width: calc(100% - 32px); padding: 14px 14px 12px; border-radius: 16px; z-index: 2;
   background: rgba(10,13,20,.8); border: 1px solid rgba(255,255,255,.1); backdrop-filter: blur(8px); transition: opacity .3s, transform .4s cubic-bezier(.2,.8,.2,1); }
 .m3-ctl.off { opacity: 0; transform: translateY(10px) scale(.98); pointer-events: none; }
@@ -312,7 +314,8 @@ function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
   camera.position.copy(state.pos); camera.lookAt(state.look); camera.updateProjectionMatrix();
 }
 
-export function mount(body, api, mode = 'team') {
+// `loader`: the loading screen (matchscreens.js makeLoader), already up.
+export function mount(body, api, mode, loader) {
   injectStyles(STYLE);
   const keeper = mode === 'keeper', replay = mode === 'replay', phone = matchMedia('(pointer: coarse)').matches;
   // The ways still to pick between, tried on the dev page: how a ball out of play comes back (?restart=a, the taker
@@ -320,7 +323,6 @@ export function mount(body, api, mode = 'team') {
   const ask = new URLSearchParams(location.search), restart = { a: 'fetch', b: 'pass' }[ask.get('restart')] || null, flags = ['a', 'b', 'c'].includes(ask.get('flags')) ? ask.get('flags') : null;
   const kits = pairKits(homeKitId(), awayKitId()), level = LEVEL[levelId()] || 1;
   const stage = h('div', { class: 'm3-stage' }), canvas = h('canvas', { 'aria-label': replay ? 'The save of the week' : `The match, playing ${keeper ? 'in goal' : 'the whole team'}` });
-  const looks = looksFrom(location.search), loader = makeLoader({ look: looks.load, mode, kits, level: levelId(), phone, week: weekKey() });
   const flash = h('div', { class: 'm3-flash' });
   stage.append(canvas, flash);
   body.append(stage);
@@ -378,7 +380,7 @@ export function mount(body, api, mode = 'team') {
   // The shootout's kicks so far: a dot for each of five a side (more in sudden death), filled for a goal, red for a miss.
   const soEl = h('div', { class: 'm3-so', role: 'status', 'aria-label': 'Penalties' });
   // A goal's replay: the way into it, its REPLAY tag, the lower third with the goal's facts, and how to skip it.
-  const hud = makeReplayHud({ looks, phone, kits, stage });
+  const hud = makeReplayHud({ phone });
   function drawShootout() {
     const so = m.so, key = so ? so.st.kicks.map(k => k.by[0] + k.result[0]).join('') : '';
     soEl.classList.toggle('on', !!so);
@@ -392,7 +394,6 @@ export function mount(body, api, mode = 'team') {
   const HINTS = phone ? { take: 'Drag to aim, hold SHOOT for power, let go', keep: 'Drag along your line, SAVE with a way to dive' }
     : { take: '<kbd>WASD</kbd> aim, hold <kbd>K</kbd> for power, let go', keep: '<kbd>A</kbd><kbd>D</kbd> along your line <kbd>Space</kbd> and a way to dive' };
   if (!replay) stage.append(bug, ctl, pill, pad, hint, power, soEl, toss, ...hud.els);
-  stage.append(loader.el);
   {
     let id = null, cx = 0, cy = 0;
     const move = e => { if (e.pointerId !== id) return; const dx = e.clientX - cx, dy = e.clientY - cy, d = Math.hypot(dx, dy), mm = Math.min(1, d / 46); stick.x = d ? (dx / d) * mm : 0; stick.y = d ? (-dy / d) * mm : 0; joy.firstChild.style.transform = `translate(${stick.x * 34}px, ${-stick.y * 34}px)`; };
@@ -405,9 +406,9 @@ export function mount(body, api, mode = 'team') {
   // Held anywhere on the screen, a goal's replay is skipped.
   stage.addEventListener('pointerdown', e => { if (gr) holdId = e.pointerId; });
   for (const t of ['pointerup', 'pointercancel', 'pointerleave']) stage.addEventListener(t, e => { if (e.pointerId === holdId) holdId = null; });
-  // A call across the screen: in our colour, orange when it goes against us, a card's in its own.
-  // `plate`: on a dark plate, for the shootout's result, which lands over the boards.
-  function say(text, tone = '', plate = false) { flash.textContent = text; for (const t of ['bad', 'yellow', 'red']) flash.classList.toggle(t, tone === t || (tone === true && t === 'bad')); flash.classList.toggle('plate', plate); flash.classList.add('on'); flashT = 1.6; }
+  // A call across the screen: in our colour, orange when it goes against us, a card's in its own (`text` may be a list
+  // with a part in another). `plate`: on a dark plate, for the shootout's result, which lands over the boards.
+  function say(text, tone = '', plate = false) { flash.replaceChildren(...[text].flat()); for (const t of ['bad', 'yellow', 'red']) flash.classList.toggle(t, tone === t || (tone === true && t === 'bad')); flash.classList.toggle('plate', plate); flash.classList.add('on'); flashT = 1.6; }
   function drawCards() {
     const key = m.cards.map(c => c.id + c.card).join();
     if (key === cardsShown) return;
@@ -443,6 +444,8 @@ export function mount(body, api, mode = 'team') {
 
   // ---------- building ----------
   (async () => {
+    await loader.shown;
+    if (destroyed) return;
     if (replay) {
       // This week's save (the house's, or mine when it is better), the house's match played on in slices while the
       // ground is built if the house's spare moments have not finished it yet.
@@ -464,13 +467,20 @@ export function mount(body, api, mode = 'team') {
     if (replay) setupReplay();
     arena.sync(replay ? ractors : m, 0, you);
     aim(0, true);
-    arena.renderer.compile(arena.scene, arena.camera);
-    await new Promise(r => requestAnimationFrame(r));
-    arena.renderer.render(arena.scene, arena.camera);
-    progress(1); loader.done();
+    // Every shader built off the frame and every picture sent to the card a slice at a time, as the house does, so the
+    // loading screen keeps moving and the first frame has nothing left to build.
+    const r = arena.renderer, mats = new Set(), pics = new Set();
+    arena.scene.traverse(o => { for (const mt of [].concat(o.material || [])) { mats.add(mt); for (const v of Object.values(mt)) if (v?.isTexture && !v.isRenderTargetTexture) pics.add(v); } });
+    r.compile(arena.scene, arena.camera);
+    await useAhead(r, mats, { logs: true, rest: breathe, stale: () => destroyed });
+    await inSlices([...pics], t => { if (!destroyed) r.initTexture(t); }, { rest: breathe });
+    if (destroyed) return;
+    r.render(arena.scene, arena.camera);
+    await loader.done();
+    if (destroyed) return;
     if (!replay) start();
     ready = true;
-  })().catch(e => { console.error(e); loader.fail(); });
+  })().catch(e => { if (destroyed) return; console.error(e); loader.fail(); });
   const ro = new ResizeObserver(() => arena?.layout()); ro.observe(stage);
 
   function start() {
@@ -534,10 +544,14 @@ export function mount(body, api, mode = 'team') {
       if (e.kind === 'foul' && e.advantage) say('ADVANTAGE');
       if (e.kind === 'whistle') say(e.for === 'penalty' ? 'PENALTY' : 'FOUL', e.team !== 0);
       if (e.kind === 'offside') say('OFFSIDE', e.by.team === 0);
-      if (e.kind === 'foul' && e.card) say((e.card === 'red' ? (e.second ? 'SECOND YELLOW · RED' : 'RED CARD') : 'YELLOW CARD') + (e.penalty && !e.advantage ? ' · PENALTY' : ''), e.card);
-      if (e.kind === 'abandoned') { say('ABANDONED', e.team === 0); finish(e.team); }
+      if (e.kind === 'foul' && e.card) {
+        const pen = e.penalty && !e.advantage ? ' · PENALTY' : '';
+        say(e.card === 'red' ? (e.second ? [h('span', { class: 'yellow', text: 'SECOND YELLOW' }), ` · RED${pen}`] : `RED CARD${pen}`) : `YELLOW CARD${pen}`, e.card);
+      }
+      if (e.kind === 'abandoned') finish(e.team);
+      // A shootout's kick (a match's penalty says nothing when it is saved or missed).
       if (e.kind === 'kick') {
-        say(e.result === 'goal' ? (e.team ? 'GOAL BOTS' : 'GOAL') : e.result === 'saved' ? 'SAVED' : 'MISSED', (e.result === 'goal') === (e.team === 1));
+        say(e.result === 'goal' ? 'GOAL' : e.result === 'saved' ? 'SAVED' : 'MISSED', (e.result === 'goal') === (e.team === 1));
         arena.stadium.sees(e.result === 'goal' ? 'goal' : 'save', e.result === 'goal' ? e.team : 1 - e.team);
         if (e.result === 'goal') arena.stadium.goal(m.so.goal > 0 ? 0 : 1, m.ball.y, m.ball.z);
       }
@@ -548,7 +562,7 @@ export function mount(body, api, mode = 'team') {
         const ours = e.team === 0;
         if (ours && e.by && e.by.team === 0 && !keeper) { stats.goals++; api.emit('goal', { by: 'you' }); }
         if (!ours) stats.conceded++;
-        say(ours ? 'GOAL' : 'GOAL BOTS', !ours); arena.stadium.goal(e.team, m.ball.y, m.ball.z); celebrate = 3; scorer = e.by && e.by.team === e.team ? e.by : null;
+        say('GOAL', !ours); arena.stadium.goal(e.team, m.ball.y, m.ball.z); celebrate = 3; scorer = e.by && e.by.team === e.team ? e.by : null;
         arena.stadium.score(`BEHI ${m.score[0]} - ${m.score[1]} BOTS`);
         // Its replay after the celebration, the kickoff held for it (not in the bots' matches for the tests).
         if (!auto) { m.hold = true; film.goal(); goalSeen = { ...e, at: m.clock, minute: Math.min(90, Math.floor(((TIME - left) / TIME) * 90)) }; }
@@ -636,7 +650,7 @@ export function mount(body, api, mode = 'team') {
     gr = { clip, plan, pass: 0, t: plan[0].from, gx: e.team ? -HALF : HALF, from: { x: from[0], y: from[1] }, actors, ending: null };
     holdT = 0; holdId = null; pulses.clear();
     stage.classList.add('m3-goalrep');
-    gr.wait = hud.start(goalCard(e, m.score));
+    gr.wait = hud.start(goalCard(e));
     if (!gr.wait) cut();
     return true;
   }
@@ -803,7 +817,7 @@ export function mount(body, api, mode = 'team') {
   // For the tests: step the match by hand, steer it, and read the picture back.
   window.__m3d = {
     get m() { return m; }, get you() { return you; }, get ready() { return ready; }, get arena() { return arena; }, get clip() { return clip; }, get scene() { return arena.scene; }, get camera() { return arena.camera; },
-    pause(v = true) { paused = v; }, get goalReplay() { return gr && { angle: gr.plan[gr.pass].angle, t: gr.t }; }, setCam(v) { camMode = v; aim(0, true); }, set auto(v) { auto = v; }, restart: () => start(), set left(v) { left = v; },
+    pause(v = true) { paused = v; }, get goalReplay() { return gr && { angle: gr.plan[Math.min(gr.pass, gr.plan.length - 1)].angle, t: gr.t }; }, setCam(v) { camMode = v; aim(0, true); }, set auto(v) { auto = v; }, restart: () => start(), set left(v) { left = v; },
     get rt() { return rt; }, set rt(v) { rt = v; }, set rplaying(v) { rplaying = v; playIcon(); },
     frame(dt = 1 / 30) { tick(dt); arena.renderer.render(arena.scene, arena.camera); },
     still(type = 'image/jpeg', q = 0.9) { arena.renderer.render(arena.scene, arena.camera); return canvas.toDataURL(type, q); },

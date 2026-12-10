@@ -530,20 +530,23 @@ function contactSamples(geo) {
   return (geo.userData.samples = { reps, start, all });
 }
 const _v = new THREE.Vector3();
-// A skinned mesh's vertices in bind space with their four bone weights and matrix offsets, read once (for its geometry
-// and bind matrix), so finding its lowest point each frame is plain arithmetic on arrays: the same numbers three.js
-// reads, so the same heights.
+// A skinned mesh's vertices in bind space with their four bone weights and matrix offsets, read once for its geometry
+// and bind matrix (shared by every player sharing those), so finding its lowest point each frame is plain arithmetic on
+// arrays: the same numbers three.js reads, so the same heights. One player's meshes never share one: `hs` and the
+// groups' floors are worked out afresh for each player.
 function skinOf(mesh) {
-  const had = mesh.userData.skin;
-  if (had && had.geo === mesh.geometry && had.bind.equals(mesh.bindMatrix)) return had;
-  const g = mesh.geometry, pos = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, n = pos.count;
+  const g = mesh.geometry, had = (g.userData.skins ||= []).find(s => s.bind.equals(mesh.bindMatrix));
+  if (had) return had;
+  const pos = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, n = pos.count;
   const xyz = new Float64Array(n * 3), w = new Float64Array(n * 4), o = new Int32Array(n * 4);
   for (let i = 0; i < n; i++) {
     _v.fromBufferAttribute(pos, i).applyMatrix4(mesh.bindMatrix);
     xyz[i * 3] = _v.x; xyz[i * 3 + 1] = _v.y; xyz[i * 3 + 2] = _v.z;
     for (let c = 0; c < 4; c++) { w[i * 4 + c] = sw.getComponent(i, c); o[i * 4 + c] = si.getComponent(i, c) * 16; }
   }
-  return (mesh.userData.skin = { geo: g, bind: mesh.bindMatrix.clone(), xyz, w, o, hs: null, groups: null });
+  const sk = { bind: mesh.bindMatrix.clone(), xyz, w, o, hs: null, groups: null };
+  g.userData.skins.push(sk);
+  return sk;
 }
 // The cells' stand-ins in small groups, each of the same bones and within 12 cm (in bind space): a group's centre, its
 // radius and its bones. A vertex whose weights add up to 1 is never lower than the lowest of its bones' moves of it,
