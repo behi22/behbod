@@ -805,11 +805,12 @@ function reachLeg(thigh, calf, foot, to) {
 }
 function feetOf(bones) {
   const legs = ['l', 'r'].map(s => ({ thigh: bones[`thigh_${s}`], calf: bones[`calf_${s}`], foot: bones[`foot_${s}`], ball: bones[`ball_${s}`],
-    at: null, step: null, off: null, a: new THREE.Vector3(), b: new THREE.Vector3(), to: new THREE.Vector3(), d: 0, aim: false, pose: null }));
+    at: null, step: null, off: null, a: new THREE.Vector3(), b: new THREE.Vector3(), to: new THREE.Vector3(), d: 0, aim: false,
+    pose: [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()], bent: false }));
   let lastX = NaN, lastZ = NaN;
   return {
     // The mixer only writes a bone whose value it changes: last frame's bend of the legs is undone first.
-    undo() { for (const L of legs) if (L.pose) { L.thigh.quaternion.copy(L.pose[0]); L.calf.quaternion.copy(L.pose[1]); L.foot.quaternion.copy(L.pose[2]); L.pose = null; } },
+    undo() { for (const L of legs) if (L.bent) { L.thigh.quaternion.copy(L.pose[0]); L.calf.quaternion.copy(L.pose[1]); L.foot.quaternion.copy(L.pose[2]); L.bent = false; } },
     // `mode`: 'stood' in a move made standing, 'held' just after setting off, 'free' while another move has his legs,
     // else null; `still`: he is not moving; `lift`: how far the body was last put up to the grass. World matrices current.
     hold(root, mode, still, lift, dt) {
@@ -846,13 +847,13 @@ function feetOf(bones) {
       }
       // In a move made standing the one left furthest out steps, one foot at a time; standing still again, so does one
       // out of place, and one hardly out is just put back. Setting off, his stride lifts them.
-      const [p, q] = legs[0].d >= legs[1].d ? legs : [legs[1], legs[0]];
+      const p = legs[0].d >= legs[1].d ? legs[0] : legs[1], q = p === legs[0] ? legs[1] : legs[0];
       const settle = !mode && still;
       if (p.at && !q.step && ((mode === 'stood' && p.d > FAR) || (settle && p.d > SETTLE))) { p.step = { t: 0, x: p.to.x, z: p.to.z, ex: p.to.x, ez: p.to.z, h: Math.min(STEP_UP, 0.02 + p.d / 2) }; p.at = null; }
       for (const L of legs) {
         if (settle && L.at && L.d <= SETTLE) { L.at = null; L.aim = false; }
         if (!L.aim) continue;
-        L.pose = [L.thigh.quaternion.clone(), L.calf.quaternion.clone(), L.foot.quaternion.clone()];
+        L.pose[0].copy(L.thigh.quaternion); L.pose[1].copy(L.calf.quaternion); L.pose[2].copy(L.foot.quaternion); L.bent = true;
         reachLeg(L.thigh, L.calf, L.foot, L.to.sub(L.b).add(L.a));
       }
     },
@@ -974,7 +975,7 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
       if (stood) { target.set(stood, target.get(acts.Idle_Loop_Legs) || 0); target.set(acts.Idle_Loop_Legs, 0); }
       if (ready) target.set(acts.Ready, layer * (1 - Math.max(0, (s - 1) / 1.2)));
       if (oneShot) target.set(oneShot, 1 - layer + (target.get(oneShot) || 0));
-      const striding = LOCO.slice(1).some(([n]) => weight.get(acts[n]) + weight.get(acts[`${n}_Legs`]) > 0.02);
+      const striding = LOCO.some(([n], i) => i > 0 && weight.get(acts[n]) + weight.get(acts[`${n}_Legs`]) > 0.02);
       let sum = 0;
       for (const [a, w] of weight) {
         const goal = target.get(a) || 0, v = a === oneShot ? Math.max(goal, 1 - layer) : w + (goal - w) * Math.min(1, dt * 12);
