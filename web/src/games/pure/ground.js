@@ -12,10 +12,11 @@ export const STAND = { gap: 2.2, rise: 0.42, deep: 0.85, rows: 10, near: 4, reac
 // The dugouts on the near side, their middles along the touchline and how far out from it.
 export const DUGOUT = { at: [-6.5, 6.5], out: 2.6 };
 // How long a fan takes to lift the ball up over his head (a ball caught further back is passed down over the fans' heads
-// to the front row, `DOWN` meters a second), and holds it there before he throws it back; it is thrown to land `SHORT`
-// before where it is wanted (it rolls on to it), or from further off `THROW` meters out toward it (it is brought from
-// there), never off the pitch (where the officials run, by the boards).
-export const LIFT = 0.35, DOWN = 3, HOLD = 0.7, SHORT = 1, THROW = 20;
+// to the front row, `DOWN` meters a second), and holds it there before he throws it back (HOLD, less the longer it took
+// to reach him, HOLD_MIN at least); it is thrown to land `SHORT` before where it is wanted (it rolls on to it), or from
+// further off `THROW` meters out toward it, never off the pitch (where the officials run, by the boards), and is in the
+// air AIR seconds at most. One going along the top of the boards slower than TAKE meters a second is taken off them.
+export const LIFT = 0.35, DOWN = 6, HOLD = 0.7, HOLD_MIN = 0.25, SHORT = 1, THROW = 20, AIR = 2, TAKE = 2.5;
 
 // Everything solid a dead ball meets, as boxes [x0, x1, y0, y1, z0, z1], made once for a pitch.
 const solids = new Map();
@@ -109,26 +110,25 @@ function catchAt(b, half, wide) {
 
 // A step of a ball out of play: in flight or rolling (off the goals, the boards, the dugouts and anyone in the way, as
 // the caller sees to), or in a fan's hands. Caught, it is lifted (or passed down) to where he holds it up and stays there
-// until `back` says where to throw it (a point on the pitch), HOLD seconds at least once he has it up. Returns its
-// sounds.
+// until `back` says where to throw it (a point on the pitch), held up a while first (see HOLD). Returns its sounds.
 export function stepDead(b, dt, half, wide, back = null) {
   const c = b.crowd;
   if (c && !c.thrown) {
     c.t += dt;
     const k = Math.min(1, c.t / c.lift), e = k * k * (3 - 2 * k);
     Object.assign(b, { x: c.from.x + (c.at.x - c.from.x) * e, y: c.from.y + (c.at.y - c.from.y) * e, z: c.from.z + (c.at.z - c.from.z) * e, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 });
-    if (back && c.t >= c.lift + HOLD) {
+    if (back && c.t >= Math.max(c.lift + HOLD_MIN, LIFT + HOLD)) {
       const dx = back.x - b.x, dy = back.y - b.y, d = Math.hypot(dx, dy) || 1, short = SHORT + Math.max(0, d - SHORT - THROW);
-      Object.assign(b, launch(b, clamp(back.x - (dx / d) * short, -half, half), clamp(back.y - (dy / d) * short, -wide, wide), R, 0.8 + Math.min(d, THROW + SHORT) / 10, half + 50));
+      Object.assign(b, launch(b, clamp(back.x - (dx / d) * short, -half, half), clamp(back.y - (dy / d) * short, -wide, wide), R, Math.min(AIR, 0.8 + d / 10), half + 50));
       c.thrown = true;
     }
     return [];
   }
   const ev = stepBall(b, dt, half), on = offGround(b, half, wide);
   if (on) ev.push('board');
-  // Come to rest behind the boards (or on top of them, or of a dugout), it is picked up by the nearest fan in the front
-  // row.
-  const still = Math.hypot(b.vx, b.vy, b.vz) < 0.05 && (b.z < R + 0.01 || on);
+  // Come to rest behind the boards, or slow on top of them (or of a dugout), it is picked up by the nearest fan in the
+  // front row.
+  const speed = Math.hypot(b.vx, b.vy, b.vz), still = (speed < 0.05 && (b.z < R + 0.01 || on)) || (on && b.z > BOARD.h && speed < TAKE);
   if (!c) {
     const at = catchAt(b, half, wide) || (still && !reachable(b, half, wide) && inGround(b, half, wide) ? frontRow(b.x, b.y, half, wide) : null);
     if (at) b.crowd = { t: 0, lift: Math.max(LIFT, Math.hypot(at.x - b.x, at.y - b.y, at.z - b.z) / DOWN), thrown: false, from: { x: b.x, y: b.y, z: b.z }, at };

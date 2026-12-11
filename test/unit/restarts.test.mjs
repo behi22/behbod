@@ -104,6 +104,44 @@ test('a ball over the boards is caught by a fan, held up over his row, and throw
   assert.ok(lost.crowd && Math.abs(lost.x + 9) < 1e-9 && lost.y < -(WIDE + BOARD.side + STAND.gap) && lost.z > 2, JSON.stringify(lost));
 });
 
+test('a ball caught far back in a stand is passed down quickly and thrown back sooner, one caught at the front held as long as ever', () => {
+  // Over the end stand's 8th row and its front row, wanted at a goal kick's spot.
+  const FRONT = HALF + BOARD.end + STAND.gap, want = { x: HALF - 6, y: 0 };
+  for (const [row, most] of [[7, 1.6], [0, 1.1]]) {
+    const b = { ...makeBall(), x: FRONT + (row + 0.5) * STAND.deep, y: 2, z: STAND.rise * (row + 1) + 1, vx: 0, vy: 0, vz: -1 };
+    let caught = null, thrown = null;
+    for (let t = 0; t < 6 && thrown === null; t += DT) {
+      stepDead(b, DT, HALF, WIDE, want);
+      if (b.crowd && caught === null) caught = t;
+      if (b.crowd?.thrown) thrown = t;
+    }
+    assert.ok(caught !== null && thrown !== null && thrown - caught < most && (row || thrown - caught > 1), `row ${row + 1}: thrown ${thrown === null ? 'never' : (thrown - caught).toFixed(2) + ' s after the catch'}`);
+  }
+});
+
+test('a fan\'s long throw back onto the pitch is a flat one, down within 2 s, not lobbed 9 m up for 2.5 s', () => {
+  const FRONT = HALF + BOARD.end + STAND.gap;
+  for (const want of [{ x: -(HALF - 6), y: 0 }, { x: -(HALF - 0.4), y: WIDE - 0.4 }]) {
+    const b = { ...makeBall(), x: FRONT + 0.5 * STAND.deep, y: 2, z: STAND.rise + 1, vx: 0, vy: 0, vz: -1 };
+    let thrown = null, down = null;
+    for (let t = 0; t < 8 && down === null; t += DT) {
+      stepDead(b, DT, HALF, WIDE, want);
+      if (b.crowd?.thrown && thrown === null) thrown = t;
+      else if (thrown !== null && b.z <= R + 1e-3) down = t;
+    }
+    assert.ok(down !== null && down - thrown <= 2, `to ${want.x}, ${want.y}: ${down === null ? 'never down' : 'down ' + (down - thrown).toFixed(2) + ' s after the throw'}`);
+  }
+});
+
+test('a ball dropping onto the top of the boards and going on along it slowly is taken off them by a fan as it lands, not left to hop to a stop', () => {
+  for (const [x, y, vx, vy] of [[5, WIDE + BOARD.side, 2.2, 0], [-6, -(WIDE + BOARD.side), -2, 0], [-(HALF + BOARD.end), 4, 0, 2.2]]) {
+    const b = { ...makeBall(), x, y, z: BOARD.h + R + 0.5, vx, vy, vz: 1 };
+    let t = 0;
+    for (; t < 3 && !b.crowd; t += DT) stepDead(b, DT, HALF, WIDE);
+    assert.ok(b.crowd && t < 0.6, `at ${x}, ${y}: taken ${b.crowd ? t.toFixed(2) + ' s on' : 'never'}`);
+  }
+});
+
 test('a ball carried over the touchline is out at once (a kick-in to the other side), never played on from past the line', () => {
   for (const side of [1, -1]) {
     const m = newMatch(), rand = seeded(3), p = m.players.find(q => q.team === 0 && q.num === 22);

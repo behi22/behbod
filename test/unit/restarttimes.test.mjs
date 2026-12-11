@@ -57,8 +57,9 @@ test('each restart is brought to its spot, never put there (the ball moves no fu
     const s = by(k), own = by(k, false);
     assert.ok(s.length >= 5 && (med === null || median(s) < med) && Math.max(...own) < most, `${k}: median ${median(s)?.toFixed(1)} s, longest ${Math.max(...own).toFixed(1)} s over ${s.length}`);
   }
+  // (Over three sets of a hundred matches the longest is 11.7 s: a ball over the bar into the far corner of the stand.)
   const fans = rs.filter(r => r.fan).map(r => r.secs);
-  assert.ok(fans.length && Math.max(...fans) < 16, `through a fan's hands: longest ${Math.max(...fans).toFixed(1)} s over ${fans.length}`);
+  assert.ok(fans.length && Math.max(...fans) < 12.5, `through a fan's hands: longest ${Math.max(...fans).toFixed(1)} s over ${fans.length}`);
 });
 
 test('a free kick is taken in a real free kick\'s time wherever the foul, with or without a card, the ball run on near or far', () => {
