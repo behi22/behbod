@@ -478,7 +478,7 @@ function defend(m, p, rand, dt) {
 }
 
 // The body the ball meets: a column to the shoulders, the head above it, and a diving keeper's body as it is drawn.
-const CHEST_R = 0.17, CHEST_TOP = 1.32, HEAD_LOW = 1.3, HEAD_TOP = 1.5, HEAD_R = 0.13;
+const CHEST_R = 0.17, CHEST_TOP = 1.32, HEAD_LOW = 1.3, HEAD_TOP = 1.5, HEAD_R = 0.13, HIPS_BACK = 0.05;
 function bounceOff(b, nx, ny, nz, e = 0.3) {
   const vn = b.vx * nx + b.vy * ny + b.vz * nz;
   if (vn < 0) { b.vx -= (1 + e) * vn * nx; b.vy -= (1 + e) * vn * ny; b.vz -= (1 + e) * vn * nz; }
@@ -500,14 +500,17 @@ export function hitBody(b, p) {
     return true;
   }
   // Leaning as it runs or moves (the same lean that keeps bodies apart): the chest tilts and the head goes forward; the
-  // head bobs between HEAD_LOW and HEAD_TOP with the stride.
-  const fx = Math.cos(p.face), fy = Math.sin(p.face), ahead = headAhead(p), lean = ahead - HEAD_OVER;
+  // head bobs between HEAD_LOW and HEAD_TOP with the stride. Drawn, the hips stay over the feet however far he leans,
+  // and a move takes the head back as well as forward (a header's wind-up, a cross): so the chest reaches back to the
+  // hips, and in a move the head as far behind upright as the move puts it ahead.
+  const fx = Math.cos(p.face), fy = Math.sin(p.face), ahead = headAhead(p), lean = ahead - HEAD_OVER, along = (b.x - p.x) * fx + (b.y - p.y) * fy;
   let hit = false;
   if (b.z < CHEST_TOP + R * 0.5) {
-    const k = Math.max(0, Math.min(1, b.z / CHEST_TOP)) * 0.85, cx = p.x + fx * lean * k, cy = p.y + fy * lean * k, dx = b.x - cx, dy = b.y - cy, h = Math.hypot(dx, dy);
+    const k = Math.max(0, Math.min(1, b.z / CHEST_TOP)) * 0.85, a = clamp(along, -HIPS_BACK, lean * k), cx = p.x + fx * a, cy = p.y + fy * a, dx = b.x - cx, dy = b.y - cy, h = Math.hypot(dx, dy);
     if (h < CHEST_R + R && h > 1e-6) { const min = CHEST_R + R; b.x = cx + (dx / h) * min; b.y = cy + (dy / h) * min; bounceOff(b, dx / h, dy / h, 0); hit = true; }
   }
-  const hx = p.x + fx * ahead, hy = p.y + fy * ahead, hz = clamp(b.z, HEAD_LOW, HEAD_TOP), dz = b.z - hz, d = Math.hypot(b.x - hx, b.y - hy, dz);
+  const back = p.act && LEAN.has(p.act.kind) ? HEAD_OVER - MOVE_LEAN : ahead, a = clamp(along, back, ahead);
+  const hx = p.x + fx * a, hy = p.y + fy * a, hz = clamp(b.z, HEAD_LOW, HEAD_TOP), dz = b.z - hz, d = Math.hypot(b.x - hx, b.y - hy, dz);
   if (d < HEAD_R + R && d > 1e-6) {
     const min = HEAD_R + R, nx = (b.x - hx) / d, ny = (b.y - hy) / d, nz = dz / d;
     b.x = hx + nx * min; b.y = hy + ny * min; b.z = hz + nz * min;
@@ -937,11 +940,11 @@ function restartFor(m, b) {
 // How far a body's head is out over its feet toward where it faces, as drawn: 7 cm standing, 6.5 cm more a metre a
 // second running (up to 30 cm more), 20 cm more in a move (a kick, a tackle, a slide, a header); a keeper set for a
 // shot crouches it 31 cm out.
-const HEAD_OVER = 0.07, LEAN = new Set(['pass', 'cross', 'shoot', 'tackle', 'slide', 'header', 'punt', 'throw']);
+const HEAD_OVER = 0.07, MOVE_LEAN = 0.2, LEAN = new Set(['pass', 'cross', 'shoot', 'tackle', 'slide', 'header', 'punt', 'throw']);
 function headAhead(p) {
   const s = Math.hypot(p.vx, p.vy);
   if (p.role === 'keeper' && !p.act && !p.down && s < 1.5) return 0.31;
-  return HEAD_OVER + Math.min(0.3, s * 0.065) + (p.act && LEAN.has(p.act.kind) ? 0.2 : 0);
+  return HEAD_OVER + Math.min(0.3, s * 0.065) + (p.act && LEAN.has(p.act.kind) ? MOVE_LEAN : 0);
 }
 // How far a body leans out toward a direction: its head past where it stands; a diving keeper's head along his dive.
 const leanToward = (p, ux, uy) => (p.act && p.act.kind === 'dive'

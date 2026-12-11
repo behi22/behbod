@@ -104,16 +104,18 @@ test('after a goal everyone walks back to his place and the ball is brought to t
 
 test('a kick never jumps the ball: struck where it is, brought to his foot as he winds up (a set piece\'s from its spot, he steps into it)', () => {
   let kicks = 0, sets = 0;
-  for (let g = 0; g < 4; g++) {
+  // Four games, and more (up to eight) until it has seen enough kicks from set pieces.
+  for (let g = 0; g < 8 && (g < 4 || kicks <= 200 || sets <= 10); g++) {
     const m = newMatch({ kickoff: g % 2 }), rand = seeded(40 + g);
     let prev = { ...m.ball }, set = null;
     for (let i = 0; i < 120 * 120 && m.phase !== 'over'; i++) {
       if (m.phase === 'set' && !m.pen) set = { x: m.set.x, y: m.set.y, by: m.set.taker };
       const ev = stepMatch(m, rand), b = m.ball, kick = ev.find(e => ['pass', 'cross'].includes(e.kind) || (e.kind === 'shot' && e.header === undefined));
-      // Struck and blocked in the one step, it went its pace to the body.
+      // Struck and blocked in the one step, it went its pace to the body; struck into a body it went the pace it was struck
+      // at, then came off slower.
       if (kick && !ev.some(e => e.kind === 'block')) {
         kicks++;
-        const step = Math.hypot(b.x - prev.x, b.y - prev.y, b.z - prev.z), pace = Math.max(Math.hypot(b.vx, b.vy, b.vz), Math.hypot(prev.vx, prev.vy, prev.vz));
+        const step = Math.hypot(b.x - prev.x, b.y - prev.y, b.z - prev.z), pace = Math.max(Math.hypot(b.vx, b.vy, b.vz), Math.hypot(prev.vx, prev.vy, prev.vz), m.kick?.by === kick.by ? m.kick.speed : 0);
         assert.ok(step <= pace * DT + 1e-3, `${kick.kind}: the ball went ${step.toFixed(3)} m in a step at ${pace.toFixed(1)} m/s`);
         assert.ok(Math.hypot(prev.x - kick.by.x, prev.y - kick.by.y) < 0.8, `${kick.kind}: at his foot`);
         if (set?.by === kick.by) { sets++; assert.ok(Math.hypot(prev.x - set.x, prev.y - set.y) < 1e-9, `${kick.kind}: from its spot`); }
@@ -203,6 +205,21 @@ test('a loose ball never goes through a body: off the chest, the head or a divin
   const roll = { ...makeBall(), x: -16, y: 0.6, vx: -8 };
   for (let t = 0; t < 1; t += DT) { roll.x += roll.vx * DT; roll.y += roll.vy * DT; hitBody(roll, keeper); }
   assert.ok(roll.x > -19 && roll.vx > 0, `off the lying keeper: x ${roll.x.toFixed(2)}, vx ${roll.vx.toFixed(2)}`);
+});
+
+test('a ball from behind meets a body where it is drawn: a runner\'s hips over his feet, a header\'s head wound back', () => {
+  // Facing +x, the ball thrown flat at his back. Drawn, a runner's hips stay 5 cm back over his feet however far he
+  // leans, and a header's wind-up takes the head 13 cm back.
+  const cases = [
+    { who: 'running at 4 m/s, at his hips', p: { vx: 4, act: null }, z: 0.9, at: -0.05, r: 0.17 },
+    { who: 'winding up a header, at his head', p: { vx: 0, act: { kind: 'header', t: 0.05, dur: 0.5, at: 0.16 } }, z: 1.45, at: -0.13, r: 0.13 },
+  ];
+  for (const c of cases) {
+    const p = { x: 0, y: 0, vy: 0, face: 0, ...c.p }, b = { ...makeBall(), x: -3, y: 0, z: c.z, vx: 14 };
+    let near = Infinity;
+    for (let t = 0; t < 0.6; t += DT) { b.x += b.vx * DT; hitBody(b, p); near = Math.min(near, Math.hypot(b.x - c.at, b.y)); }
+    assert.ok(near > c.r + R - 1e-6 && b.vx < 0, `${c.who}: came within ${(near * 100).toFixed(1)} cm of it (the body and ball ${((c.r + R) * 100).toFixed(0)} cm), vx ${b.vx.toFixed(2)}`);
+  }
 });
 
 // BEHI FC's 22 on the ball out wide, a teammate in the box, everyone else out of the way: what one press does.
