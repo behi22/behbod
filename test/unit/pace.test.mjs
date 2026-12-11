@@ -122,3 +122,44 @@ test('nothing goes till the story is on screen, however soon the graphics proces
   assert.equal(done, true);
   endPacing();
 });
+
+// Regression: the house's biggest pictures (the view, the neon, the desk mat, the post-it, the framed kit, the laptop's
+// stickers, the miniature) still cost the story frames painted one at a time, so they wait for its closing card.
+test('a piece for the closing card waits out the story, then is done when the pacing ends, after the rest', async () => {
+  const { log, renderer } = rig({ lag: 1 });
+  paceWith(renderer, () => 'on');
+  soon('big', () => log.push('big1'), { atCard: true });
+  soon('a', () => log.push('a'));
+  soon('big', () => log.push('big2'), { atCard: true });
+  await drain();
+  assert.deepEqual(log.filter(x => x !== 'fence'), ['a']);
+  endPacing();
+  assert.deepEqual(log.filter(x => x !== 'fence'), ['a', 'big2']);
+});
+
+test('the story skipped, what still waits goes at once, then the closing card\'s pieces, and what they ask for', async () => {
+  const { log, renderer } = rig({ lag: 1000 });
+  paceWith(renderer, () => 'on');
+  soon('a', () => log.push('a'));
+  soon('big', () => { log.push('big'); soon('up', () => log.push('up')); }, { atCard: true });
+  soon('b', () => log.push('b'));
+  endPacing();
+  assert.deepEqual(log.filter(x => x !== 'fence'), ['a', 'b', 'big', 'up']);
+  soon('big', () => log.push('big again'), { atCard: true });
+  assert.deepEqual(log.filter(x => x !== 'fence'), ['a', 'b', 'big', 'up', 'big again']);
+});
+
+test('with no story, or a hidden page, a closing-card piece is done at once, and one held from before is dropped', async () => {
+  const none = rig();
+  paceWith(none.renderer, () => null);
+  soon('big', () => none.log.push('big'), { atCard: true });
+  assert.deepEqual(none.log, ['big']);
+  const { log, renderer } = rig();
+  paceWith(renderer, () => 'on');
+  soon('big', () => log.push('old'), { atCard: true });
+  document.hidden = true;
+  soon('big', () => log.push('new'), { atCard: true });
+  document.hidden = false;
+  endPacing();
+  assert.deepEqual(log, ['new']);
+});

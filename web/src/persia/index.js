@@ -3,6 +3,7 @@ import { PLACES, makeSayer } from '../pure/persia.js';
 import { makeSimorgh } from './simorgh.js';
 import { makeShelf } from './relics.js';
 import { makeMiniature } from './miniature.js';
+import { soon } from '../pace.js';
 export { addPersia, feastAt } from '../pure/persia.js';
 
 // `day` is the daylight outside, 0 to 1, so these pieces brighten with the baked room.
@@ -13,9 +14,10 @@ export function makePersia(scene, { feast = null, day = () => 0 } = {}) {
   const simorgh = makeSimorgh(PLACES.simorgh), shelf = makeShelf(PLACES.shelf), mini = makeMiniature(PLACES.miniature);
   group.add(simorgh.group, shelf.group, mini.group);
   let dayK = -1;
-  // The painting is drawn when the page has a quiet moment, soon after the house is up.
+  // The painting is drawn when the page has a quiet moment, soon after the house is up (at my story's closing card if
+  // it is playing).
   const later = typeof requestIdleCallback === 'function' ? f => requestIdleCallback(f, { timeout: 2500 }) : f => setTimeout(f, 1200);
-  later(() => mini.paint());
+  later(() => soon(mini.picture, () => mini.paint(), { atCard: true }));
   // Everything carrying its own light brightens a little by day, as the baked room does.
   const mats = new Set(), lit = g => g.traverse(o => { if (o.material?.vertexColors) mats.add(o.material); });
   lit(group);
