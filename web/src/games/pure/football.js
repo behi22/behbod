@@ -479,6 +479,15 @@ function defend(m, p, rand, dt) {
 
 // The body the ball meets: a column to the shoulders, the head above it, and a diving keeper's body as it is drawn.
 const CHEST_R = 0.17, CHEST_TOP = 1.32, HEAD_LOW = 1.3, HEAD_TOP = 1.5, HEAD_R = 0.13, HIPS_BACK = 0.05;
+// A header's jump: how far over HEAD_TOP the drawn head goes against the move's time (the tallest head, from any pace,
+// with 2 cm to spare).
+const HEAD_RISE = [[0, 0.01], [0.067, 0.11], [0.1, 0.13], [0.133, 0.13], [0.167, 0.06], [0.267, 0]];
+function headRise(p) {
+  const t = p.act?.kind === 'header' ? p.act.t : -1, i = HEAD_RISE.findIndex(k => k[0] > t);
+  if (t < 0 || i < 1) return 0;
+  const [t0, r0] = HEAD_RISE[i - 1], [t1, r1] = HEAD_RISE[i];
+  return r0 + (r1 - r0) * (t - t0) / (t1 - t0);
+}
 function bounceOff(b, nx, ny, nz, e = 0.3) {
   const vn = b.vx * nx + b.vy * ny + b.vz * nz;
   if (vn < 0) { b.vx -= (1 + e) * vn * nx; b.vy -= (1 + e) * vn * ny; b.vz -= (1 + e) * vn * nz; }
@@ -510,7 +519,7 @@ export function hitBody(b, p) {
     if (h < CHEST_R + R && h > 1e-6) { const min = CHEST_R + R; b.x = cx + (dx / h) * min; b.y = cy + (dy / h) * min; bounceOff(b, dx / h, dy / h, 0); hit = true; }
   }
   const back = p.act && LEAN.has(p.act.kind) ? HEAD_OVER - MOVE_LEAN : ahead, a = clamp(along, back, ahead);
-  const hx = p.x + fx * a, hy = p.y + fy * a, hz = clamp(b.z, HEAD_LOW, HEAD_TOP), dz = b.z - hz, d = Math.hypot(b.x - hx, b.y - hy, dz);
+  const hx = p.x + fx * a, hy = p.y + fy * a, hz = clamp(b.z, HEAD_LOW, HEAD_TOP + headRise(p)), dz = b.z - hz, d = Math.hypot(b.x - hx, b.y - hy, dz);
   if (d < HEAD_R + R && d > 1e-6) {
     const min = HEAD_R + R, nx = (b.x - hx) / d, ny = (b.y - hy) / d, nz = dz / d;
     b.x = hx + nx * min; b.y = hy + ny * min; b.z = hz + nz * min;

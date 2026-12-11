@@ -270,6 +270,18 @@ test('a ball from behind meets a body where it is drawn: a runner\'s hips over h
   }
 });
 
+test('a header\'s head goes up with his jump: a ball coming down onto it in the air meets it where it is drawn', () => {
+  // The drawn head's middle at its highest through a header (the tallest head, set off from a stand to a sprint, and in
+  // bot matches), against the move's time; its size, and how far ahead of his feet the ball is.
+  const drawn = [[0.033, 1.53], [0.067, 1.59], [0.1, 1.61], [0.117, 1.6], [0.133, 1.61], [0.167, 1.54], [0.2, 1.521]], r = 0.125, at = 0.15;
+  let worst = { near: Infinity };
+  for (const [t, z] of drawn) {
+    const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, act: { kind: 'header', t, dur: 0.5, at: 0.16 } }, b = { ...makeBall(), x: at, y: 0, z: z + 0.6, vz: -5 };
+    for (let i = 0; i < 0.3 / DT; i++) { b.z += b.vz * DT; hitBody(b, p); const near = Math.hypot(b.x - at, b.y, b.z - z); if (near < worst.near) worst = { near, t, z }; }
+  }
+  assert.ok(worst.near > r + R - 1e-6, `t ${worst.t}: the ball came within ${(worst.near * 100).toFixed(1)} cm of the drawn head's middle ${worst.z} m up (head and ball ${((r + R) * 100).toFixed(1)} cm)`);
+});
+
 // BEHI FC's 22 on the ball out wide, a teammate in the box, everyone else out of the way: what one press does.
 function setPiece(kind) {
   const m = newMatch({ kickoff: 0 }), r = seeded(8);
