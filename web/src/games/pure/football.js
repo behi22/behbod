@@ -958,9 +958,9 @@ function restartFor(m, b) {
 }
 
 // How far a body's head is out over its feet toward where it faces, as drawn: 7 cm standing, 6.5 cm more a metre a
-// second running (up to 30 cm more), 20 cm more in a move (a kick, a tackle, a slide, a header); a keeper set for a
-// shot crouches it 31 cm out.
-const HEAD_OVER = 0.07, MOVE_LEAN = 0.2, LEAN = new Set(['pass', 'cross', 'shoot', 'tackle', 'slide', 'header', 'punt', 'throw']);
+// second running (up to 30 cm more), 20 cm more in a move (a kick, a tackle, a slide, a header, down on his knees or
+// bent double, the head lower then); a keeper set for a shot crouches it 31 cm out.
+const HEAD_OVER = 0.07, MOVE_LEAN = 0.2, LEAN = new Set(['pass', 'cross', 'shoot', 'tackle', 'slide', 'header', 'punt', 'throw', 'kneel', 'dejected']);
 function headAhead(p) {
   const s = Math.hypot(p.vx, p.vy);
   if (p.role === 'keeper' && !p.act && !p.down && s < 1.5) return 0.31;

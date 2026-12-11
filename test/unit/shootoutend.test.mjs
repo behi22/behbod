@@ -106,3 +106,14 @@ test('six bot shootouts start to end: nobody held up by another body runs on the
   }
   assert.ok(longest * DT < 0.1 && steps < 30, `${steps} steps on the spot, the longest ${(longest * DT).toFixed(2)} s: ${worst}`);
 });
+
+test('a body standing in front of a loser down on his knees or bent double is kept clear of his drawn head', () => {
+  // Drawn, how far out over his feet the head's middle goes at most (the tallest head), and the head's and a chest's
+  // radius: kept at least that far from where the other stands.
+  const DRAWN = { kneel: 0.53, dejected: 0.44 }, HEAD_R = 0.125, CHEST_R = 0.1;
+  for (const [kind, out] of Object.entries(DRAWN)) {
+    const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, role: 'fwd', act: { kind, t: 1, dur: 3 } };
+    const q = { x: 1, y: 0, vx: 0, vy: 0, face: Math.PI, role: 'fwd', act: null };
+    assert.ok(minApart(p, q) >= out + HEAD_R + CHEST_R, `${kind}: kept ${minApart(p, q).toFixed(3)} m apart, his head ${out} m out`);
+  }
+});
