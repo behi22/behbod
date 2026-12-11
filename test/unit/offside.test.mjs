@@ -140,9 +140,9 @@ test('forty bot matches: the bots seldom stray offside', () => {
   assert.ok(calls <= 4, `${calls} offsides in 40 matches`);
 });
 
-test('ten matches I play, passing to a teammate put near their line (onside or past it): offsides are called, each one past the line when my side last played it, from where everyone stood then', () => {
+test('twenty matches I play, passing to a teammate put near their line (onside or past it): offsides are called, each one past the line when my side last played it, from where everyone stood then', () => {
   let calls = 0;
-  for (let g = 0; g < 10; g++) {
+  for (let g = 0; g < 20; g++) {
     const m = newMatch(), rand = seeded(700 + g * 13), aim = seeded(31 + g);
     let at = null, seen = null;
     for (let t = 0; t < 120 && m.phase !== 'over'; t += DT) {
@@ -165,5 +165,5 @@ test('ten matches I play, passing to a teammate put near their line (onside or p
       if (m.watch && m.watch !== seen) { seen = m.watch; if (m.watch.team === 0) at = { ball: m.ball.x, xs: m.players.map(p => ({ id: p.id, team: p.team, x: p.x })) }; }
     }
   }
-  assert.ok(calls >= 20, `${calls} offsides called`);
+  assert.ok(calls >= 40, `${calls} offsides called`);
 });
