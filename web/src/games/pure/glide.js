@@ -19,13 +19,14 @@ export function inGoal(p, m = 0) {
 // Behind a goal's net, low (between it and the boards).
 const behind = p => Math.abs(p.x) > HALF + NET_D - 0.1 && Math.abs(p.z) < GOAL_W / 2 + 1.5 && p.y < GOAL_H + 1.5;
 // The points a glide from view `a` to view `b` passes through ({ pos, look } each): positions P and what it looks at L,
-// one for one. `keeperZ`: across the goal, where the keeper is in a goal it goes into or out of.
-export function glidePath(a, b, keeperZ = 0) {
+// one for one, and `side`, the side of the keeper (+1 or -1 across) it goes into a goal by. `keeperZ`: across the goal,
+// where the keeper is in a goal it goes into or out of; `side`, given, is kept (as the view in a goal moves with him).
+export function glidePath(a, b, keeperZ = 0, side = 0) {
   const P = [a.pos], L = [a.look], into = inGoal(b.pos, 0.3), out = inGoal(a.pos, 0.3), d = dist(a.pos, b.pos);
   const fa = flat(a.pos, a.look), fb = flat(b.pos, b.look), opposite = fa.x * fb.x + fa.z * fb.z < -0.3;
   // Into or out of a goal: a step to the side of the keeper (the side the view in the goal is on, if there is room),
   // just behind the line, then out in front of it, low under the bar, so it passes him square across the line.
-  const most = GOAL_W / 2 - 0.5, across = p => { const s = Math.sign(p.z - keeperZ) || 1; return clamp(keeperZ + (Math.abs(keeperZ + s * 1.3) <= most ? s : -s) * 1.3, -most, most); };
+  const most = GOAL_W / 2 - 0.5, across = (p, s = Math.sign(p.z - keeperZ) || 1) => clamp(keeperZ + (Math.abs(keeperZ + s * 1.3) <= most ? s : -s) * 1.3, -most, most);
   const inner = (p, z) => ({ x: Math.sign(p.x) * (HALF + 0.3), y: clamp(p.y, 1.2, 1.5), z }), mouth = (p, z) => ({ x: Math.sign(p.x) * (HALF - 1.1), y: clamp(p.y, 1.2, GOAL_H - 0.35), z });
   if (out) { const z = across(a.pos); P.push(inner(a.pos, z), mouth(a.pos, z)); L.push(lerp(a.look, b.look, 0.1), lerp(a.look, b.look, 0.25)); }
   if (behind(a.pos) && !behind(b.pos)) { P.push({ x: Math.sign(a.pos.x) * (HALF + 0.3), y: GOAL_H + 1.2, z: a.pos.z }); L.push(lerp(a.look, b.look, 0.2)); }
@@ -41,9 +42,10 @@ export function glidePath(a, b, keeperZ = 0) {
   // Over the bar to or from behind the net.
   const over = p => ({ x: Math.sign(p.x) * (HALF + 0.3), y: GOAL_H + 1.2, z: p.z });
   if (behind(b.pos) && !behind(a.pos)) { P.push(over(b.pos)); L.push(lerp(a.look, b.look, 0.8)); }
-  if (into) { const z = across(b.pos); P.push(mouth(b.pos, z), inner(b.pos, z)); L.push(lerp(a.look, b.look, 0.75), lerp(a.look, b.look, 0.9)); }
+  side ||= Math.sign(b.pos.z - keeperZ) || 1;
+  if (into) { const z = across(b.pos, side); P.push(mouth(b.pos, z), inner(b.pos, z)); L.push(lerp(a.look, b.look, 0.75), lerp(a.look, b.look, 0.9)); }
   P.push(b.pos); L.push(b.look);
-  return { P, L };
+  return { P, L, side };
 }
 // How far a glide's points are along it, first to last.
 export const pathLength = ({ P }) => P.slice(1).reduce((s, p, i) => s + dist(P[i], p), 0);

@@ -104,6 +104,44 @@ test('a ball over the boards is caught by a fan, held up over his row, and throw
   assert.ok(lost.crowd && Math.abs(lost.x + 9) < 1e-9 && lost.y < -(WIDE + BOARD.side + STAND.gap) && lost.z > 2, JSON.stringify(lost));
 });
 
+test('a ball caught far back in a stand is passed down quickly and thrown back sooner, one caught at the front held as long as ever', () => {
+  // Over the end stand's 8th row and its front row, wanted at a goal kick's spot.
+  const FRONT = HALF + BOARD.end + STAND.gap, want = { x: HALF - 6, y: 0 };
+  for (const [row, most] of [[7, 1.6], [0, 1.1]]) {
+    const b = { ...makeBall(), x: FRONT + (row + 0.5) * STAND.deep, y: 2, z: STAND.rise * (row + 1) + 1, vx: 0, vy: 0, vz: -1 };
+    let caught = null, thrown = null;
+    for (let t = 0; t < 6 && thrown === null; t += DT) {
+      stepDead(b, DT, HALF, WIDE, want);
+      if (b.crowd && caught === null) caught = t;
+      if (b.crowd?.thrown) thrown = t;
+    }
+    assert.ok(caught !== null && thrown !== null && thrown - caught < most && (row || thrown - caught > 1), `row ${row + 1}: thrown ${thrown === null ? 'never' : (thrown - caught).toFixed(2) + ' s after the catch'}`);
+  }
+});
+
+test('a fan\'s long throw back onto the pitch is a flat one, down within 2 s, not lobbed 9 m up for 2.5 s', () => {
+  const FRONT = HALF + BOARD.end + STAND.gap;
+  for (const want of [{ x: -(HALF - 6), y: 0 }, { x: -(HALF - 0.4), y: WIDE - 0.4 }]) {
+    const b = { ...makeBall(), x: FRONT + 0.5 * STAND.deep, y: 2, z: STAND.rise + 1, vx: 0, vy: 0, vz: -1 };
+    let thrown = null, down = null;
+    for (let t = 0; t < 8 && down === null; t += DT) {
+      stepDead(b, DT, HALF, WIDE, want);
+      if (b.crowd?.thrown && thrown === null) thrown = t;
+      else if (thrown !== null && b.z <= R + 1e-3) down = t;
+    }
+    assert.ok(down !== null && down - thrown <= 2, `to ${want.x}, ${want.y}: ${down === null ? 'never down' : 'down ' + (down - thrown).toFixed(2) + ' s after the throw'}`);
+  }
+});
+
+test('a ball dropping onto the top of the boards and going on along it slowly is taken off them by a fan as it lands, not left to hop to a stop', () => {
+  for (const [x, y, vx, vy] of [[5, WIDE + BOARD.side, 2.2, 0], [-6, -(WIDE + BOARD.side), -2, 0], [-(HALF + BOARD.end), 4, 0, 2.2]]) {
+    const b = { ...makeBall(), x, y, z: BOARD.h + R + 0.5, vx, vy, vz: 1 };
+    let t = 0;
+    for (; t < 3 && !b.crowd; t += DT) stepDead(b, DT, HALF, WIDE);
+    assert.ok(b.crowd && t < 0.6, `at ${x}, ${y}: taken ${b.crowd ? t.toFixed(2) + ' s on' : 'never'}`);
+  }
+});
+
 test('a ball carried over the touchline is out at once (a kick-in to the other side), never played on from past the line', () => {
   for (const side of [1, -1]) {
     const m = newMatch(), rand = seeded(3), p = m.players.find(q => q.team === 0 && q.num === 22);
@@ -299,6 +337,29 @@ test('a ball stopped out of the air by whoever brings it back comes down beside 
     if (!stopped || stopped.who !== by || stopped.from > 1 || jump > 0.25) bad.push(`${tag}: ${stopped ? `stopped by ${stopped.who.team}/${stopped.who.num} ${stopped.from.toFixed(2)} m from there` : 'never stopped'}, the ball's biggest step ${jump.toFixed(2)} m`);
   }
   assert.ok(n === 18 && !bad.length, `closest ${closest.toFixed(3)} m; ${bad.join('; ')}`);
+});
+
+test('a ball run on out past a touchline is passed back to its free kick clear of the officials, never off one', () => {
+  const bad = [];
+  let n = 0;
+  for (const [fx, fy] of [[4, 10], [-6, -3], [12, 0]]) for (const bx of [-20.6, -17, -8, 3, 15]) for (const by of [-12.7, -13.3, 13.3]) {
+    const m = newMatch(), rand = seeded(11 + n++);
+    // Their foul on our 10 at the spot, the ball run on out past a touchline; the officials level with it.
+    const fouled = m.players.find(p => p.team === 0 && p.num === 10);
+    Object.assign(fouled, { x: fx, y: fy, vx: 0, vy: 0 });
+    for (const o of m.officials) Object.assign(o, { x: bx, vx: 0, vy: 0 });
+    for (const p of m.players) { p.stopX = p.x; p.stopY = p.y; }
+    Object.assign(m, { phase: 'stop', wait: 1.6, owner: null, last: fouled, next: { kind: 'freekick', team: 0, x: fx, y: fy }, toShow: [] });
+    Object.assign(m.ball, makeBall(), { x: bx, y: by });
+    let near = Infinity, set = null;
+    for (let t = 0; t < 25 && set === null; t += DT) {
+      stepMatch(m, rand);
+      if (m.bring?.state === 'passed') for (const o of m.officials) near = Math.min(near, Math.hypot(o.x - m.ball.x, o.y - m.ball.y));
+      if (m.phase === 'set' && !m.bring) set = t;
+    }
+    if (near < 0.6 || set === null || set > 12) bad.push(`ball (${bx}, ${by}) to (${fx}, ${fy}): passed ${near.toFixed(2)} m from an official, on the spot ${set?.toFixed(1) ?? 'never'} s on`);
+  }
+  assert.ok(n === 45 && !bad.length, bad.join('; '));
 });
 
 test('a set piece\'s taker walks round the ball on its spot to get behind it, never over it', () => {

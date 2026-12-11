@@ -875,8 +875,8 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     const full = await watch(page, 'i > 30 && M.m.phase === "play"');
     const during = full.filter(x => x.angle), start = full.findIndex(x => x.angle), mid = a => during.filter(x => x.angle === a)[5]?.cam;
     const after = full.at(-1), goalAt = full.findIndex(x => x.phase === 'goal');
-    check('a goal: the celebration, then its replay with the clock stopped (the kickoff held): three angles in turn (the broadcast side, behind the scorer, behind the net), 9 to 14 s, no black', start - goalAt > 90 && during.every(x => x.held && x.hold)
-      && passes(full).join() === 'broadcast,scorer,net' && during.length > 270 && during.length < 420 && new Set(during.map(x => x.clock)).size === 1 && new Set(during.map(x => x.bug)).size === 1 && !during.some(x => x.fade)
+    check('a goal: the celebration, then its replay with the clock stopped (the kickoff held, the match still until the way out, when they walk back behind it): three angles in turn (the broadcast side, behind the scorer, behind the net), 9 to 14 s, no black', start - goalAt > 90 && during.every(x => x.held && x.hold)
+      && passes(full).join() === 'broadcast,scorer,net' && during.length > 270 && during.length < 420 && new Set(during.filter(x => !x.way?.out).map(x => x.clock)).size === 1 && new Set(during.map(x => x.bug)).size === 1 && !during.some(x => x.fade)
       && new Set(['broadcast', 'scorer', 'net'].map(a => JSON.stringify(mid(a)))).size === 3, JSON.stringify({ goalAt, start, n: during.length, held: during.every(x => x.held && x.hold), fade: during.some(x => x.fade), bugs: [...new Set(during.map(x => x.bug))], passes: passes(full), cams: ['broadcast', 'scorer', 'net'].map(mid), clocks: [...new Set(during.map(x => x.clock))] }));
     const third = during.find(x => x.third)?.third || '', firstThird = during.findIndex(x => x.third);
     check('the replay shows REPLAY, how to skip it, and from its first angle, once the wipe has covered the screen, the lower third: the goal, scorer, side, minute, then assist, speed and distance each labeled; the controls hidden',

@@ -133,6 +133,10 @@ const TIME = 180;
 // How long a goal's replay is held to skip it; how long after the hold my goal's view is up (its glide in included)
 // before the camera glides back out to the match's view for the replay.
 const SKIP = 0.8, KEEP_UP = 2.8;
+// Under the way out of a goal's replay (skipped or played out) everyone walks back and the ball is brought to the spot,
+// out of sight, at BACK_PACE times the match's pace and never more than BACK_MOST steps a frame; the screen stays covered
+// for them up to BACK_WAIT seconds more, then whatever is left is played as it comes.
+const BACK_PACE = 24, BACK_MOST = 64, BACK_WAIT = 1;
 // My goal's view a step to the side of me when I am this near its middle, so it never looks out over my back.
 const KEEP_SIDE = 0.9;
 const KEYS = { pass: ['KeyJ'], shoot: ['KeyK'], cross: ['KeyL'], save: ['Space'] };
@@ -318,8 +322,6 @@ function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
 export function mount(body, api, mode, loader) {
   injectStyles(STYLE);
   const keeper = mode === 'keeper', replay = mode === 'replay', phone = matchMedia('(pointer: coarse)').matches;
-  // Still to pick, tried on the dev page (?label=1): a ball out of play named as it goes out.
-  const label = new URLSearchParams(location.search).get('label') === '1';
   const kits = pairKits(homeKitId(), awayKitId()), level = LEVEL[levelId()] || 1;
   const stage = h('div', { class: 'm3-stage' }), canvas = h('canvas', { 'aria-label': replay ? 'The save of the week' : `The match, playing ${keeper ? 'in goal' : 'the whole team'}` });
   const flash = h('div', { class: 'm3-flash' });
@@ -543,7 +545,6 @@ export function mount(body, api, mode, loader) {
       if (e.kind === 'foul' && e.advantage) say('ADVANTAGE');
       if (e.kind === 'whistle') say(e.for === 'penalty' ? 'PENALTY' : 'FOUL', e.team !== 0);
       if (e.kind === 'offside') say('OFFSIDE', e.by.team === 0);
-      if (label && ['kickin', 'goalkick', 'corner'].includes(e.kind)) say({ kickin: 'KICK-IN', goalkick: 'GOAL KICK', corner: 'CORNER' }[e.kind]);
       if (e.kind === 'foul' && e.card) {
         const pen = e.penalty && !e.advantage ? ' · PENALTY' : '';
         say(e.card === 'red' ? (e.second ? [h('span', { class: 'yellow', text: 'SECOND YELLOW' }), ` · RED${pen}`] : `RED CARD${pen}`) : `YELLOW CARD${pen}`, e.card);
@@ -625,9 +626,11 @@ export function mount(body, api, mode, loader) {
     const c = arena.camera, g = glide;
     if (g.snap) { glide = null; seen.copy(cam.look); return; }
     const to = { pos: cam.pos, look: cam.look }, side = Math.sign((inGoal(to.pos, 0.3) ? to.pos : g.from.pos).x) || 1;
-    // Where the keeper is across that goal, taken once, so the way past him never flips sides as he moves.
+    // Where the keeper is across that goal, and the side of him the way in passes, taken once, so the way past him never
+    // flips sides as he (and my goal's view with him) moves.
     if (g.kz === undefined) { const k = squad.filter(p => p.role === 'keeper').sort((a, b) => Math.abs(a.x - side * HALF) - Math.abs(b.x - side * HALF))[0]; g.kz = k ? -k.y : 0; }
-    const path = glidePath(g.from, to, g.kz);
+    const path = glidePath(g.from, to, g.kz, g.keeperSide);
+    g.keeperSide = path.side;
     g.dur ??= Math.min(g.most, glideTime(pathLength(path), pathTurn(path), g.live));
     g.t += dt;
     const u = Math.min(1, g.t / g.dur), e = ease(u), at = glideAt(path, e), fov = c.fov;
@@ -662,7 +665,12 @@ export function mount(body, api, mode, loader) {
     pulses.clear();
     holdT = holding ? holdT + dt : 0;
     hud.fill(Math.min(1, holdT / SKIP));
-    if (g.ending !== null) { g.ending -= dt; if (g.ending > 0) return true; endGoal(true); return false; }
+    if (g.ending !== null) {
+      const back = walkBack(dt);
+      g.ending -= dt;
+      if (g.ending > 0 || (!back && (g.waited += dt) < BACK_WAIT)) return true;
+      endGoal(g.covered); return false;
+    }
     if (holdT >= SKIP) return leaveGoal();
     if (g.wait > 0) { g.wait -= dt; arena.sync(m, dt, null); if (g.wait > 0) return true; cut(false, Infinity, true); hud.reveal(); }
     let p = g.plan[g.pass];
@@ -679,8 +687,19 @@ export function mount(body, api, mode, loader) {
     celebrate = Math.max(0, celebrate - dt); arena.stadium.cheer = Math.min(1, celebrate / 2);
     return true;
   }
-  // Over or skipped: back to the match now, or once the way out covers the screen.
-  function leaveGoal() { const w = hud.leave(); if (!w) { endGoal(); return false; } gr.ending = w; return true; }
+  // Over or skipped: back to the match once the way out covers the screen (at once with none) and they are back.
+  function leaveGoal() { const w = hud.leave(); Object.assign(gr, { ending: w, covered: w > 0, waited: 0 }); return true; }
+  // A frame of the walk back behind the way out: the match stepped as it is played (filmed, its calls made), its kickoff
+  // held until the replay lets it go. True once they are back, or when full time comes instead.
+  function walkBack(dt) {
+    if (left <= 0 || m.phase !== 'goal') return true;
+    for (let n = Math.min(BACK_MOST, Math.ceil((dt / DT) * BACK_PACE)); n > 0 && !m.back; n--) {
+      const evs = stepMatch(m, Math.random, null);
+      if (!m.so) { rec?.step(m, evs); film.step(m); }
+      onEvents(evs);
+    }
+    return m.back;
+  }
   function endGoal(covered = false) {
     cut(false, Infinity, covered);
     gr = null; holdT = 0; holdId = null; stage.classList.remove('m3-goalrep'); hud.off();
@@ -745,7 +764,8 @@ export function mount(body, api, mode, loader) {
   }
   function tick(dt) {
     if (replay) { tickReplay(dt); return; }
-    hud.tick(dt);
+    // The way out of a replay held over the screen while they are still walking back behind it.
+    hud.tick(gr && gr.ending !== null && gr.ending <= 0 ? 0 : dt);
     if (gr && tickGoal(dt)) return;
     if (!over) {
       left = Math.max(0, left - dt);
