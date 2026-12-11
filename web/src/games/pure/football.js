@@ -951,21 +951,25 @@ const leanToward = (p, ux, uy) => (p.act && p.act.kind === 'dive'
   ? Math.max(0, uy * p.act.side) * diveRow(p)[5]
   : Math.max(0, Math.cos(p.face) * ux + Math.sin(p.face) * uy) * (headAhead(p) - HEAD_OVER));
 // Bodies never pass through each other: their feet kept this far apart, more where they lean toward each other (at
-// most a dive's 1.12 m and a move's 0.5 m), pushed apart gently.
-const MOST_APART = BODY * 2 + 1.12 + 0.5;
+// most a dive's 1.12 m and a move's 0.5 m), pushed apart gently; `STILL` (m/s): the least speed a body takes a share
+// of the push by.
+const MOST_APART = BODY * 2 + 1.12 + 0.5, STILL = 0.1;
 export function minApart(p, q) {
   const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1;
   return BODY * 2 + leanToward(p, dx / d, dy / d) + leanToward(q, -dx / d, -dy / d);
 }
 function separate(m) {
-  const ps = m.players;
-  for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
+  const ps = m.players, so = !!m.so;
+  // Twice in a shootout: a runner pushed off one standing body into another is settled in the same step.
+  for (let pass = so ? 2 : 1; pass--;) for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
     const p = ps[i], q = ps[j], dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
     if (d < 1e-6 || d >= MOST_APART) continue;
     const ux = dx / d, uy = dy / d, min = minApart(p, q);
     if (d >= min) continue;
-    const push = (min - d) / 2;
-    p.x -= ux * push; p.y -= uy * push; q.x += ux * push; q.y += uy * push;
+    // In a shootout whoever runs into another takes the push (two standing share it), so nobody standing is carried.
+    const sp = so ? Math.max(STILL, Math.hypot(p.vx, p.vy)) : 1, sq = so ? Math.max(STILL, Math.hypot(q.vx, q.vy)) : 1;
+    const a = (min - d) * sp / (sp + sq), c = min - d - a;
+    p.x -= ux * a; p.y -= uy * a; q.x += ux * c; q.y += uy * c;
   }
 }
 

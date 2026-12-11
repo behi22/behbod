@@ -63,3 +63,23 @@ test('five bot shootouts to the end: winners round their hero with their own mov
     assert.ok(sliding < 0.05, `${n}: moving at ${sliding.toFixed(2)} m/s in a standing move`);
   }
 });
+
+test('six bot shootouts start to end: nobody standing is carried over the grass, whoever runs into him takes the push', () => {
+  let carried = 0, first = '';
+  for (let n = 0; n < 6; n++) {
+    const m = newMatch(), rand = seeded(90 + n);
+    startShootout(m, rand);
+    const was = new Map(m.players.map(p => [p, { x: p.x, y: p.y }]));
+    for (let i = 0; i < 400 / DT && m.phase !== 'over'; i++) {
+      stepMatch(m, rand);
+      for (const p of m.players) {
+        const w = was.get(p), moved = Math.hypot(p.x - w.x, p.y - w.y) / DT;
+        // Faster than a walk while his own pace says he stands.
+        if (moved > 2 && Math.hypot(p.vx, p.vy) < 0.5) { carried++; first ||= `${n}: ${p.role} ${p.num} at ${moved.toFixed(1)} m/s in ${p.act?.kind || 'no move'} (${m.phase}, ${m.so.state})`; }
+        w.x = p.x; w.y = p.y;
+      }
+    }
+    assert.equal(m.phase, 'over', `${n}: to the end`);
+  }
+  assert.equal(carried, 0, `${carried} steps carried, the first ${first}`);
+});
