@@ -300,3 +300,25 @@ test('while a card is shown everyone turns to the referee, two of the booked pla
   assert.ok(atRaise.word.every(d => d < 2.5), JSON.stringify(atRaise.word));
   assert.ok(inside < 0.01, `${(inside * 100).toFixed(1)} cm inside another at most`);
 });
+
+test('a fouled player keeps his facing while he falls, made the free kick\'s taker or with advantage played, and turns once he is up', () => {
+  // Advantage: he has passed sideways as he is brought down from behind.
+  const sideways = scene((m, ps) => {
+    const a = ps[3], b = ps[4], t = ps[8];
+    Object.assign(a, { x: 2, y: 4, face: 0 }); Object.assign(b, { x: 3.2, y: 12 });
+    Object.assign(m.ball, { x: 3.2, y: 4, vx: 0, vy: 9 }); m.last = a; m.pass = { from: a, to: b, x: 3.2, y: 12 };
+    Object.assign(t, { x: 1.2, y: 4, face: 0, act: { kind: 'tackle', t: ACTS.tackle.at - DT / 2, ...ACTS.tackle } });
+  });
+  for (const [m, how] of [[fromBehind(3, false), 'the taker'], [sideways, 'advantage']]) {
+    const p = m.squad[3], off = a => Math.abs(Math.atan2(Math.sin(p.face - a), Math.cos(p.face - a)));
+    let before = p.face, from = null, most = 0, taker = false, sig = null;
+    play(m, 3, m => {
+      sig ||= m.officials[0].act?.kind;
+      if (p.act?.kind === 'fall') { from ??= before; taker ||= m.bring?.taker === p; most = Math.max(most, off(from)); }
+      before = p.face;
+    });
+    assert.ok(from !== null && (how === 'advantage' ? sig === 'advantage' : taker), `${how}: he fell (${sig})`);
+    assert.ok(most < 0.01, `${how}: turned ${(most * 57.3).toFixed(0)} degrees while falling`);
+    assert.ok(off(from) > 0.5, `${how}: turned once he was up`);
+  }
+});
