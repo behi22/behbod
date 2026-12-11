@@ -159,6 +159,19 @@ async function ending() {
     const AC = window.AudioContext;
     window.AudioContext = class extends AC { constructor(...a) { window.__soundAt ??= performance.now(); super(...a); } };
     new MutationObserver(() => { const v = document.querySelector('.video.film video'); if (v && !v.__seen) { v.__seen = true; v.requestVideoFrameCallback(now => { window.__frameAt ??= now; }); } }).observe(document, { childList: true, subtree: true });
+    // When each 2D canvas was painted: while the story played, at the door, or with the house shown.
+    window.__painted = new Map(); let phase = null;
+    const when = () => {
+      if (phase) return phase;
+      const v = document.querySelector('.video.film video'), left = v?.duration ? v.duration - v.currentTime : Infinity;
+      phase = document.getElementById('gate')?.classList.contains('gone') ? 'in' : v && !document.querySelector('.i-end') && left >= 4 ? 'story' : 'door';
+      queueMicrotask(() => { phase = null; });
+      return phase;
+    };
+    for (const k of ['fillRect', 'strokeRect', 'fillText', 'strokeText', 'fill', 'stroke', 'drawImage', 'putImageData']) {
+      const f = CanvasRenderingContext2D.prototype[k];
+      CanvasRenderingContext2D.prototype[k] = function (...a) { window.__painted.set(this.canvas, (window.__painted.get(this.canvas) || new Set()).add(when())); return f.apply(this, a); };
+    }
   });
   await p.goto(BASE + '/?q=low');
   await p.waitForSelector('#film');
@@ -178,7 +191,11 @@ async function ending() {
   await p.waitForTimeout(3000);
   const most = await p.evaluate(() => Math.max(...__ups));
   check('ending: while the story plays, the house\'s canvases go to the graphics card a few at a time', most <= 3, `most in one frame: ${most}`);
-  // Skipped before the house is ready: back to the door (no ending), and in by itself once home is ready.
+  // Skipped before the house is ready: back to the door (no ending), and in by itself once home is ready. Skipped once
+  // the house is built (the desk's mouse is its last piece) and waits on the story, and a few seconds on, when the last
+  // of its pictures has been asked for.
+  await p.waitForFunction(() => window.__deskMouse, null, { timeout: 90000 });
+  await p.waitForTimeout(3000);
   await p.keyboard.press('Escape');
   await p.waitForTimeout(400);
   const back = await p.evaluate(() => ({ film: !!document.querySelector('.video.film'), end: !!document.querySelector('.i-end'), going: document.getElementById('gate').classList.contains('going'),
@@ -187,6 +204,15 @@ async function ending() {
   await p.waitForTimeout(1500);
   const afterSkip = await inside(p);
   check('ending: skipped before home is ready, back to the door with no ending, then in by itself, sound on', !back.film && !back.end && back.going && back.prompt === 'hidden' && by && afterSkip.gain > 0.8 && afterSkip.mode === 'walk', JSON.stringify({ back, afterSkip }));
+  // Regression: the house's biggest pictures, painted behind the story even one at a time, still cost it frames. They
+  // wait out the story, and with it skipped are all painted before the house is shown, so its first look has them.
+  const big = await p.evaluate(() => {
+    const T = __loft.screens.textures, map = n => __loft.scene.getObjectByName(n)?.material?.map?.image;
+    const pics = { view: T.backdrop.image, neon: T.neon.image, mat: T.mat.image, postit: T.postit.image, kit: T.jersey.image, stickers: map('laptop_stickers'), miniature: map('miniature_picture') };
+    return Object.fromEntries(Object.entries(pics).map(([k, c]) => [k, c ? { w: c.width, when: [...(window.__painted.get(c) || [])] } : null]));
+  });
+  check('ending: the biggest pictures wait out the story, and skipped, are all painted before the house is shown',
+    Object.values(big).every(x => x && x.w >= 256 && x.when.includes('door') && !x.when.includes('story')), JSON.stringify(big));
   // Watched to its end (on a fresh visit, home ready): the ending, Watch again plays it from the start.
   await p.goto(BASE + '/?q=low');
   await p.waitForFunction(() => document.querySelector('#enter.ready') && document.querySelector('#enter').getAttribute('aria-disabled') === 'false', null, { timeout: 90000 });

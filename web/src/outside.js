@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { b2t } from './engine.js';
 import { weatherNow, BRIDGE } from '../room2.js';
+import { soon } from './pace.js';
 
 // Outside: rain on the glass and snow, from Vancouver's real weather, plus traffic on the painted bridge when the flat
 // backdrop is in use (the 3D outside has its own).
@@ -27,7 +28,8 @@ export function makeOutside(scene, meta, screens, { traffic: withTraffic = true 
     state.weather = w;
     state.known = true;
     screens.outside.weather = w;
-    screens.outside.draw(new Date());
+    // The view repainted for it, at my story's closing card if it is playing, as its first painting is (pace.js).
+    soon(screens.outside.s.c, () => screens.outside.draw(new Date()), { atCard: true });
     if (w === 'rain') {
       // Streaks running down the inside of the window glass.
       rain = new THREE.Mesh(new THREE.PlaneGeometry(win.w, win.h), new THREE.ShaderMaterial({

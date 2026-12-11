@@ -318,8 +318,8 @@ export function makeCanvases(meta, opts = {}) {
   // Outside the window: Vancouver by the real sun and weather, North Shore mountains, Grouse runs, Lions Gate lights.
   S.backdrop = surface(2048, 750);
   const outside = new Outside(S.backdrop);
-  // While my story plays over the loading, each screen is painted in its own turn (pace.js).
-  soon(S.backdrop.c, () => outside.draw(new Date()));
+  // Painted in turn while my story plays over the loading, the biggest screens at its closing card (pace.js).
+  soon(S.backdrop.c, () => outside.draw(new Date()), { atCard: true });
 
   // The world map desk mat, the pomodoro cube and the neon sign over the about board.
   S.mat = surface(...MAT);
@@ -327,8 +327,8 @@ export function makeCanvases(meta, opts = {}) {
   S.neon = surface(1300, 320);
   const holiday = holidayAt(new Date(), opts.holiday || null);
   // The neon always says hello; the day's holiday has its own screen by the door.
-  const neon = () => soon(S.neon.c, () => drawNeon(S.neon, 'hello, friend.', '#ff6a5c'));
-  const mat = () => soon(S.mat.c, () => drawWorldMat(S.mat));
+  const neon = () => soon(S.neon.c, () => drawNeon(S.neon, 'hello, friend.', '#ff6a5c'), { atCard: true });
+  const mat = () => soon(S.mat.c, () => drawWorldMat(S.mat), { atCard: true });
   mat();
   soon(S.timer.c, () => drawTimer(S.timer, performance.now()));
   neon();
@@ -357,7 +357,7 @@ export function makeCanvases(meta, opts = {}) {
     }
     t.needsUpdate = true;
   }
-  const postit = () => soon(S.postit.c, drawPostit);
+  const postit = () => soon(S.postit.c, drawPostit, { atCard: true });
   postit();
   document.fonts.load(`500 130px 'Noto Nastaliq Urdu'`, TATTOO.join(' ')).then(postit).catch(() => {});
   document.fonts.ready.then(() => { postit(); soon(S.main.c, drawDesktop); });

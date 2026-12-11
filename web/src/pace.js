@@ -3,7 +3,7 @@
 // While the story plays, the loading waits for it to come on screen, then hands its graphics work over a piece at a
 // time, each once the graphics process has done the one before.
 let gl = null, story = () => null, pumping = false;
-const waiting = new Map();
+const waiting = new Map(), last = new Map();
 
 // `state()`: what the story is doing over the loading: null (no story), 'starting' (not on screen yet), or 'on'.
 export function paceWith(renderer, state) { gl = renderer.getContext(); story = state; }
@@ -27,8 +27,11 @@ export async function settle() {
 }
 
 // Graphics work done now, or while the story plays, in turn, each after a settle(): a piece asked for again before its
-// turn is done once, in its first place.
-export function soon(key, work) {
+// turn is done once, in its first place. `atCard`: a piece that would cost the story frames even in its turn waits
+// for its closing card instead (or its end, or a skip).
+export function soon(key, work, { atCard = false } = {}) {
+  if (atCard && busy()) { last.set(key, work); return; }
+  last.delete(key);
   if (!busy() && !waiting.size) { work(); return; }
   waiting.set(key, work);
   if (!pumping) pump();
@@ -48,4 +51,5 @@ async function pump() {
 export function endPacing() {
   story = () => null;
   for (const [key, work] of waiting) { waiting.delete(key); work(); }
+  for (const [key, work] of last) { last.delete(key); work(); }
 }

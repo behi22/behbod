@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { b2t } from './engine.js';
 import { SHEET, STICKERS, LOGO, onSheet } from './pure/laptop.js';
+import { soon } from './pace.js';
 
 // The closed laptop's lid (pure/laptop.js): eight stickers of my own drawing, each die-cut with a white border and a
 // faint shadow under its edge, and my logo etched in the middle. One picture laid just over the lid's flat top.
@@ -119,7 +120,13 @@ const ART = {
 function drawSheet() {
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
-  const g = c.getContext('2d');
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  soon(c, () => { paintSheet(c.getContext('2d')); t.needsUpdate = true; }, { atCard: true });
+  return t;
+}
+function paintSheet(g) {
   // The logo, etched: a little darker than the aluminium, with a faint light edge below it.
   const [lx, ly] = onSheet(LOGO.at, W, H), mm = PX / 1000;
   g.save(); g.translate(lx, ly); g.scale(mm, mm); g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '600 9px system-ui, sans-serif';
@@ -137,10 +144,6 @@ function drawSheet() {
     art.draw.call(art, g);
     g.restore();
   }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
 }
 
 // Laid 0.6 mm over the lid's top, its picture's top edge toward the hinge, so it reads from the laptop's front.
