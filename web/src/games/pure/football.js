@@ -979,15 +979,16 @@ export function minApart(p, q) {
   return BODY * 2 + leanToward(p, dx / d, dy / d) + leanToward(q, -dx / d, -dy / d);
 }
 function separate(m) {
-  const ps = m.players, so = !!m.so;
-  // Twice in a shootout: a runner pushed off one standing body into another is settled in the same step.
-  for (let pass = so ? 2 : 1; pass--;) for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
+  // In a goal's celebration and a shootout: settled twice a step, so a runner pushed off one standing body into another
+  // is settled in the same step.
+  const ps = m.players, calm = !!m.so || m.phase === 'goal';
+  for (let pass = calm ? 2 : 1; pass--;) for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
     const p = ps[i], q = ps[j], dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
     if (d < 1e-6 || d >= MOST_APART) continue;
     const ux = dx / d, uy = dy / d, min = minApart(p, q);
     if (d >= min) continue;
-    // In a shootout whoever runs into another takes the push (two standing share it), so nobody standing is carried.
-    const sp = so ? Math.max(STILL, Math.hypot(p.vx, p.vy)) : 1, sq = so ? Math.max(STILL, Math.hypot(q.vx, q.vy)) : 1;
+    // There, whoever runs into another takes the push (two standing share it), so nobody standing is carried.
+    const sp = calm ? Math.max(STILL, Math.hypot(p.vx, p.vy)) : 1, sq = calm ? Math.max(STILL, Math.hypot(q.vx, q.vy)) : 1;
     const a = (min - d) * sp / (sp + sq), c = min - d - a;
     p.x -= ux * a; p.y -= uy * a; q.x += ux * c; q.y += uy * c;
   }
