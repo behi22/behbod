@@ -35,6 +35,9 @@ const MOVES = [['pass'], ['shoot'], ['cross'], ['tackle'], ['header'], ['slide']
   ...[0, 0.5, 1].flatMap(lift => [['dive', 1, lift], ['dive', -1, lift]]), ['whistle'], ['advantage'], ['card'], ['flag', 0, 0, 'r'], ['flag', 0, 0, 'l'], ['swap', 0, 0, 'r']];
 // Moves made standing still: whoever makes one must not slide over the grass while he does.
 const STANDING = ['booked', 'protest', 'cheer', 'dejected', 'fist', 'clap', 'hips', 'hands', 'wave', 'kneel', 'card', 'flag'];
+// The seeds each footballer's stride is drawn from for the checks on feet (where a stride is as a move starts decides
+// whether a foot is down mid-step): before the feet were held, 2 of these failed the start check and 4 the slide check.
+const STRIDE_SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const KIND = { keeper: ['dive', 'throw', 'punt'], outfield: ['cross', 'tackle', 'header', 'slide', 'booked', 'protest'], official: ['whistle', 'advantage', 'card', 'flag', 'swap'] };
 let fails = 0;
 const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name}${detail ? ': ' + detail : ''} ${ok ? 'PASS' : 'FAIL'}`); };
@@ -108,29 +111,38 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     });
     check('the referee\'s card faces the card camera (side on) and the player', face.side >= 0.7 && face.front >= 0.3, JSON.stringify(face));
     // A start from standing, speeding up as the match does to a walk, a jog and a sprint, and a scorer's own cheer as he
-    // sets off: a foot down on the grass a sixth of a second or more stays put (under 0.3 m/s over it).
-    const starts = await page.evaluate(async () => {
-      const THREE = await import('three');
-      const f = __m3d.players()[3], v = new THREE.Vector3(), out = {};
-      for (const [name, top, cheer] of [['walk', 1.6], ['jog', 3.4], ['sprint', 5.6], ['cheer then off', 4, true]]) {
-        const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, team: 0, role: 'fwd', act: null }, down = {};
-        const at = () => { f.root.position.set(p.x, 0, 0); f.root.rotation.y = Math.PI / 2; };
-        for (let k = 0; k < 90; k++) { at(); f.update(p, 1 / 60, { celebrate: cheer && k > 30 }); }
-        let worst = 0;
-        for (let k = 0; k < 150; k++) {
-          p.vx = Math.min(top, p.vx + 13 / 60); p.x += p.vx / 60; at(); f.update(p, 1 / 60); f.root.updateMatrixWorld(true);
-          for (const s of ['l', 'r']) {
-            const w = f.bones[`ball_${s}`].getWorldPosition(v).clone(), d = down[s];
-            if (w.y < 0.018) { if (d) { d.n++; d.to = w; } else down[s] = { from: w, to: w, n: 1 }; continue; }
-            if (d && d.n >= 10) worst = Math.max(worst, Math.abs(d.to.x - d.from.x) / ((d.n - 1) / 60));
-            down[s] = null;
+    // sets off: a foot down on the grass a sixth of a second or more stays put (under 0.3 m/s over it). Where his stride
+    // is as he sets off (drawn at random when he is dressed) decides which foot is down and how far into its step, so he
+    // is dressed again from each of STRIDE_SEEDS.
+    const starts = await page.evaluate(async SEEDS => {
+      const THREE = await import('three'), M = __m3d, rand = Math.random, v = new THREE.Vector3(), out = {};
+      let most = { v: -1 };
+      for (const seed of SEEDS) {
+        let r = seed; Math.random = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+        M.arena.rehead(3, true);
+        const f = M.players()[3];
+        for (const [name, top, cheer] of [['walk', 1.6], ['jog', 3.4], ['sprint', 5.6], ['cheer then off', 4, true]]) {
+          const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, team: 0, role: 'fwd', act: null }, down = {};
+          const at = () => { f.root.position.set(p.x, 0, 0); f.root.rotation.y = Math.PI / 2; };
+          for (let k = 0; k < 90; k++) { at(); f.update(p, 1 / 60, { celebrate: cheer && k > 30 }); }
+          let worst = 0;
+          for (let k = 0; k < 150; k++) {
+            p.vx = Math.min(top, p.vx + 13 / 60); p.x += p.vx / 60; at(); f.update(p, 1 / 60); f.root.updateMatrixWorld(true);
+            for (const s of ['l', 'r']) {
+              const w = f.bones[`ball_${s}`].getWorldPosition(v).clone(), d = down[s];
+              if (w.y < 0.018) { if (d) { d.n++; d.to = w; } else down[s] = { from: w, to: w, n: 1 }; continue; }
+              if (d && d.n >= 10) worst = Math.max(worst, Math.abs(d.to.x - d.from.x) / ((d.n - 1) / 60));
+              down[s] = null;
+            }
           }
+          out[name] = Math.max(out[name] ?? 0, +worst.toFixed(2));
+          if (worst > most.v) most = { v: worst, seed };
         }
-        out[name] = +worst.toFixed(2);
       }
-      return out;
-    });
-    check('a start from standing (to a walk, a jog, a sprint) and a scorer setting off from his own cheer: a planted foot stays put', Object.values(starts).every(v => v < 0.3), JSON.stringify(starts));
+      Math.random = rand;
+      return { ...out, seeds: SEEDS.length, worstSeed: most.seed };
+    }, STRIDE_SEEDS);
+    check('a start from standing (to a walk, a jog, a sprint) and a scorer setting off from his own cheer: a planted foot stays put', ['walk', 'jog', 'sprint', 'cheer then off'].every(n => starts[n] < 0.3), JSON.stringify(starts));
     for (const x of r) check(`player ${x.who} ${x.kind}: on the grass`, x.sink >= -SINK && x.float <= FLOAT && x.pop <= POP && (!x.lyingHips || x.lyingHips < 0.32), `lowest ${(x.sink * 1000).toFixed(1)} mm, highest while grounded ${(x.float * 1000).toFixed(1)} mm, correction moved at most ${(x.pop * 100).toFixed(1)} cm in a frame${x.maxAir ? `, up to ${(x.maxAir * 100).toFixed(0)} cm in the air` : ''}${x.lyingHips ? `, hips ${(x.lyingHips * 100).toFixed(0)} cm up lying down` : ''}`);
   }
 
@@ -169,7 +181,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     // through every move and two whole matches.
     await page.goto(`${BASE}/dev/match3d.html?g=match-team`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
-    const r = await page.evaluate(async ([MOVES, KIND, STANDING]) => {
+    const r = await page.evaluate(async ([MOVES, KIND, STANDING, SEEDS]) => {
       const THREE = await import('three'), M = __m3d; M.pause();
       const fs = [...M.players(), ...M.officials()], v = new THREE.Vector3();
       const BONE = { head: 'Head', hand_l: 'hand_l', hand_r: 'hand_r', arm_l: 'lowerarm_l', arm_r: 'lowerarm_r', upper_l: 'upperarm_l', upper_r: 'upperarm_r' };
@@ -282,9 +294,9 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       // standing is, in the moves part); a kick made running still slips (see the round's notes).
       let reads = 0;
       const feet = { worst: 0, what: '' }, down = new Map();
-      const look = (scene, every, footing = true) => {
+      const look = (scene, every, footing = true, bodies = fs) => {
         const ps = [...M.m.squad, ...M.m.officials], b = M.m.ball;
-        if (footing) fs.forEach((f, j) => {
+        if (footing) bodies.forEach((f, j) => {
           if (!STANDING.includes(ps[j].act?.kind)) { down.delete(`${j}l`); down.delete(`${j}r`); return; }
           f.root.updateMatrixWorld(true);
           for (const k of ['l', 'r']) {
@@ -330,7 +342,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       }
       // A yellow and a red, frame by frame: the referee's walk and the card, everyone turning to it, the booked player's
       // teammates having their word, the red running off.
-      for (const scene of ['yellow', 'red']) {
+      const card = (scene, read) => {
         M.restart(); M.auto = true; M.left = 9999; down.clear();
         const m = M.m, ps = m.squad, place = (p, x, y, face = 0) => Object.assign(p, { x, y, face, vx: 0, vy: 0, act: null, tx: x, ty: y, think: 0.4 });
         place(ps[3], 4, 3); place(ps[8], scene === 'red' ? 2.6 : 2.9, 3); place(ps[4], 6, 1); place(ps[9], 6.5, 5.5); place(ps[6], 3, 6);
@@ -338,8 +350,9 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
         Object.assign(m.ball, { x: 4.5, y: 3.05, z: 0.11, vx: 0, vy: 0, vz: 0 });
         if (scene === 'red') { ps[8].vx = 6; ps[8].act = { kind: 'slide', t: 0.05, dur: 1.25, at: 0.25 }; }
         else { Object.assign(ps[8], { vx: 3.2, tx: 9, want: 6.4 }); ps[8].act = { kind: 'tackle', t: 0.195, dur: 0.48, at: 0.2 }; }
-        for (let i = 0; i < 12 * 30 && !(i > 30 && M.m.phase === 'play'); i++) { M.frame(1 / 30); look(scene, true); }
-      }
+        for (let i = 0; i < 12 * 30 && !(i > 30 && M.m.phase === 'play'); i++) { M.frame(1 / 30); read(); }
+      };
+      for (const scene of ['yellow', 'red']) card(scene, () => look(scene, true));
       // A penalty in a match, and a whole shootout, played by the bots: the watchers, the reactions, the walk back.
       for (const scene of ['penalty', 'shootout']) {
         M.restart(); M.auto = true; M.left = 9999; down.clear();
@@ -347,8 +360,19 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
         else { M.m.score = [1, 1]; M.left = 0.01; }
         for (let i = 0; i < (scene === 'penalty' ? 14 : 150) * 30 && M.m.phase !== 'over' && !(scene === 'penalty' && i > 60 && M.m.phase === 'play' && !M.m.pen); i++) { M.frame(1 / 30); look(scene, i % 2 === 0); }
       }
+      // The cards again, the feet only (nothing drawn), with every player dressed again from each of STRIDE_SEEDS: where
+      // each one's stride is as his move starts decides whether a foot is down mid-step.
+      const draw = M.arena.renderer.render;
+      M.arena.renderer.render = () => {};
+      for (const s of SEEDS) {
+        let r = s; Math.random = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+        M.m.squad.forEach((p, i) => M.arena.rehead(i, p.team === 0 && p.num === 22));
+        const bodies = [...M.players(), ...M.officials()];
+        for (const scene of ['yellow', 'red']) card(scene, () => look(`${scene} (stride seed ${s})`, false, true, bodies));
+      }
+      M.arena.renderer.render = draw;
       return { dive, worst, feet, each: Object.entries(each).sort((a, b) => a[1] - b[1]).slice(0, 14), reads, radii: Object.fromEntries(Object.entries(parts[0]).map(([k, x]) => [k, +x.r.toFixed(3)])) };
-    }, [MOVES, KIND, STANDING]);
+    }, [MOVES, KIND, STANDING, STRIDE_SEEDS]);
     const TOL = 0.01;
     check(`no hand or forearm inside its own head or chest, in any move or match (part sizes ${JSON.stringify(r.radii)})`, r.worst.self.d >= -TOL, JSON.stringify(r.worst.self));
     check(`no player's head or chest inside another's (${r.reads} readings)`, r.worst.pair.d >= -TOL, JSON.stringify(r.worst.pair));
