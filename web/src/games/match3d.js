@@ -318,8 +318,6 @@ function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
 export function mount(body, api, mode, loader) {
   injectStyles(STYLE);
   const keeper = mode === 'keeper', replay = mode === 'replay', phone = matchMedia('(pointer: coarse)').matches;
-  // Still to pick, tried on the dev page (?label=1): a ball out of play named as it goes out.
-  const label = new URLSearchParams(location.search).get('label') === '1';
   const kits = pairKits(homeKitId(), awayKitId()), level = LEVEL[levelId()] || 1;
   const stage = h('div', { class: 'm3-stage' }), canvas = h('canvas', { 'aria-label': replay ? 'The save of the week' : `The match, playing ${keeper ? 'in goal' : 'the whole team'}` });
   const flash = h('div', { class: 'm3-flash' });
@@ -543,7 +541,6 @@ export function mount(body, api, mode, loader) {
       if (e.kind === 'foul' && e.advantage) say('ADVANTAGE');
       if (e.kind === 'whistle') say(e.for === 'penalty' ? 'PENALTY' : 'FOUL', e.team !== 0);
       if (e.kind === 'offside') say('OFFSIDE', e.by.team === 0);
-      if (label && ['kickin', 'goalkick', 'corner'].includes(e.kind)) say({ kickin: 'KICK-IN', goalkick: 'GOAL KICK', corner: 'CORNER' }[e.kind]);
       if (e.kind === 'foul' && e.card) {
         const pen = e.penalty && !e.advantage ? ' · PENALTY' : '';
         say(e.card === 'red' ? (e.second ? [h('span', { class: 'yellow', text: 'SECOND YELLOW' }), ` · RED${pen}`] : `RED CARD${pen}`) : `YELLOW CARD${pen}`, e.card);
