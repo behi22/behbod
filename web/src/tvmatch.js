@@ -41,7 +41,8 @@ export function makeTvMatch({ texture, at, normal, fps = () => 10, head = () => 
       if (!frustum.intersectsSphere(screen)) return;
       paint += dt;
       if (paint < 1 / fps()) return;
-      paint = 0;
+      // What is left over counts toward the next, so a 60 Hz screen gets the full rate, not every third frame for 30.
+      paint %= 1 / fps();
       const mine = head();
       drawTvMatch(g, c.width, c.height, m, cam, {
         kits: pairKits(homeKitId(), awayKitId()), minute: minute(), banner: bannerLeft > 0 ? banner : '',
