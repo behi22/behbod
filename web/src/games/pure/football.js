@@ -477,6 +477,13 @@ function defend(m, p, rand, dt) {
   }
 }
 
+// Where a header goes, before its spread (strike): up the pitch and out wide far from the goal he attacks, else at the
+// goal. He turns to it as he winds up, at up to HEAD_TURN (rad/s): a header goes where his head faces.
+const HEAD_TURN = 12;
+function headAim(m, p) {
+  const b = m.ball, gx = goalX(p.team);
+  return Math.abs(gx - p.x) > 16 ? Math.atan2(b.y * 0.6, dirOf(p.team) * 13) : Math.atan2(-b.y, gx - b.x);
+}
 // The body the ball meets: a column to the shoulders, the head above it, and a diving keeper's body as it is drawn.
 const CHEST_R = 0.17, CHEST_TOP = 1.32, HEAD_LOW = 1.3, HEAD_TOP = 1.5, HEAD_R = 0.13, HIPS_BACK = 0.05;
 // A header's jump: how far over HEAD_TOP the drawn head goes against the move's time (the tallest head, from any pace,
@@ -821,10 +828,12 @@ function play(m, rand, control) {
     const sp = Math.hypot(p.vx, p.vy);
     let goal = p.face;
     if (a && (a.kind === 'slide' || (a.set && a.t < a.at))) goal = p.face;
+    else if (a && a.kind === 'header' && a.t < a.at) goal = headAim(m, p);
     else if (p.role === 'keeper' && m.owner !== p) goal = Math.atan2(b.y - p.y, b.x - p.x);
     else if (sp > 0.6) goal = Math.atan2(p.vy, p.vx);
     else if (m.owner !== p) goal = Math.atan2(b.y - p.y, b.x - p.x);
-    if (!(a && a.kind === 'dive')) p.face += clamp(angDiff(goal, p.face), -9 * dt, 9 * dt);
+    const turn = a && a.kind === 'header' && a.t < a.at ? HEAD_TURN : 9;
+    if (!(a && a.kind === 'dive')) p.face += clamp(angDiff(goal, p.face), -turn * dt, turn * dt);
     else p.face = keeperFaces(p) > 0 ? 0 : Math.PI;
     // Actions run their course; the contact comes once.
     if (a) {

@@ -282,6 +282,29 @@ test('a header\'s head goes up with his jump: a ball coming down onto it in the 
   assert.ok(worst.near > r + R - 1e-6, `t ${worst.t}: the ball came within ${(worst.near * 100).toFixed(1)} cm of the drawn head's middle ${worst.z} m up (head and ball ${((r + R) * 100).toFixed(1)} cm)`);
 });
 
+test('a header goes where his head faces: he turns to it as he winds up, never heading it out behind him', () => {
+  // One of ours alone with a ball dropping in front of his face, facing anywhere from up the pitch to his own goal: near
+  // his own goal he heads it clear up the pitch, near theirs at goal.
+  let worst = { ang: 0 }, headed = 0;
+  for (const [what, x] of [['clearing it', -12], ['heading at goal', 12]]) for (let k = 0; k <= 8; k++) {
+    const m = newMatch({ kickoff: 0 }), rand = seeded(31 + k), p = m.players.find(q => q.team === 0 && q.role === 'fwd'), face = (k - 4) * Math.PI / 4 || 0;
+    for (const q of m.players) if (q !== p && q.role !== 'keeper') Object.assign(q, { x: 0, y: q.team ? 11 : -11, vx: 0, vy: 0, think: 99 });
+    Object.assign(p, { x, y: 1, face, vx: 0, vy: 0, act: null, cool: 0, think: 99 });
+    Object.assign(m.ball, makeBall(), { x: x + Math.cos(face) * 0.5, y: 1 + Math.sin(face) * 0.5, z: 1.8, vz: -0.5 });
+    Object.assign(m, { owner: null, last: null, kick: null, pass: null, shot: null });
+    for (let i = 0; i < 0.6 / DT && m.phase === 'play'; i++) {
+      const ev = stepMatch(m, rand);
+      if (!ev.some(e => (e.kind === 'shot' || e.kind === 'clear') && e.by === p)) continue;
+      const d = Math.atan2(m.ball.vy, m.ball.vx) - p.face, ang = Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) * 180 / Math.PI;
+      if (ang > worst.ang) worst = { ang, what, face: face * 180 / Math.PI };
+      headed++;
+      break;
+    }
+  }
+  assert.equal(headed, 18, `headed ${headed} of 18`);
+  assert.ok(worst.ang <= 90, `${worst.what}, set off facing ${worst.face.toFixed(0)} deg from up the pitch: headed ${worst.ang.toFixed(0)} deg behind where he faces`);
+});
+
 // BEHI FC's 22 on the ball out wide, a teammate in the box, everyone else out of the way: what one press does.
 function setPiece(kind) {
   const m = newMatch({ kickoff: 0 }), r = seeded(8);
