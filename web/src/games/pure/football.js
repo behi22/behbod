@@ -187,6 +187,8 @@ function kickPass(m, p, to) {
   Object.assign(b, { vx: ((tx - b.x) / d) * v, vy: ((ty - b.y) / d) * v, vz: 0 });
   m.pass = { to, from: p, x: tx, y: ty };
 }
+// How far a player starting still gets in `t` seconds.
+const reach = t => (t < 0.5 ? 6.4 * t * t : RUN * (t - 0.25));
 // The one a pass is for comes to meet it, to the first point on its way low enough to take that he can get to in time
 // (never waiting for it to run past him), or to where it stops; a cross he meets where it comes down.
 function meet(m, p) {
@@ -194,7 +196,7 @@ function meet(m, p) {
   p.want = RUN;
   if (ps.cross) { p.tx = ps.x; p.ty = ps.y; return; }
   if (!ps.path || m.clock - ps.pathAt > 0.2) { ps.path = predict(m.ball, 3, HALF, 1 / 30); ps.pathAt = m.clock; }
-  const age = m.clock - ps.pathAt, reach = t => (t < 0.5 ? 6.4 * t * t : RUN * (t - 0.25));
+  const age = m.clock - ps.pathAt;
   let at = ps.path[ps.path.length - 1];
   for (const s of ps.path) if (s.t >= age && s.z < 0.75 && Math.hypot(s.x - p.x, s.y - p.y) - REACH * 0.5 <= reach(s.t - age) * 0.9) { at = s; break; }
   p.tx = clamp(at.x, -HALF + 0.3, HALF - 0.3); p.ty = clamp(at.y, -WIDE + 0.3, WIDE - 0.3);
@@ -718,8 +720,8 @@ function play(m, rand, control) {
   // After a goal or a whistle everyone slows down while the moves end, then the kickoff or the set piece.
   if (m.phase === 'goal' || m.phase === 'stop') {
     m.wait -= dt;
-    // Brought back to the free kick's or the penalty's spot while play is stopped, once any card has been shown.
-    if (m.phase === 'stop' && !m.toShow.length) bringTo(m, m.next.kind, m.next.team, m.next.x, m.next.y);
+    // Brought back to the free kick's or the penalty's spot while play is stopped, a card shown meanwhile.
+    if (m.phase === 'stop') bringTo(m, m.next.kind, m.next.team, m.next.x, m.next.y);
     let ready = true;
     if (m.phase === 'goal') ready = goalBack(m, dt); else gather(m, dt);
     separate(m);
@@ -1275,10 +1277,12 @@ function bringBall(m, dt, ev) {
   if (!b.crowd && (br.t > 20 || !inGround(b, HALF, WIDE))) { fromCrowd(b, spot, HALF, WIDE); Object.assign(br, { t: 0, state: 'loose', by: null }); }
   const free = br.state === 'loose' && reachable(b, HALF, WIDE) && !b.crowd;
   // A kickoff's is fetched by the side kicking off, a keeper too (from his own net); a shootout's by its taker or the
-  // keeper facing it (most often from the net, as the keepers change over); any other by an outfield player.
-  const may = p => (br.kind === 'kickoff' ? p.team === br.team : m.so ? p === t || (p.role === 'keeper' && p.team !== br.team) : p.role !== 'keeper' || p === t);
+  // keeper facing it (most often from the net, as the keepers change over); any other by an outfield player. Never by one
+  // the referee has a card for.
+  const may = p => !m.toShow.some(j => j.who === p) && (br.kind === 'kickoff' ? p.team === br.team : m.so ? p === t || (p.role === 'keeper' && p.team !== br.team) : p.role !== 'keeper' || p === t);
   // Anyone a loose one comes to low and slow enough stops it (on the grass, or out of the air as it drops) and brings it.
-  // The taker goes for it himself unless another is well nearer it, chosen again a few times a second until one is close.
+  // The taker goes for it himself unless another gets to it well before him, chosen again a few times a second until one
+  // is close: on the pitch and rolling, whoever meets it first on its way; otherwise the nearest.
   if (free && !br.rest && b.z < 1.6 && Math.hypot(b.vx, b.vy) < 7) {
     const near = m.players.find(p => !p.down && may(p) && dist(p, b) < 0.5);
     if (near) { br.rest = true; br.by = near; }
@@ -1286,8 +1290,14 @@ function bringBall(m, dt, ev) {
   if (br.state === 'loose' && (br.pick -= dt) <= 0 && !(br.by && dist(br.by, b) < 2)) {
     br.pick = 0.25;
     const can = m.players.filter(p => !p.down && !(p.act && STAND.has(p.act.kind)) && may(p));
-    const near = can.sort((u, v) => dist(u, b) - dist(v, b))[0];
-    br.by = !free || !near ? null : dist(t, b) < dist(near, b) + NEARER ? t : near;
+    const path = Math.abs(b.x) < HALF && Math.abs(b.y) < WIDE && Math.hypot(b.vx, b.vy) > 1 ? predict(b, 3, HALF, 1 / 20).filter(s => Math.abs(s.x) < HALF && Math.abs(s.y) < WIDE) : [];
+    const when = p => {
+      for (const s of path) if (s.z < 0.75 && Math.hypot(s.vx, s.vy) < 7 && dist(p, s) - 0.5 <= reach(s.t)) return s.t;
+      const e = path[path.length - 1] || { t: 0, ...b };
+      return e.t + dist(p, e) / RUN;
+    };
+    const near = can.map(p => [p, when(p)]).sort((u, v) => u[1] - v[1])[0];
+    br.by = !free || !near ? null : when(t) < near[1] + NEARER / RUN ? t : near[0];
   }
   const by = br.by;
   if (free && by && dist(by, b) < 0.55 && Math.hypot(b.vx, b.vy) < 7 && b.z < R + 0.05) { br.state = by === t ? 'has' : clearOf(b, spot) ? 'round' : 'stop'; br.rest = false; }
