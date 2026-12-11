@@ -1200,6 +1200,13 @@ function roundGoal(from, end) {
     if (from.x * sx < HALF + 1.2 && Math.abs(from.y) < hw - 0.25) { const y = clamp(to.y, -hw + 0.35, hw - 0.35); return y === to.y ? null : { x: to.x, y }; }
     to = mouth(to);
   } else if (inGoal(from)) return from.x * sx > HALF - 0.3 ? mouth(from) : null;
+  // Beside the side netting, nearer it than the box's edge: straight there from out beside the net on that side, from
+  // anywhere else by that side's front corner (the box's corners alone would leave him there).
+  const s = Math.sign(to.y);
+  if (to.x * sx > x0 && to.x * sx < HALF + 1.2 && Math.abs(to.y) >= hw && Math.abs(to.y) < y1) {
+    if (from.x * sx > x0 - 0.2 && from.x * sx < x1 + 0.05 && from.y * s >= hw) return null;
+    to = { x: sx * x0, y: s * y1 };
+  }
   // Behind the net is open between it and the boards; past it the way is round the corner on that side.
   const ax = from.x * sx, bx = to.x * sx, back = HALF + 1.2;
   if ((ax > back && bx > back) || !crossesBox(ax, from.y, bx, to.y, x0 + 0.02, x1 - 0.02, -y1 + 0.02, y1 - 0.02)) return to === end ? null : to;

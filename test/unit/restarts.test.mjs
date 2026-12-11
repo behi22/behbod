@@ -233,6 +233,25 @@ test('a ball come down at whoever brings it back is kept on the grass under his 
   assert.ok(struck.z < R + 0.02 && worst < 0.03, `struck ${(struck.z - R).toFixed(3)} m off the grass, moving up to ${worst.toFixed(3)} m more than its pace in a step`);
 });
 
+test('a ball come to rest beside a goal\'s side netting, behind the line, is fetched from there, never left for a fan to throw in another', () => {
+  for (const side of [1, -1]) {
+    const m = newMatch(), rand = seeded(9);
+    Object.assign(m, { owner: null, last: m.players.find(q => q.team === 0 && q.role === 'back') });
+    // Off one of ours, rolling slowly over our goal line just wide of the post: their corner, the ball stopping beside
+    // the netting.
+    Object.assign(m.ball, makeBall(), { x: -HALF + 0.3, y: side * (GOAL_W / 2 + 0.3), vx: -1.6 });
+    let out = null, brought = null, fan = false;
+    for (let t = 0; t < 20 && brought === null; t += DT) {
+      stepMatch(m, rand);
+      if (m.bring && !out) out = { x: m.ball.x, y: m.ball.y, at: m.clock };
+      fan ||= !!m.ball.crowd;
+      if (out && !m.bring && m.phase === 'set') brought = m.clock - out.at;
+    }
+    assert.ok(out && m.set.kind === 'corner' && m.set.team === 1, `${side}: a corner to them`);
+    assert.ok(brought !== null && brought < 12 && !fan, `${side}: out at (${out.x.toFixed(2)}, ${out.y.toFixed(2)}), on the corner's spot ${brought?.toFixed(1)} s later, a fan's ball ${fan}`);
+  }
+});
+
 test('a set piece\'s taker walks round the ball on its spot to get behind it, never over it', () => {
   let worst = Infinity, sets = 0;
   for (let g = 0; g < 6; g++) {
