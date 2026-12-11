@@ -594,9 +594,21 @@ function cellsOf(sk, s) {
   first[n] = bones.length;
   return (sk.cells = { r, first, bones: Int32Array.from(bones) });
 }
+// Each bone's stretch along the height (its matrix's second row's length), worked out once a call however many groups
+// and cells hang on it: the same Math.hypot of the same numbers, so the same floors.
+const _stretch = { v: new Float64Array(0), at: new Float64Array(0), call: 0, bm: null };
+function stretch(bm, k) {
+  const sc = _stretch, j = k >> 4;
+  if (bm !== sc.bm) {
+    sc.bm = bm; sc.call++;
+    if (sc.v.length < bm.length >> 4) { sc.v = new Float64Array(bm.length >> 4); sc.at = new Float64Array(bm.length >> 4); }
+  }
+  if (sc.at[j] !== sc.call) { sc.at[j] = sc.call; sc.v[j] = Math.hypot(bm[k + 1], bm[k + 5], bm[k + 9]); }
+  return sc.v[j];
+}
 function floorOf(g, bm) {
   let f = Infinity;
-  for (const k of g.bones) f = Math.min(f, bm[k + 1] * g.c[0] + bm[k + 5] * g.c[1] + bm[k + 9] * g.c[2] + bm[k + 13] - g.r * Math.hypot(bm[k + 1], bm[k + 5], bm[k + 9]));
+  for (const k of g.bones) f = Math.min(f, bm[k + 1] * g.c[0] + bm[k + 5] * g.c[1] + bm[k + 9] * g.c[2] + bm[k + 13] - g.r * stretch(bm, k));
   return f;
 }
 // The lowest point (world height) of skinned meshes as posed now: every vertex, or the sampled ones. The skeletons
@@ -623,8 +635,9 @@ function lowestPoint(meshes, every = false) {
   }
   // Every cell's stand-in that could come within NEAR of the lowest (with a margin over the float32 rounding the heights
   // are kept in), the lowest-floored groups first so the lowest is known early; the others stay at Infinity, as none of
-  // them could be the lowest or be looked at again below.
+  // them could be the lowest or be looked at again below. The bones have moved since the last call: their stretch afresh.
   let bottom = Infinity;
+  _stretch.bm = null;
   for (const mesh of meshes) {
     const s = contactSamples(mesh.geometry), sk = skinOf(mesh), gs = groupsOf(sk, s.reps), bm = mesh.skeleton.boneMatrices, out = (sk.hs ??= new Float32Array(s.reps.length));
     out.fill(Infinity);
@@ -649,7 +662,7 @@ function lowestPoint(meshes, every = false) {
       if (cl.r[k] >= 0) {
         const i = s.reps[k], x = xyz[i * 3], y = xyz[i * 3 + 1], z = xyz[i * 3 + 2];
         let floor = Infinity;
-        for (let b = cl.first[k]; b < cl.first[k + 1]; b++) { const j = cl.bones[b]; floor = Math.min(floor, bm[j + 1] * x + bm[j + 5] * y + bm[j + 9] * z + bm[j + 13] - cl.r[k] * Math.hypot(bm[j + 1], bm[j + 5], bm[j + 9])); }
+        for (let b = cl.first[k]; b < cl.first[k + 1]; b++) { const j = cl.bones[b]; floor = Math.min(floor, bm[j + 1] * x + bm[j + 5] * y + bm[j + 9] * z + bm[j + 13] - cl.r[k] * stretch(bm, j)); }
         if (floor >= low) continue;
       }
       for (let q = s.start[k] + 1; q < s.start[k + 1]; q++) low = Math.min(low, heightOf(sk, bm, s.all[q]));
