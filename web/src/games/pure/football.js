@@ -1311,7 +1311,8 @@ function bringBall(m, dt, ev) {
     // Stopped, it is kept still under his foot (never bouncing up again, to be struck off the grass).
     if (br.rest || br.state === 'stop' || br.state === 'kick') { const k = Math.max(0, 1 - dt * 10); b.vx *= k; b.vy *= k; if (b.z < R + 0.05) b.vz = Math.min(b.vz, 0); }
     for (const e of stepDead(b, dt, HALF, WIDE, spot)) ev.push({ kind: e });
-    for (const p of m.players) if (p !== by && hitBody(b, p) && br.state === 'passed') br.state = 'loose';
+    // Off any body, whoever goes for it too (one dropping on him is stopped against him, never through him).
+    for (const p of m.players) if ((p !== by || br.state === 'loose') && hitBody(b, p) && br.state === 'passed') br.state = 'loose';
     offBystanders(m, b);
   }
   if (br.state === 'passed') {
@@ -1330,8 +1331,14 @@ function bringBall(m, dt, ev) {
     p.want = JOG;
     let face = null;
     if (p === by && br.state === 'loose') {
-      // To the ball (where it is going, when it is quick); to the spot to wait while the crowd has it.
-      const ahead = Math.min(0.6, dist(p, b) / RUN), at = b.crowd || !reachable(b, HALF, WIDE) ? spot : { x: b.x + b.vx * ahead, y: b.y + b.vy * ahead };
+      // To the ball (where it is going, when it is quick); to the spot to wait while the crowd has it. A step short of
+      // where one up in the air comes down (one he has stopped too), never under it.
+      const ahead = Math.min(0.6, dist(p, b) / RUN);
+      let at = b.crowd || !reachable(b, HALF, WIDE) ? spot : br.rest ? b : { x: b.x + b.vx * ahead, y: b.y + b.vy * ahead };
+      if (at !== spot && (br.rest || b.z > 0.5)) {
+        const e = dist(p, at), ux = e > 1e-6 ? (p.x - at.x) / e : -Math.cos(p.face), uy = e > 1e-6 ? (p.y - at.y) / e : -Math.sin(p.face);
+        at = { x: at.x + ux * 0.45, y: at.y + uy * 0.45 };
+      }
       headFor(p, at); p.want = dist(p, at) > 1.5 ? RUN : JOG;
     } else if (p === by && (br.state === 'has' || br.state === 'round')) {
       // With it to the spot, stopping with the ball there (by way of the corner of a goal in the way, or out from the
