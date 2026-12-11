@@ -301,6 +301,29 @@ test('a ball stopped out of the air by whoever brings it back comes down beside 
   assert.ok(n === 18 && !bad.length, `closest ${closest.toFixed(3)} m; ${bad.join('; ')}`);
 });
 
+test('a ball run on out past a touchline is passed back to its free kick clear of the officials, never off one', () => {
+  const bad = [];
+  let n = 0;
+  for (const [fx, fy] of [[4, 10], [-6, -3], [12, 0]]) for (const bx of [-20.6, -17, -8, 3, 15]) for (const by of [-12.7, -13.3, 13.3]) {
+    const m = newMatch(), rand = seeded(11 + n++);
+    // Their foul on our 10 at the spot, the ball run on out past a touchline; the officials level with it.
+    const fouled = m.players.find(p => p.team === 0 && p.num === 10);
+    Object.assign(fouled, { x: fx, y: fy, vx: 0, vy: 0 });
+    for (const o of m.officials) Object.assign(o, { x: bx, vx: 0, vy: 0 });
+    for (const p of m.players) { p.stopX = p.x; p.stopY = p.y; }
+    Object.assign(m, { phase: 'stop', wait: 1.6, owner: null, last: fouled, next: { kind: 'freekick', team: 0, x: fx, y: fy }, toShow: [] });
+    Object.assign(m.ball, makeBall(), { x: bx, y: by });
+    let near = Infinity, set = null;
+    for (let t = 0; t < 25 && set === null; t += DT) {
+      stepMatch(m, rand);
+      if (m.bring?.state === 'passed') for (const o of m.officials) near = Math.min(near, Math.hypot(o.x - m.ball.x, o.y - m.ball.y));
+      if (m.phase === 'set' && !m.bring) set = t;
+    }
+    if (near < 0.6 || set === null || set > 12) bad.push(`ball (${bx}, ${by}) to (${fx}, ${fy}): passed ${near.toFixed(2)} m from an official, on the spot ${set?.toFixed(1) ?? 'never'} s on`);
+  }
+  assert.ok(n === 45 && !bad.length, bad.join('; '));
+});
+
 test('a set piece\'s taker walks round the ball on its spot to get behind it, never over it', () => {
   let worst = Infinity, sets = 0;
   // Six games, and more (up to twelve) until it has seen more than 20 set pieces: a game has 1 to 9.

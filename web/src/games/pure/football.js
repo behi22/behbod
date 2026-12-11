@@ -1113,6 +1113,14 @@ export function officiate(m, ev, dt = DT) {
   const [ref, line] = m.officials, b = m.ball, back = m.phase === 'goal', at = back ? 0 : b.x;
   const follow = m.phase === 'play' || m.phase === 'set' || back || (m.phase === 'stop' && !m.toShow.length);
   const pen = m.pen ? m.pen.goal : m.phase === 'stop' && m.next?.kind === 'penalty' ? Math.sign(m.next.x) * HALF : null;
+  // Along his line (`ly`) level with `x`, up to `edge`; while a ball out past it is brought back, 2 m from where its pass
+  // back to the spot crosses his line, on the side it comes from (round the corner flag if need be), never in its way.
+  const along = (ly, x, edge) => {
+    const br = m.bring;
+    if (!br || b.y * Math.sign(ly) <= WIDE) return clamp(x, -edge, edge);
+    const xc = b.x + (br.x - b.x) * clamp((ly - b.y) / (br.y - b.y), 0, 1);
+    return clamp(xc - (Math.sign(br.x - b.x) || 1) * 2, -HALF - 1.5, HALF + 1.5);
+  };
   for (const e of ev) {
     if (ref.act?.kind !== 'card' && e.kind === 'whistle') start(ref, 'whistle');
     else if (ref.act?.kind !== 'card' && e.kind === 'foul' && e.advantage) start(ref, 'advantage');
@@ -1143,11 +1151,11 @@ export function officiate(m, ev, dt = DT) {
       // In a shootout he stands by the area at its end.
       tx = m.so.goal - Math.sign(m.so.goal) * 7.5; ty = -4.5;
     } else if (o === ref && follow) {
-      tx = clamp(at, -HALF + 1, HALF - 1); ty = REF_Y;
+      tx = along(REF_Y, at, HALF - 1); ty = REF_Y;
     } else if (o === line && pen !== null) {
       tx = pen; ty = -(GOAL_W / 2 + AREA);
     } else if (o === line && follow) {
-      tx = clamp(at, -HALF + 0.5, HALF - 0.5); ty = -LINE_Y;
+      tx = along(-LINE_Y, at, HALF - 0.5); ty = -LINE_Y;
     }
     // Back from the pitch (a card, a penalty) straight off it first, then along the line; not while on his way to show
     // one owed at a restart.
