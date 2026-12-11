@@ -1213,11 +1213,16 @@ function roundGoal(from, end) {
     to = { x: sx * x0, y: s * y1 };
   }
   // Behind the net is open between it and the boards; anywhere else the box is gone round by its corners, the shortest
-  // way. From inside it (in front of the mouth, or beside the net) only the frame and the net themselves are kept clear.
+  // way. From inside it (in front of the mouth, or beside the net) only the frame and the net themselves are kept clear,
+  // and the posts by a ball's width (unless the way goes straight off one from beside it).
   const back = HALF + 1.2, ns = [{ x: from.x * sx, y: from.y }, { x: x0, y: y1 }, { x: x0, y: -y1 }, { x: x1, y: y1 }, { x: x1, y: -y1 }, { x: to.x * sx, y: to.y }];
   const inside = ns[0].x > x0 + 0.02 && ns[0].x < x1 - 0.02 && Math.abs(from.y) < y1 - 0.02;
+  const pastPosts = j => [hw, -hw].every(py => {
+    const a = ns[0], dx = ns[j].x - a.x, dy = ns[j].y - a.y, u = clamp(((HALF - a.x) * dx + (py - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    return !u || Math.hypot(a.x + dx * u - HALF, a.y + dy * u - py) > POST + R + 0.02;
+  });
   const open = (i, j) => (ns[i].x > back && ns[j].x > back) || (i === 0 && inside
-    ? !crossesBox(ns[0].x, ns[0].y, ns[j].x, ns[j].y, HALF - 0.25, back + 0.05, -hw - 0.05, hw + 0.05)
+    ? !crossesBox(ns[0].x, ns[0].y, ns[j].x, ns[j].y, HALF - 0.25, back + 0.05, -hw - 0.05, hw + 0.05) && pastPosts(j)
     : !crossesBox(ns[i].x, ns[i].y, ns[j].x, ns[j].y, x0 + 0.02, x1 - 0.02, -y1 + 0.02, y1 - 0.02));
   const far = ns.map((_, i) => (i ? Infinity : 0)), via = [], done = [];
   for (let i = 0; i !== 5 && i >= 0; ) {
@@ -1307,10 +1312,11 @@ function bringBall(m, dt, ev) {
     // Taken round him with the sole as he turns with it (never through his feet), then rolled along at his feet.
     const cp = carryPoint(by), a0 = Math.atan2(b.y - by.y, b.x - by.x), turn = angDiff(Math.atan2(cp.y - by.y, cp.x - by.x), a0);
     if (Math.abs(turn) > 0.5) {
-      // (eased out from under him, or in from too far, never jumped there).
+      // (eased out from under him, or in from too far, never jumped there), never through a goal's netting: out of a net
+      // only through its mouth.
       const a = a0 + clamp(turn, -9 * dt, 9 * dt), d = dist(b, by), r = d + clamp(clamp(d, 0.4, 0.55) - d, -3 * dt, 3 * dt), x = by.x + Math.cos(a) * r, y = by.y + Math.sin(a) * r;
       Object.assign(b, { vx: (x - b.x) / dt, vy: (y - b.y) / dt, vz: 0, z: R, x, y, inNet: false });
-      goalPosts(b, HALF);
+      goalFrames(b, HALF);
     } else {
       b.vx = by.vx + (cp.x - b.x) * 9; b.vy = by.vy + (cp.y - b.y) * 9; b.vz = 0; b.z = R;
       // Let out of the net (never through a post).

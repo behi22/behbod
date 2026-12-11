@@ -230,6 +230,48 @@ test('a ball come to rest anywhere behind either goal line is fetched from there
   assert.ok(n === 272 && !bad.length, `${n} spots, slowest ${worst.toFixed(1)} s; ${bad.join('; ')}`);
 });
 
+test('a ball in a net after a goal is brought out through its mouth, never through the side netting, as he turns with it', () => {
+  const hw = GOAL_W / 2, bad = [];
+  let n = 0;
+  for (const end of [1, -1]) for (const dx of [0.3, 0.7, 1.06]) for (const ay of [2.1, 2.37]) for (const s of [1, -1]) for (const team of [0, 1]) {
+    const m = newMatch(), rand = seeded(3 + n++);
+    Object.assign(m, { phase: 'goal', wait: 1, kickoff: team, owner: null });
+    Object.assign(m.ball, makeBall(), { x: end * (HALF + dx), y: s * ay, inNet: true });
+    let out = 0, post = Infinity, ko = null;
+    for (let t = 0; t < 20 && ko === null; t += DT) {
+      const ev = stepMatch(m, rand), b = m.ball;
+      if (Math.abs(b.x) > HALF) out = Math.max(out, Math.abs(b.y) - hw);
+      for (const py of [hw, -hw]) post = Math.min(post, Math.hypot(Math.abs(b.x) - HALF, b.y - py));
+      if (ev.some(e => e.kind === 'kickoff')) ko = t;
+    }
+    if (out > 0 || post < POST + R - 1e-6 || ko === null || ko > 15) bad.push(`(${(end * (HALF + dx)).toFixed(2)}, ${s * ay}) for ${team}: ${out > 0 ? out.toFixed(2) + ' m out past the netting, ' : ''}${post.toFixed(3)} m from a post, kicked off ${ko?.toFixed(1) ?? 'never'}`);
+  }
+  assert.ok(n === 48 && !bad.length, bad.join('; '));
+});
+
+test('a ball at rest beside a goal\'s side netting by the post is passed back out to a spot on the pitch past the post, never off it', () => {
+  const hw = GOAL_W / 2, bad = [];
+  let n = 0;
+  for (const end of [1, -1]) for (const dx of [0.15, 0.35]) for (const ay of [2.62, 2.66, 2.7]) for (const s of [1, -1]) {
+    const m = newMatch(), rand = seeded(9 + n++), y = s * ay;
+    // A free kick out in the middle, the ball run on behind the goal line beside the netting; ours waiting in front of
+    // that goal, one of theirs behind it.
+    m.players.filter(p => p.role !== 'keeper').forEach((p, i) => Object.assign(p, { x: end * (HALF - 3 - (i % 3)), y: s * (4 + (i % 4)), vx: 0, vy: 0, act: null }));
+    const by = m.players.find(p => p.team === 1 && p.role !== 'keeper');
+    Object.assign(by, { x: end * (HALF + dx + 0.5), y: y + s * 0.25, vx: 0, vy: 0 });
+    Object.assign(m, { phase: 'stop', wait: 1.6, next: { kind: 'freekick', team: 0, x: 0, y: 0 }, owner: null, last: by });
+    Object.assign(m.ball, makeBall(), { x: end * (HALF + dx), y });
+    let post = Infinity, set = null;
+    for (let t = 0; t < 20 && set === null; t += DT) {
+      stepMatch(m, rand);
+      if (m.bring?.state === 'passed') for (const py of [hw, -hw]) post = Math.min(post, Math.hypot(Math.abs(m.ball.x) - HALF, m.ball.y - py));
+      if (m.phase === 'set' && !m.bring) set = t;
+    }
+    if (post < POST + R + 0.01 || set === null || set > 10) bad.push(`(${(end * (HALF + dx)).toFixed(2)}, ${y}): passed ${post.toFixed(3)} m from a post's middle, on the spot ${set?.toFixed(1) ?? 'never'} s on`);
+  }
+  assert.ok(n === 24 && !bad.length, bad.join('; '));
+});
+
 test('a ball stopped out of the air by whoever brings it back comes down beside him, never through his head or chest, and he brings it on', () => {
   const bad = [];
   let n = 0, closest = Infinity;
