@@ -1398,7 +1398,7 @@ function bringBall(m, dt, ev) {
       if (u > 0.3) { p.tx = spot.x + (ux / u) * 0.42; p.ty = spot.y + (uy / u) * 0.42; } else { p.tx = p.x; p.ty = p.y; }
       offLimit(p);
     } else { p.tx = p.x; p.ty = p.y; p.want = 0; }
-    walk(p, dt);
+    walk(p, dt, m);
     p.x += p.vx * dt; p.y += p.vy * dt;
     const sp = Math.hypot(p.vx, p.vy);
     face ??= sp > 0.6 ? Math.atan2(p.vy, p.vx) : Math.atan2(b.y - p.y, b.x - p.x);
@@ -1468,11 +1468,31 @@ function look(p, b, dt) {
   p.face += clamp(angDiff(sp > 0.8 ? Math.atan2(p.vy, p.vx) : Math.atan2(b.y - p.y, b.x - p.x), p.face), -(sp > 0.8 ? 8 : 5) * dt, (sp > 0.8 ? 8 : 5) * dt);
 }
 // Toward where he wants to be at his pace, easing in and out, as players take up a set piece; stopped quickly for a
-// move made standing.
-function walk(p, dt) {
+// move made standing. In a shootout he steps round anyone in his way (wayRound).
+function walk(p, dt, m) {
   if (p.act && STAND.has(p.act.kind)) { const k = Math.max(0, 1 - dt * 14); p.vx *= k; p.vy *= k; return; }
   const dx = p.tx - p.x, dy = p.ty - p.y, dd = Math.hypot(dx, dy), v = Math.min(p.want, dd * 2.5);
-  if (dd > 0.02) { p.vx += ((dx / dd) * v - p.vx) * Math.min(1, dt * 6); p.vy += ((dy / dd) * v - p.vy) * Math.min(1, dt * 6); } else { p.vx *= 0.9; p.vy *= 0.9; }
+  if (dd > 0.02) {
+    const [ux, uy] = m?.so ? wayRound(m, p, dx / dd, dy / dd, dd) : [dx / dd, dy / dd];
+    p.vx += (ux * v - p.vx) * Math.min(1, dt * 6); p.vy += (uy * v - p.vy) * Math.min(1, dt * 6);
+  } else { p.vx *= 0.9; p.vy *= 0.9; }
+}
+// Which way he goes along `u` to his place `dd` off: round the nearest body in his way (ahead of him, within AROUND (m)
+// of touching, his place past him and clear of it), on the side away from it, to his own right when they meet head on
+// (both then going their own right, they pass).
+const AROUND = 0.3;
+function wayRound(m, p, ux, uy, dd) {
+  let near = null, nd = Infinity;
+  for (const q of m.players) {
+    if (q === p) continue;
+    const rx = q.x - p.x, ry = q.y - p.y, d = Math.hypot(rx, ry), ahead = rx * ux + ry * uy, min = minApart(p, q);
+    if (ahead <= 0 || ahead >= dd || d > min + AROUND || d >= nd || Math.abs(ry * ux - rx * uy) >= min) continue;
+    if (Math.hypot(p.tx - q.x, p.ty - q.y) < min) continue;
+    near = q; nd = d;
+  }
+  if (!near) return [ux, uy];
+  const rx = near.x - p.x, ry = near.y - p.y, r = nd || 1, s = ry * ux - rx * uy < -0.05 ? 1 : -1;
+  return [-s * ry / r, s * rx / r];
 }
 function stepSet(m, rand, control, ev) {
   const dt = DT, s = m.set, b = m.ball, t = s.taker, pen = m.pen, d = pen ? Math.sign(pen.goal) : dirOf(s.team), you = control?.player || null;
@@ -1497,7 +1517,7 @@ function stepSet(m, rand, control, ev) {
       // A ball out: play is dead, and those not bringing it ease back into shape, at a walk (a jog from far off).
       if (OUT.has(s.kind)) p.want = Math.min(p.want, Math.hypot(p.tx - p.x, p.ty - p.y) > 6 ? JOG : WALK);
     }
-    if (p.act?.kind === 'dive') { p.vx = 0; p.vy = p.act.side * diveSpeed(p.act); } else walk(p, dt);
+    if (p.act?.kind === 'dive') { p.vx = 0; p.vy = p.act.side * diveSpeed(p.act); } else walk(p, dt, m);
     p.x += p.vx * dt; p.y += p.vy * dt;
     if (p !== t) look(p, b, dt);
     else if (Math.hypot(p.vx, p.vy) > 0.5) p.face += clamp(angDiff(Math.atan2(p.vy, p.vx), p.face), -8 * dt, 8 * dt);
@@ -1623,7 +1643,7 @@ function stepPenalty(m, rand, ev, control) {
   for (const p of m.players) {
     p.cool = Math.max(0, p.cool - dt); p.down = Math.max(0, p.down - dt);
     p.tx = p.x; p.ty = p.y; p.want = 0;
-    if (p.act?.kind === 'dive') { p.vx = 0; p.vy = p.act.side * diveSpeed(p.act); } else walk(p, dt);
+    if (p.act?.kind === 'dive') { p.vx = 0; p.vy = p.act.side * diveSpeed(p.act); } else walk(p, dt, m);
     p.x += p.vx * dt; p.y += p.vy * dt;
     look(p, b, dt);
     if (p.act) { p.act.t += dt; if (p.act.t > p.act.dur) p.act = null; }
@@ -1789,7 +1809,7 @@ function stepShootout(m, ev) {
     else if (p === first || p === m.owner) { p.tx = p.x; p.ty = p.y; }
     else if (p.role === 'keeper') soWait(m, p); else lineUp(m, p);
     if (so.state !== 'done') p.want = so.state === 'walk' ? (p.role === 'keeper' ? RUN : JOG) : WALK;
-    if (p.act?.kind === 'dive') { p.vx = 0; p.vy = p.act.side * diveSpeed(p.act); } else walk(p, dt);
+    if (p.act?.kind === 'dive') { p.vx = 0; p.vy = p.act.side * diveSpeed(p.act); } else walk(p, dt, m);
     p.x += p.vx * dt; p.y += p.vy * dt;
     look(p, b, dt);
     if (p.act) {
