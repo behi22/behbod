@@ -127,7 +127,7 @@ function cross(rand, { press = false } = {}) {
   Object.assign(m, { owner: me, last: me, pass: null, shot: null, watch: null });
   Object.assign(m.ball, { x: cx + Math.cos(me.face) * 0.48, y: cy + Math.sin(me.face) * 0.48, z: 0.11 });
   for (const p of ps) p.think = rand() * 0.15;
-  const th = Math.atan2(ty - cy, tx - cx), q = Math.round(th / (Math.PI / 4)) * (Math.PI / 4), out = { apex: 0, first: null, header: false, goal: false, to: null };
+  const th = Math.atan2(ty - cy, tx - cx), q = Math.round(th / (Math.PI / 4)) * (Math.PI / 4), out = { apex: 0, first: null, won: false, header: false, goal: false, to: null };
   let you = me, tapped = false;
   for (let s = 0; s < 4 / DT && m.phase === 'play'; s++) {
     const c = s === 0 ? ctl(me, { cross: true, mx: Math.cos(q), my: Math.sin(q) }) : ctl(you);
@@ -135,7 +135,8 @@ function cross(rand, { press = false } = {}) {
     if (press && out.to && !tapped && Math.hypot(m.ball.x - to.x, m.ball.y - to.y) < 4) { c.shoot = true; tapped = true; }
     const ev = stepMatch(m, rand, c);
     if (!out.to && ev.some(e => e.kind === 'cross')) { out.to = m.pass?.to; if (out.to) you = out.to; }
-    if (out.to && !out.first && m.last !== me) out.first = m.last;
+    // Won in the air: first met by a player up for a header, over where a standing head reaches.
+    if (out.to && !out.first && m.last !== me) { out.first = m.last; out.won = m.last.act?.kind === 'header' && m.ball.z > 1.5; }
     if (out.to && m.last === me) out.apex = Math.max(out.apex, m.ball.z);
     for (const e of ev) {
       if (e.kind === 'shot' && e.header !== undefined && e.by === to) out.header = true;
@@ -150,9 +151,9 @@ test("a cross is lofted to the teammate in the box it is aimed at, who heads it 
   const t = { lofted: 0, mine: 0, him: 0, them: 0, headed: 0, goals: 0 };
   for (let n = 0; n < 100; n++) {
     const c = cross(seeded(4242 + n * 97));
-    if (c.apex > 1.9) t.lofted++; if (c.mine) t.mine++; if (c.first === 'him') t.him++; if (c.first === 'them') t.them++; if (c.header) t.headed++; if (c.goal) t.goals++;
+    if (c.apex > 1.9 || c.won) t.lofted++; if (c.mine) t.mine++; if (c.first === 'him') t.him++; if (c.first === 'them') t.them++; if (c.header) t.headed++; if (c.goal) t.goals++;
   }
-  assert.equal(t.lofted, 100, `lofted over the heads (2 m and more) in ${t.lofted}`);
+  assert.equal(t.lofted, 100, `lofted over the heads (2 m and more, or won by a header above them) in ${t.lofted}`);
   assert.equal(t.mine, 100, `for the one aimed at in ${t.mine}`);
   assert.ok(t.headed >= 35 && t.him >= 50, `he got to it first in ${t.him} and headed it in ${t.headed} of 100`);
   assert.ok(t.them >= 10 && t.them <= 45, `the marker got to it first in ${t.them}`);

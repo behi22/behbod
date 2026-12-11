@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { R, GOAL_W, GOAL_H, NET_D, POST, makeBall, stepBall, passSpeed, launch, netDepth } from '../../web/src/games/pure/ball.js';
 import { newMatch, stepMatch, minApart, hitBody, HALF, WIDE } from '../../web/src/games/pure/football.js';
+import { BOARD } from '../../web/src/games/pure/ground.js';
 
 const DT = 1 / 120;
 const run = (b, secs, half = 20) => { const ev = []; for (let t = 0; t < secs; t += DT) ev.push(...stepBall(b, DT, half)); return ev; };
@@ -49,12 +50,13 @@ test('the post sends the ball back and the net holds a goal', () => {
   assert.ok(goal.x > 20 && goal.x < 20 + NET_D, 'in the goal'); assert.ok(Math.abs(goal.y) < GOAL_W / 2 && goal.z < GOAL_H);
 });
 
-test('bots play a match with nobody off the pitch or inside anybody (in every phase), the ball never inside a post or the bar, and every goal counted once', () => {
+test('bots play a match with nobody off the pitch (but to bring a ball back, inside the boards) or inside anybody (in every phase), the ball never inside a post or the bar, and every goal counted once', () => {
   const m = newMatch({ kickoff: 0 }), rand = seeded(3);
   let goals = 0;
   for (let i = 0; i < 120 * 120; i++) {
     for (const e of stepMatch(m, rand)) if (e.kind === 'goal') goals++;
-    for (const p of m.players) assert.ok(Math.abs(p.x) <= HALF + 1.5 && Math.abs(p.y) <= WIDE + 1);
+    const [ex, ey] = m.phase === 'set' ? [HALF + BOARD.end - 0.3, WIDE + BOARD.side - 0.3] : [HALF + 1.5, WIDE + 1];
+    for (const p of m.players) assert.ok(Math.abs(p.x) <= ex && Math.abs(p.y) <= ey, `${p.x.toFixed(2)}, ${p.y.toFixed(2)} (${m.phase})`);
     assert.ok(Number.isFinite(m.ball.x) && Number.isFinite(m.ball.z));
     // Never inside a post or the crossbar.
     const b = m.ball, hw = GOAL_W / 2;
@@ -70,6 +72,59 @@ test('bots play a match with nobody off the pitch or inside anybody (in every ph
     }
   }
   assert.equal(goals, m.score[0] + m.score[1]);
+});
+
+test('after a goal everyone walks back to his place and the ball is brought to the spot, never put there: the kicker over it and all in their half for the kickoff, a few seconds on', () => {
+  const times = [], worst = { p: 0, b: 0 };
+  let early = 0;
+  for (let g = 0; g < 6; g++) {
+    const m = newMatch({ kickoff: g % 2 }), rand = seeded(700 + g);
+    let goal = null;
+    for (let i = 0; i < 180 * 120 && m.phase !== 'over'; i++) {
+      const b0 = { x: m.ball.x, y: m.ball.y }, p0 = new Map(m.players.map(p => [p, { x: p.x, y: p.y }]));
+      const ev = stepMatch(m, rand);
+      if (ev.some(e => e.kind === 'goal')) goal = m.clock;
+      // From half a second on (the shot itself goes on into the net).
+      if (goal === null || m.clock - goal < 0.5) continue;
+      worst.b = Math.max(worst.b, Math.hypot(m.ball.x - b0.x, m.ball.y - b0.y));
+      for (const p of m.players) worst.p = Math.max(worst.p, Math.hypot(p.x - p0.get(p).x, p.y - p0.get(p).y));
+      if (!ev.some(e => e.kind === 'kickoff')) continue;
+      const f = m.owner, d = f.team ? -1 : 1, tag = `game ${g} at ${m.clock.toFixed(1)} s`;
+      assert.ok(m.ball.x === 0 && m.ball.y === 0, `${tag}: the ball on the spot`);
+      assert.ok(Math.hypot(f.x + d * 0.5, f.y) < 0.25 && Math.abs(Math.cos(f.face) - d) < 0.05, `${tag}: the kicker behind it facing up the pitch`);
+      if (!m.players.every(p => p === f || p.x * (p.team ? -1 : 1) < 0)) early++;
+      times.push(m.clock - goal); goal = null;
+    }
+  }
+  const s = times.slice().sort((a, b) => a - b), mid = s[s.length >> 1];
+  assert.ok(times.length > 15 && worst.b < 0.15 && worst.p < 0.15, `${times.length} kickoffs; the most the ball moved in a step ${worst.b.toFixed(3)} m, a player ${worst.p.toFixed(3)} m`);
+  assert.ok(early <= times.length / 10, `${early} of ${times.length} kicked off with someone still in the wrong half`);
+  assert.ok(mid > 5 && mid < 9 && s.at(-1) < 15, `goal to kickoff: ${mid.toFixed(1)} s half the time, at most ${s.at(-1).toFixed(1)} s`);
+});
+
+test('a kick never jumps the ball: struck where it is, brought to his foot as he winds up (a set piece\'s from its spot, he steps into it)', () => {
+  let kicks = 0, sets = 0;
+  // Four games, and more (up to eight) until it has seen enough kicks from set pieces.
+  for (let g = 0; g < 8 && (g < 4 || kicks <= 200 || sets <= 10); g++) {
+    const m = newMatch({ kickoff: g % 2 }), rand = seeded(40 + g);
+    let prev = { ...m.ball }, set = null;
+    for (let i = 0; i < 120 * 120 && m.phase !== 'over'; i++) {
+      if (m.phase === 'set' && !m.pen) set = { x: m.set.x, y: m.set.y, by: m.set.taker };
+      const ev = stepMatch(m, rand), b = m.ball, kick = ev.find(e => ['pass', 'cross'].includes(e.kind) || (e.kind === 'shot' && e.header === undefined));
+      // Struck and blocked in the one step, it went its pace to the body; struck into a body it went the pace it was struck
+      // at, then came off slower.
+      if (kick && !ev.some(e => e.kind === 'block')) {
+        kicks++;
+        const step = Math.hypot(b.x - prev.x, b.y - prev.y, b.z - prev.z), pace = Math.max(Math.hypot(b.vx, b.vy, b.vz), Math.hypot(prev.vx, prev.vy, prev.vz), m.kick?.by === kick.by ? m.kick.speed : 0);
+        assert.ok(step <= pace * DT + 1e-3, `${kick.kind}: the ball went ${step.toFixed(3)} m in a step at ${pace.toFixed(1)} m/s`);
+        assert.ok(Math.hypot(prev.x - kick.by.x, prev.y - kick.by.y) < 0.8, `${kick.kind}: at his foot`);
+        if (set?.by === kick.by) { sets++; assert.ok(Math.hypot(prev.x - set.x, prev.y - set.y) < 1e-9, `${kick.kind}: from its spot`); }
+      }
+      if (kick) set = null;
+      prev = { ...b };
+    }
+  }
+  assert.ok(kicks > 200 && sets > 10, `${kicks} kicks, ${sets} from set pieces`);
 });
 
 test('the same seed plays the same match', () => {
@@ -124,6 +179,54 @@ test('from outside the net turns the ball away: dropped on the roof, rolled at t
   }
 });
 
+test('a ball going into the goal goes on at its own pace: the step it crosses the line is no longer than its pace', () => {
+  // Rolled in slowly and struck in hard, low and high, straight at the net: it used to be put a ball's width over the
+  // line the moment it crossed, up to 11 cm further than it travels in the step.
+  let worst = 0, what = '';
+  for (const v of [1, 3, 8, 19, 26]) for (const z of [R, 0.8, 1.5]) for (const y of [-1.5, 0, 1.5]) {
+    const b = { ...makeBall(), x: 19.85, y, z, vx: v, vy: 0, vz: 0 };
+    for (let t = 0; t < 2 && !b.inNet; t += DT) {
+      const x0 = b.x, y0 = b.y, z0 = b.z, s0 = Math.hypot(b.vx, b.vy, b.vz);
+      stepBall(b, DT, 20);
+      if (!b.inNet) continue;
+      const over = Math.hypot(b.x - x0, b.y - y0, b.z - z0) - Math.max(s0, Math.hypot(b.vx, b.vy, b.vz)) * DT;
+      if (over > worst) { worst = over; what = `${v} m/s at ${z} m high`; }
+    }
+    assert.ok(b.inNet, `${v} m/s at ${z} m high never got in`);
+  }
+  assert.ok(worst < 1e-3, `crossing the line it moved ${(worst * 100).toFixed(1)} cm further than its pace (${what})`);
+});
+
+test('a shot going wide that drifts onto the outside of the side netting comes off it at its own pace', () => {
+  // Just clear of the post, drifting in behind the line, low and high: the net used to push it off the curve of its back
+  // and roof as if it were over the goal, up to 10 cm further than it travels in the step.
+  let worst = 0, what = '';
+  for (const v of [12, 19, 26]) for (const z of [0.5, 1, 1.7]) for (const c of [0.2, 0.4]) for (const ang of [0.1, 0.25]) for (const sg of [1, -1]) {
+    const b = { ...makeBall(), x: 19.4, y: sg * (GOAL_W / 2 + c + 0.6 * Math.tan(ang)), z, vx: v * Math.cos(ang), vy: -sg * v * Math.sin(ang), vz: 0 };
+    for (let t = 0; t < 0.6; t += DT) {
+      const x0 = b.x, y0 = b.y, z0 = b.z, s0 = Math.hypot(b.vx, b.vy, b.vz);
+      stepBall(b, DT, 20);
+      const over = Math.hypot(b.x - x0, b.y - y0, b.z - z0) - Math.max(s0, Math.hypot(b.vx, b.vy, b.vz)) * DT;
+      if (over > worst) { worst = over; what = `${v} m/s at ${z} m high, ${c} m wide`; }
+      assert.ok(!b.inNet, `${v} m/s at ${z} m high, ${c} m wide, got in through the side netting`);
+    }
+  }
+  assert.ok(worst < 0.01, `off the netting it moved ${(worst * 100).toFixed(1)} cm further than its pace (${what})`);
+});
+
+test('a ball stopped on the goal line, not wholly over it, is not in the goal: kicked back out it comes out at its own pace', () => {
+  const b = { ...makeBall(), x: 19.9, y: 0.6, z: R, vx: 0.7, vy: 0, vz: 0 };
+  for (let t = 0; t < 3 && Math.hypot(b.vx, b.vy) > 0.01; t += DT) stepBall(b, DT, 20);
+  const d = b.x - 20;
+  assert.ok(d > 0 && d < R && !b.inNet, `came to rest ${(d * 100).toFixed(1)} cm over the line, ${b.inNet ? 'in the goal' : 'in play'}`);
+  b.vx = -6;
+  const x0 = b.x;
+  stepBall(b, DT, 20);
+  assert.ok(b.x < x0 && x0 - b.x <= 6 * DT + 1e-3, `kicked back it went from ${x0.toFixed(3)} to ${b.x.toFixed(3)}`);
+  for (let t = 0; t < 0.5; t += DT) stepBall(b, DT, 20);
+  assert.ok(b.x < 19 && !b.inNet, `it stayed at ${b.x.toFixed(3)}`);
+});
+
 test('a loose ball never goes through a body: off the chest, the head or a diving keeper it comes back', () => {
   const stand = { x: 0, y: 0, vx: 0, vy: 0, face: Math.PI, act: null };
   for (const z of [0.3, 0.9, 1.3, 1.45, 1.65]) {
@@ -150,6 +253,56 @@ test('a loose ball never goes through a body: off the chest, the head or a divin
   const roll = { ...makeBall(), x: -16, y: 0.6, vx: -8 };
   for (let t = 0; t < 1; t += DT) { roll.x += roll.vx * DT; roll.y += roll.vy * DT; hitBody(roll, keeper); }
   assert.ok(roll.x > -19 && roll.vx > 0, `off the lying keeper: x ${roll.x.toFixed(2)}, vx ${roll.vx.toFixed(2)}`);
+});
+
+test('a ball from behind meets a body where it is drawn: a runner\'s hips over his feet, a header\'s head wound back', () => {
+  // Facing +x, the ball thrown flat at his back. Drawn, a runner's hips stay 5 cm back over his feet however far he
+  // leans, and a header's wind-up takes the head 13 cm back.
+  const cases = [
+    { who: 'running at 4 m/s, at his hips', p: { vx: 4, act: null }, z: 0.9, at: -0.05, r: 0.17 },
+    { who: 'winding up a header, at his head', p: { vx: 0, act: { kind: 'header', t: 0.05, dur: 0.5, at: 0.16 } }, z: 1.45, at: -0.13, r: 0.13 },
+  ];
+  for (const c of cases) {
+    const p = { x: 0, y: 0, vy: 0, face: 0, ...c.p }, b = { ...makeBall(), x: -3, y: 0, z: c.z, vx: 14 };
+    let near = Infinity;
+    for (let t = 0; t < 0.6; t += DT) { b.x += b.vx * DT; hitBody(b, p); near = Math.min(near, Math.hypot(b.x - c.at, b.y)); }
+    assert.ok(near > c.r + R - 1e-6 && b.vx < 0, `${c.who}: came within ${(near * 100).toFixed(1)} cm of it (the body and ball ${((c.r + R) * 100).toFixed(0)} cm), vx ${b.vx.toFixed(2)}`);
+  }
+});
+
+test('a header\'s head goes up with his jump: a ball coming down onto it in the air meets it where it is drawn', () => {
+  // The drawn head's middle at its highest through a header (the tallest head, set off from a stand to a sprint, and in
+  // bot matches), against the move's time; its size, and how far ahead of his feet the ball is.
+  const drawn = [[0.033, 1.53], [0.067, 1.59], [0.1, 1.61], [0.117, 1.6], [0.133, 1.61], [0.167, 1.54], [0.2, 1.521]], r = 0.125, at = 0.15;
+  let worst = { near: Infinity };
+  for (const [t, z] of drawn) {
+    const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, act: { kind: 'header', t, dur: 0.5, at: 0.16 } }, b = { ...makeBall(), x: at, y: 0, z: z + 0.6, vz: -5 };
+    for (let i = 0; i < 0.3 / DT; i++) { b.z += b.vz * DT; hitBody(b, p); const near = Math.hypot(b.x - at, b.y, b.z - z); if (near < worst.near) worst = { near, t, z }; }
+  }
+  assert.ok(worst.near > r + R - 1e-6, `t ${worst.t}: the ball came within ${(worst.near * 100).toFixed(1)} cm of the drawn head's middle ${worst.z} m up (head and ball ${((r + R) * 100).toFixed(1)} cm)`);
+});
+
+test('a header goes where his head faces: he turns to it as he winds up, never heading it out behind him', () => {
+  // One of ours alone with a ball dropping in front of his face, facing anywhere from up the pitch to his own goal: near
+  // his own goal he heads it clear up the pitch, near theirs at goal.
+  let worst = { ang: 0 }, headed = 0;
+  for (const [what, x] of [['clearing it', -12], ['heading at goal', 12]]) for (let k = 0; k <= 8; k++) {
+    const m = newMatch({ kickoff: 0 }), rand = seeded(31 + k), p = m.players.find(q => q.team === 0 && q.role === 'fwd'), face = (k - 4) * Math.PI / 4 || 0;
+    for (const q of m.players) if (q !== p && q.role !== 'keeper') Object.assign(q, { x: 0, y: q.team ? 11 : -11, vx: 0, vy: 0, think: 99 });
+    Object.assign(p, { x, y: 1, face, vx: 0, vy: 0, act: null, cool: 0, think: 99 });
+    Object.assign(m.ball, makeBall(), { x: x + Math.cos(face) * 0.5, y: 1 + Math.sin(face) * 0.5, z: 1.8, vz: -0.5 });
+    Object.assign(m, { owner: null, last: null, kick: null, pass: null, shot: null });
+    for (let i = 0; i < 0.6 / DT && m.phase === 'play'; i++) {
+      const ev = stepMatch(m, rand);
+      if (!ev.some(e => (e.kind === 'shot' || e.kind === 'clear') && e.by === p)) continue;
+      const d = Math.atan2(m.ball.vy, m.ball.vx) - p.face, ang = Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) * 180 / Math.PI;
+      if (ang > worst.ang) worst = { ang, what, face: face * 180 / Math.PI };
+      headed++;
+      break;
+    }
+  }
+  assert.equal(headed, 18, `headed ${headed} of 18`);
+  assert.ok(worst.ang <= 90, `${worst.what}, set off facing ${worst.face.toFixed(0)} deg from up the pitch: headed ${worst.ang.toFixed(0)} deg behind where he faces`);
 });
 
 // BEHI FC's 22 on the ball out wide, a teammate in the box, everyone else out of the way: what one press does.

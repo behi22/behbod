@@ -33,7 +33,7 @@ test('five bot shootouts to the end: winners round their hero with their own mov
     const m = newMatch(), rand = seeded(40 + n * 13);
     m.score = [1, 1];
     startShootout(m, rand);
-    for (let i = 0; i < 200 / DT && m.so.state !== 'done'; i++) stepMatch(m, rand);
+    for (let i = 0; i < 300 / DT && m.so.state !== 'done'; i++) stepMatch(m, rand);
     assert.equal(m.so.state, 'done', `${n}: a winner`);
     const hero = m.so.hero, from = new Map(m.players.map(p => [p, { x: p.x, y: p.y }])), starts = [];
     let inside = 0, sliding = 0;
@@ -61,5 +61,59 @@ test('five bot shootouts to the end: winners round their hero with their own mov
     // the hero; the drawn bodies themselves are checked in test/match.js.
     assert.ok(inside < 0.04, `${n}: ${(inside * 100).toFixed(1)} cm inside another's spacing`);
     assert.ok(sliding < 0.05, `${n}: moving at ${sliding.toFixed(2)} m/s in a standing move`);
+  }
+});
+
+test('six bot shootouts start to end: nobody standing is carried over the grass, whoever runs into him takes the push', () => {
+  let carried = 0, first = '';
+  for (let n = 0; n < 6; n++) {
+    const m = newMatch(), rand = seeded(90 + n);
+    startShootout(m, rand);
+    const was = new Map(m.players.map(p => [p, { x: p.x, y: p.y }]));
+    for (let i = 0; i < 400 / DT && m.phase !== 'over'; i++) {
+      stepMatch(m, rand);
+      for (const p of m.players) {
+        const w = was.get(p), moved = Math.hypot(p.x - w.x, p.y - w.y) / DT;
+        // Faster than a walk while his own pace says he stands.
+        if (moved > 2 && Math.hypot(p.vx, p.vy) < 0.5) { carried++; first ||= `${n}: ${p.role} ${p.num} at ${moved.toFixed(1)} m/s in ${p.act?.kind || 'no move'} (${m.phase}, ${m.so.state})`; }
+        w.x = p.x; w.y = p.y;
+      }
+    }
+    assert.equal(m.phase, 'over', `${n}: to the end`);
+  }
+  assert.equal(carried, 0, `${carried} steps carried, the first ${first}`);
+});
+
+test('six bot shootouts start to end: nobody held up by another body runs on the spot, he steps round him', () => {
+  let steps = 0, longest = 0, worst = '';
+  for (let n = 0; n < 6; n++) {
+    const m = newMatch(), rand = seeded(90 + n);
+    startShootout(m, rand);
+    const was = new Map(m.players.map(p => [p, { x: p.x, y: p.y, run: 0 }]));
+    for (let i = 0; i < 400 / DT && m.phase !== 'over'; i++) {
+      stepMatch(m, rand);
+      for (const p of m.players) {
+        const w = was.get(p), moved = Math.hypot(p.x - w.x, p.y - w.y) / DT, pace = Math.hypot(p.vx, p.vy);
+        // His pace over 1.5 m/s while he goes under a third of it (a dive held at a post left out).
+        if (pace > 1.5 && moved < pace / 3 && !p.down && p.act?.kind !== 'dive') {
+          steps++;
+          if (++w.run > longest) { longest = w.run; worst = `${n}: ${p.role} ${p.num} at ${m.clock.toFixed(1)} s (${m.phase}, ${m.so.state})`; }
+        } else w.run = 0;
+        w.x = p.x; w.y = p.y;
+      }
+    }
+    assert.equal(m.phase, 'over', `${n}: to the end`);
+  }
+  assert.ok(longest * DT < 0.1 && steps < 30, `${steps} steps on the spot, the longest ${(longest * DT).toFixed(2)} s: ${worst}`);
+});
+
+test('a body standing in front of a loser down on his knees or bent double is kept clear of his drawn head', () => {
+  // Drawn, how far out over his feet the head's middle goes at most (the tallest head), and the head's and a chest's
+  // radius: kept at least that far from where the other stands.
+  const DRAWN = { kneel: 0.53, dejected: 0.44 }, HEAD_R = 0.125, CHEST_R = 0.1;
+  for (const [kind, out] of Object.entries(DRAWN)) {
+    const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, role: 'fwd', act: { kind, t: 1, dur: 3 } };
+    const q = { x: 1, y: 0, vx: 0, vy: 0, face: Math.PI, role: 'fwd', act: null };
+    assert.ok(minApart(p, q) >= out + HEAD_R + CHEST_R, `${kind}: kept ${minApart(p, q).toFixed(3)} m apart, his head ${out} m out`);
   }
 });

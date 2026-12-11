@@ -432,6 +432,15 @@ const MOVES = {
   ],
 };
 MOVES.Flag_L = mirror(MOVES.Flag_R);
+// The referee's arm out level the way a ball out of play goes, held, and down. This is the right arm's; the left's is it
+// mirrored.
+MOVES.Point_R = [
+  { t: 0, b: {} },
+  { t: 0.3, b: { upperarm_r: [-24, 0, -74], lowerarm_r: [-6], spine_01: [2] } },
+  { t: 1.15, b: { upperarm_r: [-24, 0, -74], lowerarm_r: [-6], spine_01: [2] } },
+  { t: 1.5, b: {} },
+];
+MOVES.Point_L = mirror(MOVES.Point_R);
 // The dive to the keeper's left (z+): pushed off, stretched out with the hands to the ball (the top arm swung forward
 // and up past the face, never through the head or across the chest), down on the side, then up again. `lift` is how
 // high it flies (DIVE_LIFTS): 0 skims the grass, 0.5 flies flat at the waist, 1 flies slanted up at the top corner.
@@ -594,9 +603,21 @@ function cellsOf(sk, s) {
   first[n] = bones.length;
   return (sk.cells = { r, first, bones: Int32Array.from(bones) });
 }
+// Each bone's stretch along the height (its matrix's second row's length), worked out once a call however many groups
+// and cells hang on it: the same Math.hypot of the same numbers, so the same floors.
+const _stretch = { v: new Float64Array(0), at: new Float64Array(0), call: 0, bm: null };
+function stretch(bm, k) {
+  const sc = _stretch, j = k >> 4;
+  if (bm !== sc.bm) {
+    sc.bm = bm; sc.call++;
+    if (sc.v.length < bm.length >> 4) { sc.v = new Float64Array(bm.length >> 4); sc.at = new Float64Array(bm.length >> 4); }
+  }
+  if (sc.at[j] !== sc.call) { sc.at[j] = sc.call; sc.v[j] = Math.hypot(bm[k + 1], bm[k + 5], bm[k + 9]); }
+  return sc.v[j];
+}
 function floorOf(g, bm) {
   let f = Infinity;
-  for (const k of g.bones) f = Math.min(f, bm[k + 1] * g.c[0] + bm[k + 5] * g.c[1] + bm[k + 9] * g.c[2] + bm[k + 13] - g.r * Math.hypot(bm[k + 1], bm[k + 5], bm[k + 9]));
+  for (const k of g.bones) f = Math.min(f, bm[k + 1] * g.c[0] + bm[k + 5] * g.c[1] + bm[k + 9] * g.c[2] + bm[k + 13] - g.r * stretch(bm, k));
   return f;
 }
 // The lowest point (world height) of skinned meshes as posed now: every vertex, or the sampled ones. The skeletons
@@ -623,8 +644,9 @@ function lowestPoint(meshes, every = false) {
   }
   // Every cell's stand-in that could come within NEAR of the lowest (with a margin over the float32 rounding the heights
   // are kept in), the lowest-floored groups first so the lowest is known early; the others stay at Infinity, as none of
-  // them could be the lowest or be looked at again below.
+  // them could be the lowest or be looked at again below. The bones have moved since the last call: their stretch afresh.
   let bottom = Infinity;
+  _stretch.bm = null;
   for (const mesh of meshes) {
     const s = contactSamples(mesh.geometry), sk = skinOf(mesh), gs = groupsOf(sk, s.reps), bm = mesh.skeleton.boneMatrices, out = (sk.hs ??= new Float32Array(s.reps.length));
     out.fill(Infinity);
@@ -649,7 +671,7 @@ function lowestPoint(meshes, every = false) {
       if (cl.r[k] >= 0) {
         const i = s.reps[k], x = xyz[i * 3], y = xyz[i * 3 + 1], z = xyz[i * 3 + 2];
         let floor = Infinity;
-        for (let b = cl.first[k]; b < cl.first[k + 1]; b++) { const j = cl.bones[b]; floor = Math.min(floor, bm[j + 1] * x + bm[j + 5] * y + bm[j + 9] * z + bm[j + 13] - cl.r[k] * Math.hypot(bm[j + 1], bm[j + 5], bm[j + 9])); }
+        for (let b = cl.first[k]; b < cl.first[k + 1]; b++) { const j = cl.bones[b]; floor = Math.min(floor, bm[j + 1] * x + bm[j + 5] * y + bm[j + 9] * z + bm[j + 13] - cl.r[k] * stretch(bm, j)); }
         if (floor >= low) continue;
       }
       for (let q = s.start[k] + 1; q < s.start[k + 1]; q++) low = Math.min(low, heightOf(sk, bm, s.all[q]));
@@ -688,6 +710,8 @@ export function makeSquadKit(src, { heads = { 0: 'visor', 1: 'tv' }, cut = 'shor
     if (UPPER.has(n)) c.tracks = c.tracks.filter(t => !LEGS.test(t.name));
     clips.push(c);
     if (n === 'Ready') clips.push(new THREE.AnimationClip('Ready_Legs', c.duration, c.tracks.filter(t => LEGS.test(t.name))));
+    // His own cheer split for setting off from it: its arms go on fading, its legs give way as idle's do.
+    if (n === 'Cheer') clips.push(new THREE.AnimationClip('Cheer_Arms', c.duration, c.tracks.filter(t => !LEGS.test(t.name))), new THREE.AnimationClip('Cheer_Legs', c.duration, c.tracks.filter(t => LEGS.test(t.name))));
   }
   for (const lift of DIVE_LIFTS) clips.push(poseClip(`Dive${lift}_L`, R, base, diveKeys(lift)), poseClip(`Dive${lift}_R`, R, base, mirror(diveKeys(lift, true))));
   const faces = makeFaces();
@@ -697,15 +721,16 @@ export function makeSquadKit(src, { heads = { 0: 'visor', 1: 'tv' }, cut = 'shor
   return { body, material, clips, gltf, heads, numberAt, faces, grips };
 }
 
-const ONCE = new Set(['Cheer', 'Fist', 'Clap', 'Hips', 'Hands', 'Wave', 'Kneel', 'Throw', 'Pass', 'Shoot', 'Cross', 'Tackle', 'Header', 'Slide_Start', 'Fall', 'Booked', 'Protest', 'Whistle', 'Advantage', 'Card', 'Flag_R', 'Flag_L', 'Swap', 'Dejected', ...DIVE_LIFTS.flatMap(l => [`Dive${l}_L`, `Dive${l}_R`])]);
+const ONCE = new Set(['Cheer', 'Cheer_Arms', 'Cheer_Legs', 'Fist', 'Clap', 'Hips', 'Hands', 'Wave', 'Kneel', 'Throw', 'Pass', 'Shoot', 'Cross', 'Tackle', 'Header', 'Slide_Start', 'Fall', 'Booked', 'Protest', 'Whistle', 'Advantage', 'Card', 'Flag_R', 'Flag_L', 'Point_R', 'Point_L', 'Swap', 'Dejected', ...DIVE_LIFTS.flatMap(l => [`Dive${l}_L`, `Dive${l}_R`])]);
 // Moves of the arms and body only: the legs go on walking or running under them, or stay set in a keeper's crouch.
-const UPPER = new Set(['Whistle', 'Advantage', 'Swap', 'Fist', 'Clap', 'Hips', 'Hands', 'Wave']);
+const UPPER = new Set(['Whistle', 'Advantage', 'Point_R', 'Point_L', 'Swap', 'Fist', 'Clap', 'Hips', 'Hands', 'Wave']);
 const LEGS = /^(pelvis|thigh|calf|foot|ball)/;
 // The sim's actions and the clip each plays (the slide is the library's own, start then out).
 const ACT_CLIP = { pass: 'Pass', shoot: 'Shoot', cross: 'Cross', tackle: 'Tackle', header: 'Header', throw: 'Throw', punt: 'Shoot', slide: 'Slide_Start', fall: 'Fall',
   booked: 'Booked', protest: 'Protest', whistle: 'Whistle', advantage: 'Advantage', card: 'Card', swap: 'Swap', cheer: 'Cheer', dejected: 'Dejected',
   fist: 'Fist', clap: 'Clap', hips: 'Hips', hands: 'Hands', wave: 'Wave', kneel: 'Kneel' };
-const clipFor = act => (act.kind === 'flag' ? `Flag_${(act.hand || 'r').toUpperCase()}` : ACT_CLIP[act.kind]);
+const SIDED = { flag: 'Flag', point: 'Point' };
+const clipFor = act => (SIDED[act.kind] ? `${SIDED[act.kind]}_${(act.hand || 'r').toUpperCase()}` : ACT_CLIP[act.kind]);
 
 // A hand's own frame, from its fingers as my idle holds them: kx toward the curled fingers, ky along the hand, kz out of
 // the thumb side, in metres, as a matrix from that frame into the hand bone's.
@@ -767,6 +792,100 @@ function hangCloth(cloth, root) {
   cloth.position.set(0, 0.36, 0).addScaledVector(_out.applyQuaternion(_pq), 0.15);
 }
 
+// Feet that stay where they are put down. In a move made standing (a booking, a protest, a cheer) the sim may still be
+// turning him round or bringing him to a stop: a foot down on the grass stays on its spot (the leg bent to reach it, the
+// foot turning on its ball) and steps over to where the move has it once it is left 8 cm out. Setting off from standing,
+// a foot down stays on its spot until his stride lifts it. Standing still again, one left out of place steps back under
+// him.
+const STOOD = new Set(['Booked', 'Protest', 'Cheer']);
+// The ball of the foot's height down and lifted (a gap between, so it is never both); how far out a held foot steps,
+// and how far once he stands still; a step's time, most height and the part of it spent putting the foot down; how fast
+// a foot let go in the air comes back to his stride; for how long after setting off a foot coming down is held.
+const DOWN = 0.025, UP = 0.035, FAR = 0.08, SETTLE = 0.005, STEP_T = 0.2, STEP_UP = 0.06, PUT_DOWN = 0.25, LET_GO = 0.1, SET_OFF = 0.4;
+// Where in the stride a start from standing begins, off either foot: the places from which every start (to a walk, a
+// jog, a sprint, or off his cheer) steps off with no foot slipping.
+const START = [0.06, 0.56], START_SPREAD = 0.14;
+const _hip = new THREE.Vector3(), _knee = new THREE.Vector3(), _ank = new THREE.Vector3(), _u = new THREE.Vector3(), _w = new THREE.Vector3(), _ax = new THREE.Vector3();
+const _fq = new THREE.Quaternion(), _bq = new THREE.Quaternion(), _rq = new THREE.Quaternion();
+function turnBone(bone, axis, angle) {
+  bone.parent.getWorldQuaternion(_bq);
+  _rq.setFromAxisAngle(axis, angle).multiply(_bq);
+  bone.quaternion.premultiply(_bq.invert().multiply(_rq));
+  bone.updateMatrixWorld(true);
+}
+// The leg bent at the knee and swung at the hip so its ankle comes to `to`, the foot left turned as it was.
+function reachLeg(thigh, calf, foot, to) {
+  foot.getWorldQuaternion(_fq);
+  thigh.getWorldPosition(_hip); calf.getWorldPosition(_knee); foot.getWorldPosition(_ank);
+  const lab = _hip.distanceTo(_knee), lcb = _knee.distanceTo(_ank), lat = THREE.MathUtils.clamp(_hip.distanceTo(to), Math.abs(lab - lcb) + 1e-4, lab + lcb - 1e-4);
+  const knee = Math.acos(THREE.MathUtils.clamp((lab * lab + lcb * lcb - lat * lat) / (2 * lab * lcb), -1, 1));
+  const now = _u.subVectors(_hip, _knee).angleTo(_w.subVectors(_ank, _knee));
+  _ax.subVectors(_ank, _hip).cross(_u.subVectors(_knee, _hip));
+  if (_ax.lengthSq() > 1e-12) turnBone(calf, _ax.normalize(), knee - now);
+  foot.getWorldPosition(_ank);
+  _u.subVectors(_ank, _hip); _w.subVectors(to, _hip); _ax.crossVectors(_u, _w);
+  if (_ax.lengthSq() > 1e-12) turnBone(thigh, _ax.normalize(), _u.angleTo(_w));
+  calf.getWorldQuaternion(_bq);
+  foot.quaternion.copy(_bq.invert().multiply(_fq));
+  foot.updateMatrixWorld(true);
+}
+function feetOf(bones) {
+  const legs = ['l', 'r'].map(s => ({ thigh: bones[`thigh_${s}`], calf: bones[`calf_${s}`], foot: bones[`foot_${s}`], ball: bones[`ball_${s}`],
+    at: null, step: null, off: null, a: new THREE.Vector3(), b: new THREE.Vector3(), to: new THREE.Vector3(), d: 0, aim: false,
+    pose: [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()], bent: false }));
+  let lastX = NaN, lastZ = NaN;
+  return {
+    // The mixer only writes a bone whose value it changes: last frame's bend of the legs is undone first.
+    undo() { for (const L of legs) if (L.bent) { L.thigh.quaternion.copy(L.pose[0]); L.calf.quaternion.copy(L.pose[1]); L.foot.quaternion.copy(L.pose[2]); L.bent = false; } },
+    // `mode`: 'stood' in a move made standing, 'held' just after setting off, 'free' while another move has his legs,
+    // else null; `still`: he is not moving; `lift`: how far the body was last put up to the grass. World matrices current.
+    hold(root, mode, still, lift, dt) {
+      const x = root.position.x, z = root.position.z, keep = mode === 'stood' || mode === 'held';
+      // Put in place (a kickoff, a replay's cut): every foot let go where it is.
+      if (!(Math.hypot(x - lastX, z - lastZ) < 0.5)) for (const L of legs) L.at = L.step = L.off = null;
+      lastX = x; lastZ = z;
+      for (const L of legs) {
+        L.ball.getWorldPosition(L.b); L.foot.getWorldPosition(L.a);
+        const B = L.b;
+        L.aim = false;
+        if (L.step) {
+          // Over to where his legs have the foot, then straight down there.
+          const st = L.step, k = (st.t = Math.min(1, st.t + dt / STEP_T)), g = Math.min(1, k / (1 - PUT_DOWN)), e = g * g * (3 - 2 * g);
+          if (g < 1) { st.ex = B.x; st.ez = B.z; }
+          L.to.set(st.x + (st.ex - st.x) * e, B.y + st.h * Math.sin(Math.PI * k), st.z + (st.ez - st.z) * e);
+          L.aim = true;
+          if (k === 1) { L.step = null; L.at = { x: st.ex, z: st.ez }; }
+        } else if (L.at) { L.to.set(L.at.x, B.y, L.at.z); L.aim = true; }
+        if (L.aim && (mode === 'free' || (L.at && B.y + lift > UP))) {
+          // Lifted by his stride, or taken by another move: let go, and brought back to his stride while it is up.
+          L.off = { x: L.to.x - B.x, z: L.to.z - B.z }; L.at = L.step = null; L.aim = false;
+        } else if (!L.aim && keep && B.y + lift < DOWN) {
+          L.at = { x: B.x + (L.off?.x || 0), z: B.z + (L.off?.z || 0) }; L.off = null;
+          L.to.set(L.at.x, B.y, L.at.z); L.aim = true;
+        }
+        if (!L.aim && L.off) {
+          const k = Math.exp(-dt / LET_GO);
+          L.off.x *= k; L.off.z *= k;
+          if (Math.hypot(L.off.x, L.off.z) < 1e-3) L.off = null;
+          else { L.to.set(B.x + L.off.x, B.y, B.z + L.off.z); L.aim = true; }
+        }
+        L.d = L.at ? Math.hypot(L.to.x - B.x, L.to.z - B.z) : 0;
+      }
+      // In a move made standing the one left furthest out steps, one foot at a time; standing still again, so does one
+      // out of place, and one hardly out is just put back. Setting off, his stride lifts them.
+      const p = legs[0].d >= legs[1].d ? legs[0] : legs[1], q = p === legs[0] ? legs[1] : legs[0];
+      const settle = !mode && still;
+      if (p.at && !q.step && ((mode === 'stood' && p.d > FAR) || (settle && p.d > SETTLE))) { p.step = { t: 0, x: p.to.x, z: p.to.z, ex: p.to.x, ez: p.to.z, h: Math.min(STEP_UP, 0.02 + p.d / 2) }; p.at = null; }
+      for (const L of legs) {
+        if (settle && L.at && L.d <= SETTLE) { L.at = null; L.aim = false; }
+        if (!L.aim) continue;
+        L.pose[0].copy(L.thigh.quaternion); L.pose[1].copy(L.calf.quaternion); L.pose[2].copy(L.foot.quaternion); L.bent = true;
+        reachLeg(L.thigh, L.calf, L.foot, L.to.sub(L.b).add(L.a));
+      }
+    },
+  };
+}
+
 // One player on the pitch: their body, head screen, number, and the moves blended from what the sim says they do.
 // `prop`: what an official holds ('flag' or 'card').
 export function makeFootballer(squad, kit, { team, keeper, num, head = squad.heads[team], visor = 'teal', prop = null }) {
@@ -816,16 +935,16 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
   const mixer = new THREE.AnimationMixer(root), acts = {};
   for (const c of squad.clips) { const a = mixer.clipAction(c); acts[c.name] = a; a.play(); a.setEffectiveWeight(0); if (ONCE.has(c.name)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } }
   for (const [n] of LOCO) { acts[n].timeScale = 0; acts[`${n}_Legs`].timeScale = 0; }
-  let phase = Math.random(), oneShot = null, shotLeft = 0, lastAct = null, layer = 1, lastKind = null, hold = 0, exiting = false;
+  let phase = Math.random(), oneShot = null, shotLeft = 0, lastAct = null, layer = 1, lastKind = null, hold = 0, exiting = false, stood = null;
   const weight = new Map(Object.values(acts).map(a => [a, 0]));
-  const headRest = bones.Head.scale.clone(), contact = [mesh, ...heads];
-  let lift = 0, gw = 1;
+  const headRest = bones.Head.scale.clone(), contact = [mesh, ...heads], feet = feetOf(bones);
+  let lift = 0, gw = 1, wasStill = false, setOff = 0, idleAt = 0;
 
   function play(name, speed = 1, at = 0) {
     const a = acts[name];
     if (!a) return;
     a.reset(); a.timeScale = speed; a.time = at; a.play();
-    oneShot = a; shotLeft = (a.getClip().duration - at) / speed; exiting = false;
+    oneShot = a; shotLeft = (a.getClip().duration - at) / speed; exiting = false; stood = null;
   }
   return {
     root, mesh, bones,
@@ -849,8 +968,16 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
       if (hold && oneShot && oneShot.time >= hold) oneShot.paused = true;
       if (!act && lastAct) { if (hold && oneShot) exiting = true; hold = 0; lastAct = null; }
       // A move left playing past the match's (his own cheer after a goal) gives way to his run once he sets off, or he
-      // would slide over the grass standing in it.
-      if (!act && oneShot && !exiting && !hold && s > 0.8) exiting = true;
+      // would slide over the grass standing in it. His cheer's arms go on fading while its legs give way as idle's do.
+      if (!act && oneShot && !exiting && !hold && s > 0.8) {
+        exiting = true;
+        const clip = oneShot.getClip().name, arms = acts[`${clip}_Arms`];
+        if (arms) {
+          stood = acts[`${clip}_Legs`];
+          for (const a of [arms, stood]) { a.reset(); a.time = oneShot.time; a.play(); weight.set(a, weight.get(oneShot)); }
+          weight.set(oneShot, 0); oneShot = arms;
+        }
+      }
       if (ctx.celebrate && !oneShot && s < 0.5) play('Cheer');
       // The card is out of his pocket between his hand getting there and going back.
       if (card) { card.visible = act?.kind === 'card' && act.t > 0.28 && act.t < 1.55; card.material.color.set(act?.card === 'red' ? '#ff3b4d' : '#ffd34d'); card.material.emissive.copy(card.material.color); }
@@ -859,8 +986,8 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
       shotLeft -= dt;
       if (oneShot && !exiting && !hold && shotLeft <= 0) oneShot = null;
       layer += ((!oneShot || exiting ? 1 : 0) - layer) * Math.min(1, dt * (exiting ? 3.2 : 14));
-      if (exiting && layer > 0.98) { oneShot = null; exiting = false; }
-      const upper = !!oneShot && UPPER.has(oneShot.getClip().name);
+      if (exiting && layer > 0.98) { oneShot = null; exiting = false; stood = null; }
+      const upper = !!oneShot && (UPPER.has(oneShot.getClip().name) || !!stood);
       const target = new Map();
       const loco = blendWeights(LOCO, Math.min(s, 5.6));
       const ready = keeper && !p.down && s < 2.2 && !ctx.celebrate;
@@ -871,21 +998,37 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
         if (upper && !crouched) target.set(acts[`${n}_Legs`], w * (1 - layer));
       }
       if (crouched) target.set(acts.Ready_Legs, 1 - layer);
+      if (stood) { target.set(stood, target.get(acts.Idle_Loop_Legs) || 0); target.set(acts.Idle_Loop_Legs, 0); }
       if (ready) target.set(acts.Ready, layer * (1 - Math.max(0, (s - 1) / 1.2)));
       if (oneShot) target.set(oneShot, 1 - layer + (target.get(oneShot) || 0));
+      const striding = LOCO.some(([n], i) => i > 0 && weight.get(acts[n]) + weight.get(acts[`${n}_Legs`]) > 0.02);
       let sum = 0;
       for (const [a, w] of weight) {
         const goal = target.get(a) || 0, v = a === oneShot ? Math.max(goal, 1 - layer) : w + (goal - w) * Math.min(1, dt * 12);
         weight.set(a, v); sum += v;
       }
       // The stride holds still while a move takes over, or the leg still swinging under it dips into the grass; under a
-      // move of the arms the legs go on with it, at the pace the run's blend needs to keep a planted foot still.
-      if (!oneShot || exiting || upper) phase += dt * cadence(Math.min(s, 6), LOCO.map(([n]) => [n, weight.get(acts[n]) + weight.get(acts[`${n}_Legs`])]));
-      for (const [n] of LOCO) acts[n].time = acts[`${n}_Legs`].time = (phase % 1) * acts[n].getClip().duration;
+      // move of the arms the legs go on with it, at the pace the run's blend needs to keep a planted foot still (his
+      // cheer's legs, like idle's, carrying the foot nowhere).
+      const legs = LOCO.map(([n]) => [n, weight.get(acts[n]) + weight.get(acts[`${n}_Legs`])]);
+      if (stood) legs.push(['Cheer_Legs', weight.get(stood)]);
+      // Setting off from standing (not from a keeper's crouch) the stride starts where it steps off cleanly, off the foot
+      // and at the place in its window that idle's loop picks (the match's own draws left alone), idle going on from where
+      // it was; for a moment then his feet are held where they are (feetOf). Still in a stride, it goes on as it was.
+      const name = oneShot?.getClip().name, standing = !oneShot || STOOD.has(name) || !!stood, off = wasStill && s > 0.05 && standing && !ready && !crouched;
+      if (off && !striding) {
+        const u = (phase + idleAt) % 1, at = START[u < 0.5 ? 0 : 1] + ((u * 2) % 1) * START_SPREAD;
+        idleAt += phase - at; phase = at;
+      }
+      setOff = off ? SET_OFF : Math.max(0, setOff - dt);
+      wasStill = s <= 0.05;
+      if (!oneShot || exiting || upper) phase += dt * cadence(Math.min(s, 6), legs);
+      for (const [n] of LOCO) acts[n].time = acts[`${n}_Legs`].time = ((phase + (n === 'Idle_Loop' ? idleAt : 0)) % 1) * acts[n].getClip().duration;
       const k = sum > 1e-6 && sum < 1 ? 1 / sum : 1;
       for (const [a, v] of weight) a.setEffectiveWeight(v * k);
       // The mixer writes a bone only when its value changes: last frame's turn of the wrist is undone first.
       if (turned.bone) { turned.bone.quaternion.copy(turned.q); turned.bone = null; }
+      feet.undo();
       mixer.update(dt);
       bones.Head.scale.copy(headRest).multiplyScalar(HEAD_SIZE);
       // The flag carried down by his side: the wrist turned so the pole points down and ahead, not out like a lance
@@ -899,9 +1042,14 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
         // My idle holds the left hand turned in: that pole is swung out to his side as well.
         if (heldIn === 'l') hand.quaternion.premultiply(_turn.setFromAxisAngle(_n.set(0, 1, 0).transformDirection(_inv), FLAG_OUT_L * layer));
       }
+      // Feet held where they were put down (feetOf): in a move made standing, and as he sets off, while another move
+      // does not have his legs.
+      const mode = oneShot && !standing && !upper ? 'free' : oneShot && !exiting && STOOD.has(name) ? 'stood' : setOff > 0 ? 'held' : null;
+      root.position.y = 0; root.updateMatrixWorld(true);
+      feet.hold(root, mode, wasStill, lift, dt);
       // On the grass: the lowest point of the body as posed now is put on the ground (lifted out of it or brought down
       // to it), except while a jump or a dive is in the air, when it may only be lifted out.
-      root.position.y = 0; root.updateMatrixWorld(true); skeleton.update();
+      skeleton.update();
       if (cloth) hangCloth(cloth, root);
       const low = lowestPoint(contact);
       const goal = p.act && !upper ? (airborne(p.act) ? 0 : 1) : 1 - THREE.MathUtils.smoothstep(Math.hypot(p.vx, p.vy), 1.8, 3);

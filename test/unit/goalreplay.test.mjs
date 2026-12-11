@@ -1,5 +1,6 @@
 // A goal's replay: the match says who scored, the assist, how hard and from how far (an own goal, a penalty); it holds
 // the kickoff while the replay plays; the film keeps the seconds round the goal, and the replay plays them three times.
+// Nobody standing is carried over the grass in its celebration.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newMatch, stepMatch, DT, HALF } from '../../web/src/games/pure/football.js';
@@ -92,20 +93,44 @@ test('a penalty scored in a match: the taker\'s, from the spot, at its pace, no 
   assert.ok(goals >= 3, `${goals} penalties in`);
 });
 
-test('held for its replay, a goal\'s kickoff waits until it is let go; without the hold it comes after the celebration', () => {
+test('held for its replay, a goal\'s kickoff waits until it is let go; without the hold it comes after the celebration, once they are back', () => {
   for (const hold of [false, true]) {
     const m = newMatch(), rand = seeded(5);
     m.players = m.players.filter(p => p.role !== 'keeper');
     Object.assign(m, { owner: null, last: find(m, 0, 22), hold });
     Object.assign(m.ball, { x: HALF - 1, y: 0.5, z: 0.4, vx: 9, vy: 0, vz: 0 });
     run(m, rand, 1, (m, e) => e.some(x => x.kind === 'goal'));
-    const at = m.clock, ev = run(m, rand, 8, (m, e) => e.some(x => x.kind === 'kickoff'));
-    if (!hold) { assert.ok(ev.some(e => e.kind === 'kickoff') && Math.abs(m.clock - at - 3.2) < 0.05, `kicked off ${(m.clock - at).toFixed(2)} s after`); continue; }
+    const at = m.clock, ev = run(m, rand, hold ? 8 : 12, (m, e) => e.some(x => x.kind === 'kickoff'));
+    if (!hold) { assert.ok(ev.some(e => e.kind === 'kickoff') && m.clock - at > 3.2 && m.clock - at < 11, `kicked off ${(m.clock - at).toFixed(2)} s after`); continue; }
     assert.ok(!ev.some(e => e.kind === 'kickoff') && m.phase === 'goal' && m.held, 'still held 8 s on');
     m.hold = false; m.held = false;
-    const go = stepMatch(m, rand);
+    const go = run(m, rand, 8, (m, e) => e.some(x => x.kind === 'kickoff'));
     assert.ok(go.some(e => e.kind === 'kickoff') && m.phase === 'play', 'kicked off once let go');
   }
+});
+
+test('a goal\'s celebration, 24 goals in bot matches: nobody standing is carried over the grass, whoever runs into him takes the push', () => {
+  let goals = 0, carried = 0, first = '';
+  for (let g = 0; g < 12 && goals < 24; g++) {
+    const m = newMatch({ kickoff: g % 2 }), rand = seeded(500 + g), was = new Map(m.players.map(p => [p, { x: p.x, y: p.y, dove: false }]));
+    for (let i = 0; i < 180 / DT && m.phase !== 'over' && goals < 24; i++) {
+      const before = m.phase;
+      stepMatch(m, rand);
+      if (before === 'goal' && m.phase !== 'goal') goals++;
+      // A dive just over: he stands up off the grass at once, pushing off whoever is beside him (apart from this).
+      const up = m.players.filter(p => was.get(p).dove && p.act?.kind !== 'dive');
+      for (const p of m.players) {
+        const w = was.get(p), moved = Math.hypot(p.x - w.x, p.y - w.y) / DT;
+        // Faster than a walk while his own pace says he stands.
+        if (m.phase === 'goal' && moved > 2 && Math.hypot(p.vx, p.vy) < 0.5 && !up.some(q => Math.hypot(q.x - p.x, q.y - p.y) < 1.5)) {
+          carried++; first ||= `game ${g} at ${m.clock.toFixed(1)} s: ${p.team}/${p.num} at ${moved.toFixed(1)} m/s in ${p.act?.kind || 'no move'}`;
+        }
+        Object.assign(w, { x: p.x, y: p.y, dove: p.act?.kind === 'dive' });
+      }
+    }
+  }
+  assert.equal(goals, 24);
+  assert.equal(carried, 0, `${carried} steps carried, the first ${first}`);
 });
 
 test('the film keeps the five seconds before a goal and the one after, the officials too, once that second is filmed', () => {

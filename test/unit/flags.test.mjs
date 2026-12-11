@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FAN, CATCH, makeCrowd, crowdSees, stepCrowd, armJoints } from '../../web/src/games/pure/crowd.js';
-import { FLAGS, POLE_ARMS, gripAt, waveFlag, poleOf, shapeCloth, pickHolders } from '../../web/src/games/pure/flags.js';
+import { FLAGS, POLE_ARMS, BREEZE, gripAt, waveFlag, followAir, poleOf, shapeCloth, pickHolders } from '../../web/src/games/pure/flags.js';
 
 const seeded = s => () => ((s = (s * 16807) % 2147483647) / 2147483647);
 // A flag waved for `secs` in a crowd that has just seen `what` (for side 0): its widest swing, how fast it swings, how
@@ -23,13 +23,39 @@ function waved(what, kind, secs = 2) {
   return { widest, hz: turns / 2 / (secs - 0.5), lower: f.lower };
 }
 
-test("a flag is waved with its side's mood: swung wide and fast on a goal, a little at a chance, swaying when calm, lowered when the other side scores", () => {
+test("a flag is waved with its side's mood in slow, even swings: wider and quicker on a goal (still under a swing a second, a big flag narrower and slower), a little at a chance, swaying when calm, lowered when the other side scores", () => {
+  const goals = {};
   for (const kind of ['hand', 'big']) {
-    const calm = waved(null, kind), goal = waved('goal', kind), chance = waved('shot', kind, 1.5), down = waved('away', kind);
-    assert.ok(calm.widest < 0.1 && calm.hz < 0.5, `${kind} calm: ${JSON.stringify(calm)}`);
-    assert.ok(goal.widest > FLAGS[kind].swing * 0.8 && goal.hz > 1.2, `${kind} goal: ${JSON.stringify(goal)}`);
+    const calm = waved(null, kind), goal = waved('goal', kind, 4), chance = waved('shot', kind, 1.5), down = waved('away', kind);
+    goals[kind] = goal;
+    assert.ok(calm.widest < 0.08 && calm.hz < 0.5, `${kind} calm: ${JSON.stringify(calm)}`);
+    assert.ok(goal.widest > FLAGS[kind].swing * 0.8 && goal.widest < 0.4 && goal.hz > 0.45 && goal.hz < 1, `${kind} goal: ${JSON.stringify(goal)}`);
     assert.ok(chance.widest > calm.widest * 1.5 && chance.widest < goal.widest, `${kind} chance: ${JSON.stringify(chance)}`);
     assert.ok(down.lower > 0.6 && down.widest < 0.03, `${kind} the other side scored: ${JSON.stringify(down)}`);
+  }
+  assert.ok(goals.big.widest < goals.hand.widest && goals.big.hz < goals.hand.hz, `a big flag calmer: ${JSON.stringify(goals)}`);
+});
+
+test("through a goal's waving the cloth follows its pole smoothly: its free end never whips over to the pole's other side, nor moves faster than a walk (posed 40 times a second, as the stadium does)", () => {
+  for (const kind of ['hand', 'big']) {
+    const c = makeCrowd(), f = {}, dt = 1 / 40, nu = 8, nv = 5, out = new Float32Array(nu * nv * 3), away = [0, 0, -1], along = [1, 0, 0], wind = [BREEZE[0], 0, -BREEZE[1]];
+    crowdSees(c, 'goal', 0);
+    let tip = null, was = null, fastest = 0, flips = 0, side = 0;
+    for (let t = 0; t < 5; t += dt) {
+      stepCrowd(c, dt, () => 0.99);
+      waveFlag(c, f, 0, dt, kind);
+      const p = poleOf([0, 1.9, 0], away, along, f.tilt, f.lower, kind);
+      if (tip) followAir(wind, p.tip, tip, dt);
+      tip = [...p.tip];
+      shapeCloth(out, 0, p.tip, p.up, wind, away, t, 0.7, kind, nu, nv);
+      // The top corner of its free end, and which side of the pole (along the row) it flies.
+      const end = [out[(nu - 1) * 3], out[(nu - 1) * 3 + 1], out[(nu - 1) * 3 + 2]], s = Math.sign(end[0] - p.tip[0]);
+      if (was) fastest = Math.max(fastest, Math.hypot(end[0] - was[0], end[1] - was[1], end[2] - was[2]) / dt);
+      if (side && s && s !== side) flips++;
+      if (s) side = s;
+      was = end;
+    }
+    assert.ok(flips === 0 && fastest < 4, `${kind}: over to the pole's other side ${flips} times, its free end up to ${fastest.toFixed(1)} m/s`);
   }
 });
 

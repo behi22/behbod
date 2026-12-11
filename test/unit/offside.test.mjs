@@ -63,7 +63,7 @@ test('a pass to a teammate past the line is offside when he takes it: an indirec
   const m = pass([10, 5]);
   let spot = null, taken = null;
   const ev = play(m, 6, (m, e) => {
-    if (e.some(x => x.kind === 'freekick')) spot = { x: m.ball.x, y: m.ball.y, indirect: m.set.indirect };
+    if (e.some(x => x.kind === 'freekick')) spot = { x: m.set.x, y: m.set.y, indirect: m.set.indirect };
     for (const x of e) if (x.kind === 'pass' && spot && !taken) taken = x;
   });
   const off = ev.find(e => e.kind === 'offside');
@@ -105,7 +105,7 @@ test('a block by one of theirs does not clear it; a kick-in or a corner is never
   const m = pass([10, 5]);
   let step = 0;
   const ev = play(m, 3, m => {
-    if (step === 0 && m.ball.x > 4) { step = 1; m.ball.vx *= 3; m.ball.vy *= 3; Object.assign(m.squad[7], { x: m.ball.x + 0.3, y: m.ball.y, vx: 0, vy: 0 }); }
+    if (step === 0 && m.ball.x > 4) { step = 1; const v = Math.hypot(m.ball.vx, m.ball.vy); Object.assign(m.squad[7], { x: m.ball.x + (m.ball.vx / v) * 0.3, y: m.ball.y + (m.ball.vy / v) * 0.3, vx: 0, vy: 0 }); m.ball.vx *= 3; m.ball.vy *= 3; }
     if (step === 1 && ev1(m)) { step = 2; const b = m.squad[4]; Object.assign(m.ball, { x: b.x - 0.4, y: b.y, vx: 0, vy: 0, z: R }); m.squad[7].x -= 3; }
   });
   function ev1(m) { return m.last === m.squad[7] && !m.owner; }
@@ -140,9 +140,9 @@ test('forty bot matches: the bots seldom stray offside', () => {
   assert.ok(calls <= 4, `${calls} offsides in 40 matches`);
 });
 
-test('ten matches I play, passing to a teammate put near their line (onside or past it): offsides are called, each one past the line when my side last played it, from where everyone stood then', () => {
+test('twenty matches I play, passing to a teammate put near their line (onside or past it): offsides are called, each one past the line when my side last played it, from where everyone stood then', () => {
   let calls = 0;
-  for (let g = 0; g < 10; g++) {
+  for (let g = 0; g < 20; g++) {
     const m = newMatch(), rand = seeded(700 + g * 13), aim = seeded(31 + g);
     let at = null, seen = null;
     for (let t = 0; t < 120 && m.phase !== 'over'; t += DT) {
@@ -165,5 +165,5 @@ test('ten matches I play, passing to a teammate put near their line (onside or p
       if (m.watch && m.watch !== seen) { seen = m.watch; if (m.watch.team === 0) at = { ball: m.ball.x, xs: m.players.map(p => ({ id: p.id, team: p.team, x: p.x })) }; }
     }
   }
-  assert.ok(calls >= 20, `${calls} offsides called`);
+  assert.ok(calls >= 40, `${calls} offsides called`);
 });

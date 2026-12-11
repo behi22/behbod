@@ -156,14 +156,14 @@ function kitFor(kits, team, keeper) {
 
 // The pitch, the ground and the ten players, built a frame at a time so opening never holds the page.
 // My head goes on the player I am: our keeper in goal, our 22 when I play the whole team (and in the house's replay).
-async function makeArena(stage, canvas, { phone, kits, progress, keeper = false, flags = null }) {
+async function makeArena(stage, canvas, { phone, kits, progress, keeper = false }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !phone, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, phone ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(30, 1, 0.3, 500);
   const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
-  const stadium = makeStadium(scene, { half: HALF, wide: WIDE, phone, kits: [kits.home, kits.away], flags });
+  const stadium = makeStadium(scene, { half: HALF, wide: WIDE, phone, kits: [kits.home, kits.away] });
   progress(0.3); await nextFrame();
   const src = await loadFootballers();
   progress(0.55); await nextFrame();
@@ -318,9 +318,8 @@ function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
 export function mount(body, api, mode, loader) {
   injectStyles(STYLE);
   const keeper = mode === 'keeper', replay = mode === 'replay', phone = matchMedia('(pointer: coarse)').matches;
-  // The ways still to pick between, tried on the dev page: how a ball out of play comes back (?restart=a, the taker
-  // fetches it; b, passed back to him) and how the crowd's flags are held (?flags=a, b or c, stadium.js).
-  const ask = new URLSearchParams(location.search), restart = { a: 'fetch', b: 'pass' }[ask.get('restart')] || null, flags = ['a', 'b', 'c'].includes(ask.get('flags')) ? ask.get('flags') : null;
+  // Still to pick, tried on the dev page (?label=1): a ball out of play named as it goes out.
+  const label = new URLSearchParams(location.search).get('label') === '1';
   const kits = pairKits(homeKitId(), awayKitId()), level = LEVEL[levelId()] || 1;
   const stage = h('div', { class: 'm3-stage' }), canvas = h('canvas', { 'aria-label': replay ? 'The save of the week' : `The match, playing ${keeper ? 'in goal' : 'the whole team'}` });
   const flash = h('div', { class: 'm3-flash' });
@@ -454,14 +453,14 @@ export function mount(body, api, mode, loader) {
         const slice = () => { if (destroyed) return done(null); if (!weekSave.stats.done) { weekSave.pump(6); requestAnimationFrame(slice); } };
         slice();
       });
-      arena = await makeArena(stage, canvas, { phone, kits, progress: v => progress(v * 0.8), flags });
+      arena = await makeArena(stage, canvas, { phone, kits, progress: v => progress(v * 0.8) });
       progress(0.8);
       clip = await work;
     } else {
-      arena = await makeArena(stage, canvas, { phone, kits, progress, keeper, flags });
+      arena = await makeArena(stage, canvas, { phone, kits, progress, keeper });
     }
     if (destroyed) { arena?.destroy(); return; }
-    m = newMatch({ kickoff: keeper ? 1 : 0, restart }); m.level = level;
+    m = newMatch({ kickoff: keeper ? 1 : 0 }); m.level = level;
     you = keeper ? m.players.find(p => p.team === 0 && p.role === 'keeper') : replay ? null : m.players.find(p => p.team === 0 && p.num === 22);
     if (replay && clip?.who === 'you') { arena.rehead(m.squad.findIndex(p => p.team === 0 && p.role === 'keeper'), true); arena.rehead(m.squad.findIndex(p => p.team === 0 && p.num === 22), false); }
     if (replay) setupReplay();
@@ -485,7 +484,7 @@ export function mount(body, api, mode, loader) {
 
   function start() {
     card?.remove(); card = null;
-    if (m.clock > 0) { Object.assign(m, newMatch({ kickoff: keeper ? 1 : 0, restart })); m.level = level; you = keeper ? m.players.find(p => p.team === 0 && p.role === 'keeper') : m.players.find(p => p.team === 0 && p.num === 22); }
+    if (m.clock > 0) { Object.assign(m, newMatch({ kickoff: keeper ? 1 : 0 })); m.level = level; you = keeper ? m.players.find(p => p.team === 0 && p.role === 'keeper') : m.players.find(p => p.team === 0 && p.num === 22); }
     film = makeFilm(); gr = null; goalSeen = null; holdT = 0; holdId = null; glide = null;
     stage.classList.remove('m3-goalrep'); hud.clear();
     left = TIME; over = false; cardsShown = null; penWas = null; penView = ''; soShown = ''; soFrom = null; toss.classList.remove('on'); stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
@@ -544,6 +543,7 @@ export function mount(body, api, mode, loader) {
       if (e.kind === 'foul' && e.advantage) say('ADVANTAGE');
       if (e.kind === 'whistle') say(e.for === 'penalty' ? 'PENALTY' : 'FOUL', e.team !== 0);
       if (e.kind === 'offside') say('OFFSIDE', e.by.team === 0);
+      if (label && ['kickin', 'goalkick', 'corner'].includes(e.kind)) say({ kickin: 'KICK-IN', goalkick: 'GOAL KICK', corner: 'CORNER' }[e.kind]);
       if (e.kind === 'foul' && e.card) {
         const pen = e.penalty && !e.advantage ? ' · PENALTY' : '';
         say(e.card === 'red' ? (e.second ? [h('span', { class: 'yellow', text: 'SECOND YELLOW' }), ` · RED${pen}`] : `RED CARD${pen}`) : `YELLOW CARD${pen}`, e.card);
