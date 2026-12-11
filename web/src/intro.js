@@ -42,7 +42,7 @@ export function makeBH(el) {
 }
 
 // The door itself. progress(f) as the files arrive, ready(onIn) once the room is warmed up; any key or a tap on the
-// press plays the story (startSound first, inside that gesture), Enter goes straight in once home is ready.
+// press plays the story (its sound starting once it is on screen), Enter goes straight in once home is ready.
 export function makeDoor({ gate, loading, film, coarse, startSound }) {
   gate.querySelector('.i-house').innerHTML = HOUSE;
   loading.innerHTML = '<div class="i-gauge"><div class="base"></div><div class="done"></div><div class="ticks">'
@@ -101,10 +101,13 @@ export function makeDoor({ gate, loading, film, coarse, startSound }) {
   function goIn() { if (inside || !isReady) return; inside = true; loading.hidden = true; loading.classList.remove('over'); onIn?.(); }
   function play() {
     if (film.playing || inside || going) return;
-    startSound();
+    // The house's sound can take half a second or more to start and the story used to wait for it, so it starts once the
+    // story is on screen. Apple's browsers allow it only inside the key or the tap itself, so there it starts first.
+    const soundFirst = navigator.vendor?.startsWith('Apple');
+    if (soundFirst) startSound();
     // The house holds its loading till the story is on screen, which needs the page as it starts, or has had 3 s to.
     setTimeout(() => { on = true; }, 3000);
-    film.open({ door: { ready: () => isReady, whenReady }, started: () => { on = true; } }).then(how => { if (how === 'in') { gate.classList.add('instant'); goIn(); } else if (how === 'wait') { going = true; gate.classList.add('going'); } });
+    film.open({ door: { ready: () => isReady, whenReady }, started: () => { on = true; if (!soundFirst) startSound(); } }).then(how => { if (how === 'in') { gate.classList.add('instant'); goIn(); } else if (how === 'wait') { going = true; gate.classList.add('going'); } });
   }
   // A click or a tap anywhere on the door plays it, bar the way straight in (which waits for home, never plays it).
   gate.addEventListener('click', e => { if (!e.target.closest('#enter')) play(); });

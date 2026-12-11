@@ -148,13 +148,17 @@ async function chrome() {
 async function ending() {
   const b = await launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
   const { ctx, p, errs } = await page(b, { viewport: { width: 1280, height: 800 } });
-  // The house's canvases sent to the graphics card in each frame.
+  // The house's canvases sent to the graphics card in each frame, and when the story's first frame and the house's
+  // sound came.
   await p.addInitScript(() => {
     if (window.top !== window) return;
     window.__ups = []; let n = 0;
     for (const k of ['texImage2D', 'texSubImage2D']) { const f = WebGL2RenderingContext.prototype[k]; WebGL2RenderingContext.prototype[k] = function (...a) { if (a.some(x => x instanceof HTMLCanvasElement)) n++; return f.apply(this, a); }; }
     const loop = () => { window.__ups.push(n); n = 0; requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
+    const AC = window.AudioContext;
+    window.AudioContext = class extends AC { constructor(...a) { window.__soundAt ??= performance.now(); super(...a); } };
+    new MutationObserver(() => { const v = document.querySelector('.video.film video'); if (v && !v.__seen) { v.__seen = true; v.requestVideoFrameCallback(now => { window.__frameAt ??= now; }); } }).observe(document, { childList: true, subtree: true });
   });
   await p.goto(BASE + '/?q=low');
   await p.waitForSelector('#film');
@@ -164,6 +168,10 @@ async function ending() {
   const early = await playing(p);
   const notYet = await p.evaluate(() => document.querySelector('#enter').getAttribute('aria-disabled') === 'true' && !window.__loft);
   check('ending: any key plays the story before the house is ready', early && notYet, JSON.stringify({ early, notYet }));
+  // Regression: the house's sound, half a second or more to start, started from the key and the story
+  // waited for it.
+  const order = await p.evaluate(() => ({ frame: window.__frameAt, sound: window.__soundAt }));
+  check("ending: the story's first frame comes before the house's sound starts", order.frame > 0 && order.sound > order.frame, JSON.stringify(order));
   // Regression: behind the story the house sent all its canvases to the graphics card at once (107 in under a second)
   // and built the gold's shaders on the spot, and the story's first frame came 4 s after the key. Three seconds in, the
   // house's screens are part way up, a few at a time.

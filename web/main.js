@@ -94,8 +94,8 @@ let tierName = Object.hasOwn(TIERS, params.get('q') || '') ? params.get('q') : '
 engine.onTier(name => { world?.setGloss(name === 'high' || name === 'ultra'); world?.setMirror(name !== 'low'); });
 
 // ---------- loading ----------
-// The door: my story on any key while the house loads behind it. The house's sound starts from that key (browsers
-// allow sound only from one) and stays silent until I go in.
+// The door: my story on any key while the house loads behind it. The house's sound starts once the story is on screen
+// (browsers allow sound only after a key or a tap) and stays silent until I go in.
 const sound = new Sound();
 const film = makeFilm();
 const door = makeDoor({ gate: $('gate'), loading: $('loading'), film, coarse, startSound: () => { sound.start(); hush(true); } });
