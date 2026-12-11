@@ -10,7 +10,8 @@ const HOLD = 1;
 
 export function makeFilm() {
   let current = null;
-  function open({ muted = false, door = null } = {}) {
+  // `started`: called once, when its first frame is on screen (or as it closes, if none ever was).
+  function open({ muted = false, door = null, started = null } = {}) {
     if (current) return current.done;
     const tall = innerHeight > innerWidth, coarse = matchMedia('(pointer: coarse)').matches;
     const box = document.createElement('div');
@@ -29,10 +30,13 @@ export function makeFilm() {
     document.body.append(box);
     let finish, alive = true, held = false, hold = 0, last = performance.now(), ending = null, endTimers = [];
     const me = current = { done: new Promise(r => { finish = r; }), scene: 'film', video: v };
+    let begun = false;
+    const begin = () => { if (!begun) { begun = true; started?.(); } };
 
     function shut(how) {
       if (!alive) return;
       alive = false;
+      begin();
       endTimers.forEach(clearTimeout);
       v.pause();
       removeEventListener('keydown', onKey, true); removeEventListener('keyup', onUp, true); removeEventListener('pointerup', onUp, true); removeEventListener('pointercancel', onUp, true);
@@ -124,6 +128,7 @@ export function makeFilm() {
     });
     // Started from a key or a tap, so it may play with its sound.
     v.play()?.catch(() => {});
+    if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(begin); else v.addEventListener('playing', begin, { once: true });
     box.tabIndex = -1;
     box.focus({ preventScroll: true });
     return me.done;

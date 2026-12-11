@@ -17,6 +17,7 @@ import { LINKS, opening, blocked } from './src/pure/links.js';
 import { openTab } from './src/opentab.js';
 import { makeContrib } from './src/contrib.js';
 import { livePicture } from './src/canvastex.js';
+import { soon } from './src/pace.js';
 
 const MONO = "'JetBrains Mono', ui-monospace, Consolas, monospace";
 const TATTOO = ['بنگر و بشنو،', 'بگذر و به شو'];
@@ -317,7 +318,8 @@ export function makeCanvases(meta, opts = {}) {
   // Outside the window: Vancouver by the real sun and weather, North Shore mountains, Grouse runs, Lions Gate lights.
   S.backdrop = surface(2048, 750);
   const outside = new Outside(S.backdrop);
-  outside.draw(new Date());
+  // While my story plays over the loading, each screen is painted in its own turn (pace.js).
+  soon(S.backdrop.c, () => outside.draw(new Date()));
 
   // The world map desk mat, the pomodoro cube and the neon sign over the about board.
   S.mat = surface(...MAT);
@@ -325,12 +327,13 @@ export function makeCanvases(meta, opts = {}) {
   S.neon = surface(1300, 320);
   const holiday = holidayAt(new Date(), opts.holiday || null);
   // The neon always says hello; the day's holiday has its own screen by the door.
-  const neon = () => drawNeon(S.neon, 'hello, friend.', '#ff6a5c');
-  drawWorldMat(S.mat);
-  drawTimer(S.timer, performance.now());
+  const neon = () => soon(S.neon.c, () => drawNeon(S.neon, 'hello, friend.', '#ff6a5c'));
+  const mat = () => soon(S.mat.c, () => drawWorldMat(S.mat));
+  mat();
+  soon(S.timer.c, () => drawTimer(S.timer, performance.now()));
   neon();
   document.fonts.load("190px 'Pacifico'").then(neon).catch(() => {});
-  document.fonts.ready.then(() => { drawWorldMat(S.mat); neon(); panels?.redrawAll(); });
+  document.fonts.ready.then(() => { mat(); neon(); panels?.redrawAll(); });
 
   // The post-it: his tattoo in Nastaliq, bottom right of the main screen.
   S.postit = surface(512, 512);
@@ -354,18 +357,19 @@ export function makeCanvases(meta, opts = {}) {
     }
     t.needsUpdate = true;
   }
-  drawPostit();
-  document.fonts.load(`500 130px 'Noto Nastaliq Urdu'`, TATTOO.join(' ')).then(drawPostit).catch(() => {});
-  document.fonts.ready.then(() => { drawPostit(); drawDesktop(); });
+  const postit = () => soon(S.postit.c, drawPostit);
+  postit();
+  document.fonts.load(`500 130px 'Noto Nastaliq Urdu'`, TATTOO.join(' ')).then(postit).catch(() => {});
+  document.fonts.ready.then(() => { postit(); soon(S.main.c, drawDesktop); });
 
   S.onair = surface(256, 70);
-  (() => {
+  soon(S.onair.c, () => {
     const { g, c, t } = S.onair;
     g.fillStyle = '#1a0405'; g.fillRect(0, 0, c.width, c.height);
     g.fillStyle = '#ff2a20'; g.font = `700 40px ${MONO}`; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('ON AIR', c.width / 2, c.height / 2 + 2);
     t.needsUpdate = true;
-  })();
+  });
 
   const panels = makePanels(surface, { weather: () => outside.weather || 'clear', holiday, force: opts.holiday || null, projects: meta.projects || [], awake: opts.awake || (() => true) });
   Object.assign(S, panels.S);

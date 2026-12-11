@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { b2t } from './engine.js';
+import { readyBlur } from './range/room.js';
+import { settle } from './pace.js';
 
 const S = 0.27, BASE_H = 0.022;
 const PLINTH = 1.0, CASE = [0.66, 0.7, 0.66], LID = 0.2;
@@ -345,17 +347,20 @@ function clearCase(roots, lo, hi, skip = () => false) {
   return gone;
 }
 
-// The studio's plain shaders built ahead in the background (stand-ins share them: three keys a program by its settings,
-// not its material), so making the knight does not hold the page while the graphics card builds them. Call what this
-// gives back once he is made, to let the stand-ins go.
+// The studio's plain shaders and its blur built ahead in the background (stand-ins share them: three keys a program by
+// its settings, not its material), so making the knight does not hold the page while the graphics card builds them;
+// then, while my story plays, a turn to wait. Call what this gives back once he is made, to let the stand-ins go.
 export async function readyKnight(renderer) {
   if (!renderer?.compileAsync) return () => {};
   const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
   const mats = [THREE.BackSide, THREE.DoubleSide].map(side => new THREE.MeshBasicMaterial({ side }));
   const picture = new THREE.WebGLRenderTarget(1, 1), eye = new THREE.PerspectiveCamera(), was = renderer.getRenderTarget(), jobs = [];
   try { renderer.setRenderTarget(picture); for (const m of mats) jobs.push(renderer.compileAsync(new THREE.Mesh(g, m), eye)); } finally { renderer.setRenderTarget(was); }
-  try { await Promise.all(jobs); } finally { picture.dispose(); }
-  return () => { for (const m of mats) m.dispose(); g.dispose(); };
+  // fromScene blurs at 256.
+  const pm = new THREE.PMREMGenerator(renderer);
+  try { await Promise.all([...jobs, readyBlur(renderer, pm, 256, null)]); } finally { picture.dispose(); }
+  await settle();
+  return () => { for (const m of mats) m.dispose(); g.dispose(); pm.dispose(); };
 }
 
 // The case round the figure, built round the plinth's top middle: steel bands round the plinth's top and foot, an
