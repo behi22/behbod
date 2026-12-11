@@ -6,7 +6,7 @@ import { makeOutside } from './src/outside.js';
 import { makeUmbrella } from './src/umbrella.js';
 import { makeAquarium } from './src/aquarium.js';
 import { makePhysics } from './src/physics.js';
-import { makeMe } from './src/me.js';
+import { makeMe, readyGold } from './src/me.js';
 import { makeFollowCam } from './src/camera.js';
 import { makeDesk } from './src/desk.js';
 import { makeDeskHands } from './src/deskhands.js';
@@ -41,6 +41,7 @@ import { makeDeskBits, FAN_SPOT } from './src/deskbits.js';
 import { makeTreatJar } from './src/treatjar.js';
 import { makeFilm } from './src/film.js';
 import { makeDoor } from './src/intro.js';
+import { paceWith, settle, endPacing } from './src/pace.js';
 import { breathe } from './src/pure/slices.js';
 import { makeKnight, readyKnight, makeSaber } from './src/saber.js';
 import { makeSpots } from './src/spots.js';
@@ -99,6 +100,8 @@ const sound = new Sound();
 const film = makeFilm();
 const door = makeDoor({ gate: $('gate'), loading: $('loading'), film, coarse, startSound: () => { sound.start(); hush(true); } });
 $('film').classList.add('ready');
+// While it plays, the house waits for it to come on screen, then hands its graphics work over a piece at a time.
+paceWith(renderer, () => door.story);
 const load = makeLoader(f => door.progress(f * 0.9));
 const meta = await load.json('assets/world.json');
 const persiaAt = addPersia(meta, feastAt(new Date(), params.get('holiday')));
@@ -107,6 +110,7 @@ const sitInfo = await load.json('assets/sitposes.json').catch(() => null);
 // The house's zones come first; a lit zone (the range) is fetched once the house is up.
 const [zoneGltfs, meGltf] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb, z.id))), load.glb('assets/behbod_v3.glb', 'me')]);
 
+await settle();
 const screens = makeCanvases(meta, { awake: key => awakeFor(key), holiday: params.get('holiday') });
 // The screening wall's screen shows the films' loops; its picture is handed over before the house is built.
 const wall = makeWallLoops({ meta, camera });
@@ -147,7 +151,7 @@ function findPath(from, to) {
   return new Promise(res => { const id = ++pathId; pathJobs.set(id, { res, which, from, to }); navWorker.postMessage({ type: 'path', id, which, from, to }); });
 }
 // Building the house is cut in a few pieces with a breath between, so the loading screen and my story keep moving.
-await breathe();
+await breathe(); await settle();
 // The real 3D world outside the glass; if it cannot start, the painted backdrop stays.
 let out3d = null;
 try {
@@ -162,6 +166,7 @@ world.showUnlocks(progress.unlocked()); screens.showUnlocks(progress.unlocked())
 
 let savedLook = null, wardrobe = null;
 try { savedLook = JSON.parse(store.get('loft.look') || 'null'); } catch (e) { savedLook = null; }
+await readyGold(renderer);
 // makeMe dresses me once while it builds, so this runs before `me` exists and must not use it.
 const me = makeMe(scene, meGltf, { renderer,
   saved: savedLook, mosaic: params.has('mosaic') || progress.has('whoami'), unlocked: () => progress.unlocked(), sitposes: sitInfo,
@@ -226,7 +231,7 @@ function tellUnlocks() {
   unlockQueue = [];
 }
 
-await breathe();
+await breathe(); await settle();
 // ---------- the range, the telescope and the piano ----------
 const UNLOCK_NAMES = { kit: 'the keeper kit', gold: 'the gold colorway', visor: 'the red visor', vault: 'the secret room' };
 const range = makeRange({
@@ -298,12 +303,12 @@ function enterPens() {
   me.root.visible = false; $('prompt').classList.remove('on');
   pens.enter();
 }
-await breathe();
+await breathe(); await settle();
 const knightReady = await readyKnight(renderer);
 // The knight in the glass case, and his saber in my hand.
 const knight = makeKnight(scene, meta, [scene], { renderer });
 knightReady();
-await breathe();
+await breathe(); await settle();
 // The light switch by the front door; the knight's glass case keeps its own light.
 const lights = makeLights(scene, world, { sfx: audio.sfx, skip: [knight?.root] }); window.__lights = lights;
 // The shell's floors, walls, ceilings and glass finished over their baked light, on top of the light switch's change.
@@ -408,6 +413,7 @@ things.items.push(...shah.spots);
 things.items.push(...hello.spots);
 const keeper = makeKeeper(scene, meta, { coarse, creatures }); window.__keeper = keeper;
 things.items.push(...lights.spots);
+await settle();
 const spots = makeSpots({ scene, meta, panels, desktop: screens.desktop, adopt: o => lights.adopt(o), renderer, coarse }); things.items.push(...spots.items);
 const umbrella = makeUmbrella(scene, { outside, adopt: o => lights.adopt(o) }); window.__umbrella = umbrella;
 const aquarium = makeAquarium(scene); window.__aquarium = aquarium;
@@ -417,6 +423,7 @@ me.root.position.copy(pos);
 me.root.rotation.set(0, facing, 0);
 phys?.place(pos);
 // The DEPLOY button and the desk fan; the pets' treat jar.
+await settle();
 const deskBits = makeDeskBits({ scene, meta, world, screens, creatures, onDeploy: () => { audio.sfx.deploy(); earn('deploy'); } });
 const jar = makeTreatJar(scene, { creatures, sfx: audio.sfx });
 const lantern = makeLantern(scene, { force: params.get('holiday') }); window.__lantern = lantern;
@@ -1119,6 +1126,7 @@ await breathe();
 // The heavy graphics work stalls the page, so it waits while my story plays, until its closing card (a still
 // picture) or until it is skipped or ends, and while the screening corner is open.
 await door.quiet();
+endPacing();
 // The room warming up (the checks wait for this mark to lose the graphics context mid-way).
 door.progress(0.95); $('gate').dataset.stage = 'warming';
 lights.adopt();

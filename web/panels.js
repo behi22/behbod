@@ -4,6 +4,7 @@ import { holidayAt, nextHoliday, dayWords } from './src/pure/calendar.js';
 import { BUILDING } from './src/about.js';
 import { drawSheet } from './src/sheetdraw.js';
 import { drawFramedKit } from './src/framedkit.js';
+import { soon } from './src/pace.js';
 
 const MONO = "'JetBrains Mono', ui-monospace, Consolas, monospace";
 const PROJECTS = {
@@ -162,7 +163,8 @@ export function makePanels(surface, ctx) {
   const S = {}, live = [], draws = {};
   const add = (key, w, h, draw, every = 0) => {
     S[key] = surface(w, h);
-    const f = draws[key] = now => { draw(S[key].g, S[key].c, now); S[key].t.needsUpdate = true; };
+    // While my story plays over the loading, each is painted in its own turn (pace.js).
+    const f = draws[key] = now => soon(S[key].c, () => { draw(S[key].g, S[key].c, now); S[key].t.needsUpdate = true; });
     f(Date.now());
     if (every) live.push({ f, every, last: 0 });
   };

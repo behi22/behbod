@@ -148,13 +148,28 @@ async function chrome() {
 async function ending() {
   const b = await launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
   const { ctx, p, errs } = await page(b, { viewport: { width: 1280, height: 800 } });
+  // The house's canvases sent to the graphics card in each frame.
+  await p.addInitScript(() => {
+    if (window.top !== window) return;
+    window.__ups = []; let n = 0;
+    for (const k of ['texImage2D', 'texSubImage2D']) { const f = WebGL2RenderingContext.prototype[k]; WebGL2RenderingContext.prototype[k] = function (...a) { if (a.some(x => x instanceof HTMLCanvasElement)) n++; return f.apply(this, a); }; }
+    const loop = () => { window.__ups.push(n); n = 0; requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+  });
   await p.goto(BASE + '/?q=low');
   await p.waitForSelector('#film');
   // Any key plays it at once, the house still loading behind it.
+  await p.evaluate(() => { window.__ups.length = 0; });
   await p.keyboard.press('k');
   const early = await playing(p);
   const notYet = await p.evaluate(() => document.querySelector('#enter').getAttribute('aria-disabled') === 'true' && !window.__loft);
   check('ending: any key plays the story before the house is ready', early && notYet, JSON.stringify({ early, notYet }));
+  // Regression: behind the story the house sent all its canvases to the graphics card at once (107 in under a second)
+  // and built the gold's shaders on the spot, and the story's first frame came 4 s after the key. Three seconds in, the
+  // house's screens are part way up, a few at a time.
+  await p.waitForTimeout(3000);
+  const most = await p.evaluate(() => Math.max(...__ups));
+  check('ending: while the story plays, the house\'s canvases go to the graphics card a few at a time', most <= 3, `most in one frame: ${most}`);
   // Skipped before the house is ready: back to the door (no ending), and in by itself once home is ready.
   await p.keyboard.press('Escape');
   await p.waitForTimeout(400);
