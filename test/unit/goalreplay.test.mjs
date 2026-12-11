@@ -11,6 +11,8 @@ const passSeconds = p => (p.to - p.from + (p.slow ? Math.max(0, Math.min(p.to, p
 const seeded = s => () => ((s = (s * 16807) % 2147483647) / 2147483647);
 const ctl = (player, more = {}) => ({ player, mx: 0, my: 0, pass: false, cross: false, shoot: false, save: false, charge: false, ...more });
 const find = (m, team, num) => m.players.find(p => p.team === team && p.num === num);
+// The way a side attacks along x.
+const dir = team => (team ? -1 : 1);
 // Steps until `until(m, ev)` or `secs` run out, with `each(m)` giving the control; the events.
 function run(m, rand, secs, until, each = () => null) {
   const ev = [];
@@ -90,6 +92,29 @@ test('a penalty scored in a match: the taker\'s, from the spot, at its pace, no 
     assert.ok(Math.abs(goal.distance - SPOT) < 1e-9 && goal.speed > 17, `seed ${seed}: ${goal.distance} m, ${goal.speed} m/s`);
   }
   assert.ok(goals >= 3, `${goals} penalties in`);
+});
+
+test('held for its replay, everyone walks back and the ball is brought to the spot meanwhile, ready (`back`) without kicking off; let go, the kickoff at once', () => {
+  for (const [seed, d] of [[5, 1], [6, -1], [7, 1], [8, -1]]) {
+    const m = newMatch(), rand = seeded(seed);
+    m.players = m.players.filter(p => p.role !== 'keeper');
+    Object.assign(m, { owner: null, last: find(m, d > 0 ? 0 : 1, d > 0 ? 22 : 9), hold: true });
+    Object.assign(m.ball, { x: d * (HALF - 1), y: 0.5, z: 0.4, vx: d * 9, vy: 0, vz: 0 });
+    run(m, rand, 1, (m, e) => e.some(x => x.kind === 'goal'));
+    const at = m.clock, kicker = find(m, m.kickoff, m.kickoff ? 9 : 22);
+    let worst = 0, was = { ...m.ball };
+    const ev = run(m, rand, 15, m => {
+      worst = Math.max(worst, Math.hypot(m.ball.x - was.x, m.ball.y - was.y)); was = { ...m.ball };
+      return m.back;
+    });
+    const tag = `seed ${seed}, ${(m.clock - at).toFixed(1)} s after the goal`;
+    assert.ok(m.back && m.held && m.phase === 'goal' && !ev.some(e => e.kind === 'kickoff'), `${tag}: back ${m.back}, ${m.phase}`);
+    assert.ok(Math.hypot(m.ball.x, m.ball.y) < 0.1 && worst <= 0.25 && Math.hypot(kicker.x + dir(m.kickoff) * 0.5, kicker.y) < 0.3
+      && m.players.every(p => p === kicker || p.x * dir(p.team) < 0), `${tag}: ball ${m.ball.x.toFixed(2)}, ${m.ball.y.toFixed(2)}, moved ${worst.toFixed(2)} m in a step`);
+    m.hold = m.held = false;
+    const go = stepMatch(m, rand);
+    assert.ok(go.some(e => e.kind === 'kickoff') && m.phase === 'play', `${tag}: no kickoff the step it was let go`);
+  }
 });
 
 test('held for its replay, a goal\'s kickoff waits until it is let go; without the hold it comes after the celebration, once they are back', () => {
