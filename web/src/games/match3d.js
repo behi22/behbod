@@ -626,9 +626,11 @@ export function mount(body, api, mode, loader) {
     const c = arena.camera, g = glide;
     if (g.snap) { glide = null; seen.copy(cam.look); return; }
     const to = { pos: cam.pos, look: cam.look }, side = Math.sign((inGoal(to.pos, 0.3) ? to.pos : g.from.pos).x) || 1;
-    // Where the keeper is across that goal, taken once, so the way past him never flips sides as he moves.
+    // Where the keeper is across that goal, and the side of him the way in passes, taken once, so the way past him never
+    // flips sides as he (and my goal's view with him) moves.
     if (g.kz === undefined) { const k = squad.filter(p => p.role === 'keeper').sort((a, b) => Math.abs(a.x - side * HALF) - Math.abs(b.x - side * HALF))[0]; g.kz = k ? -k.y : 0; }
-    const path = glidePath(g.from, to, g.kz);
+    const path = glidePath(g.from, to, g.kz, g.keeperSide);
+    g.keeperSide = path.side;
     g.dur ??= Math.min(g.most, glideTime(pathLength(path), pathTurn(path), g.live));
     g.t += dt;
     const u = Math.min(1, g.t / g.dur), e = ease(u), at = glideAt(path, e), fov = c.fov;

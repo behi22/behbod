@@ -64,6 +64,23 @@ test('every glide between the match\'s views, at both ends: through a goal\'s mo
   assert.deepEqual(bad.slice(0, 6), [], `${bad.length} bad of ${pairs}`);
 });
 
+test('a glide down into my goal\'s view as I walk across my goal (to fetch the ball from its net) goes in by the side of me it began on, never jumping across', () => {
+  // A penalty I kept standing that went in beside me: from behind the taker to my goal's view, which moves with me as I
+  // go through the middle to the ball; the glide is stepped a frame at a time, its end where that view is then.
+  for (const gx of [-HALF, HALF]) for (const [from, to] of [[-0.05, 2.1], [0.05, -2.1]]) {
+    const n = 42, a = views(gx, 0, 0, -from).spot;
+    let side, prev = null, prevDir = null, worstStep = 0, worstTurn = 0;
+    for (let i = 0; i <= n; i++) {
+      const path = glidePath(a, views(gx, 0, 0, -(from + ((to - from) * i) / n)).keep, -from, side);
+      side = path.side;
+      const at = glideAt(path, ease(i / n)), q = at.pos, dir = { x: at.look.x - q.x, y: at.look.y - q.y, z: at.look.z - q.z };
+      if (prev) { worstStep = Math.max(worstStep, Math.hypot(q.x - prev.x, q.y - prev.y, q.z - prev.z)); worstTurn = Math.max(worstTurn, angle(dir, prevDir)); }
+      prev = q; prevDir = dir;
+    }
+    assert.ok(worstStep < 1.2 && worstTurn < 14, `goal ${gx}, me from ${from} to ${to} across: ${worstStep.toFixed(2)} m and ${worstTurn.toFixed(1)} degrees in a frame at worst`);
+  }
+});
+
 test('a glide while the ball is in play is short; a long way or a big turn takes longer, up to its most', () => {
   assert.equal(glideTime(60, 180, true), 0.9);
   assert.ok(glideTime(5, 0) < glideTime(25, 0) && glideTime(25, 0) < glideTime(25, 180));
