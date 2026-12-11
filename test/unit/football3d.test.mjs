@@ -179,6 +179,24 @@ test('from outside the net turns the ball away: dropped on the roof, rolled at t
   }
 });
 
+test('a ball going into the goal goes on at its own pace: the step it crosses the line is no longer than its pace', () => {
+  // Rolled in slowly and struck in hard, low and high, straight at the net: it used to be put a ball's width over the
+  // line the moment it crossed, up to 11 cm further than it travels in the step.
+  let worst = 0, what = '';
+  for (const v of [1, 3, 8, 19, 26]) for (const z of [R, 0.8, 1.5]) for (const y of [-1.5, 0, 1.5]) {
+    const b = { ...makeBall(), x: 19.85, y, z, vx: v, vy: 0, vz: 0 };
+    for (let t = 0; t < 2 && !b.inNet; t += DT) {
+      const x0 = b.x, y0 = b.y, z0 = b.z, s0 = Math.hypot(b.vx, b.vy, b.vz);
+      stepBall(b, DT, 20);
+      if (!b.inNet) continue;
+      const over = Math.hypot(b.x - x0, b.y - y0, b.z - z0) - Math.max(s0, Math.hypot(b.vx, b.vy, b.vz)) * DT;
+      if (over > worst) { worst = over; what = `${v} m/s at ${z} m high`; }
+    }
+    assert.ok(b.inNet, `${v} m/s at ${z} m high never got in`);
+  }
+  assert.ok(worst < 1e-3, `crossing the line it moved ${(worst * 100).toFixed(1)} cm further than its pace (${what})`);
+});
+
 test('a shot going wide that drifts onto the outside of the side netting comes off it at its own pace', () => {
   // Just clear of the post, drifting in behind the line, low and high: the net used to push it off the curve of its back
   // and roof as if it were over the goal, up to 10 cm further than it travels in the step.
@@ -194,6 +212,19 @@ test('a shot going wide that drifts onto the outside of the side netting comes o
     }
   }
   assert.ok(worst < 0.01, `off the netting it moved ${(worst * 100).toFixed(1)} cm further than its pace (${what})`);
+});
+
+test('a ball stopped on the goal line, not wholly over it, is not in the goal: kicked back out it comes out at its own pace', () => {
+  const b = { ...makeBall(), x: 19.9, y: 0.6, z: R, vx: 0.7, vy: 0, vz: 0 };
+  for (let t = 0; t < 3 && Math.hypot(b.vx, b.vy) > 0.01; t += DT) stepBall(b, DT, 20);
+  const d = b.x - 20;
+  assert.ok(d > 0 && d < R && !b.inNet, `came to rest ${(d * 100).toFixed(1)} cm over the line, ${b.inNet ? 'in the goal' : 'in play'}`);
+  b.vx = -6;
+  const x0 = b.x;
+  stepBall(b, DT, 20);
+  assert.ok(b.x < x0 && x0 - b.x <= 6 * DT + 1e-3, `kicked back it went from ${x0.toFixed(3)} to ${b.x.toFixed(3)}`);
+  for (let t = 0; t < 0.5; t += DT) stepBall(b, DT, 20);
+  assert.ok(b.x < 19 && !b.inNet, `it stayed at ${b.x.toFixed(3)}`);
 });
 
 test('a loose ball never goes through a body: off the chest, the head or a diving keeper it comes back', () => {

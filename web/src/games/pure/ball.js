@@ -93,8 +93,9 @@ function net(b, side, half) {
     return hit;
   }
   if (d <= 0 || d > NET_D + 0.6 || b.z > GOAL_H + 0.6) return false;
-  // Through the mouth, under the bar and inside the posts: in the goal.
-  if (Math.abs(b.y) < hw && inside(d, b.z)) { b.inNet = true; return net(b, side, half); }
+  // Through the mouth, under the bar and inside the posts: in the goal once it is wholly over the line (as for a goal),
+  // never pulled in before.
+  if (Math.abs(b.y) < hw && inside(d, b.z)) { if (d < R) return false; b.inNet = true; return net(b, side, half); }
   // Against a side panel from outside: turned away sideways.
   if (Math.abs(b.y) >= hw && Math.abs(b.y) < hw + R && inside(d, b.z)) { b.y = Math.sign(b.y) * (hw + R); b.vy *= -0.25; b.vx *= 0.7; return true; }
   return Math.abs(b.y) < hw + R && offNet(b, side, line, d, false, 0.25, 0.7, Math.max(0, Math.abs(b.y) - hw));
