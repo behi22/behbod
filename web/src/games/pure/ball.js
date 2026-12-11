@@ -62,19 +62,22 @@ function nearestNet(d, z) {
 }
 const inside = (d, z) => z < PROFILE[0][1] && d < netDepth(z);
 // Puts the ball `R` off the curve on the side it belongs (in the goal or out of it) and takes the pace out of it
-// toward the net: `keep` of that speed comes back off it, `slide` of the rest carries on.
-function offNet(b, side, line, d, wantIn, keep, slide) {
-  const g = nearestNet(d, b.z), was = inside(d, b.z);
-  if (was === wantIn && g.dist >= R) return false;
-  let nd = (d - g.pd) / (g.dist || 1), nz = (b.z - g.pz) / (g.dist || 1);
+// toward the net: `keep` of that speed comes back off it, `slide` of the rest carries on. `ey`: how far out past a side
+// panel it is, so beside the goal it meets the curve's edge where it really is, never pushed off it from too far away.
+function offNet(b, side, line, d, wantIn, keep, slide, ey = 0) {
+  const g = nearestNet(d, b.z), was = inside(d, b.z), dist = Math.hypot(g.dist, ey);
+  if (was === wantIn && dist >= R) return false;
+  let nd = (d - g.pd) / (dist || 1), nz = (b.z - g.pz) / (dist || 1);
+  const ny = ey / (dist || 1), sy = Math.sign(b.y) || 1;
   if (was !== wantIn) { nd = -nd; nz = -nz; }
-  if (!g.dist) { nd = wantIn ? -0.7 : 0.7; nz = wantIn ? -0.7 : 0.7; }
+  if (!dist) { nd = wantIn ? -0.7 : 0.7; nz = wantIn ? -0.7 : 0.7; }
   b.x = line + side * (g.pd + nd * R); b.z = Math.max(R, g.pz + nz * R);
-  // Toward the net is against (nd, nz) seen from the side the ball belongs on.
-  const vd = b.vx * side, vn = vd * nd + b.vz * nz;
+  if (ey) b.y = sy * (GOAL_W / 2 + ny * R);
+  // Toward the net is against (nd, ny, nz) seen from the side the ball belongs on.
+  const vd = b.vx * side, vy = b.vy * sy, vn = vd * nd + vy * ny + b.vz * nz;
   if (vn < 0) {
-    const td = vd - vn * nd, tz = b.vz - vn * nz;
-    b.vx = side * (td * slide - vn * keep * nd); b.vz = tz * slide - vn * keep * nz; b.vy *= slide;
+    const td = vd - vn * nd, ty = vy - vn * ny, tz = b.vz - vn * nz;
+    b.vx = side * (td * slide - vn * keep * nd); b.vy = sy * (ty * slide - vn * keep * ny); b.vz = tz * slide - vn * keep * nz;
   }
   return true;
 }
@@ -94,7 +97,7 @@ function net(b, side, half) {
   if (Math.abs(b.y) < hw && inside(d, b.z)) { b.inNet = true; return net(b, side, half); }
   // Against a side panel from outside: turned away sideways.
   if (Math.abs(b.y) >= hw && Math.abs(b.y) < hw + R && inside(d, b.z)) { b.y = Math.sign(b.y) * (hw + R); b.vy *= -0.25; b.vx *= 0.7; return true; }
-  return Math.abs(b.y) < hw + R && offNet(b, side, line, d, false, 0.25, 0.7);
+  return Math.abs(b.y) < hw + R && offNet(b, side, line, d, false, 0.25, 0.7, Math.max(0, Math.abs(b.y) - hw));
 }
 
 // One step of `dt` (keep it at 1/120 s or less). `half` is half the pitch length (the goal lines). Returns what

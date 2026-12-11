@@ -179,6 +179,23 @@ test('from outside the net turns the ball away: dropped on the roof, rolled at t
   }
 });
 
+test('a shot going wide that drifts onto the outside of the side netting comes off it at its own pace', () => {
+  // Just clear of the post, drifting in behind the line, low and high: the net used to push it off the curve of its back
+  // and roof as if it were over the goal, up to 10 cm further than it travels in the step.
+  let worst = 0, what = '';
+  for (const v of [12, 19, 26]) for (const z of [0.5, 1, 1.7]) for (const c of [0.2, 0.4]) for (const ang of [0.1, 0.25]) for (const sg of [1, -1]) {
+    const b = { ...makeBall(), x: 19.4, y: sg * (GOAL_W / 2 + c + 0.6 * Math.tan(ang)), z, vx: v * Math.cos(ang), vy: -sg * v * Math.sin(ang), vz: 0 };
+    for (let t = 0; t < 0.6; t += DT) {
+      const x0 = b.x, y0 = b.y, z0 = b.z, s0 = Math.hypot(b.vx, b.vy, b.vz);
+      stepBall(b, DT, 20);
+      const over = Math.hypot(b.x - x0, b.y - y0, b.z - z0) - Math.max(s0, Math.hypot(b.vx, b.vy, b.vz)) * DT;
+      if (over > worst) { worst = over; what = `${v} m/s at ${z} m high, ${c} m wide`; }
+      assert.ok(!b.inNet, `${v} m/s at ${z} m high, ${c} m wide, got in through the side netting`);
+    }
+  }
+  assert.ok(worst < 0.01, `off the netting it moved ${(worst * 100).toFixed(1)} cm further than its pace (${what})`);
+});
+
 test('a loose ball never goes through a body: off the chest, the head or a diving keeper it comes back', () => {
   const stand = { x: 0, y: 0, vx: 0, vy: 0, face: Math.PI, act: null };
   for (const z of [0.3, 0.9, 1.3, 1.45, 1.65]) {
