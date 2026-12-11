@@ -141,13 +141,18 @@ export function stepBall(b, dt, half) {
 
 // The frames at each end: two posts and the bar, then the net behind them. What the ball met, for its sounds.
 export function goalFrames(b, half) {
+  const ev = goalPosts(b, half);
+  for (const side of [1, -1]) if (Math.abs(b.x - side * half) <= 1.6 && net(b, side, half)) ev.push('net');
+  return ev;
+}
+// The posts and the bar alone: what a ball carried out of the net still meets.
+export function goalPosts(b, half) {
   const hw = GOAL_W / 2, ev = [];
   for (const side of [1, -1]) {
     const gx = side * half;
     if (Math.abs(b.x - gx) > 1.6) continue;
     if (bar(b, gx, -hw, 0, gx, -hw, GOAL_H, 0.62) | bar(b, gx, hw, 0, gx, hw, GOAL_H, 0.62)) ev.push('post');
     if (bar(b, gx, -hw, GOAL_H, gx, hw, GOAL_H, 0.6)) ev.push('bar');
-    if (net(b, side, half)) ev.push('net');
   }
   return ev;
 }

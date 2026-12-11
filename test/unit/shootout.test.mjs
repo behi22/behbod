@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newMatch, stepMatch, startShootout, diveBody, keeperFaces, ACTS, DT, HALF, WIDE } from '../../web/src/games/pure/football.js';
 import { newShootout, recordKick, nextTurn, outcome, tally, seeded as mixed } from '../../web/src/games/pure/striker.js';
-import { GOAL_W, POST } from '../../web/src/games/pure/ball.js';
+import { GOAL_W, POST, launch } from '../../web/src/games/pure/ball.js';
 import { SPOT } from '../../web/src/games/pure/rules.js';
 
 const seeded = s => () => ((s = (s * 16807) % 2147483647) / 2147483647);
@@ -107,9 +107,9 @@ test('five bot shootouts: at the home end, turns kept, the other side\'s keeper 
       if (pen0?.kickAt != null && !kept.has(pen0)) { kept.add(pen0); if (pen0.keeper.cool) wrong.push('keeper cooling'); }
       if (pen0?.kickAt != null && still && pen0.keeper.act?.kind === 'dive') divesAfter++;
       // A keeper celebrates once he is up from his dive, never in the middle of it; and between kicks the ball lies on
-      // the grass or in the net, never hanging where the kick left it.
+      // the grass or in the net (or is held, or on its way back), never hanging where the kick left it.
       m.players.forEach((p, i) => { const a = acts[i]; if (a?.kind === 'dive' && a.t + 2 * DT < a.dur && p.act?.kind === 'cheer') wrong.push('cheer cut a dive'); });
-      if (m.so.state === 'after' && m.so.wait < DT && m.ball.z > 0.11 + 0.03) wrong.push(`ball at ${m.ball.z.toFixed(2)} m between kicks`);
+      if (m.so.state === 'after' && m.so.wait < DT && m.ball.z > 0.11 + 0.03 && !m.owner && !m.ball.crowd && Math.hypot(m.ball.vx, m.ball.vy, m.ball.vz) < 0.05) wrong.push(`ball at ${m.ball.z.toFixed(2)} m between kicks`);
       const pen = m.pen;
       if (!pen || m.phase !== 'set' || !pen.go) continue;
       // As each kick is taken: the ball on the home end's spot, the keeper on that line, the other keeper by the area,
@@ -129,6 +129,53 @@ test('five bot shootouts: at the home end, turns kept, the other side\'s keeper 
     assert.ok(m.players.every(p => p.guard === undefined), 'keepers back to their own goals');
   }
   assert.ok(divesAfter > 10, `${divesAfter} dives after the kick`);
+});
+
+test('the ball is brought to the spot for every kick, never put there: from wherever it was at full time, out of the net, back from the crowd, by the kick\'s taker or the keeper facing it (six bot shootouts)', () => {
+  const gaps = [];
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const m = newMatch(), rand = seeded(seed), by = new Set();
+    for (let i = 0; i < 10 / DT; i++) stepMatch(m, rand);
+    m.score = [1, 1];
+    startShootout(m, rand);
+    let worst = 0, at = null;
+    for (let t = 0; t < 400 && m.phase !== 'over'; t += DT) {
+      const b = { ...m.ball }, ev = stepMatch(m, rand), br = m.bring;
+      // No further in a step than its pace takes it (bar the kick).
+      if (!ev.some(e => e.kind === 'shot')) worst = Math.max(worst, Math.hypot(m.ball.x - b.x, m.ball.y - b.y, m.ball.z - b.z) - Math.hypot(b.vx, b.vy, b.vz) * DT);
+      for (const e of ev) { if (e.kind === 'shot' && at !== null) gaps.push(m.clock - at); if (e.kind === 'kick') at = m.clock; }
+      if (br?.by) by.add(br.by === br.taker ? 'taker' : br.by.role === 'keeper' && br.by.team !== br.team ? 'keeper' : `${br.by.role} ${br.by.num}`);
+    }
+    assert.equal(m.phase, 'over', `seed ${seed}`);
+    assert.ok(worst < 0.15, `seed ${seed}: the ball moved ${worst.toFixed(3)} m more than its pace in a step`);
+    assert.ok([...by].every(b => b === 'taker' || b === 'keeper'), `seed ${seed}: brought by ${[...by]}`);
+  }
+  // A kick every ten seconds or so.
+  gaps.sort((a, b) => a - b);
+  assert.ok(gaps[gaps.length >> 1] < 11 && gaps.at(-1) < 15, `between kicks: median ${gaps[gaps.length >> 1].toFixed(2)} s, longest ${gaps.at(-1).toFixed(2)} s`);
+});
+
+test('a kick the keeper holds stays in his hands until he is up and throws it out (never put down at his feet), and it is brought to the spot for the next', () => {
+  const m = newMatch(), rand = seeded(7);
+  m.score = [1, 1];
+  startShootout(m, rand);
+  for (let t = 0; t < 60 && m.phase !== 'pen'; t += DT) stepMatch(m, rand);
+  // Struck: sent soft at the keeper, standing.
+  const k = m.pen.keeper, spot = { x: HALF - SPOT, y: 0 };
+  Object.assign(k, { act: null, vx: 0, vy: 0 }); m.pen.plan = null;
+  Object.assign(m.ball, { wx: 0, wy: 0, wz: 0 }, launch(m.ball, k.x, k.y, 1, Math.hypot(k.x - m.ball.x, k.y - m.ball.y) / 9, HALF));
+  let held = null, threw = false, worst = 0, set = null;
+  for (let t = 0; t < 16 && !set; t += DT) {
+    const b = { ...m.ball }, ev = stepMatch(m, rand);
+    if (!ev.some(e => e.kind === 'shot')) worst = Math.max(worst, Math.hypot(m.ball.x - b.x, m.ball.y - b.y, m.ball.z - b.z) - Math.hypot(b.vx, b.vy, b.vz) * DT);
+    if (ev.some(e => e.kind === 'kick')) held = { at: m.clock, owner: m.owner, hands: m.hands, steps: 0, low: Infinity };
+    if (held && m.owner === k) { held.steps++; held.low = Math.min(held.low, m.ball.z); threw ||= k.act?.kind === 'throw'; }
+    if (held && m.phase === 'set' && !m.bring && Math.hypot(m.ball.x - spot.x, m.ball.y - spot.y) < 1e-9) set = m.clock - held.at;
+  }
+  assert.ok(held && held.owner === k && held.hands, 'held by the keeper');
+  assert.ok(held.steps > 0.6 / DT && held.low > 0.9 && threw, `in his hands ${(held.steps * DT).toFixed(2)} s, as low as ${held.low.toFixed(2)} m, then thrown`);
+  assert.ok(worst < 0.15, `the ball moved ${worst.toFixed(3)} m more than its pace in a step`);
+  assert.ok(set !== null && set < 10, `on the spot for the next kick ${set?.toFixed(2)} s after the save`);
 });
 
 test('keeping theirs in the shootout: into the middle of the goal from by the area, and a dive after the kick as in a match', () => {

@@ -33,7 +33,7 @@ test('five bot shootouts to the end: winners round their hero with their own mov
     const m = newMatch(), rand = seeded(40 + n * 13);
     m.score = [1, 1];
     startShootout(m, rand);
-    for (let i = 0; i < 200 / DT && m.so.state !== 'done'; i++) stepMatch(m, rand);
+    for (let i = 0; i < 300 / DT && m.so.state !== 'done'; i++) stepMatch(m, rand);
     assert.equal(m.so.state, 'done', `${n}: a winner`);
     const hero = m.so.hero, from = new Map(m.players.map(p => [p, { x: p.x, y: p.y }])), starts = [];
     let inside = 0, sliding = 0;

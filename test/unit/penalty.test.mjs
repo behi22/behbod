@@ -7,10 +7,11 @@ import { inArea, SPOT } from '../../web/src/games/pure/rules.js';
 import { R, GOAL_W, GOAL_H, makeBall, stepBall, launch } from '../../web/src/games/pure/ball.js';
 
 const seeded = s => () => ((s = (s * 16807) % 2147483647) / 2147483647);
-// A penalty to `team` set up: the foul given in their area, stepped to the set piece.
+// A penalty to `team` set up: the foul given in their area (the ball on the spot), stepped to the set piece.
 function penaltyFor(team, seed = 5) {
   const m = newMatch(), rand = seeded(seed), d = team ? -1 : 1;
   m.players.forEach((p, i) => { if (p.role !== 'keeper') Object.assign(p, { x: d * (HALF - SPOT - 3 - (i % 5) * 0.8), y: (i % 5) * 1.6 - 3.2 + (p.team ? 0.8 : 0), vx: 0, vy: 0, act: null, think: 10 }); });
+  Object.assign(m.ball, { x: d * (HALF - SPOT), y: 0 });
   Object.assign(m, { phase: 'stop', wait: DT / 2, next: { kind: 'penalty', team, x: d * (HALF - SPOT), y: 0 }, owner: null, last: null, pass: null, shot: null });
   stepMatch(m, rand);
   assert.equal(m.phase, 'set'); assert.ok(m.pen && m.pen.team === team);

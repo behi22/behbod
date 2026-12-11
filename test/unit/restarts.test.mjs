@@ -1,11 +1,11 @@
 // A ball out of play and how it comes back (pure/ground.js, pure/football.js bringBall): the boards, the dugouts and the
-// fans stop it; with a way picked ('fetch', 'pass') it is brought to the restart's spot and never put there, by the
-// right player, in a time like a real one; with none it is put there at once, as before. And the two jumps found with
-// it: a ball carried over the line is out, and a keeper's throw lifts the ball from his chest.
+// fans stop it, and it is brought to the restart's spot and never put there, by the right player, in a time like a real
+// one. And the two jumps found with it: a ball carried over the line is out, and a keeper's throw lifts the ball from
+// his chest.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { R, makeBall } from '../../web/src/games/pure/ball.js';
-import { BOARD, STAND, HOLD, SHORT, stepDead, offGround, reachable, inGround, fromCrowd } from '../../web/src/games/pure/ground.js';
+import { R, GOAL_W, POST, makeBall } from '../../web/src/games/pure/ball.js';
+import { BOARD, STAND, HOLD, SHORT, THROW, stepDead, offGround, reachable, inGround, fromCrowd } from '../../web/src/games/pure/ground.js';
 import { newMatch, stepMatch, DT, HALF, WIDE } from '../../web/src/games/pure/football.js';
 
 const seeded = s => () => ((s = (s * 16807) % 2147483647) / 2147483647);
@@ -29,6 +29,38 @@ test('a ball out of play comes off the boards, low or on their top edge, never t
   const d = { ...makeBall(), x: 1, y: -(FACE_Y - R), vx: 5 };
   for (let t = 0; t < 1.5; t += DT) { stepDead(d, DT, HALF, WIDE); assert.ok(d.x < 3.5 - 0.04 - R + 0.01 || Math.abs(d.y) < WIDE + 2.6 - 0.95 - R, 'into the dugout'); }
   assert.equal(offGround({ ...makeBall() }, HALF, WIDE), false, 'nothing on the pitch');
+});
+
+test('a fan throws a ball back to land on the pitch, never in the strip by the boards where the officials run', () => {
+  for (const want of [{ x: 17.7, y: WIDE - 0.05 }, { x: -6, y: -(WIDE - 0.05) }, { x: HALF - 0.4, y: WIDE - 0.4 }, { x: -(HALF - 5.5), y: 2 }]) {
+    const b = { ...makeBall(), x: want.x, y: want.y };
+    fromCrowd(b, want, HALF, WIDE);
+    let landed = null;
+    for (let t = 0; t < 6 && !landed; t += DT) { stepDead(b, DT, HALF, WIDE, want); if (b.crowd?.thrown === false) continue; if (b.z <= R + 1e-3) landed = { x: b.x, y: b.y }; }
+    assert.ok(landed && Math.abs(landed.x) <= HALF + 0.05 && Math.abs(landed.y) <= WIDE + 0.05, `for ${JSON.stringify(want)}: landed at ${landed?.x.toFixed(2)}, ${landed?.y.toFixed(2)}`);
+  }
+});
+
+test('a fan far from where a ball is wanted throws it THROW meters out toward it, never the length of the ground', () => {
+  // Behind one end, wanted at the other's penalty spot.
+  const b = { ...makeBall(), x: -(HALF + BOARD.end + 1.2), y: 1 }, want = { x: HALF - 6, y: 0 };
+  let from = null, landed = null;
+  for (let t = 0; t < 8 && !landed; t += DT) {
+    stepDead(b, DT, HALF, WIDE, want);
+    if (b.crowd?.thrown && !from) from = { x: b.x, y: b.y };
+    if (from && !b.crowd?.thrown && b.z <= R + 1e-3) landed = { x: b.x, y: b.y };
+  }
+  const far = landed && Math.hypot(landed.x - from.x, landed.y - from.y);
+  assert.ok(landed && Math.abs(landed.x) <= HALF && far > THROW - 3 && far < THROW + 1, `thrown ${far?.toFixed(1)} m to ${landed?.x.toFixed(1)}, ${landed?.y.toFixed(1)}`);
+});
+
+test('a ball come to rest on top of the boards or a dugout\'s roof is taken by a fan, never left there', () => {
+  for (const [tag, at] of [['side boards', { x: 5, y: WIDE + BOARD.side, z: BOARD.h + R }], ['end boards', { x: -(HALF + BOARD.end), y: 3, z: BOARD.h + R }], ['dugout', { x: -6.5, y: -(WIDE + 2.6), z: 1.96 + R }]]) {
+    const b = { ...makeBall(), ...at };
+    let caught = false;
+    for (let t = 0; t < 2 && !caught; t += DT) { stepDead(b, DT, HALF, WIDE); caught = !!b.crowd; }
+    assert.ok(caught, `${tag}: still at ${b.x.toFixed(2)}, ${b.y.toFixed(2)}, ${b.z.toFixed(2)}`);
+  }
 });
 
 test('a ball over the boards is caught by a fan, held up over his row, and thrown back over the boards to land by where it is wanted', () => {
@@ -72,11 +104,11 @@ test('a ball over the boards is caught by a fan, held up over his row, and throw
   assert.ok(lost.crowd && Math.abs(lost.x + 9) < 1e-9 && lost.y < -(WIDE + BOARD.side + STAND.gap) && lost.z > 2, JSON.stringify(lost));
 });
 
-// Bot matches with a way of bringing the ball back: every restart from the ball going out (or the whistle) to its kick.
-function restarts(way, games, secs = 150) {
+// Bot matches: every restart from the ball going out (or the whistle) to its kick.
+function restarts(games, secs = 150) {
   const out = [];
   for (let g = 0; g < games; g++) {
-    const m = newMatch({ kickoff: g % 2, restart: way }), rand = seeded(31 + g);
+    const m = newMatch({ kickoff: g % 2 }), rand = seeded(31 + g);
     let cur = null, prev = { ...m.ball }, set = null;
     for (let t = 0; t < secs && m.phase !== 'over'; t += DT) {
       const ev = stepMatch(m, rand), b = m.ball;
@@ -86,8 +118,9 @@ function restarts(way, games, secs = 150) {
         // A ball lost out of the ground (a fan nearest the spot has another): counted apart.
         const step = Math.hypot(b.x - prev.x, b.y - prev.y, b.z - prev.z);
         if (step > 0.25 && !inGround(prev, HALF, WIDE)) cur.lost++; else cur.worst = Math.max(cur.worst, step);
-        if (m.phase === 'play' && set && m.owner) {
-          Object.assign(cur, { secs: m.clock - cur.at, off: Math.hypot(b.x - set.x, b.y - set.y), taker: m.owner, set });
+        // Taken: the taker on the ball in play, or a penalty struck (the ball still on the spot that step).
+        if (set && ((m.phase === 'play' && m.owner) || m.phase === 'pen')) {
+          Object.assign(cur, { secs: m.clock - cur.at, off: Math.hypot(b.x - set.x, b.y - set.y), taker: m.phase === 'pen' ? m.pen.taker : m.owner, set });
           out.push(cur); cur = null; set = null;
         }
       }
@@ -99,30 +132,23 @@ function restarts(way, games, secs = 150) {
 }
 const median = a => [...a].sort((x, y) => x - y)[a.length >> 1];
 
-for (const way of ['fetch', 'pass']) {
-  test(`'${way}': each restart is brought to its spot, never put there (the ball moves no further in a step than a kick takes it), taken by the right player, in a real restart's time`, () => {
-    const rs = restarts(way, 10), lost = rs.reduce((a, r) => a + r.lost, 0);
-    assert.ok(rs.length > 30 && !rs.some(r => r.placed), `${rs.length} restarts`);
-    for (const r of rs) {
-      const tag = `${r.kind} ${r.secs.toFixed(1)} s`;
-      assert.ok(r.worst <= 0.25, `${tag}: the ball moved ${r.worst.toFixed(2)} m in a step`);
-      assert.ok(r.off < 0.005, `${tag}: kicked ${r.off.toFixed(3)} m from its spot`);
-      assert.ok(r.taker === r.set.taker && r.taker.team === r.set.team && (r.kind === 'goalkick') === (r.taker.role === 'keeper'), `${tag}: by ${r.taker.team}/${r.taker.role}, not ${r.set.team}'s taker`);
-    }
-    // The odd ball lost out of the ground is rare.
-    assert.ok(lost <= 1, `${lost} lost in ${rs.length}`);
-    const by = k => rs.filter(r => r.kind === k).map(r => r.secs);
-    for (const [k, med, most] of [['kickin', 3.5, 9], ['corner', 5.5, 11], ['goalkick', 7, 10], ['freekick', 6, 14]]) {
-      const s = by(k);
-      if (!s.length) continue;
-      assert.ok((s.length < 5 || median(s) < med) && Math.max(...s) < most, `${k}: median ${median(s).toFixed(1)} s, longest ${Math.max(...s).toFixed(1)} s over ${s.length}`);
-    }
-  });
-}
-
-test('with no way picked the ball is put on its spot at once, as before', () => {
-  const rs = restarts(null, 4), out = rs.filter(r => ['kickin', 'goalkick', 'corner'].includes(r.kind));
-  assert.ok(out.length > 8 && rs.every(r => r.off < 1e-9) && out.every(r => r.placed), 'put in place');
+test('each restart is brought to its spot, never put there (the ball moves no further in a step than a kick takes it), taken by the right player, in a real restart\'s time', () => {
+  const rs = restarts(10), lost = rs.reduce((a, r) => a + r.lost, 0);
+  assert.ok(rs.length > 30 && !rs.some(r => r.placed), `${rs.length} restarts`);
+  for (const r of rs) {
+    const tag = `${r.kind} ${r.secs.toFixed(1)} s`;
+    assert.ok(r.worst <= 0.25, `${tag}: the ball moved ${r.worst.toFixed(2)} m in a step`);
+    assert.ok(r.off < 0.005, `${tag}: kicked ${r.off.toFixed(3)} m from its spot`);
+    assert.ok(r.taker === r.set.taker && r.taker.team === r.set.team && (r.kind === 'goalkick') === (r.taker.role === 'keeper'), `${tag}: by ${r.taker.team}/${r.taker.role}, not ${r.set.team}'s taker`);
+  }
+  // The odd ball lost out of the ground is rare.
+  assert.ok(lost <= 1, `${lost} lost in ${rs.length}`);
+  const by = k => rs.filter(r => r.kind === k).map(r => r.secs);
+  for (const [k, med, most] of [['kickin', 3.5, 9], ['corner', 5.5, 11], ['goalkick', 7, 10], ['freekick', 6, 14]]) {
+    const s = by(k);
+    if (!s.length) continue;
+    assert.ok((s.length < 5 || median(s) < med) && Math.max(...s) < most, `${k}: median ${median(s).toFixed(1)} s, longest ${Math.max(...s).toFixed(1)} s over ${s.length}`);
+  }
 });
 
 test('a ball carried over the touchline is out at once (a kick-in to the other side), never played on from past the line', () => {
@@ -159,6 +185,73 @@ test("a keeper's throw takes the ball up from his chest over his head, never a j
   assert.ok(worst < 0.04, `the ball rose ${worst.toFixed(3)} m in a step`);
 });
 
+test('a ball under the feet of whoever brings it back is eased out round him, never jumped clear (a goal kick\'s, and a kickoff\'s from the net by its post)', () => {
+  // The keeper on a goal kick's ball (gone out off theirs), his back to it; theirs on a ball in the corner of his net
+  // after a goal.
+  const kick = newMatch(), k0 = kick.players.find(p => p.team === 0 && p.role === 'keeper');
+  Object.assign(kick, { owner: null, last: kick.players.find(p => p.team === 1 && p.role !== 'keeper') });
+  Object.assign(kick.ball, { x: -HALF + 0.2, y: 6, z: R, vx: -3, vy: 0, vz: 0 });
+  const net = newMatch(), k1 = net.players.find(p => p.team === 1 && p.role === 'keeper');
+  Object.assign(net, { phase: 'goal', wait: 1, kickoff: 1, owner: null });
+  Object.assign(net.ball, { x: HALF + 0.3, y: 2.3, z: R, vx: 0, vy: 0, vz: 0, inNet: true });
+  Object.assign(k1, { x: HALF + 0.28, y: 2.25, face: -Math.PI / 2, vx: 0, vy: 0 });
+  for (const [tag, m, by] of [['goal kick', kick, k0], ['kickoff', net, k1]]) {
+    const rand = seeded(3);
+    let worst = 0, post = Infinity, brought = false;
+    // Until it is taken (play again once brought).
+    for (let t = 0; t < 8 && !(brought && m.phase === 'play'); t += DT) {
+      if (m === kick && m.bring && !m.bring.under) { m.bring.under = true; Object.assign(m.ball, { vx: 0, vy: 0 }); Object.assign(by, { x: m.ball.x + 0.05, y: m.ball.y, face: 0, vx: 0, vy: 0 }); }
+      const prev = { ...m.ball }, was = m.bring?.state;
+      stepMatch(m, rand);
+      const carried = [was, m.bring?.state].some(s => s === 'has' || s === 'round');
+      if (m.bring?.by === by && m.bring.state !== 'loose') brought = true;
+      // At his feet (passed on, it goes at a pass's pace).
+      if (carried) worst = Math.max(worst, Math.hypot(m.ball.x - prev.x, m.ball.y - prev.y));
+      for (const py of [-GOAL_W / 2, GOAL_W / 2]) post = Math.min(post, Math.hypot(Math.abs(m.ball.x) - HALF, m.ball.y - py));
+    }
+    assert.ok(brought && worst < 0.06, `${tag}: brought by him, the ball at his feet moving up to ${worst.toFixed(3)} m in a step`);
+    assert.ok(post >= POST + R - 1e-6, `${tag}: ${post.toFixed(3)} m from a post's middle`);
+  }
+});
+
+test('a ball come down at whoever brings it back is kept on the grass under his foot and passed from there, never snapped down to it', () => {
+  const m = newMatch(), rand = seeded(5), p = m.players.find(q => q.team === 1 && q.role === 'back');
+  Object.assign(m, { owner: null, last: p });
+  Object.assign(m.ball, { x: 4, y: WIDE - 0.2, z: R, vx: 0, vy: 4, vz: 0 });
+  for (let t = 0; t < 3 && !m.bring; t += DT) stepMatch(m, rand);
+  // Out for our kick-in: come down hard (as a long throw lands) at one of theirs, who brings it.
+  Object.assign(p, { x: 6, y: WIDE - 1.5, vx: 0, vy: 0, act: null, down: 0 });
+  Object.assign(m.ball, { x: 6.3, y: WIDE - 1.5, z: 1.2, vx: 0, vy: 0, vz: -10, crowd: null });
+  let struck = null, worst = 0;
+  for (let t = 0; t < 6 && !struck; t += DT) {
+    const b = { ...m.ball }, was = m.bring?.state;
+    stepMatch(m, rand);
+    if (m.bring?.by === p && ['stop', 'kick'].includes(was)) worst = Math.max(worst, Math.hypot(m.ball.x - b.x, m.ball.y - b.y, m.ball.z - b.z) - Math.hypot(b.vx, b.vy, b.vz) * DT);
+    if (was === 'kick' && m.bring?.state === 'passed') struck = { by: m.bring.by, z: b.z };
+  }
+  assert.ok(struck?.by === p, 'passed on by him');
+  assert.ok(struck.z < R + 0.02 && worst < 0.03, `struck ${(struck.z - R).toFixed(3)} m off the grass, moving up to ${worst.toFixed(3)} m more than its pace in a step`);
+});
+
+test('a ball come to rest beside a goal\'s side netting, behind the line, is fetched from there, never left for a fan to throw in another', () => {
+  for (const side of [1, -1]) {
+    const m = newMatch(), rand = seeded(9);
+    Object.assign(m, { owner: null, last: m.players.find(q => q.team === 0 && q.role === 'back') });
+    // Off one of ours, rolling slowly over our goal line just wide of the post: their corner, the ball stopping beside
+    // the netting.
+    Object.assign(m.ball, makeBall(), { x: -HALF + 0.3, y: side * (GOAL_W / 2 + 0.3), vx: -1.6 });
+    let out = null, brought = null, fan = false;
+    for (let t = 0; t < 20 && brought === null; t += DT) {
+      stepMatch(m, rand);
+      if (m.bring && !out) out = { x: m.ball.x, y: m.ball.y, at: m.clock };
+      fan ||= !!m.ball.crowd;
+      if (out && !m.bring && m.phase === 'set') brought = m.clock - out.at;
+    }
+    assert.ok(out && m.set.kind === 'corner' && m.set.team === 1, `${side}: a corner to them`);
+    assert.ok(brought !== null && brought < 12 && !fan, `${side}: out at (${out.x.toFixed(2)}, ${out.y.toFixed(2)}), on the corner's spot ${brought?.toFixed(1)} s later, a fan's ball ${fan}`);
+  }
+});
+
 test('a set piece\'s taker walks round the ball on its spot to get behind it, never over it', () => {
   let worst = Infinity, sets = 0;
   for (let g = 0; g < 6; g++) {
@@ -166,10 +259,10 @@ test('a set piece\'s taker walks round the ball on its spot to get behind it, ne
     let cur = null;
     for (let t = 0; t < 150 && m.phase !== 'over'; t += DT) {
       stepMatch(m, rand);
-      if (m.phase !== 'set' || m.pen) continue;
+      if (m.phase !== 'set' || m.pen || m.bring) continue;
       const k = m.set.taker, d = Math.hypot(k.x - m.ball.x, k.y - m.ball.y);
       if (cur !== m.set) { cur = m.set; cur.from = d; sets++; }
-      // From wherever he stood more than a stride away, until he strikes it.
+      // From wherever he stood more than a stride away once it is on its spot, until he strikes it.
       if (cur.from > 0.6 && !k.act) worst = Math.min(worst, d);
     }
   }
@@ -179,7 +272,7 @@ test('a set piece\'s taker walks round the ball on its spot to get behind it, ne
 test('the ball never jumps into a keeper\'s hands or out of them, nor down to a player\'s foot as he brings it out of the air', () => {
   const worst = { hands: 0, foot: 0 };
   let catches = 0, drops = 0;
-  for (let g = 0; g < 10; g++) {
+  for (let g = 0; g < 20; g++) {
     const m = newMatch({ kickoff: g % 2 }), rand = seeded(91 + g);
     let prev = { ...m.ball }, held = false, owner = null;
     for (let t = 0; t < 150 && m.phase !== 'over'; t += DT) {
