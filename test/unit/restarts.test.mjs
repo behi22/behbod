@@ -252,6 +252,60 @@ test('a ball come to rest beside a goal\'s side netting, behind the line, is fet
   }
 });
 
+test('a ball come to rest anywhere behind either goal line is fetched from there, from either side of the goal, never left for a fan to throw in another', () => {
+  const bad = [];
+  let n = 0, worst = 0;
+  for (const end of [1, -1]) for (const dx of [0.3, 0.9, 1.5, 2]) for (const y of [-10, -7, -4, -2.8, 0, 2.8, 4, 7, 10]) {
+    if (Math.abs(y) < GOAL_W / 2 + 0.2 && dx < 1.35) continue;
+    for (const team of [0, 1]) for (const near of [false, true]) {
+      const m = newMatch(), rand = seeded(5 + n++), s = Math.sign(y) || 1;
+      // Everyone but the keepers in front of that goal on the far side of it from the ball (out from it, or close by its
+      // front corner), so the way there is round it.
+      m.players.filter(p => p.role !== 'keeper').forEach((p, i) => Object.assign(p, { x: end * (HALF - (near ? 0.6 + (i % 3) * 0.4 : 2.5 + (i % 3))), y: -s * ((near ? 3.2 : 2) + (i % 4) * 1.5), vx: 0, vy: 0, act: null, think: 0.5 }));
+      Object.assign(m, { owner: null, last: m.players.find(q => q.team === team && q.role !== 'keeper') });
+      Object.assign(m.ball, makeBall(), { x: end * (HALF + dx), y });
+      let brought = null, fan = false;
+      for (let t = 0; t < 20 && brought === null; t += DT) {
+        stepMatch(m, rand);
+        fan ||= !!m.ball.crowd;
+        if (m.phase === 'set' && !m.bring) brought = m.clock;
+      }
+      worst = Math.max(worst, brought ?? 20);
+      if (brought === null || brought > 12 || fan) bad.push(`(${(end * (HALF + dx)).toFixed(1)}, ${y}) off ${team}${near ? ' near' : ''}: ${brought?.toFixed(1) ?? 'never'} s${fan ? ', a fan\'s ball' : ''}`);
+    }
+  }
+  assert.ok(n === 272 && !bad.length, `${n} spots, slowest ${worst.toFixed(1)} s; ${bad.join('; ')}`);
+});
+
+test('a ball stopped out of the air by whoever brings it back comes down beside him, never through his head or chest, and he brings it on', () => {
+  const bad = [];
+  let n = 0, closest = Infinity;
+  for (const near of [0.3, 1, 2.5]) for (const z of [1.2, 2, 3]) for (const v of [0, 1.5]) {
+    const m = newMatch(), rand = seeded(11 + n++);
+    // Play stopped for a foul by the middle; one of theirs stands `near` from where a ball dropping toward him comes down.
+    m.players.filter(p => p.role !== 'keeper').forEach((p, i) => Object.assign(p, { x: -4 - (i % 5), y: (i % 5) - 2, vx: 0, vy: 0, act: null, stopX: undefined, stopY: undefined }));
+    const by = m.players.find(p => p.team === 1 && p.role !== 'keeper');
+    Object.assign(by, { x: 6, y: 4, face: Math.PI, vx: 0, vy: 0 });
+    Object.assign(m, { phase: 'stop', wait: 1.6, next: { kind: 'freekick', team: 0, x: 0, y: 0 }, owner: null, last: by });
+    Object.assign(m.ball, makeBall(), { x: 6 + near + v * Math.sqrt((2 * (z - R)) / 9.81), y: 4, z, vx: -v, vy: 0, vz: 0 });
+    let inside = Infinity, prev = { ...m.ball }, jump = 0, stopped = null;
+    for (let t = 0; t < 5 && stopped === null; t += DT) {
+      stepMatch(m, rand);
+      const b = m.ball;
+      jump = Math.max(jump, Math.hypot(b.x - prev.x, b.y - prev.y, b.z - prev.z));
+      if (b.z > 0.3 && b.z < 1.6) inside = Math.min(inside, Math.hypot(b.x - by.x, b.y - by.y));
+      if (m.bring && m.bring.state !== 'loose') stopped = { who: m.bring.by, from: Math.hypot(b.x - 6 - near, b.y - 4) };
+      prev = { ...b };
+    }
+    closest = Math.min(closest, inside);
+    const tag = `${near} m from where it comes down, from ${z} m at ${v} m/s`;
+    // Clear of his middle by the sim's chest column (0.17 m round) and the ball.
+    if (inside < 0.17 + R) bad.push(`${tag}: ${inside.toFixed(3)} m from him`);
+    if (!stopped || stopped.who !== by || stopped.from > 1 || jump > 0.25) bad.push(`${tag}: ${stopped ? `stopped by ${stopped.who.team}/${stopped.who.num} ${stopped.from.toFixed(2)} m from there` : 'never stopped'}, the ball's biggest step ${jump.toFixed(2)} m`);
+  }
+  assert.ok(n === 18 && !bad.length, `closest ${closest.toFixed(3)} m; ${bad.join('; ')}`);
+});
+
 test('a set piece\'s taker walks round the ball on its spot to get behind it, never over it', () => {
   let worst = Infinity, sets = 0;
   for (let g = 0; g < 6; g++) {
