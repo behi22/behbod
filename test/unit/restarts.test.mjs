@@ -308,7 +308,8 @@ test('a ball stopped out of the air by whoever brings it back comes down beside 
 
 test('a set piece\'s taker walks round the ball on its spot to get behind it, never over it', () => {
   let worst = Infinity, sets = 0;
-  for (let g = 0; g < 6; g++) {
+  // Six games, and more (up to twelve) until it has seen more than 20 set pieces: a game has 1 to 9.
+  for (let g = 0; g < 12 && (g < 6 || sets <= 20); g++) {
     const m = newMatch({ kickoff: g % 2 }), rand = seeded(71 + g);
     let cur = null;
     for (let t = 0; t < 150 && m.phase !== 'over'; t += DT) {
