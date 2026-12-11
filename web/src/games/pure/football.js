@@ -1199,7 +1199,7 @@ function roundGoal(from, end) {
     // In the mouth already: straight there, kept clear of the side netting.
     if (from.x * sx < HALF + 1.2 && Math.abs(from.y) < hw - 0.25) { const y = clamp(to.y, -hw + 0.35, hw - 0.35); return y === to.y ? null : { x: to.x, y }; }
     to = mouth(to);
-  } else if (inGoal(from)) return from.x * sx > HALF - 0.3 ? mouth(from) : null;
+  } else if (inGoal(from) && from.x * sx > HALF - 0.3) return mouth(from);
   // Beside the side netting, nearer it than the box's edge: straight there from out beside the net on that side, from
   // anywhere else by that side's front corner (the box's corners alone would leave him there).
   const s = Math.sign(to.y);
@@ -1207,12 +1207,23 @@ function roundGoal(from, end) {
     if (from.x * sx > x0 - 0.2 && from.x * sx < x1 + 0.05 && from.y * s >= hw) return null;
     to = { x: sx * x0, y: s * y1 };
   }
-  // Behind the net is open between it and the boards; past it the way is round the corner on that side.
-  const ax = from.x * sx, bx = to.x * sx, back = HALF + 1.2;
-  if ((ax > back && bx > back) || !crossesBox(ax, from.y, bx, to.y, x0 + 0.02, x1 - 0.02, -y1 + 0.02, y1 - 0.02)) return to === end ? null : to;
-  const side = Math.abs(from.y) > 0.05 ? Math.sign(from.y) : Math.sign(to.y) || 1;
-  const beside = Math.abs(from.y) >= y1 - 0.05;
-  return { x: sx * ((beside ? bx > back : ax > back) ? x1 : x0), y: side * y1 };
+  // Behind the net is open between it and the boards; anywhere else the box is gone round by its corners, the shortest
+  // way. From inside it (in front of the mouth, or beside the net) only the frame and the net themselves are kept clear.
+  const back = HALF + 1.2, ns = [{ x: from.x * sx, y: from.y }, { x: x0, y: y1 }, { x: x0, y: -y1 }, { x: x1, y: y1 }, { x: x1, y: -y1 }, { x: to.x * sx, y: to.y }];
+  const inside = ns[0].x > x0 + 0.02 && ns[0].x < x1 - 0.02 && Math.abs(from.y) < y1 - 0.02;
+  const open = (i, j) => (ns[i].x > back && ns[j].x > back) || (i === 0 && inside
+    ? !crossesBox(ns[0].x, ns[0].y, ns[j].x, ns[j].y, HALF - 0.25, back + 0.05, -hw - 0.05, hw + 0.05)
+    : !crossesBox(ns[i].x, ns[i].y, ns[j].x, ns[j].y, x0 + 0.02, x1 - 0.02, -y1 + 0.02, y1 - 0.02));
+  const far = ns.map((_, i) => (i ? Infinity : 0)), via = [], done = [];
+  for (let i = 0; i !== 5 && i >= 0; ) {
+    done[i] = true;
+    for (let j = 1; j < 6; j++) if (!done[j] && open(i, j) && far[i] + dist(ns[i], ns[j]) < far[j]) { far[j] = far[i] + dist(ns[i], ns[j]); via[j] = i; }
+    i = -1;
+    for (let j = 1; j < 6; j++) if (!done[j] && far[j] < Infinity && (i < 0 || far[j] < far[i])) i = j;
+  }
+  let k = 5;
+  while (via[k] > 0) k = via[k];
+  return k === 5 ? (to === end ? null : to) : { x: sx * ns[k].x, y: ns[k].y };
 }
 // Whether the segment from (ax, ay) to (bx, by) passes through the box (inside it at either end counts).
 function crossesBox(ax, ay, bx, by, x0, x1, y0, y1) {

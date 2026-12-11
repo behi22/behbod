@@ -252,6 +252,31 @@ test('a ball come to rest beside a goal\'s side netting, behind the line, is fet
   }
 });
 
+test('a ball come to rest anywhere behind either goal line is fetched from there, from either side of the goal, never left for a fan to throw in another', () => {
+  const bad = [];
+  let n = 0, worst = 0;
+  for (const end of [1, -1]) for (const dx of [0.3, 0.9, 1.5, 2]) for (const y of [-10, -7, -4, -2.8, 0, 2.8, 4, 7, 10]) {
+    if (Math.abs(y) < GOAL_W / 2 + 0.2 && dx < 1.35) continue;
+    for (const team of [0, 1]) for (const near of [false, true]) {
+      const m = newMatch(), rand = seeded(5 + n++), s = Math.sign(y) || 1;
+      // Everyone but the keepers in front of that goal on the far side of it from the ball (out from it, or close by its
+      // front corner), so the way there is round it.
+      m.players.filter(p => p.role !== 'keeper').forEach((p, i) => Object.assign(p, { x: end * (HALF - (near ? 0.6 + (i % 3) * 0.4 : 2.5 + (i % 3))), y: -s * ((near ? 3.2 : 2) + (i % 4) * 1.5), vx: 0, vy: 0, act: null, think: 0.5 }));
+      Object.assign(m, { owner: null, last: m.players.find(q => q.team === team && q.role !== 'keeper') });
+      Object.assign(m.ball, makeBall(), { x: end * (HALF + dx), y });
+      let brought = null, fan = false;
+      for (let t = 0; t < 20 && brought === null; t += DT) {
+        stepMatch(m, rand);
+        fan ||= !!m.ball.crowd;
+        if (m.phase === 'set' && !m.bring) brought = m.clock;
+      }
+      worst = Math.max(worst, brought ?? 20);
+      if (brought === null || brought > 12 || fan) bad.push(`(${(end * (HALF + dx)).toFixed(1)}, ${y}) off ${team}${near ? ' near' : ''}: ${brought?.toFixed(1) ?? 'never'} s${fan ? ', a fan\'s ball' : ''}`);
+    }
+  }
+  assert.ok(n === 272 && !bad.length, `${n} spots, slowest ${worst.toFixed(1)} s; ${bad.join('; ')}`);
+});
+
 test('a set piece\'s taker walks round the ball on its spot to get behind it, never over it', () => {
   let worst = Infinity, sets = 0;
   for (let g = 0; g < 6; g++) {
