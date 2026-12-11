@@ -183,8 +183,8 @@ function drawHead(g, x, y, s, head, kit, back = false) {
 }
 
 // One picture of the match. `kits` the two sides' kits as worn ({ home, away } with shirt, trim, shorts, socks, boots,
-// ink, keeper, keeperTrim), `heads` per player index, `minute`, `banner` for a goal or a save.
-export function drawTvMatch(g, w, h, m, cam, { kits, heads = [], minute = 0, banner = '', t = performance.now() / 1000, you = null }) {
+// ink, keeper, keeperTrim), `heads` per player index, `minute`, `banner` for a goal, `bad` when the bots scored it.
+export function drawTvMatch(g, w, h, m, cam, { kits, heads = [], minute = 0, banner = '', bad = false, t = performance.now() / 1000, you = null }) {
   const P = projector(w, h, cam), gr = ground(w, h, kits), pan = ((cam.x + HALF) / (2 * HALF)) * (gr.W - w);
   g.fillStyle = '#0c1410'; g.fillRect(0, 0, w, h);
   g.drawImage(gr.c, -pan, 0);
@@ -288,10 +288,10 @@ export function drawTvMatch(g, w, h, m, cam, { kits, heads = [], minute = 0, ban
   g.fillStyle = PURPLE; g.beginPath(); g.arc(w - pad - lw + fs * 0.6, y0 + bh2 * 0.4, fs * 0.22, 0, Math.PI * 2); g.fill();
   g.fillStyle = '#e8edf5'; g.fillText('LIVE', w - pad - fs * 0.5, y0 + bh2 * 0.42);
   if (banner) {
-    // A goal or a save across the bottom, lower-third style.
+    // A goal across the bottom, lower-third style, in orange when the bots scored, as in the full-screen game.
     const bh3 = fs * 2.4, by = h - bh3 - pad * 1.5, bw = Math.min(w * 0.6, g.measureText(banner).width * 2.2 + fs * 4);
     g.fillStyle = 'rgba(10,13,20,.88)'; g.beginPath(); g.roundRect(w / 2 - bw / 2, by, bw, bh3, 8); g.fill();
     g.fillStyle = ACCENT; g.fillRect(w / 2 - bw / 2, by, 5, bh3);
-    g.font = `800 ${Math.round(fs * 1.4)}px ${MONO}`; g.textAlign = 'center'; g.fillStyle = banner.includes('BOTS') ? '#ff8a3d' : ACCENT; g.fillText(banner, w / 2, by + bh3 / 2 + 1);
+    g.font = `800 ${Math.round(fs * 1.4)}px ${MONO}`; g.textAlign = 'center'; g.fillStyle = bad ? '#ff8a3d' : ACCENT; g.fillText(banner, w / 2, by + bh3 / 2 + 1);
   }
 }

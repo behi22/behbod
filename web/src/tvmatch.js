@@ -17,13 +17,10 @@ export function makeTvMatch({ texture, at, normal, fps = () => 10, head = () => 
   const frustum = new THREE.Frustum(), pv = new THREE.Matrix4(), screen = new THREE.Sphere(here.clone(), 1.2);
   const fresh = () => newMatch({ kickoff: Math.random() < 0.5 ? 0 : 1 });
   // A match already under way when you arrive, played forward a little each frame so loading never stalls on it.
-  let m = fresh(), acc = 0, paint = 1, warm = WARM, banner = '', bannerLeft = 0;
+  let m = fresh(), acc = 0, paint = 1, warm = WARM, goalBy = 0, bannerLeft = 0;
   const minute = () => Math.min(90, Math.floor((m.clock / MATCH) * 90));
   const step = () => {
-    for (const e of stepMatch(m, Math.random)) {
-      if (e.kind === 'goal') { banner = e.team ? 'GOAL BOTS' : 'GOAL BEHI'; bannerLeft = BANNER; }
-      else if (e.kind === 'save') { banner = 'SAVED'; bannerLeft = BANNER; }
-    }
+    for (const e of stepMatch(m, Math.random)) if (e.kind === 'goal') { goalBy = e.team; bannerLeft = BANNER; }
   };
   return {
     get match() { return m; },
@@ -45,7 +42,7 @@ export function makeTvMatch({ texture, at, normal, fps = () => 10, head = () => 
       paint %= 1 / fps();
       const mine = head();
       drawTvMatch(g, c.width, c.height, m, cam, {
-        kits: pairKits(homeKitId(), awayKitId()), minute: minute(), banner: bannerLeft > 0 ? banner : '',
+        kits: pairKits(homeKitId(), awayKitId()), minute: minute(), banner: bannerLeft > 0 ? 'GOAL' : '', bad: goalBy === 1,
         heads: m.squad.map(p => (p.team === 0 && p.num === 22 ? mine : p.team ? 'tv' : 'visor')),
       });
       texture.needsUpdate = true;
