@@ -9,7 +9,7 @@ import { armJoints } from './crowd.js';
 // (a big flag's the narrowest and the slowest), and whether the cloth may fly out over the front (only from the front
 // row: further back, the row in front is there).
 export const FLAGS = {
-  hand: { below: 0.12, above: 1.45, fly: 0.75, hoist: 0.5, lean: 0.12, swing: 0.3, hz: 0.42, front: false },
+  hand: { below: 0.12, above: 1.45, fly: 0.75, hoist: 0.5, lean: 0.12, swing: 0.3, hz: 0.35, front: false },
   big: { below: 0.12, above: 2.65, fly: 1.5, hoist: 1, lean: 0.42, swing: 0.2, hz: 0.3, front: true },
 };
 // The pole in both fists: in front of the face sitting, raised over the head standing (arms as crowd.js ARMS).
@@ -18,7 +18,7 @@ export const POLE_ARMS = { low: [1.85, -0.5, 0.95, -0.25], high: [2.15, -0.4, 0.
 export const BREEZE = [1.3, 0.4];
 // The air a cloth feels follows the breeze less its tip's own motion over FOLLOW seconds, so it trails the pole's swing
 // smoothly and never whips round it.
-export const FOLLOW = 0.7;
+const FOLLOW = 0.7;
 const AIR = [BREEZE[0], 0, -BREEZE[1]];
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
