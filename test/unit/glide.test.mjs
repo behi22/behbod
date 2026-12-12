@@ -16,12 +16,12 @@ const views = (gx, bx, by, kz) => {
   const s = Math.sign(gx), x = Math.max(-HALF + 4, Math.min(HALF - 4, bx * 0.95)), dx = bx - gx, d = Math.hypot(dx, by) || 1;
   return {
     close: v([x, 8.5, -by * 0.6 + 17], [x, 0.4, -by * 0.9 + 0.5]),
-    wide: v([Math.max(-HALF + 6, Math.min(HALF - 6, bx * 0.92)), 11.5, 22], [Math.max(-HALF + 6, Math.min(HALF - 6, bx * 0.92)), 0, -1.5 + by * 0.6]),
+    wide: v([Math.max(-HALF + 6, Math.min(HALF - 6, bx * 0.92)), 11.5, 22], [Math.max(-HALF + 6, Math.min(HALF - 6, bx * 0.92)), 0, -1.5 - by * 0.6]),
     walkup: v([gx - s * 8, 7, 14], [gx - s * 8, 0.4, 0]),
     spot: v([gx - s * 11.4, 2, s * 0.8], [gx, 0.9, 0]),
     keep: v([gx + s * 0.4, 1.5, Math.abs(kz) >= 0.9 ? 0 : kz <= 0 ? kz + 0.9 : kz - 0.9], [gx - s * 6, 0.9, 0]),
-    shooter: v([bx + (dx / d) * 4.5, 1.9, -(by + (by / d) * 4.5)], [gx, 0.9, by * 0.15]),
-    net: v([gx + s * 1.75, 2.5, by * 0.25], [bx * 0.5 + gx * 0.35, 0.9, by * 0.6]),
+    shooter: v([bx + (dx / d) * 4.5, 1.9, -(by + (by / d) * 4.5)], [gx, 0.9, -by * 0.15]),
+    net: v([gx + s * 1.75, 2.5, -by * 0.25], [bx * 0.5 + gx * 0.35, 0.9, -by * 0.6]),
   };
 };
 const near = q => { let best = 9; for (const sx of [-1, 1]) { const gx = sx * HALF; for (const sz of [-1, 1]) best = Math.min(best, Math.hypot(q.x - gx, q.z - sz * GOAL_W / 2) + Math.max(0, q.y - GOAL_H)); best = Math.min(best, Math.hypot(q.x - gx, q.y - GOAL_H) + Math.max(0, Math.abs(q.z) - GOAL_W / 2)); } return best; };

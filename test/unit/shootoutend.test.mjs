@@ -9,7 +9,7 @@ const seeded = s => () => ((s = (s * 16807) % 2147483647) / 2147483647);
 const GLAD = ['cheer', 'fist', 'wave', 'clap'], SORRY = ['kneel', 'hands', 'hips', 'dejected'];
 
 test('three bot shootouts to the end: nobody turns on the spot while making a move standing (a reaction to a kick, a cheer, a kneel); he turns once it is over', () => {
-  const STANDING = new Set([...GLAD, ...SORRY, 'clap', 'booked', 'protest']);
+  const STANDING = new Set([...GLAD, ...SORRY, 'booked', 'protest']);
   for (let n = 0; n < 3; n++) {
     const m = newMatch(), rand = seeded(71 + n * 5), was = new Map();
     m.score = [1, 1];

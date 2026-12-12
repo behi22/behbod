@@ -260,15 +260,16 @@ function struck(m, p, pass) {
 // other side (a save, a block, a body); an own goal when the other side kicked it last. The scorer's strike: its pace
 // (m/s) and metres from the goal's middle; for an own goal, or one in off a player who did not kick it, the ball's pace
 // over the line.
-function goalFacts(m, team) {
-  const b = m.ball, k = m.kick, by = m.last && m.last.team !== team && k?.by.team === team ? k.by : m.last, own = !!by && by.team !== team, mine = !own && k?.by === by ? k : null;
+function goalFacts(m, team, carried = false) {
+  // Walked in, it is the carrier's goal (or own goal), with no shot to it.
+  const b = m.ball, k = carried ? null : m.kick, by = m.last && m.last.team !== team && k?.by.team === team ? k.by : m.last, own = !!by && by.team !== team, mine = !own && k?.by === by ? k : null;
   return { by, own, assist: !own && m.passer && m.passer !== by && m.passer.team === team ? m.passer : null, penalty: false,
     speed: mine ? mine.speed : Math.hypot(b.vx, b.vy, b.vz), distance: mine ? Math.hypot(goalX(team) - mine.x, mine.y) : null, shotAt: mine ? mine.at : null };
 }
 
 // What a press of pass, cross or shoot does for whoever presses it, person or bot. `ax, ay`: the direction held. `extra`
 // goes on the kick: `mine` for a person's own press, `to` the teammate a bot picked, and a person's shot's `power`.
-function useBall(m, p, kind, ax, ay, rand, extra = {}) {
+function useBall(m, p, kind, ax, ay, extra = {}) {
   const b = m.ball;
   if (p.act) return false;
   if (m.owner !== p) {
@@ -405,12 +406,12 @@ function think(m, p, rand) {
     const dg = Math.abs(gx - p.x), angle = Math.abs(p.y) < 7 + (14 - dg) * 0.3, mates = m.players.filter(q => q.team === p.team && q !== p && q.role !== 'keeper');
     const press = pressOn(m, p);
     const boost = levelOf(m, p);
-    if (dg < 13 && angle && (dg < 8.5 || rand() < 0.35 * boost)) { useBall(m, p, 'shoot', 0, 0, rand); return; }
-    if (dg < 14 && Math.abs(p.y) > 4.5 && mates.some(q => Math.abs(gx - q.x) < 9 && Math.abs(q.y) < 4) && rand() < 0.5) { useBall(m, p, 'cross', 0, 0, rand); return; }
+    if (dg < 13 && angle && (dg < 8.5 || rand() < 0.35 * boost)) { useBall(m, p, 'shoot', 0, 0); return; }
+    if (dg < 14 && Math.abs(p.y) > 4.5 && mates.some(q => Math.abs(gx - q.x) < 9 && Math.abs(q.y) < 4) && rand() < 0.5) { useBall(m, p, 'cross', 0, 0); return; }
     const called = m.callFor && m.callFor.team === p.team && m.callFor !== p;
     // To the keeper when he calls for it, else to the one picked.
-    if (called) { useBall(m, p, 'pass', 0, 0, rand); return; }
-    if ((press && rand() < 0.55) || rand() < 0.08) { const to = pickMate(m, p, d, 0); if (to) { useBall(m, p, 'pass', 0, 0, rand, { to }); return; } }
+    if (called) { useBall(m, p, 'pass', 0, 0); return; }
+    if ((press && rand() < 0.55) || rand() < 0.08) { const to = pickMate(m, p, d, 0); if (to) { useBall(m, p, 'pass', 0, 0, { to }); return; } }
     // Dribble at goal, bending away from the nearest defender.
     const foe = m.players.filter(o => o.team !== p.team && o.role !== 'keeper').sort((u, v) => dist(u, p) - dist(v, p))[0];
     let ty = p.y * 0.6;
@@ -538,7 +539,7 @@ export function hitBody(b, p) {
 }
 
 // The keepers' dive: reading the shot, then going for it once their reactions let them.
-function keeperDive(m, k, rand) {
+function keeperDive(m, k) {
   k.quick = false;
   if (k.act || k.down || m.owner) return;
   // Read again every twentieth of a second, not every step.
@@ -768,9 +769,9 @@ function play(m, rand, control) {
     if (p === you) continue;
     if (p.think <= 0) { think(m, p, rand); p.think = 0.12 + rand() * 0.08; }
     defend(m, p, rand, dt);
-    if (p.role === 'keeper') keeperDive(m, p, rand);
+    if (p.role === 'keeper') keeperDive(m, p);
     // A keeper holding the ball looks up, then throws it out (once a penalty's view is off him).
-    if (p.role === 'keeper' && m.owner === p && m.hands && !p.act && !m.pen && (p.heldFor = (p.heldFor || 0) + dt) > 1.3) { p.heldFor = 0; useBall(m, p, rand() < 0.7 ? 'pass' : 'cross', 0, 0, rand); }
+    if (p.role === 'keeper' && m.owner === p && m.hands && !p.act && !m.pen && (p.heldFor = (p.heldFor || 0) + dt) > 1.3) { p.heldFor = 0; useBall(m, p, rand() < 0.7 ? 'pass' : 'cross', 0, 0); }
     // A bot arriving at a loose ball in the air goes for the header: at goal near the one he attacks, clear near his own.
     if (!m.owner && !p.act && !p.down && !(p.jumpAt > m.clock) && p.role !== 'keeper' && b.z > 1.1 && b.z < 2.3 && Math.hypot(b.x - p.x, b.y - p.y) < 1.0 && (Math.abs(goalX(p.team) - p.x) < 10 || Math.abs(ownGoal(p.team) - p.x) < 12)) start(p, 'header');
   }
@@ -788,11 +789,11 @@ function play(m, rand, control) {
       if (!control[kind] || m.bar) continue;
       // Shoot (or cross) as a cross comes to me: the header waits for the ball, aimed the way held.
       if (meeting && m.pass.cross && kind !== 'pass') { m.pass.aim = control.my; continue; }
-      if (onBall && kind === 'shoot') m.bar = { who: you, power: 0 }; else useBall(m, you, kind, control.mx, control.my, rand, { mine: true });
+      if (onBall && kind === 'shoot') m.bar = { who: you, power: 0 }; else useBall(m, you, kind, control.mx, control.my, { mine: true });
     }
     if (m.bar) {
       if (control.charge) m.bar.power = Math.min(1, m.bar.power + dt / CHARGE);
-      else { const power = m.bar.power; m.bar = null; useBall(m, you, 'shoot', control.mx, control.my, rand, { mine: true, power }); }
+      else { const power = m.bar.power; m.bar = null; useBall(m, you, 'shoot', control.mx, control.my, { mine: true, power }); }
     }
     // The cross I am meeting, headed as it reaches me (or as I press shoot by it).
     if (meeting && m.pass.cross && !you.act && !(you.jumpAt > m.clock) && b.z > 1.1 && b.z < 2.3 && Math.hypot(b.x - you.x, b.y - you.y) < 1.0) start(you, 'header', { ay: m.pass.aim ?? 0 });
@@ -850,7 +851,7 @@ function play(m, rand, control) {
   if (m.phase !== 'play') return ev;
 
   // The ball: at the dribbler's feet, in the keeper's hands, or loose.
-  const o = m.owner;
+  const o = m.owner, before = Math.abs(b.x) < HALF + R;
   if (o && m.hands) inHands(m, dt);
   else if (o) {
     // Touched along: the ball is steered to the carry point and rolls there; it is never glued to the foot. As he winds
@@ -865,7 +866,6 @@ function play(m, rand, control) {
     stepBall(b, dt, HALF);
     if (b.vz > 0) b.vz = 0;
   } else {
-    const before = Math.abs(b.x) < HALF + R;
     // Near a goal it goes a centimetre at a time, each look against the keepers where they are in the step: a fast shot
     // never slips between two looks at an arm, nor past one off the woodwork, nor over the line before he meets it.
     const n = Math.abs(b.x) > HALF - 8 ? Math.max(1, Math.ceil((Math.hypot(b.vx, b.vy, b.vz) * dt) / 0.01)) : 1;
@@ -873,12 +873,13 @@ function play(m, rand, control) {
       for (const e of stepBall(b, dt / n, HALF)) ev.push({ kind: e });
       if (keepersSave(m, was, i / n, rand, ev)) break;
     }
-    if (!m.owner && before && Math.abs(b.x) >= HALF + R && Math.abs(b.y) < GOAL_W / 2 && b.z < GOAL_H) {
-      const team = b.x > 0 ? 0 : 1;
-      m.score[team]++; m.phase = 'goal'; m.wait = GOAL_WAIT; m.kickoff = 1 - team; m.adv = null;
-      ev.push({ kind: 'goal', team, ...goalFacts(m, team) });
-      return ev;
-    }
+  }
+  // Wholly over the line between the posts, struck or walked in (not taken by a keeper as it went): a goal.
+  if (m.owner === o && !m.hands && before && Math.abs(b.x) >= HALF + R && Math.abs(b.y) < GOAL_W / 2 && b.z < GOAL_H) {
+    const team = b.x > 0 ? 0 : 1;
+    m.score[team]++; Object.assign(m, { phase: 'goal', wait: GOAL_WAIT, kickoff: 1 - team, adv: null, owner: null });
+    ev.push({ kind: 'goal', team, ...goalFacts(m, team, !!o) });
+    return ev;
   }
 
   // Winning a loose ball: whoever gets to it first and can bring it down. A ball too fast to take hits the body.
@@ -1114,7 +1115,8 @@ export function officiate(m, ev, dt = DT) {
   // is shown.
   const [ref, line] = m.officials, b = m.ball, back = m.phase === 'goal', at = back ? 0 : b.x;
   const follow = m.phase === 'play' || m.phase === 'set' || back || (m.phase === 'stop' && !m.toShow.length);
-  const pen = m.pen ? m.pen.goal : m.phase === 'stop' && m.next?.kind === 'penalty' ? Math.sign(m.next.x) * HALF : null;
+  // A goal held for its replay keeps m.pen for the penalty's view only: over for him, as when it is not held.
+  const pen = m.pen && !m.held ? m.pen.goal : m.phase === 'stop' && m.next?.kind === 'penalty' ? Math.sign(m.next.x) * HALF : null;
   // Along his line (`ly`) level with `x`, up to `edge`; while a ball out past it is brought back, 2 m from where its pass
   // back to the spot crosses his line, on the side it comes from (round the corner flag if need be), never in its way.
   const along = (ly, x, edge) => {
@@ -1836,7 +1838,7 @@ function stepShootout(m, ev) {
     if (p.act) {
       const before = p.act.t;
       p.act.t += dt;
-      if (p === m.owner && p.act.kind === 'throw' && before < p.act.at && p.act.t >= p.act.at) throwOut(m, p);
+      if (p === m.owner && p.act.kind === 'throw' && before < p.act.at && p.act.t >= p.act.at) throwOut(m);
       if (p.act.t > p.act.dur) p.act = null;
     }
     if (p.act?.kind === 'dive') clearPosts(p);
@@ -1871,7 +1873,7 @@ function stepShootout(m, ev) {
   return ev;
 }
 // Out of his hands to the spot, a soft throw to land short of it and roll on toward it.
-function throwOut(m, k) {
+function throwOut(m) {
   const b = m.ball, to = { x: m.so.goal - Math.sign(m.so.goal) * SPOT, y: 0 }, d = dist(b, to) || 1, land = Math.max(0, d - 2);
   Object.assign(m, { owner: null, hands: false, gathered: null });
   Object.assign(b, launch(b, b.x + ((to.x - b.x) / d) * land, b.y + ((to.y - b.y) / d) * land, R, 0.8, HALF));

@@ -175,7 +175,8 @@ test('the cross goes to the one in the box it is aimed at; with no way held, to 
     Object.assign(m, { owner: me, last: me }); Object.assign(m.ball, { x: HALF - 9, y: side * 8.52 });
     const to = aim && num(aim), dx = to ? to.x - me.x : 0, dy = to ? to.y - me.y : 0, L = Math.hypot(dx, dy) || 1;
     let got;
-    for (let s = 0; s < 1 / DT && !got; s++) if (stepMatch(m, seeded(3), ctl(me, { cross: s === 0, mx: dx / L, my: dy / L })).some(e => e.kind === 'cross')) got = m.pass.to;
+    const rand = seeded(3);
+    for (let s = 0; s < 1 / DT && !got; s++) if (stepMatch(m, rand, ctl(me, { cross: s === 0, mx: dx / L, my: dy / L })).some(e => e.kind === 'cross')) got = m.pass.to;
     assert.equal(got?.num, aim ?? 4, `aimed at ${aim}, side ${side}`);
   }
 });

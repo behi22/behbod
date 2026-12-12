@@ -748,16 +748,14 @@ function gripFrame(bones, side) {
 // above his thumb, or the referee's card (shown only while it is out of his pocket, yellow or red), its end held in his
 // fist and the rest out of the thumb side. Both sit in the hand's frame (gripFrame), clear of the fingers; the flag's
 // cloth is hung each frame (hangCloth).
-let flagTex = null;
 const POLE_TILT = 30 * THREE.MathUtils.DEG2RAD;
 function propFor(kind, frame) {
   const g = new THREE.Group();
   if (kind === 'flag') {
-    if (!flagTex) {
-      const c = document.createElement('canvas'); c.width = c.height = 64;
-      const x = c.getContext('2d'); x.fillStyle = '#ffd400'; x.fillRect(0, 0, 64, 64); x.fillStyle = '#e0182d'; x.fillRect(0, 0, 32, 32); x.fillRect(32, 32, 32, 32);
-      flagTex = new THREE.CanvasTexture(c); flagTex.colorSpace = THREE.SRGBColorSpace;
-    }
+    // Its own each match: one kept across matches would keep each closed match's renderer state reachable.
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const x = c.getContext('2d'); x.fillStyle = '#ffd400'; x.fillRect(0, 0, 64, 64); x.fillStyle = '#e0182d'; x.fillRect(0, 0, 32, 32); x.fillRect(32, 32, 32, 32);
+    const flagTex = new THREE.CanvasTexture(c); flagTex.colorSpace = THREE.SRGBColorSpace;
     // The staff's own y runs up the pole from where the fist holds it.
     const staff = new THREE.Group();
     staff.position.set(0.01, 0.085, 0); staff.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, Math.sin(POLE_TILT), Math.cos(POLE_TILT)));

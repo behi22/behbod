@@ -83,9 +83,9 @@ test('the cloth flies from its pole the way a cloth does: hanging in still air, 
     for (let n = 0; n < 200; n++) {
       const w = [(r() - 0.5) * 12, (r() - 0.5) * 4, (r() - 0.5) * 12], c = cloth(kind, (r() - 0.5) * 1.2, w, r() * 10);
       // Out from the plane of its pole and the row, toward the fans behind (-z): never more than its ripple.
-      const [ux, uy, uz] = c.p.up, n = [0, uz, -uy], nl = Math.hypot(...n);
+      const [, uy, uz] = c.p.up, out = [0, uz, -uy], nl = Math.hypot(...out);
       for (const p of c.pts) {
-        const back = ((p[0] - c.p.tip[0]) * n[0] + (p[1] - c.p.tip[1]) * n[1] + (p[2] - c.p.tip[2]) * n[2]) / nl;
+        const back = ((p[0] - c.p.tip[0]) * out[0] + (p[1] - c.p.tip[1]) * out[1] + (p[2] - c.p.tip[2]) * out[2]) / nl;
         assert.ok(back < k.fly * 0.13, `${kind} back over the fans behind by ${back.toFixed(3)} in ${w.map(v => v.toFixed(1))}`);
         if (!k.front) assert.ok(back > -k.fly * 0.13, `hand flag out over the row in front by ${(-back).toFixed(3)} in ${w.map(v => v.toFixed(1))}`);
       }

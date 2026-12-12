@@ -181,7 +181,7 @@ async function makeArena(stage, canvas, { phone, kits, progress, keeper = false 
     blobs.push(stadium.blob(1.1));
     if (players.length % 3 === 0) { progress(0.55 + players.length * 0.035); await nextFrame(); }
   }
-  // The referee and his assistants in the officials' kit with the emoji head, the card or the flag in the right hand.
+  // The referee and his assistant in the officials' kit with the emoji head, the card or the flag in the right hand.
   const ofKit = { ...officialKit(kits), skin: '#d4d1c9' }, officials = [], officialBlobs = [];
   for (const o of template.officials) {
     officials.push(makeFootballer(squad, ofKit, { team: 0, keeper: false, num: 0, head: 'emoji', prop: o.job === 'ref' ? 'card' : 'flag' }));

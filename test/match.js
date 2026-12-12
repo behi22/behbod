@@ -9,7 +9,7 @@
 // goal the low broadcast camera keeps me in view, on a computer and on a phone. And bodies: nothing goes through
 // anything (hands, heads, chests and the loose ball), and a diving keeper's body for the ball is the one drawn. And the
 // crowd: on the GPU, every fan posed as pure/crowd.js says (a goal, a wave), the flags held clear of everybody, and a
-// ball over the boards caught and thrown back by a fan. The referee and his assistants are held to
+// ball over the boards caught and thrown back by a fan. The referee and his assistant are held to
 // the same: their moves (the whistle, advantage, the card, the flag) on the grass and clear of their own heads. And
 // penalties: in both modes I take ours (the camera low behind me, the aim ring and the hint, K strikes it where I
 // aimed) and keep theirs (the camera behind my goal, Space with a way dives that way), and on a phone the pad shows
@@ -30,6 +30,12 @@ const want = part => ONLY.split(',').includes(part);
 const SINK = 0.003, FLOAT = 0.003, POP = 0.04;
 // How near the camera may come to anybody as drawn (a line up his middle, 20 cm round it).
 const BODY_GAP = 0.1;
+// Black: the frame just drawn has no pixel brighter than BLACK (r + g + b) along three rows across it. LIT, made into a
+// function in the page, gives that brightest pixel (read before the frame is shown, so no preserved buffer is needed).
+const BLACK = 60;
+const LIT = `() => { const gl = __m3d.arena.renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, row = new Uint8Array(w * 4); let top = 0;
+  for (const f of [0.3, 0.5, 0.7]) { gl.readPixels(0, Math.floor(h * f), w, 1, gl.RGBA, gl.UNSIGNED_BYTE, row); for (let i = 0; i < row.length; i += 4) top = Math.max(top, row[i] + row[i + 1] + row[i + 2]); }
+  return top; }`;
 // Every keyed move: [kind, dive side, dive height, the hand an official holds his flag in]; who makes which.
 const MOVES = [['pass'], ['shoot'], ['cross'], ['tackle'], ['header'], ['slide'], ['throw'], ['punt'], ['fall'], ['booked'], ['protest'], ['cheer'], ['dejected'], ['fist'], ['clap'], ['hips'], ['hands'], ['wave'], ['kneel'],
   ...[0, 0.5, 1].flatMap(lift => [['dive', 1, lift], ['dive', -1, lift]]), ['whistle'], ['advantage'], ['card'], ['flag', 0, 0, 'r'], ['flag', 0, 0, 'l'], ['swap', 0, 0, 'r']];
@@ -722,30 +728,30 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     check('keeping theirs: I am our keeper, the camera low behind the taker as when I take one, the hint, and A with Space dives left as I see it (to his right)', at >= 0 && keep.you === 'keeper' && Math.abs(keep.cam[0] + 8.8) < 1 && keep.cam[1] < 2.5 && /dive/.test(keep.hint) && dive?.kind === 'dive' && dive.side === -1, JSON.stringify({ keep, dive }));
     check('the view stays behind the taker until the ball is dead and two seconds after; then my goal looking out at him if it went in, back out of it before the replay; the broadcast if not', kick.during[0] > -10.5 && kick.during[1] < -7 && !!kick.result
       && held.length > 50 && held.every(a => a.on && a.x > -10.5 && a.x < -7) && (kick.result === 'goal' ? late.length > 10 && late.every(a => a.x < -20) && !!first && first.x > -19.5 : !kick.after.at(-1).on && kick.after.at(-1).t < 2.1 && kick.then > 5), JSON.stringify({ ...kick, after: kick.after.filter((a, i) => i % 6 === 0) }));
-    // A match penalty parried back out, taken and kept: the broadcast at once (a cut, no fade), the ring, power bar, hint
-    // and the pad's penalty button gone, me back on the team, the assistant back on his line, and play going on.
+    // A match penalty parried back out, taken and kept: a glide to the broadcast (never black, no replay's wipe), the ring,
+    // power bar, hint and the pad's penalty button gone, me back on the team, the assistant back on his line, and play going on.
     const parried = [];
     for (const team of [0, 1]) {
       await open(page, 'team');
       await give(page, team);
-      parried.push(await page.evaluate(team => {
-        const M = __m3d, m = M.m, line = m.officials[1], pad = () => [...document.querySelectorAll('.m3-act')].filter(b => b.style.display !== 'none').map(b => b.textContent).join();
+      parried.push(await page.evaluate(([team, LIT]) => {
+        const lit = new Function(`return ${LIT}`)(), M = __m3d, m = M.m, line = m.officials[1], pad = () => [...document.querySelectorAll('.m3-act')].filter(b => b.style.display !== 'none').map(b => b.textContent).join();
         const ring = () => { let n = 0; M.scene.traverse(o => { if (o.isMesh && o.geometry.type === 'RingGeometry' && o.visible && o.material.depthTest === false) n++; }); return n; };
         for (let i = 0; i < 600 && !m.pen?.shot; i++) { if (m.pen?.live && team === 0) m.pen.ask = true; M.frame(1 / 30); }
         const pen = m.pen, during = { pad: pad(), you: M.you === pen.taker ? 'taker' : M.you === pen.keeper ? 'keeper' : M.you?.role };
         Object.assign(pen.shot, { y: 0, z: 1, pace: 24 }); pen.plan = null;
         for (let i = 0; i < 90 && !pen.result; i++) M.frame(1 / 30);
-        const c = M.camera.position, at = { result: pen.result, pen: !!m.pen, phase: m.phase, cam: [c.x, c.y, -c.z].map(v => +v.toFixed(1)), ballX: +m.ball.x.toFixed(1), fade: !!document.querySelector('.m3-fade.on'),
+        const c = M.camera.position, at = { result: pen.result, pen: !!m.pen, phase: m.phase, cam: [c.x, c.y, -c.z].map(v => +v.toFixed(1)), ballX: +m.ball.x.toFixed(1), lit: lit(), wipe: !!document.querySelector('.m3-lead.show'),
           hint: !!document.querySelector('.m3-hint.on'), power: !!document.querySelector('.m3-power.on'), ring: ring(), pad: pad(), you: M.you?.role, team: M.you?.team, lineY: +line.ty.toFixed(2) };
         let moving = 0;
-        for (let i = 0; i < 28; i++) { M.frame(1 / 30); moving = Math.max(moving, m.players.filter(p => p.role !== 'keeper' && Math.hypot(p.vx, p.vy) > 1.5).length); }
+        for (let i = 0; i < 28; i++) { M.frame(1 / 30); at.lit = Math.min(at.lit, lit()); at.wipe ||= !!document.querySelector('.m3-lead.show'); moving = Math.max(moving, m.players.filter(p => p.role !== 'keeper' && Math.hypot(p.vx, p.vy) > 1.5).length); }
         // The camera glided out to the broadcast within the glide's most while the ball is in play.
         const c2 = M.camera.position, b2 = m.ball;
         return { team, during, at, moving, phase: m.phase, pen: !!m.pen, cam: [c2.x, c2.y].map(v => +v.toFixed(1)), ballX: +b2.x.toFixed(1) };
-      }, team));
+      }, [team, LIT]));
     }
     check('a match penalty parried back out, taken and kept: the camera glides out to the broadcast within a second, no black, no ring, power bar, hint or penalty button, me back on the team, the assistant on his line, and play going on', parried.every(r => r.at.result === 'saved' && !r.at.pen && r.at.phase === 'play'
-      && Math.abs(r.cam[1] - 8.5) < 0.3 && Math.abs(r.cam[0] - Math.max(-16, Math.min(16, r.ballX * 0.95))) < 2 && !r.at.fade && !r.at.hint && !r.at.power && !r.at.ring && /^SHOOT,(PASS|SWITCH),CROSS$/.test(r.at.pad) && r.at.you !== 'keeper' && r.at.team === 0 && r.at.lineY < -12
+      && Math.abs(r.cam[1] - 8.5) < 0.3 && Math.abs(r.cam[0] - Math.max(-16, Math.min(16, r.ballX * 0.95))) < 2 && r.at.lit > BLACK && !r.at.wipe && !r.at.hint && !r.at.power && !r.at.ring && /^SHOOT,(PASS|SWITCH),CROSS$/.test(r.at.pad) && r.at.you !== 'keeper' && r.at.team === 0 && r.at.lineY < -12
       && r.during.pad === (r.team ? 'SAVE' : 'SHOOT') && r.during.you === (r.team ? 'keeper' : 'taker') && r.moving >= 2 && r.phase === 'play' && !r.pen), JSON.stringify(parried));
     // The view behind the taker, bots' penalties in a match and in a shootout: high while he walks up, down behind him
     // only once he is at his mark, nobody close in front of it, and the keeper never hidden behind him.
@@ -851,21 +857,21 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     Object.assign(m.ball, { x: d * 18.4, y: -1.3, z: 0.4, vx: d * 11, vy: 0.3, vz: 0.6, wx: 0, wy: 0, wz: 0 });
     if (left !== null) M.left = left;
   }, [them, left]);
-  const watch = (p, until = 'false', each = '', max = 1200) => p.evaluate(([until, each, max]) => {
-    const M = __m3d, m = M.m, stop = new Function('M', 'i', `return ${until}`), act = new Function('M', 'i', each), out = [];
+  const watch = (p, until = 'false', each = '', max = 1200) => p.evaluate(([until, each, max, LIT]) => {
+    const lit = new Function(`return ${LIT}`)(), M = __m3d, m = M.m, stop = new Function('M', 'i', `return ${until}`), act = new Function('M', 'i', each), out = [];
     for (let i = 0; i < max; i++) {
       act(M, i); M.frame(1 / 30);
       const g = M.goalReplay, c = M.camera.position, third = document.querySelector('.m3-third.on'), skip = document.querySelector('.m3-skip');
       const way = document.querySelector('.m3-lead');
       out.push({ i, phase: m.phase, held: m.held, hold: m.hold, angle: g?.angle || '', t: g ? +g.t.toFixed(2) : null, clock: +m.clock.toFixed(3), bug: document.querySelector('.m3-bug .ck').textContent, cam: [c.x, c.y, -c.z].map(v => +v.toFixed(1)),
-        tag: getComputedStyle(document.querySelector('.m3-grtag')).display !== 'none', third: third ? third.innerText.replace(/\s+/g, ' ') : '', skip: getComputedStyle(skip).display !== 'none' ? skip.innerText : '', fill: skip.style.getPropertyValue('--f'), fade: !!document.querySelector('.m3-fade.on'),
+        tag: getComputedStyle(document.querySelector('.m3-grtag')).display !== 'none', third: third ? third.innerText.replace(/\s+/g, ' ') : '', skip: getComputedStyle(skip).display !== 'none' ? skip.innerText : '', fill: skip.style.getPropertyValue('--f'), lit: lit(),
         ctl: getComputedStyle(document.querySelector('.m3-ctl')).display, end: !!document.querySelector('.m3-end'), ball: [m.ball.x, m.ball.y].map(v => +v.toFixed(1)),
         way: way?.classList.contains('show') ? { x: parseFloat(way.style.getPropertyValue('--x')), out: way.classList.contains('out') } : null,
         c: third ? third.style.getPropertyValue('--c') : '', say: (f => f && { text: f.textContent, colour: getComputedStyle(f).color })(document.querySelector('.m3-flash.on')) });
       if (stop(M, i)) break;
     }
     return out;
-  }, [until, each, max]);
+  }, [until, each, max, LIT]);
   const key = (p, code, down) => p.evaluate(([c, d]) => dispatchEvent(new KeyboardEvent(d ? 'keydown' : 'keyup', { code: c })), [code, down]);
   const passes = f => [...new Set(f.filter(x => x.angle).map(x => x.angle))];
   if (want('replay')) {
@@ -876,8 +882,8 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     const during = full.filter(x => x.angle), start = full.findIndex(x => x.angle), mid = a => during.filter(x => x.angle === a)[5]?.cam;
     const after = full.at(-1), goalAt = full.findIndex(x => x.phase === 'goal');
     check('a goal: the celebration, then its replay with the clock stopped (the kickoff held, the match still until the way out, when they walk back behind it): three angles in turn (the broadcast side, behind the scorer, behind the net), 9 to 14 s, no black', start - goalAt > 90 && during.every(x => x.held && x.hold)
-      && passes(full).join() === 'broadcast,scorer,net' && during.length > 270 && during.length < 420 && new Set(during.filter(x => !x.way?.out).map(x => x.clock)).size === 1 && new Set(during.map(x => x.bug)).size === 1 && !during.some(x => x.fade)
-      && new Set(['broadcast', 'scorer', 'net'].map(a => JSON.stringify(mid(a)))).size === 3, JSON.stringify({ goalAt, start, n: during.length, held: during.every(x => x.held && x.hold), fade: during.some(x => x.fade), bugs: [...new Set(during.map(x => x.bug))], passes: passes(full), cams: ['broadcast', 'scorer', 'net'].map(mid), clocks: [...new Set(during.map(x => x.clock))] }));
+      && passes(full).join() === 'broadcast,scorer,net' && during.length > 270 && during.length < 420 && new Set(during.filter(x => !x.way?.out).map(x => x.clock)).size === 1 && new Set(during.map(x => x.bug)).size === 1 && during.every(x => x.lit > BLACK)
+      && new Set(['broadcast', 'scorer', 'net'].map(a => JSON.stringify(mid(a)))).size === 3, JSON.stringify({ goalAt, start, n: during.length, held: during.every(x => x.held && x.hold), lit: Math.min(...during.map(x => x.lit)), bugs: [...new Set(during.map(x => x.bug))], passes: passes(full), cams: ['broadcast', 'scorer', 'net'].map(mid), clocks: [...new Set(during.map(x => x.clock))] }));
     const third = during.find(x => x.third)?.third || '', firstThird = during.findIndex(x => x.third);
     check('the replay shows REPLAY, how to skip it, and from its first angle, once the wipe has covered the screen, the lower third: the goal, scorer, side, minute, then assist, speed and distance each labeled; the controls hidden',
       /^GOAL 22 BEHI FC \d+' ASSIST 10 SPEED 81 km\/h DISTANCE 3 m$/.test(third) && firstThird > 0 && firstThird <= 16 && during[firstThird].angle === 'broadcast'
@@ -998,7 +1004,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
         if (b && !b.querySelector('.m3-load') && /\bLoading\b/.test(b.textContent)) L.loading = true;
         const l = document.querySelector('.m3-load');
         if (l && L.up === null) L.up = performance.now();
-        if (l?.classList.contains('out') && L.out === null) L.out = performance.now();
+        if (l?.classList.contains('out') && L.out === null) { L.out = performance.now(); L.built = l.querySelector('.meter i')?.getAnimations()[0]?.startTime ?? null; }
       }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
       const tick = () => {
         const i = document.querySelector('.m3-load .meter i');
@@ -1037,9 +1043,10 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     for (const mode of ['team', 'replay']) {
       await held.goto(`${BASE}/dev/match3d.html?g=${mode === 'replay' ? 'replay' : `match-${mode}`}`, { waitUntil: 'load' });
       await held.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
-      quick.push(await held.evaluate(() => { const L = __ld; return { up: Math.round(L.out - L.up), back: L.bar.filter((v, k) => k && v < L.bar[k - 1] - 1e-3).length, full: L.bar.at(-1), loading: L.loading }; }));
+      quick.push(await held.evaluate(() => { const L = __ld; return { up: Math.round(L.out - L.up), built: L.built === null ? null : Math.round(L.built - L.up), back: L.bar.filter((v, k) => k && v < L.bar[k - 1] - 1e-3).length, full: L.bar.at(-1), loading: L.loading }; }));
     }
-    check('a quick load still shows the loading screen 5 s, its bar never back and full as it goes', quick.every(q => q.up >= 4950 && q.up < 5600 && !q.back && q.full > 0.999 && !q.loading), JSON.stringify(quick));
+    // Closed by its own rule (5 s up, or 0.6 s after the build: its last plan's start), so a busy machine's slow build is no failure.
+    check('a quick load still shows the loading screen 5 s, closing then (or just after the build), its bar never back and full as it goes', quick.every(q => q.up >= 4950 && q.built !== null && q.up < Math.max(5000, q.built + 600) + 500 && !q.back && q.full > 0.999 && !q.loading), JSON.stringify(quick));
     await held.close();
     // On a phone: the halfway line and the centre circle round the VS, none across the whole screen.
     const lp = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -1137,11 +1144,11 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       shootout: `M.auto = true; m.score = [1, 1]; M.left = 0.01;
         return { until: () => m.so?.st.kicks.length >= 2 && m.so.state === 'kick' && m.pen?.atMark, each: () => {} };`,
     };
-    const run = (p, name, mode = 'team') => p.evaluate(async ([code, mode]) => {
+    const run = (p, name, mode = 'team') => p.evaluate(async ([code, mode, LIT]) => {
       const THREE = await import('three'), { GOAL_W, GOAL_H, netDepth } = await import('/src/games/pure/ball.js'), { HALF } = await import('/src/games/pure/football.js');
       const M = __m3d, m = M.m; M.pause(); let s = 7; Math.random = () => ((s = (s * 16807) % 2147483647) / 2147483647);
       M.auto = true; for (let i = 0; i < 180; i++) M.frame(1 / 30); M.auto = mode === 'auto';
-      const scene = new Function('M', 'm', code)(M, m), cam = M.camera, dir = new THREE.Vector3(), out = { frames: 0, jump: 0, turn: 0, worst: '', box: [], post: 9, out: [], fade: !!document.querySelector('.m3-fade'), body: 9, bodyAt: '', cuts: 0 };
+      const scene = new Function('M', 'm', code)(M, m), cam = M.camera, dir = new THREE.Vector3(), out = { frames: 0, jump: 0, turn: 0, worst: '', box: [], post: 9, out: [], lit: Infinity, litAt: '', body: 9, bodyAt: '', cuts: 0 }, lit = new Function(`return ${LIT}`)();
       // The replay's wipe covering the screen: the camera may cut straight to its next place there, out of sight.
       const covered = () => { const w = document.querySelector('.m3-lead.show'); return !!w && Math.abs(parseFloat(w.style.getPropertyValue('--x'))) <= 22; };
       // The camera's gap to each body as drawn: to a line up its middle, pelvis to the top of the head, less 20 cm round it.
@@ -1152,6 +1159,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       let prev = null, pdir = null;
       for (let i = 0; i < 2400; i++) {
         scene.each(i); M.frame(1 / 30); out.frames++;
+        { const l = lit(); if (l < out.lit) { out.lit = l; out.litAt = `frame ${i} ${m.phase} ${M.goalReplay?.angle || ''}`; } }
         const pos = cam.position.clone(); cam.getWorldDirection(dir);
         if (prev && covered()) { if (pos.distanceTo(prev) > 3 || dir.angleTo(pdir) > THREE.MathUtils.degToRad(25)) out.cuts++; }
         else if (prev) {
@@ -1170,7 +1178,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
         if (scene.until(i)) break;
       }
       return out;
-    }, [SCENES[name], mode]);
+    }, [SCENES[name], mode, LIT]);
     const open = async (p, mode = 'team') => {
       await p.goto(`${BASE}/dev/match3d.html?g=match-${mode}`, { waitUntil: 'load' });
       await p.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
@@ -1182,9 +1190,9 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     await open(phone); res.phoneKept = await run(phone, 'kept'); await open(phone); res.phoneKeptStill = await run(phone, 'keptStill');
     await phone.close();
     await open(page, 'keeper'); res.keeperGoal = await run(page, 'goal');
-    const bad = Object.entries(res).filter(([, r]) => r.fade || r.jump > 3 || r.turn > 25 || r.box.length || r.post < 0.15 || r.out.length || r.body < BODY_GAP);
+    const bad = Object.entries(res).filter(([, r]) => r.lit <= BLACK || r.jump > 3 || r.turn > 25 || r.box.length || r.post < 0.15 || r.out.length || r.body < BODY_GAP);
     check(`every view change glides (a goal and its replay, a corner, a penalty kept diving and standing, one parried, full time to the shootout; a phone; in goal): no black, no jump (3 m or 25 degrees in a frame) but the straight cut under the replay's wipe, never into a goal but by its mouth or near a post or the bar, never out of the stadium, never within ${BODY_GAP * 100} cm of anybody`,
-      !bad.length && Object.values(res).every(r => r.frames > 100), JSON.stringify(Object.fromEntries(Object.entries(res).map(([k, r]) => [k, { frames: r.frames, jump: r.jump, turn: r.turn, worst: r.worst, cuts: r.cuts, post: r.post, body: r.body, bodyAt: r.bodyAt, box: r.box.slice(0, 2), out: r.out.slice(0, 2), fade: r.fade }]))));
+      !bad.length && Object.values(res).every(r => r.frames > 100), JSON.stringify(Object.fromEntries(Object.entries(res).map(([k, r]) => [k, { frames: r.frames, jump: r.jump, turn: r.turn, worst: r.worst, cuts: r.cuts, post: r.post, body: r.body, bodyAt: r.bodyAt, box: r.box.slice(0, 2), out: r.out.slice(0, 2), lit: r.lit, litAt: r.litAt }]))));
   }
   if (want('shootout')) {
     // Full time level: the shootout, played out by the bots. Each kick at the home end with the other side's keeper in
