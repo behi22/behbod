@@ -1233,6 +1233,34 @@ const STILL = () => {
     const bad = Object.entries(res).filter(([, r]) => r.lit <= BLACK || r.jump > 3 || r.turn > 25 || r.box.length || r.post < 0.15 || r.out.length || r.body < BODY_GAP);
     check(`every view change glides (a goal and its replay, a corner, a penalty kept diving and standing, one parried, full time to the shootout; a phone; in goal): no black, no jump (3 m or 25 degrees in a frame) but the straight cut under the replay's wipe, never into a goal but by its mouth or near a post or the bar, never out of the stadium, never within ${BODY_GAP * 100} cm of anybody`,
       !bad.length && Object.values(res).every(r => r.frames > 100), JSON.stringify(Object.fromEntries(Object.entries(res).map(([k, r]) => [k, { frames: r.frames, jump: r.jump, turn: r.turn, worst: r.worst, cuts: r.cuts, post: r.post, body: r.body, bodyAt: r.bodyAt, box: r.box.slice(0, 2), out: r.out.slice(0, 2), lit: r.lit, litAt: r.litAt }]))));
+    // My goal's view after a penalty I kept, from many starts in one page (drawing left off): the camera in the goal never
+    // comes within BODY_GAP of anybody, the keeper crossing its middle or one of ours walking in to fetch the ball.
+    await open(page);
+    const starts = await page.evaluate(async ([code, n]) => {
+      const THREE = await import('three'), M = __m3d, m = M.m, R = M.arena.renderer, draw = R.render, figs = [...M.players(), ...M.officials()];
+      const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), worst = { gap: 9 };
+      R.render = () => {};
+      for (let seed = 1; seed <= n; seed++) {
+        M.restart(); let s = seed; Math.random = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+        M.auto = true; for (let i = 0; i < 180; i++) M.frame(1 / 30); M.auto = false;
+        const scene = new Function('M', 'm', code)(M, m);
+        for (let i = 0; i < 2400; i++) {
+          scene.each(i); M.frame(1 / 30);
+          const q = M.camera.position;
+          figs.forEach((f, j) => {
+            if (!f.root.visible) return;
+            f.bones.pelvis.getWorldPosition(a); f.bones.Head.getWorldPosition(b).y += 0.12;
+            const ab = c.copy(b).sub(a), t = Math.max(0, Math.min(1, q.clone().sub(a).dot(ab) / ab.lengthSq())), g = q.distanceTo(a.clone().addScaledVector(ab, t)) - 0.2;
+            if (g < worst.gap) Object.assign(worst, { gap: +g.toFixed(2), seed, frame: i, phase: m.phase, body: j });
+          });
+          if (scene.until(i)) break;
+        }
+        for (const k of ['KeyA', 'KeyD', 'Space']) dispatchEvent(new KeyboardEvent('keyup', { code: k }));
+      }
+      R.render = draw;
+      return worst;
+    }, [SCENES.kept, 40]);
+    check(`my goal's view after a penalty I kept, from 40 starts: never within ${BODY_GAP * 100} cm of anybody (the keeper crossing the goal, one of ours walking in for the ball)`, starts.gap >= BODY_GAP, JSON.stringify(starts));
   }
   if (want('shootout')) {
     // Full time level: the shootout, played out by the bots. Each kick at the home end with the other side's keeper in

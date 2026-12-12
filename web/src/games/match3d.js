@@ -14,6 +14,7 @@ import { makeStadium } from './stadium.js';
 import { loadFootballers, makeSquadKit, makeFootballer } from './footballers.js';
 import { KINDS, HZ, REPLAY_SLOW, makeRecorder, makeFilm, replayPlan, weekKey } from './pure/matchrec.js';
 import { glidePath, glideAt, pathLength, pathTurn, glideTime, ease, inGoal } from './pure/glide.js';
+import { GOAL_W } from './pure/ball.js';
 import { weekSave } from '../weeksave.js';
 import { useAhead } from '../useahead.js';
 import { inSlices, breathe } from '../pure/slices.js';
@@ -259,6 +260,7 @@ async function makeArena(stage, canvas, { phone, kits, progress, keeper = false 
 // `ball`: the ball, or what the camera is turned to.
 function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
   const k = snap ? 1 : 1 - Math.exp(-dt * 3), tmp = new THREE.Vector3();
+  if (mode !== 'keep') state.keepSide = 0;
   if (mode === 'close') {
     // In goal, the camera leans toward your goal so you are in the picture while the ball is in your half.
     const lean = state.keeper && you ? THREE.MathUtils.clamp((ball.x - you.x) / 30, 0, 1) * 0.45 : 0;
@@ -288,10 +290,10 @@ function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
     state.look.lerp(tmp.set(ball.x, 1, -ball.y), k);
     camera.fov = phone ? 52 : 34;
   } else if (mode === 'spot' || mode === 'keep') {
-    // Behind the taker's mark and over his right shoulder, so the keeper stays in view beside him. In my goal: in the
-    // middle, or a step to the side of me when I am near it (`ball.y`, where I am across).
-    const s = Math.sign(ball.x), spot = mode === 'spot', ky = ball.y, across = Math.abs(ky) >= KEEP_SIDE ? 0 : ky - (ky >= 0 ? KEEP_SIDE : -KEEP_SIDE);
-    state.pos.lerp(tmp.set(ball.x - s * (spot ? 11.4 : -0.4), spot ? 2 : 1.5, spot ? s * 0.8 : -across), k);
+    // Behind the taker's mark and over his right shoulder, so the keeper stays in view beside him. In my goal: across it
+    // as keepAcross says (`ball.y`, where I am across).
+    const s = Math.sign(ball.x), spot = mode === 'spot';
+    state.pos.lerp(tmp.set(ball.x - s * (spot ? 11.4 : -0.4), spot ? 2 : 1.5, spot ? s * 0.8 : -keepAcross(ball, state)), k);
     state.look.lerp(tmp.set(ball.x - s * (spot ? 0 : 6), 0.9, 0), k);
     camera.fov = spot ? (phone ? 62 : 40) : (phone ? 78 : 64);
   } else if (mode === 'walkup') {
@@ -316,6 +318,18 @@ function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
     camera.fov = 28;
   }
   camera.position.copy(state.pos); camera.lookAt(state.look); camera.updateProjectionMatrix();
+}
+
+// My goal's view, where it stands across the goal (in the match's y): a step to the side of me away from the ball in
+// the net (whoever fetches it, me too, walks the other way; with it behind me, the side toward the middle), kept as I
+// cross the middle, and as far from anyone else at its depth, on the side of him it is on: it never passes through
+// anybody.
+function keepAcross(ball, state) {
+  const ky = ball.y, at = Math.sign(ball.x) * (HALF + 0.4), now = -state.pos.z, most = GOAL_W / 2 - 0.4;
+  state.keepSide ||= ball.by != null && Math.abs(ball.by - ky) > 0.3 ? -Math.sign(ball.by - ky) : ky >= 0 ? -1 : 1;
+  let y = state.keepSide < 0 ? Math.min(0, ky - KEEP_SIDE) : Math.max(0, ky + KEEP_SIDE);
+  for (const p of ball.near || []) if (Math.abs(p.x - at) < 1.2 && Math.abs(y - p.y) < KEEP_SIDE) y = p.y + (now >= p.y ? KEEP_SIDE : -KEEP_SIDE);
+  return THREE.MathUtils.clamp(y, -most, most);
 }
 
 // `loader`: the loading screen (matchscreens.js makeLoader), already up.
@@ -586,7 +600,7 @@ export function mount(body, api, mode, loader) {
     if (m.call && m.phase === 'stop') return { mode: 'line', at: { x: m.call.x, y: 0 } };
     // A penalty, taken or kept: high while the taker walks to his mark, then from behind him until the ball has been
     // dead a moment; then, one I kept that went in, from my goal as he goes, and back out to the ball for its replay.
-    if (m.pen) { const pm = penMode(); return { mode: pm, at: pm === 'close' ? m.ball : { x: m.pen.goal, y: pm === 'keep' ? m.pen.keeper.y : 0 } }; }
+    if (m.pen) { const pm = penMode(); return { mode: pm, at: pm === 'close' ? m.ball : { x: m.pen.goal, y: pm === 'keep' ? m.pen.keeper.y : 0, near: pm === 'keep' ? m.squad.filter(p => p !== m.pen.keeper) : null, by: pm === 'keep' ? m.ball.y : null } }; }
     // The shootout: the walk to the centre circle wide; at the end, on the winners.
     const so = m.so;
     if (so?.state === 'walk') return { mode: 'wide', at: { x: 0, y: 0 } };
