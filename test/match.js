@@ -143,6 +143,33 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       return { ...out, seeds: SEEDS.length, worstSeed: most.seed };
     }, STRIDE_SEEDS);
     check('a start from standing (to a walk, a jog, a sprint) and a scorer setting off from his own cheer: a planted foot stays put', ['walk', 'jog', 'sprint', 'cheer then off'].every(n => starts[n] < 0.3), JSON.stringify(starts));
+    // A header from a stand, a jog and a run, gone up for at every place in his stride: he leaves the grass with the
+    // jump, never held down to it as his feet come up (each sixtieth of a second of its first 0.2 s, the body not pulled
+    // below where it stands).
+    const jump = await page.evaluate(async () => {
+      const M = __m3d, { ACTS } = await import('/src/games/pure/football.js');
+      let worst = { low: 0 };
+      for (const who of [3, 8]) {
+        const f = M.players()[who];
+        for (const pace of [0, 1.5, 3, 5]) for (let n = 0; n < 15; n++) {
+          const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, team: who < 5 ? 0 : 1, role: 'fwd', act: null };
+          const at = () => { p.x += p.vx / 60; f.root.position.set(p.x, 0, 0); f.root.rotation.y = Math.PI / 2; };
+          for (let i = 0; i < 60; i++) { at(); f.update(p, 1 / 60); }
+          p.vx = pace;
+          for (let i = 0; i < 120 + n * 4; i++) { at(); f.update(p, 1 / 60); }
+          p.act = { kind: 'header', t: 0, dur: ACTS.header.dur, at: ACTS.header.at };
+          for (let k = 1; k < 12; k++) {
+            p.act.t = k / 60; at(); f.update(p, 1 / 60);
+            if (f.lift < worst.low) worst = { low: f.lift, who, pace, n, t: +(k / 60).toFixed(3) };
+          }
+          p.act = null; p.vx = 0;
+          for (let i = 0; i < 60; i++) { at(); f.update(p, 1 / 60); }
+        }
+      }
+      return worst;
+    });
+    check('a header from a stand, a jog and a run leaves the grass with his jump, never held down to it as his feet come up', jump.low > -0.001,
+      jump.who == null ? 'never pulled down' : `pulled down ${(-jump.low * 100).toFixed(1)} cm (player ${jump.who} at ${jump.pace} m/s, t ${jump.t})`);
     for (const x of r) check(`player ${x.who} ${x.kind}: on the grass`, x.sink >= -SINK && x.float <= FLOAT && x.pop <= POP && (!x.lyingHips || x.lyingHips < 0.32), `lowest ${(x.sink * 1000).toFixed(1)} mm, highest while grounded ${(x.float * 1000).toFixed(1)} mm, correction moved at most ${(x.pop * 100).toFixed(1)} cm in a frame${x.maxAir ? `, up to ${(x.maxAir * 100).toFixed(0)} cm in the air` : ''}${x.lyingHips ? `, hips ${(x.lyingHips * 100).toFixed(0)} cm up lying down` : ''}`);
   }
 

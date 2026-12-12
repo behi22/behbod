@@ -679,9 +679,9 @@ function lowestPoint(meshes, every = false) {
   }
   return low;
 }
-// When a move is meant to leave the ground: the header's jump and a dive's flight. Everywhere else a player stands,
-// lies or slides on the grass, never in it or above it.
-export const airborne = act => !!act && ((act.kind === 'header' && act.t > 0.03 && act.t < 0.36) || (act.kind === 'dive' && act.t > 0.1 && act.t < 0.62));
+// When a move is meant to leave the ground: the header's jump (his feet coming up from its first frame) and a dive's
+// flight. Everywhere else a player stands, lies or slides on the grass, never in it or above it.
+export const airborne = act => !!act && ((act.kind === 'header' && act.t < 0.36) || (act.kind === 'dive' && act.t > 0.1 && act.t < 0.62));
 
 // Builds the shared pieces once: each kit's body, the clips.
 export function makeSquadKit(src, { heads = { 0: 'visor', 1: 'tv' }, cut = 'shorts', keeperCut = 'long' } = {}) {
@@ -1053,7 +1053,8 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
       if (cloth) hangCloth(cloth, root);
       const low = lowestPoint(contact);
       const goal = p.act && !upper ? (airborne(p.act) ? 0 : 1) : 1 - THREE.MathUtils.smoothstep(Math.hypot(p.vx, p.vy), 1.8, 3);
-      gw += Math.sign(goal - gw) * Math.min(Math.abs(goal - gw), dt * 8);
+      // A header lets go of the grass at once: eased, it held him down as his feet came up.
+      gw = p.act?.kind === 'header' && airborne(p.act) ? 0 : gw + Math.sign(goal - gw) * Math.min(Math.abs(goal - gw), dt * 8);
       lift = Math.max(0, -low) + gw * Math.min(0, -low);
       root.position.y = lift;
     },
