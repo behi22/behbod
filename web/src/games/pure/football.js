@@ -826,10 +826,10 @@ function play(m, rand, control) {
       if (e > lim) { p.vx += (ex / e) * lim; p.vy += (ey / e) * lim; } else { p.vx = wx; p.vy = wy; }
     }
     p.x += p.vx * dt; p.y += p.vy * dt;
-    // Face where they run; a keeper and anyone standing faces the ball.
+    // Face where they run; a keeper and anyone standing faces the ball (one sliding or falling keeps his facing).
     const sp = Math.hypot(p.vx, p.vy);
     let goal = p.face;
-    if (a && (a.kind === 'slide' || (a.set && a.t < a.at))) goal = p.face;
+    if (a && (a.kind === 'slide' || a.kind === 'fall' || (a.set && a.t < a.at))) goal = p.face;
     else if (a && a.kind === 'header' && a.t < a.at) goal = headAim(m, p);
     else if (p.role === 'keeper' && m.owner !== p) goal = Math.atan2(b.y - p.y, b.x - p.x);
     else if (sp > 0.6) goal = Math.atan2(p.vy, p.vx);
@@ -958,9 +958,9 @@ function restartFor(m, b) {
 }
 
 // How far a body's head is out over its feet toward where it faces, as drawn: 7 cm standing, 6.5 cm more a metre a
-// second running (up to 30 cm more), 20 cm more in a move (a kick, a tackle, a slide, a header, down on his knees or
-// bent double, the head lower then); a keeper set for a shot crouches it 31 cm out.
-const HEAD_OVER = 0.07, MOVE_LEAN = 0.2, LEAN = new Set(['pass', 'cross', 'shoot', 'tackle', 'slide', 'header', 'punt', 'throw', 'kneel', 'dejected']);
+// second running (up to 30 cm more), 20 cm more in a move (a kick, a tackle, a slide, a header, falling, down on his
+// knees or bent double, the head lower then); a keeper set for a shot crouches it 31 cm out.
+const HEAD_OVER = 0.07, MOVE_LEAN = 0.2, LEAN = new Set(['pass', 'cross', 'shoot', 'tackle', 'slide', 'header', 'punt', 'throw', 'fall', 'kneel', 'dejected']);
 function headAhead(p) {
   const s = Math.hypot(p.vx, p.vy);
   if (p.role === 'keeper' && !p.act && !p.down && s < 1.5) return 0.31;
@@ -1188,8 +1188,10 @@ export function officiate(m, ev, dt = DT) {
     if (e < 1e-6 || e >= min) continue;
     o.x = q.x + (ex / e) * min; o.y = q.y + (ey / e) * min;
     if (Math.abs(o.y) > OFF_MOST) {
+      // Each try at least as far along as the last, so it settles clear of him instead of swinging back over him.
       o.y = Math.sign(o.y) * OFF_MOST;
-      for (let k = 0; k < 6; k++) o.x = q.x + (Math.sign(ex) || 1) * Math.sqrt(Math.max(0, (minApart(o, q) + 2e-3) ** 2 - (o.y - q.y) ** 2));
+      let along = 0;
+      for (let k = 0; k < 6; k++) { along = Math.max(along, Math.sqrt(Math.max(0, (minApart(o, q) + 2e-3) ** 2 - (o.y - q.y) ** 2))); o.x = q.x + (Math.sign(ex) || 1) * along; }
     }
   }
 }
@@ -1410,8 +1412,8 @@ function bringBall(m, dt, ev) {
     p.x += p.vx * dt; p.y += p.vy * dt;
     const sp = Math.hypot(p.vx, p.vy);
     face ??= sp > 0.6 ? Math.atan2(p.vy, p.vx) : Math.atan2(b.y - p.y, b.x - p.x);
-    // (Not while he makes a move standing: he turns once it is over.)
-    if (!(p.act && STAND.has(p.act.kind))) p.face += clamp(angDiff(face, p.face), -8 * dt, 8 * dt);
+    // (Not while he makes a move standing or falls: he turns once it is over.)
+    if (!(p.act && (STAND.has(p.act.kind) || p.act.kind === 'fall'))) p.face += clamp(angDiff(face, p.face), -8 * dt, 8 * dt);
     if (p.act) {
       const before = p.act.t;
       p.act.t += dt;

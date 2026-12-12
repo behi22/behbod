@@ -2,7 +2,7 @@
 // whistle, advantage, and each card shown to the player before play goes on; everyone turning to it while it is.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newMatch, stepMatch, startShootout, minApart, ACTS, DT, HALF, WIDE } from '../../web/src/games/pure/football.js';
+import { newMatch, stepMatch, startShootout, officiate, minApart, ACTS, DT, HALF, WIDE } from '../../web/src/games/pure/football.js';
 import { AREA } from '../../web/src/games/pure/rules.js';
 import { R, GOAL_W } from '../../web/src/games/pure/ball.js';
 
@@ -221,6 +221,20 @@ test('ten bot matches: the two officials off the pitch in play (but on the way b
   assert.ok(pct(gaps.line, 0.5) < 2 && pct(gaps.line, 0.75) < 4, `assistant ${pct(gaps.line, 0.5).toFixed(2)} m off the line half the time, ${pct(gaps.line, 0.75).toFixed(2)} three quarters`);
 });
 
+test('a referee pinned at the boards by a runner coming at him from just below slides along them clear of him', () => {
+  let inside = 0, worst = '';
+  for (const along of [-0.12, -0.06, -0.02, 0.02, 0.06, 0.12]) for (const deg of [45, 60, 75, 90, 105, 120, 135]) for (const sp of [1.5, 3, 5]) {
+    const m = newMatch(), ref = m.officials[0], q = m.squad[3], h = deg / 57.3;
+    Object.assign(m.ball, { x: 0, y: 0, vx: 0, vy: 0 });
+    Object.assign(ref, { x: along, y: WIDE + 1.4, vx: 0, vy: 0, face: -Math.PI / 2, act: null });
+    Object.assign(q, { x: 0, y: WIDE + 0.71, vx: Math.cos(h) * sp, vy: Math.sin(h) * sp, face: h, act: null });
+    officiate(m, []);
+    const d = minApart(ref, q) - Math.hypot(ref.x - q.x, ref.y - q.y);
+    if (d > inside) { inside = d; worst = `${along} m along, running at ${deg} degrees, ${sp} m/s`; }
+  }
+  assert.ok(inside < 1e-6, `${(inside * 100).toFixed(1)} cm inside him (${worst})`);
+});
+
 test('someone standing where the referee would stop: he goes round him, shows the card, and play goes on', () => {
   const m = fromBehind(3);
   let placed = false;
@@ -285,4 +299,26 @@ test('while a card is shown everyone turns to the referee, two of the booked pla
   assert.equal(atRaise.word.length, 2, 'two teammates having their word');
   assert.ok(atRaise.word.every(d => d < 2.5), JSON.stringify(atRaise.word));
   assert.ok(inside < 0.01, `${(inside * 100).toFixed(1)} cm inside another at most`);
+});
+
+test('a fouled player keeps his facing while he falls, made the free kick\'s taker or with advantage played, and turns once he is up', () => {
+  // Advantage: he has passed sideways as he is brought down from behind.
+  const sideways = scene((m, ps) => {
+    const a = ps[3], b = ps[4], t = ps[8];
+    Object.assign(a, { x: 2, y: 4, face: 0 }); Object.assign(b, { x: 3.2, y: 12 });
+    Object.assign(m.ball, { x: 3.2, y: 4, vx: 0, vy: 9 }); m.last = a; m.pass = { from: a, to: b, x: 3.2, y: 12 };
+    Object.assign(t, { x: 1.2, y: 4, face: 0, act: { kind: 'tackle', t: ACTS.tackle.at - DT / 2, ...ACTS.tackle } });
+  });
+  for (const [m, how] of [[fromBehind(3, false), 'the taker'], [sideways, 'advantage']]) {
+    const p = m.squad[3], off = a => Math.abs(Math.atan2(Math.sin(p.face - a), Math.cos(p.face - a)));
+    let before = p.face, from = null, most = 0, taker = false, sig = null;
+    play(m, 3, m => {
+      sig ||= m.officials[0].act?.kind;
+      if (p.act?.kind === 'fall') { from ??= before; taker ||= m.bring?.taker === p; most = Math.max(most, off(from)); }
+      before = p.face;
+    });
+    assert.ok(from !== null && (how === 'advantage' ? sig === 'advantage' : taker), `${how}: he fell (${sig})`);
+    assert.ok(most < 0.01, `${how}: turned ${(most * 57.3).toFixed(0)} degrees while falling`);
+    assert.ok(off(from) > 0.5, `${how}: turned once he was up`);
+  }
 });
