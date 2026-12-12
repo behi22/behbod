@@ -374,10 +374,10 @@ test("a shot from far out is the keeper's: he gets across his line and takes it,
 });
 
 test('a body standing in front of one falling is kept clear of his drawn head', () => {
-  // Drawn, how far out over his feet a falling body's head goes at most (0.564 m, the tallest head, 0.9 m up, at a
-  // chest's height), and the head's and a chest's radius: kept at least that far from where the other stands.
-  const OUT = 0.57, HEAD_R = 0.125, CHEST_R = 0.1;
+  // Drawn, a falling head goes up to 0.564 m out over his feet, but 0.9 m up, under a chest; at a chest's height it is
+  // clear of a standing chest from 0.728 m (the tallest head, falling from a stand and from a sprint).
+  const NEED = 0.728;
   const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, role: 'fwd', act: { kind: 'fall', t: 0.57, dur: 1.2 }, down: 0.63 };
   const q = { x: 1, y: 0, vx: 0, vy: 0, face: Math.PI, role: 'fwd', act: null };
-  assert.ok(minApart(p, q) >= OUT + HEAD_R + CHEST_R, `kept ${minApart(p, q).toFixed(3)} m apart, his head ${OUT} m out`);
+  assert.ok(minApart(p, q) >= NEED, `kept ${minApart(p, q).toFixed(3)} m apart, ${NEED} m needed`);
 });

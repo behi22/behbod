@@ -235,6 +235,23 @@ test('a referee pinned at the boards by a runner coming at him from just below s
   assert.ok(inside < 1e-6, `${(inside * 100).toFixed(1)} cm inside him (${worst})`);
 });
 
+test('a referee pinned at the boards by a runner in any move, at any pace and heading, slides along them clear of him', () => {
+  // Seeded runners just below him: in a move or not, 0 to 6.4 m/s, up to 30 cm along from him and 0.3 to 1.1 m below.
+  const KINDS = [null, 'header', 'shoot', 'pass', 'cross', 'tackle', 'slide', 'fall', 'throw'], rnd = seeded(7), N = 20000;
+  let n = 0, inside = 0, worst = '';
+  for (let i = 0; i < N; i++) {
+    const m = newMatch(), ref = m.officials[0], q = m.squad[3], h = rnd() * 2 * Math.PI, sp = rnd() * 6.4, kind = KINDS[Math.floor(rnd() * KINDS.length)];
+    Object.assign(m.ball, { x: 0, y: 0, vx: 0, vy: 0 });
+    Object.assign(ref, { x: (rnd() - 0.5) * 0.3, y: WIDE + 1.4, vx: 0, vy: 0, face: -Math.PI / 2, act: null });
+    Object.assign(q, { x: (rnd() - 0.5) * 0.6, y: WIDE + 1.1 - rnd() * 0.8, vx: Math.cos(h) * sp, vy: Math.sin(h) * sp, face: h, down: kind === 'fall' ? 0.6 : 0,
+      act: kind && { kind, ...ACTS[kind], t: rnd() * ACTS[kind].dur } });
+    officiate(m, []);
+    const d = minApart(ref, q) - Math.hypot(ref.x - q.x, ref.y - q.y);
+    if (d > 1e-6) { n++; if (d > inside) { inside = d; worst = `${kind || 'running'} at ${sp.toFixed(1)} m/s, heading ${(h * 57.3).toFixed(0)} degrees`; } }
+  }
+  assert.equal(n, 0, `inside him in ${n} of ${N}, up to ${(inside * 100).toFixed(2)} cm (${worst})`);
+});
+
 test('someone standing where the referee would stop: he goes round him, shows the card, and play goes on', () => {
   const m = fromBehind(3);
   let placed = false;
@@ -320,5 +337,26 @@ test('a fouled player keeps his facing while he falls, made the free kick\'s tak
     assert.ok(from !== null && (how === 'advantage' ? sig === 'advantage' : taker), `${how}: he fell (${sig})`);
     assert.ok(most < 0.01, `${how}: turned ${(most * 57.3).toFixed(0)} degrees while falling`);
     assert.ok(off(from) > 0.5, `${how}: turned once he was up`);
+  }
+});
+
+test('a player still falling when play stops gets up where he fell before he goes anywhere, as the free kick\'s or the kick-in\'s taker too', () => {
+  // Fouled a moment ago (advantage played), he is going down as the ball rolls over the touchline: his side's kick-in.
+  const kickIn = scene((m, ps) => {
+    Object.assign(ps[3], { x: 8, y: WIDE - 1, face: 0.4, act: { kind: 'fall', t: 0.1, ...ACTS.fall }, down: ACTS.fall.dur - 0.1 });
+    Object.assign(m.ball, { x: 8.5, y: WIDE - 0.3, z: R, vx: 0, vy: 3, vz: 0 }); m.last = ps[8];
+  });
+  for (const [m, how] of [[fromBehind(3, false), 'free kick'], [kickIn, 'kick-in']]) {
+    const p = m.squad[3];
+    let from = null, taker = false, turned = 0, fast = 0, upAt = null;
+    play(m, 3, (m, e, t = m.clock) => {
+      if (!from && m.phase !== 'play') from = { t, left: p.down, face: p.face, falling: p.act?.kind === 'fall' };
+      if (!from || upAt !== null) return;
+      taker ||= m.bring?.taker === p || m.set?.taker === p;
+      if (!p.down) { upAt = t - from.t; return; }
+      turned = Math.max(turned, Math.abs(Math.atan2(Math.sin(p.face - from.face), Math.cos(p.face - from.face)))); fast = Math.max(fast, Math.hypot(p.vx, p.vy));
+    });
+    assert.ok(from?.falling && taker && upAt !== null && upAt <= from.left + 2 * DT && turned < 0.01 && fast < 0.3,
+      `${how}: ${from?.falling ? 'still falling' : 'the fall cut short'} as play stopped, ${from?.left.toFixed(2)} s of it left; ${taker ? 'the taker' : 'not the taker'}; up ${upAt === null ? 'not in 3 s' : `after ${upAt.toFixed(2)} s`}; while down turned ${turned.toFixed(2)} rad, up to ${fast.toFixed(2)} m/s`);
   }
 });
