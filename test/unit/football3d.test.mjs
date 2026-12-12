@@ -282,6 +282,30 @@ test('a header\'s head goes up with his jump: a ball coming down onto it in the 
   assert.ok(worst.near > r + R - 1e-6, `t ${worst.t}: the ball came within ${(worst.near * 100).toFixed(1)} cm of the drawn head's middle ${worst.z} m up (head and ball ${((r + R) * 100).toFixed(1)} cm)`);
 });
 
+test('a ball meets a falling body\'s head where it is drawn, out over the grass and down, never in the air over him', () => {
+  // The box every drawn head's middle is in (falling from a stand or a sprint) against the fall's time, and its size: a
+  // ball dropped onto each corner of it, or coming at it from in front, never gets nearer than the head and the ball.
+  const drawn = [[0.25, 0.374, 0.452, 1.291, 1.373], [0.4, 0.458, 0.523, 1.182, 1.236], [0.567, 0.499, 0.563, 0.851, 0.901], [0.7, 0.475, 0.539, 0.874, 0.925],
+    [0.9, 0.417, 0.483, 1.127, 1.174], [1.05, 0.308, 0.363, 1.243, 1.303]], r = 0.125;
+  let worst = { near: Infinity };
+  for (const [t, a0, a1, z0, z1] of drawn) for (const x of [a0, a1]) for (const z of [z0, z1]) for (const from of ['above', 'in front']) {
+    const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, act: { kind: 'fall', t, dur: 1.2 }, down: 1.2 - t };
+    const b = from === 'above' ? { ...makeBall(), x, y: 0, z: z + 0.6, vz: -5 } : { ...makeBall(), x: x + 0.6, y: 0, z, vx: -8, vz: 0 };
+    for (let i = 0; i < 0.3 / DT; i++) {
+      b.x += b.vx * DT; b.z += b.vz * DT; hitBody(b, p);
+      const near = Math.hypot(b.x - x, b.y, b.z - z); if (near < worst.near) worst = { near, t, x, z, from };
+    }
+  }
+  assert.ok(worst.near > r + R - 1e-6, `t ${worst.t}, from ${worst.from}: the ball came within ${(worst.near * 100).toFixed(1)} cm of the drawn head's middle ${worst.x} m out, ${worst.z} m up`);
+  // Where a standing head would be (27 cm out, 1.45 m up) there is nothing while he is down: a ball goes by untouched.
+  for (const t of [0.4, 0.567, 0.7]) {
+    const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, act: { kind: 'fall', t, dur: 1.2 }, down: 1.2 - t }, b = { ...makeBall(), x: 0.27, y: -0.8, z: 1.45, vy: 8 };
+    let touched = false;
+    for (let i = 0; i < 0.2 / DT; i++) { b.y += b.vy * DT; touched ||= hitBody(b, p); }
+    assert.ok(!touched, `t ${t}: a ball 27 cm out and 1.45 m up came off his head`);
+  }
+});
+
 test('a header goes where his head faces: he turns to it as he winds up, never heading it out behind him', () => {
   // One of ours alone with a ball dropping in front of his face, facing anywhere from up the pitch to his own goal: near
   // his own goal he heads it clear up the pitch, near theirs at goal.

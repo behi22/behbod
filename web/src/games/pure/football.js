@@ -527,14 +527,28 @@ export function hitBody(b, p) {
     const k = Math.max(0, Math.min(1, b.z / CHEST_TOP)) * 0.85, a = clamp(along, -HIPS_BACK, lean * k), cx = p.x + fx * a, cy = p.y + fy * a, dx = b.x - cx, dy = b.y - cy, h = Math.hypot(dx, dy);
     if (h < CHEST_R + R && h > 1e-6) { const min = CHEST_R + R; b.x = cx + (dx / h) * min; b.y = cy + (dy / h) * min; bounceOff(b, dx / h, dy / h, 0); hit = true; }
   }
-  const back = p.act && LEAN.has(p.act.kind) ? HEAD_OVER - MOVE_LEAN : ahead, a = clamp(along, back, ahead);
-  const hx = p.x + fx * a, hy = p.y + fy * a, hz = clamp(b.z, HEAD_LOW, HEAD_TOP + headRise(p)), dz = b.z - hz, d = Math.hypot(b.x - hx, b.y - hy, dz);
+  // Falling, his head is where it is drawn (fallHead): out over the grass and down, never in the air over him.
+  const fall = p.act?.kind === 'fall' ? fallHead(p.act.t) : null;
+  const [a0, a1, z0, z1] = fall || [p.act && LEAN.has(p.act.kind) ? HEAD_OVER - MOVE_LEAN : ahead, ahead, HEAD_LOW, HEAD_TOP + headRise(p)];
+  const a = clamp(along, a0, a1), side = fall ? clamp((b.y - p.y) * fx - (b.x - p.x) * fy, -FALL_SIDE, FALL_SIDE) : 0;
+  const hx = p.x + fx * a - fy * side, hy = p.y + fy * a + fx * side, hz = clamp(b.z, z0, z1), dz = b.z - hz, d = Math.hypot(b.x - hx, b.y - hy, dz);
   if (d < HEAD_R + R && d > 1e-6) {
     const min = HEAD_R + R, nx = (b.x - hx) / d, ny = (b.y - hy) / d, nz = dz / d;
     b.x = hx + nx * min; b.y = hy + ny * min; b.z = hz + nz * min;
     bounceOff(b, nx, ny, nz); hit = true;
   }
   return hit;
+}
+// A falling body's head as drawn, every head falling from a stand or a sprint: against the fall's time, how far ahead of
+// his feet its middle is (from, to) and how high (from, to), never more than 2 cm to a side.
+const FALL_HEAD = [[0, 0.03, 0.34, 1.35, 1.57], [0.05, 0.09, 0.28, 1.38, 1.56], [0.1, 0.18, 0.32, 1.34, 1.51], [0.167, 0.3, 0.41, 1.25, 1.39],
+  [0.25, 0.37, 0.46, 1.29, 1.39], [0.333, 0.42, 0.5, 1.26, 1.34], [0.4, 0.45, 0.53, 1.18, 1.25], [0.5, 0.48, 0.55, 0.98, 1.06], [0.567, 0.49, 0.57, 0.84, 0.91],
+  [0.8, 0.45, 0.53, 0.89, 0.95], [0.85, 0.43, 0.51, 1.04, 1.11], [0.9, 0.41, 0.49, 1.12, 1.19], [1, 0.35, 0.42, 1.15, 1.24], [1.05, 0.3, 0.37, 1.21, 1.32],
+  [1.1, 0.21, 0.27, 1.37, 1.46], [1.15, 0.09, 0.16, 1.46, 1.55], [1.2, 0.02, 0.13, 1.48, 1.58]], FALL_SIDE = 0.02;
+function fallHead(t) {
+  const n = FALL_HEAD.findIndex(k => k[0] > t), i = n < 0 ? FALL_HEAD.length - 1 : Math.max(1, n);
+  const [t0, ...from] = FALL_HEAD[i - 1], [t1, ...to] = FALL_HEAD[i], u = clamp((t - t0) / (t1 - t0), 0, 1);
+  return from.map((v, j) => v + (to[j] - v) * u);
 }
 
 // The keepers' dive: reading the shot, then going for it once their reactions let them.
