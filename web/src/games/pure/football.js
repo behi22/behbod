@@ -534,7 +534,7 @@ export function hitBody(b, p) {
     if (h < CHEST_R + R && h > 1e-6) { const min = CHEST_R + R; b.x = cx + (dx / h) * min; b.y = cy + (dy / h) * min; bounceOff(b, dx / h, dy / h, 0); hit = true; }
   }
   // Falling, his head is where it is drawn (fallHead): out over the grass and down, never in the air over him.
-  const fall = p.act?.kind === 'fall' ? fallHead(p.act.t) : null;
+  const fall = p.act?.kind === 'fall' ? fallHead(p) : null;
   const [a0, a1, z0, z1] = fall || [p.act && LEAN.has(p.act.kind) ? HEAD_OVER - MOVE_LEAN : ahead, ahead, HEAD_LOW, HEAD_TOP + headRise(p)];
   const a = clamp(along, a0, a1), side = fall ? clamp((b.y - p.y) * fx - (b.x - p.x) * fy, -FALL_SIDE, FALL_SIDE) : 0;
   const hx = p.x + fx * a - fy * side, hy = p.y + fy * a + fx * side, hz = clamp(b.z, z0, z1), dz = b.z - hz, d = Math.hypot(b.x - hx, b.y - hy, dz);
@@ -564,7 +564,20 @@ const FALL_BODY = [[0, -0.11, 0.06, 0.06, 0.47, -0.06, 0.79, 0.08, 1.19], [0.033
   [0.983, -0.22, 0.14, 0.11, 0.4, -0.03, 0.64, 0.14, 0.95], [1.03, -0.15, 0.06, 0.09, 0.41, -0.03, 0.63, 0.13, 0.96],
   [1.07, -0.11, 0.06, 0.08, 0.46, -0.04, 0.7, 0.1, 1.04], [1.12, -0.06, 0.04, 0.04, 0.48, -0.05, 0.78, 0.04, 1.14],
   [1.18, 0, 0.02, -0.03, 0.48, -0.07, 0.82, -0.03, 1.2], [1.2, 0, 0.02, -0.02, 0.48, -0.07, 0.82, -0.03, 1.2]];
-const fallHead = t => keyed(FALL_HEAD, t);
+// Early in a fall his head is where his run left it: the faster he went down (the act's `from`, his speed as he fell), the
+// further out; a keeper's crouch puts it as far out as a sprinter's. How far ahead it is (from, to) against the fall's
+// time, going down at each of FALL_FROM; from the last row on, FALL_HEAD's for everyone.
+const FALL_FROM = [0, 1.2, 2.56], FALL_HEAD_FROM = [[0, 0.03, 0.1, 0.14, 0.25, 0.2, 0.33], [0.05, 0.1, 0.15, 0.14, 0.23, 0.22, 0.28],
+  [0.1, 0.18, 0.24, 0.21, 0.28, 0.25, 0.32], [0.15, 0.27, 0.35, 0.29, 0.36, 0.31, 0.4], [0.2, 0.33, 0.4, 0.34, 0.41, 0.35, 0.43],
+  [0.25, 0.37, 0.46, 0.37, 0.46, 0.37, 0.46]];
+function fallHead(p) {
+  const t = p.act.t, head = keyed(FALL_HEAD, t);
+  if (t >= FALL_HEAD_FROM.at(-1)[0]) return head;
+  const v = keyed(FALL_HEAD_FROM, t), s = p.role === 'keeper' ? FALL_FROM[2] : clamp(p.act.from || 0, 0, FALL_FROM[2]);
+  const j = s < FALL_FROM[1] ? 0 : 1, u = (s - FALL_FROM[j]) / (FALL_FROM[j + 1] - FALL_FROM[j]);
+  head[0] = v[2 * j] + (v[2 * j + 2] - v[2 * j]) * u; head[1] = v[2 * j + 1] + (v[2 * j + 3] - v[2 * j + 1]) * u;
+  return head;
+}
 function keyed(rows, t) {
   const n = rows.findIndex(k => k[0] > t), i = n < 0 ? rows.length - 1 : Math.max(1, n);
   const [t0, ...from] = rows[i - 1], [t1, ...to] = rows[i], u = clamp((t - t0) / (t1 - t0), 0, 1);
@@ -1048,7 +1061,7 @@ function foul(m, by, on, ev, slide) {
   const adv = card !== 'red' && (m.owner ? m.owner.team === on.team : !!m.pass && m.pass.from.team === on.team);
   if (adv) m.adv = { team: on.team, until: m.clock + 2, kick }; else whistle(m, kick, ev);
   ev.push({ kind: 'foul', by, on, x: on.x, y: on.y, penalty: box, card, second, advantage: adv });
-  on.act = { kind: 'fall', t: 0, ...ACTS.fall }; on.down = ACTS.fall.dur; on.vx *= 0.4; on.vy *= 0.4;
+  on.vx *= 0.4; on.vy *= 0.4; on.act = { kind: 'fall', t: 0, ...ACTS.fall, from: Math.hypot(on.vx, on.vy) }; on.down = ACTS.fall.dur;
   if (card === 'red') sendOff(m, by, ev);
 }
 function whistle(m, kick, ev) {

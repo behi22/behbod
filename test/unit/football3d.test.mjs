@@ -344,6 +344,32 @@ test('a ball meets a falling body\'s head where it is drawn, out over the grass 
   }
 });
 
+test('early in a fall his head is where his run left it: from a stand still over his feet, from a sprint out in front', () => {
+  // The drawn head going down (r5d-tools/fallhead4), how far ahead of his feet its middle is and how high, by the speed he
+  // went down at (0.4 of his run, as at a foul): an outfield player from a stand and from a sprint, and a keeper.
+  const drawn = [['fwd', 0, 0, 0.06, 0.094, 1.49, 1.56], ['fwd', 0, 0.05, 0.11, 0.148, 1.46, 1.53], ['fwd', 0, 0.1, 0.187, 0.233, 1.42, 1.48],
+    ['fwd', 2.56, 0, 0.29, 0.321, 1.41, 1.48], ['fwd', 2.56, 0.05, 0.233, 0.26, 1.44, 1.52], ['fwd', 2.56, 0.1, 0.255, 0.297, 1.4, 1.47],
+    ['keeper', 0, 0, 0.277, 0.29, 1.35, 1.4], ['keeper', 0, 0.1, 0.301, 0.313, 1.35, 1.4]], r = 0.125;
+  const faller = (role, from, t) => ({ x: 0, y: 0, vx: 0, vy: 0, face: 0, role, act: { kind: 'fall', t, dur: 1.2, from }, down: 1.2 - t });
+  // A ball coming at the drawn head, from in front and from above, never gets nearer its middle than the head and the ball.
+  let worst = { near: Infinity };
+  for (const [role, from, t, a0, a1, z0, z1] of drawn) for (const x of [a0, a1]) for (const z of [z0, z1]) for (const above of [false, true]) {
+    const p = faller(role, from, t), b = above ? { ...makeBall(), x, y: 0, z: z + 0.6, vz: -5 } : { ...makeBall(), x: x + 0.6, y: 0, z, vx: -8, vz: 0 };
+    for (let i = 0; i < 0.3 / DT; i++) {
+      b.x += b.vx * DT; b.z += b.vz * DT; hitBody(b, p);
+      const near = Math.hypot(b.x - x, b.y, b.z - z); if (near < worst.near) worst = { near, role, from, t, from2: above ? 'above' : 'in front' };
+    }
+  }
+  assert.ok(worst.near > r + R - 1e-6, `${worst.role} going down at ${worst.from} m/s, t ${worst.t}: a ball from ${worst.from2} came within ${(worst.near * 100).toFixed(1)} cm of the drawn head's middle`);
+  // In front of one going down from a stand, 3 cm clear of his drawn head, there is nothing: a ball across goes by.
+  for (const [role, from, t, , a1, z0, z1] of drawn.filter(d => d[0] === 'fwd' && d[1] === 0)) {
+    const p = faller(role, from, t), x = a1 + r + R + 0.03, b = { ...makeBall(), x, y: -0.9, z: (z0 + z1) / 2, vy: 8 };
+    let touched = false;
+    for (let i = 0; i < 0.25 / DT; i++) { b.y += b.vy * DT; touched ||= hitBody(b, p); }
+    assert.ok(!touched, `from a stand, t ${t}: a ball ${x.toFixed(2)} m out, 3 cm clear of his drawn head, came off his head`);
+  }
+});
+
 test('a ball meets a falling body where it is drawn, his hips, back and legs going down to his knees, never the air over him', () => {
   // The drawn fall (every body, falling from a stand or a sprint) at four times: the middles of his toes, knees, pelvis
   // and neck, along his facing and up, and the top of his body (no head). A ball coming at his hips, the middle of his
