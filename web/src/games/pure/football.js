@@ -260,8 +260,9 @@ function struck(m, p, pass) {
 // other side (a save, a block, a body); an own goal when the other side kicked it last. The scorer's strike: its pace
 // (m/s) and metres from the goal's middle; for an own goal, or one in off a player who did not kick it, the ball's pace
 // over the line.
-function goalFacts(m, team) {
-  const b = m.ball, k = m.kick, by = m.last && m.last.team !== team && k?.by.team === team ? k.by : m.last, own = !!by && by.team !== team, mine = !own && k?.by === by ? k : null;
+function goalFacts(m, team, carried = false) {
+  // Walked in, it is the carrier's goal (or own goal), with no shot to it.
+  const b = m.ball, k = carried ? null : m.kick, by = m.last && m.last.team !== team && k?.by.team === team ? k.by : m.last, own = !!by && by.team !== team, mine = !own && k?.by === by ? k : null;
   return { by, own, assist: !own && m.passer && m.passer !== by && m.passer.team === team ? m.passer : null, penalty: false,
     speed: mine ? mine.speed : Math.hypot(b.vx, b.vy, b.vz), distance: mine ? Math.hypot(goalX(team) - mine.x, mine.y) : null, shotAt: mine ? mine.at : null };
 }
@@ -850,7 +851,7 @@ function play(m, rand, control) {
   if (m.phase !== 'play') return ev;
 
   // The ball: at the dribbler's feet, in the keeper's hands, or loose.
-  const o = m.owner;
+  const o = m.owner, before = Math.abs(b.x) < HALF + R;
   if (o && m.hands) inHands(m, dt);
   else if (o) {
     // Touched along: the ball is steered to the carry point and rolls there; it is never glued to the foot. As he winds
@@ -865,7 +866,6 @@ function play(m, rand, control) {
     stepBall(b, dt, HALF);
     if (b.vz > 0) b.vz = 0;
   } else {
-    const before = Math.abs(b.x) < HALF + R;
     // Near a goal it goes a centimetre at a time, each look against the keepers where they are in the step: a fast shot
     // never slips between two looks at an arm, nor past one off the woodwork, nor over the line before he meets it.
     const n = Math.abs(b.x) > HALF - 8 ? Math.max(1, Math.ceil((Math.hypot(b.vx, b.vy, b.vz) * dt) / 0.01)) : 1;
@@ -873,12 +873,13 @@ function play(m, rand, control) {
       for (const e of stepBall(b, dt / n, HALF)) ev.push({ kind: e });
       if (keepersSave(m, was, i / n, rand, ev)) break;
     }
-    if (!m.owner && before && Math.abs(b.x) >= HALF + R && Math.abs(b.y) < GOAL_W / 2 && b.z < GOAL_H) {
-      const team = b.x > 0 ? 0 : 1;
-      m.score[team]++; m.phase = 'goal'; m.wait = GOAL_WAIT; m.kickoff = 1 - team; m.adv = null;
-      ev.push({ kind: 'goal', team, ...goalFacts(m, team) });
-      return ev;
-    }
+  }
+  // Wholly over the line between the posts, struck or walked in (not taken by a keeper as it went): a goal.
+  if (m.owner === o && !m.hands && before && Math.abs(b.x) >= HALF + R && Math.abs(b.y) < GOAL_W / 2 && b.z < GOAL_H) {
+    const team = b.x > 0 ? 0 : 1;
+    m.score[team]++; Object.assign(m, { phase: 'goal', wait: GOAL_WAIT, kickoff: 1 - team, adv: null, owner: null });
+    ev.push({ kind: 'goal', team, ...goalFacts(m, team, !!o) });
+    return ev;
   }
 
   // Winning a loose ball: whoever gets to it first and can bring it down. A ball too fast to take hits the body.

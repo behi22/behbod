@@ -227,6 +227,42 @@ test('a ball stopped on the goal line, not wholly over it, is not in the goal: k
   assert.ok(b.x < 19 && !b.inNet, `it stayed at ${b.x.toFixed(3)}`);
 });
 
+test('a player who walks the ball into the net between the posts scores, like any goal (his own net an own goal, with no shot to it); wide of a post it is a goal kick or a corner', () => {
+  // Their keeper stood off to the far side, everyone else up the other end. Some had the ball kicked 3 s before, by the
+  // walker himself or by one of the other side: it is still the walker's goal, not a shot.
+  for (const [y0, side, kicked] of [[1.2, 0, null], [-1.5, 0, 'he'], [0.3, 1, 'they'], [3.4, 0, null], [-4.6, 1, 'they']]) {
+    const m = newMatch(), rand = seeded(3), k = m.players.find(p => p.team === 1 && p.role === 'keeper');
+    const me = m.players.find(p => p.team === side && p.role !== 'keeper'), other = m.players.find(p => p.team !== side && p.role !== 'keeper');
+    for (const p of m.players) if (p !== me) Object.assign(p, { x: -HALF + 3 + (p.id % 5), y: (p.id % 5) * 2 - 4, vx: 0, vy: 0, think: 99 });
+    Object.assign(k, { x: HALF - 0.4, y: -Math.sign(y0) * 2.2 });
+    Object.assign(me, { x: HALF - 3, y: y0, face: 0, vx: 4, vy: 0, act: null });
+    Object.assign(m.ball, { x: HALF - 2.5, y: y0 + 0.08, z: R, vx: 4, vy: 0, vz: 0 });
+    Object.assign(m, { owner: me, last: me, pass: null, shot: null, kick: kicked && { by: kicked === 'he' ? me : other, x: 0, y: 0, speed: 20, at: m.clock - 3 } });
+    const ev = [];
+    for (let i = 0; i < 4 / DT && m.phase === 'play'; i++) ev.push(...stepMatch(m, rand, { player: me, mx: 1, my: 0, pass: false, cross: false, shoot: false, save: false, charge: false }));
+    const goal = ev.find(e => e.kind === 'goal'), who = `${y0} m across, side ${side}${kicked ? `, kicked by ${kicked}` : ''}`;
+    if (Math.abs(y0) < GOAL_W / 2) {
+      assert.ok(goal?.team === 0 && goal.by === me && goal.own === (side === 1) && goal.distance === null && goal.shotAt === null && m.score.join() === '1,0' && m.owner === null,
+        `${who}: ${goal ? `scored for ${goal.team} by ${goal.by?.team}/${goal.by?.num}${goal.own ? ' (own)' : ''}, from ${goal.distance} m` : `no goal (${m.phase}, the ball ${m.ball.inNet ? 'in the net' : 'out'}, ${m.owner ? 'still his' : 'loose'})`}`);
+    } else assert.ok(!goal && ev.some(e => e.kind === (side ? 'corner' : 'goalkick')), `${who}: ${goal ? 'scored' : `no ${side ? 'corner' : 'goal kick'}`}`);
+  }
+});
+
+test('a bot who walks the ball into the net scores the same, one goal', () => {
+  const m = newMatch(), rand = seeded(3), k = m.players.find(p => p.team === 1 && p.role === 'keeper'), bot = m.players.find(p => p.team === 0 && p.role !== 'keeper');
+  for (const p of m.players) if (p !== bot) Object.assign(p, { x: -HALF + 3 + (p.id % 5), y: (p.id % 5) * 2 - 4, vx: 0, vy: 0, think: 99 });
+  Object.assign(k, { x: HALF - 0.4, y: -2.2 });
+  // Not thinking again (so not shooting), on his way into the net with it.
+  Object.assign(bot, { x: HALF - 3, y: 1.2, face: 0, vx: 4, vy: 0, act: null, think: 99, tx: HALF + 3, ty: 1.2, want: 4 });
+  Object.assign(m.ball, { x: HALF - 2.5, y: 1.28, z: R, vx: 4, vy: 0, vz: 0 });
+  Object.assign(m, { owner: bot, last: bot, pass: null, shot: null, kick: null });
+  const ev = [];
+  for (let i = 0; i < 4 / DT; i++) ev.push(...stepMatch(m, rand));
+  const goals = ev.filter(e => e.kind === 'goal');
+  assert.ok(goals.length === 1 && goals[0].by === bot && !goals[0].own && goals[0].shotAt === null && m.score.join() === '1,0',
+    `${goals.length} goals, score ${m.score.join()}, ${m.phase}, the ball at ${m.ball.x.toFixed(2)}${m.ball.inNet ? ' in the net' : ''}, ${m.owner ? 'still his' : 'loose'}`);
+});
+
 test('a loose ball never goes through a body: off the chest, the head or a diving keeper it comes back', () => {
   const stand = { x: 0, y: 0, vx: 0, vy: 0, face: Math.PI, act: null };
   for (const z of [0.3, 0.9, 1.3, 1.45, 1.65]) {
