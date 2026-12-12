@@ -322,3 +322,24 @@ test('a fouled player keeps his facing while he falls, made the free kick\'s tak
     assert.ok(off(from) > 0.5, `${how}: turned once he was up`);
   }
 });
+
+test('a player still falling when play stops gets up where he fell before he goes anywhere, as the free kick\'s or the kick-in\'s taker too', () => {
+  // Fouled a moment ago (advantage played), he is going down as the ball rolls over the touchline: his side's kick-in.
+  const kickIn = scene((m, ps) => {
+    Object.assign(ps[3], { x: 8, y: WIDE - 1, face: 0.4, act: { kind: 'fall', t: 0.1, ...ACTS.fall }, down: ACTS.fall.dur - 0.1 });
+    Object.assign(m.ball, { x: 8.5, y: WIDE - 0.3, z: R, vx: 0, vy: 3, vz: 0 }); m.last = ps[8];
+  });
+  for (const [m, how] of [[fromBehind(3, false), 'free kick'], [kickIn, 'kick-in']]) {
+    const p = m.squad[3];
+    let from = null, taker = false, turned = 0, fast = 0, upAt = null;
+    play(m, 3, (m, e, t = m.clock) => {
+      if (!from && m.phase !== 'play') from = { t, left: p.down, face: p.face, falling: p.act?.kind === 'fall' };
+      if (!from || upAt !== null) return;
+      taker ||= m.bring?.taker === p || m.set?.taker === p;
+      if (!p.down) { upAt = t - from.t; return; }
+      turned = Math.max(turned, Math.abs(Math.atan2(Math.sin(p.face - from.face), Math.cos(p.face - from.face)))); fast = Math.max(fast, Math.hypot(p.vx, p.vy));
+    });
+    assert.ok(from?.falling && taker && upAt !== null && upAt <= from.left + 2 * DT && turned < 0.01 && fast < 0.3,
+      `${how}: ${from?.falling ? 'still falling' : 'the fall cut short'} as play stopped, ${from?.left.toFixed(2)} s of it left; ${taker ? 'the taker' : 'not the taker'}; up ${upAt === null ? 'not in 3 s' : `after ${upAt.toFixed(2)} s`}; while down turned ${turned.toFixed(2)} rad, up to ${fast.toFixed(2)} m/s`);
+  }
+});

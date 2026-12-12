@@ -1204,7 +1204,8 @@ function setPiece(m, kind, team, x, y, ev, indirect = false) {
   const taker = m.bring?.taker || takerFor(m, kind, team, x, y);
   m.phase = 'set'; m.set = { kind, team, taker, wait: kind === 'penalty' ? 1 : OUT.has(kind) ? 0.8 : 0.5, age: 0, indirect, x, y }; m.owner = null; m.hands = false; m.shot = null; m.pass = null; m.adv = null; m.watch = null; m.passer = null;
   m.pen = kind === 'penalty' ? newPen(m, team, taker, goalX(team)) : null;
-  for (const p of m.players) if (p !== m.bring?.by) p.act = null;
+  // A fall plays out: he gets up where he went down, as when play is stopped.
+  for (const p of m.players) if (p !== m.bring?.by && p.act?.kind !== 'fall') p.act = null;
   ev.push({ kind, team });
 }
 // Who takes a set piece: the keeper a goal kick, the kicker a kickoff, else the nearest outfield player of that side.
@@ -1408,6 +1409,8 @@ function bringBall(m, dt, ev) {
       if (u > 0.3) { p.tx = spot.x + (ux / u) * 0.42; p.ty = spot.y + (uy / u) * 0.42; } else { p.tx = p.x; p.ty = p.y; }
       offLimit(p);
     } else { p.tx = p.x; p.ty = p.y; p.want = 0; }
+    // Still down from a foul, he gets up where he is first.
+    if (p.down) { p.down = Math.max(0, p.down - dt); p.tx = p.x; p.ty = p.y; p.want = 0; }
     walk(p, dt, m);
     p.x += p.vx * dt; p.y += p.vy * dt;
     const sp = Math.hypot(p.vx, p.vy);
@@ -1514,6 +1517,7 @@ function stepSet(m, rand, control, ev) {
   if (m.bring) bringBall(m, dt, ev);
   for (const p of m.players) {
     if (bringing(m, p)) continue;
+    p.down = Math.max(0, p.down - dt);
     if (p === t && pen?.go) { p.tx = b.x - Math.cos(a) * 0.45; p.ty = b.y - Math.sin(a) * 0.45; p.want = 5; }
     else if (p === t) { const w = roundBall(p, b, { x: bx, y: by }); p.tx = w.x; p.ty = w.y; p.want = JOG; }
     else if (pen && p === you && p === pen.keeper) {
@@ -1527,10 +1531,11 @@ function stepSet(m, rand, control, ev) {
       // A ball out: play is dead, and those not bringing it ease back into shape, at a walk (a jog from far off).
       if (OUT.has(s.kind)) p.want = Math.min(p.want, Math.hypot(p.tx - p.x, p.ty - p.y) > 6 ? JOG : WALK);
     }
-    if (p.act?.kind === 'dive') { p.vx = 0; p.vy = p.act.side * diveSpeed(p.act); } else walk(p, dt, m);
+    // Still down, he gets up where he is, facing as he fell, before he goes anywhere.
+    if (p.act?.kind === 'dive') { p.vx = 0; p.vy = p.act.side * diveSpeed(p.act); } else if (p.down) { p.vx *= 1 - 6 * dt; p.vy *= 1 - 6 * dt; } else walk(p, dt, m);
     p.x += p.vx * dt; p.y += p.vy * dt;
-    if (p !== t) look(p, b, dt);
-    else if (Math.hypot(p.vx, p.vy) > 0.5) p.face += clamp(angDiff(Math.atan2(p.vy, p.vx), p.face), -8 * dt, 8 * dt);
+    if (!p.down && p !== t) look(p, b, dt);
+    else if (!p.down && Math.hypot(p.vx, p.vy) > 0.5) p.face += clamp(angDiff(Math.atan2(p.vy, p.vx), p.face), -8 * dt, 8 * dt);
     if (p.act) {
       const before = p.act.t;
       p.act.t += dt;
