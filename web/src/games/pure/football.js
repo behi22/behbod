@@ -489,9 +489,10 @@ function headAim(m, p) {
 }
 // The body the ball meets: a column to the shoulders, the head above it, and a diving keeper's body as it is drawn.
 const CHEST_R = 0.17, CHEST_TOP = 1.32, HEAD_LOW = 1.3, HEAD_TOP = 1.5, HEAD_R = 0.13, HIPS_BACK = 0.05;
-// A header's jump: how far over HEAD_TOP the drawn head goes against the move's time (the tallest head, from any pace,
-// with 2 cm to spare).
-const HEAD_RISE = [[0, 0], [0.033, 0.07], [0.067, 0.12], [0.1, 0.13], [0.133, 0.13], [0.167, 0.06], [0.2, 0.05], [0.233, 0.02], [0.267, 0]];
+// A header's jump: how far over HEAD_TOP the drawn head goes against the move's time, a key each sixtieth of a second
+// (the tallest head within a sixtieth of it, from any pace and over many matches, with 2 cm to spare).
+const HEAD_RISE = [[0, 0.03], [0.017, 0.03], [0.033, 0.1], [0.05, 0.1], [0.067, 0.16], [0.083, 0.16], [0.1, 0.16], [0.117, 0.15], [0.133, 0.15],
+  [0.15, 0.09], [0.167, 0.07], [0.183, 0.07], [0.2, 0.05], [0.217, 0.04], [0.233, 0.04], [0.25, 0.01], [0.267, 0]];
 function headRise(p) {
   const t = p.act?.kind === 'header' ? p.act.t : -1, i = HEAD_RISE.findIndex(k => k[0] > t);
   if (t < 0 || i < 1) return 0;

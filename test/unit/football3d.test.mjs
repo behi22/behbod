@@ -307,9 +307,11 @@ test('a ball from behind meets a body where it is drawn: a runner\'s hips over h
 });
 
 test('a header\'s head goes up with his jump: a ball coming down onto it in the air meets it where it is drawn', () => {
-  // The drawn head's middle at its highest through a header (the tallest head, set off from a stand to a sprint, and in
-  // bot matches), against the move's time; its size, and how far ahead of his feet the ball is.
-  const drawn = [[0.033, 1.55], [0.067, 1.6], [0.1, 1.61], [0.117, 1.6], [0.133, 1.61], [0.167, 1.54], [0.2, 1.53]], r = 0.125, at = 0.15;
+  // The drawn head's middle at its highest through a header (the tallest head, set off from a stand to a sprint, and over
+  // many bot matches), each sixtieth of a second at the time it was that high; its size, and how far ahead of his feet
+  // the ball is.
+  const drawn = [[0.017, 1.483], [0.033, 1.493], [0.042, 1.58], [0.075, 1.636], [0.083, 1.611], [0.1, 1.632], [0.117, 1.607], [0.133, 1.63],
+    [0.15, 1.566], [0.167, 1.549], [0.183, 1.53], [0.2, 1.528], [0.217, 1.511], [0.233, 1.504]], r = 0.125, at = 0.15;
   let worst = { near: Infinity };
   for (const [t, z] of drawn) {
     const p = { x: 0, y: 0, vx: 0, vy: 0, face: 0, act: { kind: 'header', t, dur: 0.5, at: 0.16 } }, b = { ...makeBall(), x: at, y: 0, z: z + 0.6, vz: -5 };
