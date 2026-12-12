@@ -1113,7 +1113,8 @@ export function officiate(m, ev, dt = DT) {
   // is shown.
   const [ref, line] = m.officials, b = m.ball, back = m.phase === 'goal', at = back ? 0 : b.x;
   const follow = m.phase === 'play' || m.phase === 'set' || back || (m.phase === 'stop' && !m.toShow.length);
-  const pen = m.pen ? m.pen.goal : m.phase === 'stop' && m.next?.kind === 'penalty' ? Math.sign(m.next.x) * HALF : null;
+  // A goal held for its replay keeps m.pen for the penalty's view only: over for him, as when it is not held.
+  const pen = m.pen && !m.held ? m.pen.goal : m.phase === 'stop' && m.next?.kind === 'penalty' ? Math.sign(m.next.x) * HALF : null;
   // Along his line (`ly`) level with `x`, up to `edge`; while a ball out past it is brought back, 2 m from where its pass
   // back to the spot crosses his line, on the side it comes from (round the corner flag if need be), never in its way.
   const along = (ly, x, edge) => {

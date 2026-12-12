@@ -3,7 +3,7 @@
 // Nobody standing is carried over the grass in its celebration.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newMatch, stepMatch, DT, HALF } from '../../web/src/games/pure/football.js';
+import { newMatch, stepMatch, DT, HALF, WIDE } from '../../web/src/games/pure/football.js';
 import { makeFilm, replayPlan, HZ, GOAL_BEFORE, GOAL_AFTER, REPLAY_SLOW } from '../../web/src/games/pure/matchrec.js';
 import { SPOT } from '../../web/src/games/pure/rules.js';
 
@@ -116,6 +116,31 @@ test('held for its replay, everyone walks back and the ball is brought to the sp
     const go = stepMatch(m, rand);
     assert.ok(go.some(e => e.kind === 'kickoff') && m.phase === 'play', `${tag}: no kickoff the step it was let go`);
   }
+});
+
+test('a penalty scored and held for its replay walks back as one not held: the assistant leaves the goal line, ready well inside the cap, nobody official on the pitch at the kickoff', () => {
+  let goals = 0;
+  for (let seed = 1; seed <= 30 && goals < 4; seed++) {
+    const team = seed % 2, d = dir(team), took = {};
+    for (const hold of [false, true]) {
+      const m = newMatch(), rand = seeded(seed);
+      m.players.forEach((p, i) => { if (p.role !== 'keeper') Object.assign(p, { x: d * (HALF - SPOT - 3 - (i % 5) * 0.8), y: (i % 5) * 1.6 - 3.2 + (p.team ? 0.8 : 0), vx: 0, vy: 0, act: null, think: 10 }); });
+      Object.assign(m, { phase: 'stop', wait: DT / 2, next: { kind: 'penalty', team, x: d * (HALF - SPOT), y: 0 }, owner: null, last: null, pass: null, shot: null });
+      if (!run(m, rand, 12, (m, e) => e.some(x => x.kind === 'goal') || (m.pen?.result && m.pen.result !== 'goal')).some(e => e.kind === 'goal')) break;
+      const at = m.clock;
+      m.hold = hold;
+      const ev = run(m, rand, 15, (m, e) => (hold ? m.back : e.some(x => x.kind === 'kickoff')));
+      if (hold) { assert.ok(m.back && !ev.some(e => e.kind === 'kickoff'), `seed ${seed}: never back`); m.hold = m.held = false; assert.ok(stepMatch(m, rand).some(e => e.kind === 'kickoff'), `seed ${seed}: no kickoff once let go`); }
+      took[hold] = m.clock - at;
+      const on = m.officials.filter(o => Math.abs(o.y) < WIDE).map(o => `${o.job} at ${o.x.toFixed(1)}, ${o.y.toFixed(1)}`);
+      assert.equal(m.phase, 'play', `seed ${seed}, hold ${hold}: kicked off`);
+      assert.deepEqual(on, [], `seed ${seed}, hold ${hold}: on the pitch at the kickoff`);
+    }
+    if (took.true === undefined) continue;
+    goals++;
+    assert.ok(took.true < 10.5 && Math.abs(took.true - took.false) < 0.1, `seed ${seed}, team ${team}: kicked off ${took.true.toFixed(2)} s after the goal held, ${took.false.toFixed(2)} s not held`);
+  }
+  assert.ok(goals >= 4, `${goals} penalties in`);
 });
 
 test('held for its replay, a goal\'s kickoff waits until it is let go; without the hold it comes after the celebration, once they are back', () => {
