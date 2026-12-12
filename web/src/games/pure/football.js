@@ -957,9 +957,10 @@ function restartFor(m, b) {
   return !m.last || m.last.team !== end ? ['goalkick', end, Math.sign(b.x) * (HALF - 3.5), 0] : ['corner', 1 - end, Math.sign(b.x) * (HALF - 0.4), Math.sign(b.y || 1) * (WIDE - 0.4)];
 }
 
-// How far a body's head is out over its feet toward where it faces, as drawn: 7 cm standing, 6.5 cm more a metre a
-// second running (up to 30 cm more), 20 cm more in a move (a kick, a tackle, a slide, a header, falling, down on his
-// knees or bent double, the head lower then); a keeper set for a shot crouches it 31 cm out.
+// How far a body's head is out over its feet toward where it faces: 7 cm standing, 6.5 cm more a metre a second running
+// (up to 30 cm more), 20 cm more in a move (a kick, a tackle, a slide, a header, falling, down on his knees or bent
+// double); a keeper set for a shot crouches it 31 cm out. Drawn, a fall's goes further and lower (up to 0.56 m out, 0.9 m
+// up): the 0.6 m between two bodies' feet holds the rest (a fall's head needs 0.73 m to clear a standing chest).
 const HEAD_OVER = 0.07, MOVE_LEAN = 0.2, LEAN = new Set(['pass', 'cross', 'shoot', 'tackle', 'slide', 'header', 'punt', 'throw', 'fall', 'kneel', 'dejected']);
 function headAhead(p) {
   const s = Math.hypot(p.vx, p.vy);
