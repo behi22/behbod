@@ -491,7 +491,7 @@ export function mount(body, api, mode, loader) {
     stage.classList.remove('m3-goalrep'); hud.clear();
     left = TIME; over = false; cardsShown = null; penWas = null; penView = ''; soShown = ''; soFrom = null; toss.classList.remove('on'); stats = { goals: 0, shots: 0, passes: 0, tackles: 0, saves: 0, conceded: 0, catches: 0, throws: 0 };
     // In goal, each save is filmed and offered as my save of the week (kept only when it is my best this week).
-    rec = keeper ? makeRecorder({ length: TIME }) : null; kept = 0;
+    rec = keeper ? makeRecorder({ length: TIME, clock: () => TIME - left }) : null; kept = 0;
     showCtl(true);
   }
 
