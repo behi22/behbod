@@ -43,8 +43,9 @@ export function savePoints({ moved, dived, distance, held }) {
 }
 
 // Films a match step by step: each save BEHI FC's keeper makes becomes a clip of the 2.6 seconds before it and the 1.4
-// after. `length`: the match's seconds, for the minute (0 to 90) each save came in.
-export function makeRecorder({ keeperTeam = 0, length = 360 } = {}) {
+// after. `length`: the match's seconds, for the minute (0 to 90) each save came in, on `clock(m)`: the seconds gone
+// as the match's clock shows them (match3d's stands still while they walk back after a goal, the match played on).
+export function makeRecorder({ keeperTeam = 0, length = 360, clock = m => m.clock } = {}) {
   const ring = [], keep = Math.ceil((BEFORE + AFTER) * HZ) + 4, waiting = [], clips = [];
   let acc = 0, frame = 0, shot = null;
   const cut = w => {
@@ -63,7 +64,7 @@ export function makeRecorder({ keeperTeam = 0, length = 360 } = {}) {
         const k = m.players.find(p => p.team === keeperTeam && p.role === 'keeper');
         if (e.kind === 'shot' && e.by.team !== keeperTeam) shot = { kx: k.x, ky: k.y, distance: Math.hypot(m.ball.x - k.x, m.ball.y - k.y) };
         if (e.kind === 'save' && e.by.team === keeperTeam && shot) {
-          const minute = Math.min(90, Math.floor((m.clock / length) * 90));
+          const minute = Math.min(90, Math.floor((clock(m) / length) * 90));
           waiting.push({ until: frame + Math.round(AFTER * HZ), at: frame, info: { moved: Math.hypot(k.x - shot.kx, k.y - shot.ky), dived: k.act?.kind === 'dive', distance: shot.distance, held: !!e.held, minute } });
           shot = null;
         }

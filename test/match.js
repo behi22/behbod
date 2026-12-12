@@ -206,6 +206,29 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     });
     check(`two whole matches (${r.frames} frames, ${r.reads} reads; moves seen ${JSON.stringify(r.moves)})`, r.sink >= -SINK && r.float <= FLOAT, `lowest ${(r.sink * 1000).toFixed(1)} mm, highest while grounded ${(r.float * 1000).toFixed(1)} mm ${r.worst}`);
     check('no pops in play (the correction at most 8 cm in a thirtieth of a second)', r.pop <= POP * 2, `biggest step ${(r.pop * 100).toFixed(1)} cm, ${r.popAt}`);
+    // Three matches opened and closed in one page leave none of their renderers: anything drawn that is kept across
+    // matches (a material, a picture) would keep each renderer through the dispose listener it adds.
+    const gone = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    gone.on('pageerror', e => errs.push(e.message));
+    await gone.goto(`${BASE}/dev/match3d.html?g=match-team`, { waitUntil: 'load' });
+    await gone.evaluate(async () => {
+      const { openGame } = await import('/src/games/index.js');
+      const ready = () => new Promise(r => { const t = () => (window.__m3d?.ready ? r() : setTimeout(t, 100)); t(); });
+      window.__gone = [];
+      for (let k = 0; k < 3; k++) {
+        const h = k ? openGame('match-team', {}) : window.__open;
+        delete window.__open;
+        await ready();
+        const M = __m3d; M.pause(); for (let i = 0; i < 30; i++) M.frame(1 / 30);
+        __gone.push(new WeakRef(M.arena.renderer));
+        h.close();
+      }
+    });
+    const cdp = await gone.context().newCDPSession(gone);
+    for (let i = 0; i < 3; i++) { await cdp.send('HeapProfiler.collectGarbage'); await gone.waitForTimeout(200); }
+    const left = await gone.evaluate(() => __gone.map(r => !!r.deref()));
+    check('three matches opened and closed in one page leave none of their renderers reachable', left.every(a => !a), `still reachable: ${JSON.stringify(left)}`);
+    await gone.close();
   }
   if (want('bodies')) {
     // Nothing passes through anything: each body's hands and forearms stay out of its own head and chest; no two players'

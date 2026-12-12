@@ -130,6 +130,21 @@ test('a save\'s clip never runs across a ball put in place: it starts after one 
   assert.ok(frames.length > 30 && frames.length < 50, `${frames.length} frames`);
 });
 
+test('a save\'s minute is the one its clock shows: the match\'s own unless it is given the one on the screen', () => {
+  const save = opts => {
+    const m = newMatch(), rec = makeRecorder(opts), k = m.players.find(p => p.team === 0 && p.role === 'keeper'), them = m.players.find(p => p.team === 1);
+    const steps = s => { for (let i = 0; i < Math.round(s / DT); i++) rec.step(m, []); };
+    m.clock = 50;
+    steps(2); rec.step(m, [{ kind: 'shot', by: them }]); steps(0.4);
+    rec.step(m, [{ kind: 'save', by: k, held: true }]); steps(1.5);
+    rec.flush();
+    return rec.clips[0].minute;
+  };
+  assert.equal(save({ length: 180 }), 25);
+  // After a goal the sim runs on while they walk back and the clock on the screen stands still.
+  assert.equal(save({ length: 180, clock: () => 20 }), 10);
+});
+
 test('a kept save comes back exactly, and anything else in storage is ignored', () => {
   const text = pack(house), back = unpack(text, week);
   assert.deepEqual({ ...back, who: 'house' }, house);
