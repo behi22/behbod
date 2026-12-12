@@ -306,6 +306,33 @@ test('a ball meets a falling body\'s head where it is drawn, out over the grass 
   }
 });
 
+test('a ball meets a falling body where it is drawn, his hips, back and legs going down to his knees, never the air over him', () => {
+  // The drawn fall (every body, falling from a stand or a sprint) at four times: the middles of his toes, knees, pelvis
+  // and neck, along his facing and up, and the top of his body (no head). A ball coming at his hips, the middle of his
+  // back or the middle of his shins, from above, a side, in front or behind, never gets inside them (5 cm from the bone).
+  const drawn = [[0.4, [-0.3, 0.16], [0.14, 0.39], [0.01, 0.7], [0.32, 1.1], 1.17], [0.6, [-0.42, 0.17], [0.09, 0.08], [0, 0.42], [0.35, 0.78], 0.85],
+    [0.7, [-0.42, 0.16], [0.08, 0.09], [0, 0.42], [0.33, 0.79], 0.87], [0.9, [-0.3, 0.26], [0.12, 0.36], [-0.02, 0.64], [0.27, 1.05], 1.13]];
+  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], fallen = t => ({ x: 0, y: 0, vx: 0, vy: 0, face: 0, act: { kind: 'fall', t, dur: 1.2 }, down: 1.2 - t });
+  let worst = { near: Infinity };
+  for (const [t, toe, knee, pelvis, neck] of drawn) for (const [part, [x, z]] of [['hips', pelvis], ['back', mid(pelvis, neck)], ['shins', mid(toe, knee)]]) {
+    for (const [from, at, v] of [['above', [x, 0, z + 0.7], [0, 0, -5]], ['a side', [x, -0.9, z], [0, 8, 0]], ['in front', [x + 0.9, 0, z], [-8, 0, 0]], ['behind', [x - 0.9, 0, z], [8, 0, 0]]]) {
+      const p = fallen(t), b = { ...makeBall(), x: at[0], y: at[1], z: at[2], vx: v[0], vy: v[1], vz: v[2] };
+      for (let i = 0; i < 0.4 / DT; i++) {
+        b.x += b.vx * DT; b.y += b.vy * DT; b.z += b.vz * DT; hitBody(b, p);
+        const near = Math.hypot(b.x - x, b.y, b.z - z); if (near < worst.near) worst = { near, t, part, from };
+      }
+    }
+  }
+  assert.ok(worst.near > R + 0.05, `t ${worst.t}: a ball from ${worst.from} came ${(worst.near * 100).toFixed(1)} cm from the middle of his drawn ${worst.part}`);
+  // Over him, 3 cm clear of the top of his drawn body, there is nothing: a ball across goes by untouched.
+  for (const [t, , , , , top] of drawn) for (const x of [-0.05, 0.1]) {
+    const p = fallen(t), b = { ...makeBall(), x, y: -0.9, z: top + R + 0.03, vy: 8 };
+    let touched = false;
+    for (let i = 0; i < 0.25 / DT; i++) { b.y += b.vy * DT; touched ||= hitBody(b, p); }
+    assert.ok(!touched, `t ${t}: a ball ${x} m out and ${(top + R + 0.03).toFixed(2)} m up, 3 cm over his drawn body, came off him`);
+  }
+});
+
 test('a header goes where his head faces: he turns to it as he winds up, never heading it out behind him', () => {
   // One of ours alone with a ball dropping in front of his face, facing anywhere from up the pitch to his own goal: near
   // his own goal he heads it clear up the pitch, near theirs at goal.
