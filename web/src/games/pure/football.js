@@ -1188,10 +1188,15 @@ export function officiate(m, ev, dt = DT) {
     if (e < 1e-6 || e >= min) continue;
     o.x = q.x + (ex / e) * min; o.y = q.y + (ey / e) * min;
     if (Math.abs(o.y) > OFF_MOST) {
-      // Each try at least as far along as the last, so it settles clear of him instead of swinging back over him.
+      // Each try at least as far along as the last, so it settles clear of him instead of swinging back over him; on till
+      // the room needed stops growing (his lean toward him grows as he goes along).
       o.y = Math.sign(o.y) * OFF_MOST;
       let along = 0;
-      for (let k = 0; k < 6; k++) { along = Math.max(along, Math.sqrt(Math.max(0, (minApart(o, q) + 2e-3) ** 2 - (o.y - q.y) ** 2))); o.x = q.x + (Math.sign(ex) || 1) * along; }
+      for (let k = 0; k < 60; k++) {
+        const need = Math.sqrt(Math.max(0, (minApart(o, q) + 2e-3) ** 2 - (o.y - q.y) ** 2));
+        if (k && need <= along + 1e-3) break;
+        along = Math.max(along, need); o.x = q.x + (Math.sign(ex) || 1) * along;
+      }
     }
   }
 }
