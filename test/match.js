@@ -158,7 +158,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
           p.vx = pace;
           for (let i = 0; i < 120 + n * 4; i++) { at(); f.update(p, 1 / 60); }
           p.act = { kind: 'header', t: 0, dur: ACTS.header.dur, at: ACTS.header.at };
-          for (let k = 1; k < 12; k++) {
+          for (let k = 1; k <= 12; k++) {
             p.act.t = k / 60; at(); f.update(p, 1 / 60);
             if (f.lift < worst.low) worst = { low: f.lift, who, pace, n, t: +(k / 60).toFixed(3) };
           }
