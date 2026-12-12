@@ -503,39 +503,77 @@ function bounceOff(b, nx, ny, nz, e = 0.3) {
   if (vn < 0) { b.vx -= (1 + e) * vn * nx; b.vy -= (1 + e) * vn * ny; b.vz -= (1 + e) * vn * nz; }
 }
 export function hitBody(b, p) {
-  if (p.act && p.act.kind === 'dive') {
-    const g = diveGap(p, b);
-    if (g.gap >= R || g.d < 1e-6) return false;
-    const min = g.r + R;
-    let nx = g.ex / g.d, ny = g.ey / g.d, nz = g.ez / g.d;
-    if (g.cz + nz * min < R) {
-      // Under a body low over the grass: out along the grass instead of into it.
-      const h = Math.hypot(g.ex, g.ey), up = (R - g.cz) / min, out = Math.sqrt(Math.max(0, 1 - up * up));
-      const ux = h > 1e-6 ? g.ex / h : -Math.sign(b.vx || 1), uy = h > 1e-6 ? g.ey / h : 0;
-      nx = ux * out; ny = uy * out; nz = up;
+  // Diving or falling, the body is where it is drawn, piece by piece (a dive's head is one of them, a fall's is below).
+  const kind = p.act?.kind, pieces = kind === 'dive' ? diveBody(p) : kind === 'fall' ? fallBody(p) : null;
+  let hit = false;
+  if (pieces) {
+    const g = bodyGap(pieces, b);
+    if (g.gap < R && g.d >= 1e-6) {
+      const min = g.r + R;
+      let nx = g.ex / g.d, ny = g.ey / g.d, nz = g.ez / g.d;
+      if (g.cz + nz * min < R) {
+        // Under a body low over the grass: out along the grass instead of into it.
+        const h = Math.hypot(g.ex, g.ey), up = (R - g.cz) / min, out = Math.sqrt(Math.max(0, 1 - up * up));
+        const ux = h > 1e-6 ? g.ex / h : -Math.sign(b.vx || 1), uy = h > 1e-6 ? g.ey / h : 0;
+        nx = ux * out; ny = uy * out; nz = up;
+      }
+      b.x = g.cx + nx * min; b.y = g.cy + ny * min; b.z = g.cz + nz * min;
+      bounceOff(b, nx, ny, nz);
+      hit = true;
     }
-    b.x = g.cx + nx * min; b.y = g.cy + ny * min; b.z = g.cz + nz * min;
-    bounceOff(b, nx, ny, nz);
-    return true;
+    if (kind === 'dive') return hit;
   }
   // Leaning as it runs or moves (the same lean that keeps bodies apart): the chest tilts and the head goes forward; the
   // head bobs between HEAD_LOW and HEAD_TOP with the stride. Drawn, the hips stay over the feet however far he leans,
   // and a move takes the head back as well as forward (a header's wind-up, a cross): so the chest reaches back to the
   // hips, and in a move the head as far behind upright as the move puts it ahead.
   const fx = Math.cos(p.face), fy = Math.sin(p.face), ahead = headAhead(p), lean = ahead - HEAD_OVER, along = (b.x - p.x) * fx + (b.y - p.y) * fy;
-  let hit = false;
-  if (b.z < CHEST_TOP + R * 0.5) {
+  if (!pieces && b.z < CHEST_TOP + R * 0.5) {
     const k = Math.max(0, Math.min(1, b.z / CHEST_TOP)) * 0.85, a = clamp(along, -HIPS_BACK, lean * k), cx = p.x + fx * a, cy = p.y + fy * a, dx = b.x - cx, dy = b.y - cy, h = Math.hypot(dx, dy);
     if (h < CHEST_R + R && h > 1e-6) { const min = CHEST_R + R; b.x = cx + (dx / h) * min; b.y = cy + (dy / h) * min; bounceOff(b, dx / h, dy / h, 0); hit = true; }
   }
-  const back = p.act && LEAN.has(p.act.kind) ? HEAD_OVER - MOVE_LEAN : ahead, a = clamp(along, back, ahead);
-  const hx = p.x + fx * a, hy = p.y + fy * a, hz = clamp(b.z, HEAD_LOW, HEAD_TOP + headRise(p)), dz = b.z - hz, d = Math.hypot(b.x - hx, b.y - hy, dz);
+  // Falling, his head is where it is drawn (fallHead): out over the grass and down, never in the air over him.
+  const fall = p.act?.kind === 'fall' ? fallHead(p.act.t) : null;
+  const [a0, a1, z0, z1] = fall || [p.act && LEAN.has(p.act.kind) ? HEAD_OVER - MOVE_LEAN : ahead, ahead, HEAD_LOW, HEAD_TOP + headRise(p)];
+  const a = clamp(along, a0, a1), side = fall ? clamp((b.y - p.y) * fx - (b.x - p.x) * fy, -FALL_SIDE, FALL_SIDE) : 0;
+  const hx = p.x + fx * a - fy * side, hy = p.y + fy * a + fx * side, hz = clamp(b.z, z0, z1), dz = b.z - hz, d = Math.hypot(b.x - hx, b.y - hy, dz);
   if (d < HEAD_R + R && d > 1e-6) {
     const min = HEAD_R + R, nx = (b.x - hx) / d, ny = (b.y - hy) / d, nz = dz / d;
     b.x = hx + nx * min; b.y = hy + ny * min; b.z = hz + nz * min;
     bounceOff(b, nx, ny, nz); hit = true;
   }
   return hit;
+}
+// A falling body's head as drawn, every head falling from a stand or a sprint: against the fall's time, how far ahead of
+// his feet its middle is (from, to) and how high (from, to), never more than 2 cm to a side.
+const FALL_HEAD = [[0, 0.03, 0.34, 1.35, 1.57], [0.05, 0.09, 0.28, 1.38, 1.56], [0.1, 0.18, 0.32, 1.34, 1.51], [0.167, 0.3, 0.41, 1.25, 1.39],
+  [0.25, 0.37, 0.46, 1.29, 1.39], [0.333, 0.42, 0.5, 1.26, 1.34], [0.4, 0.45, 0.53, 1.18, 1.25], [0.5, 0.48, 0.55, 0.98, 1.06], [0.567, 0.49, 0.57, 0.84, 0.91],
+  [0.8, 0.45, 0.53, 0.89, 0.95], [0.85, 0.43, 0.51, 1.04, 1.11], [0.9, 0.41, 0.49, 1.12, 1.19], [1, 0.35, 0.42, 1.15, 1.24], [1.05, 0.3, 0.37, 1.21, 1.32],
+  [1.1, 0.21, 0.27, 1.37, 1.46], [1.15, 0.09, 0.16, 1.46, 1.55], [1.2, 0.02, 0.13, 1.48, 1.58]], FALL_SIDE = 0.02;
+// The rest of a falling body as drawn, the same way: his toes, his knees, his hips, and the top of his back (on the line
+// from his hips to his neck, as high as his shoulders less the trunk's thickness), each along his facing and up.
+const FALL_BODY = [[0, -0.11, 0.06, 0.06, 0.47, -0.06, 0.79, 0.08, 1.19], [0.033, -0.08, 0.05, 0.05, 0.48, -0.06, 0.82, 0.07, 1.23],
+  [0.067, -0.07, 0.04, 0.04, 0.48, -0.05, 0.81, 0.08, 1.23], [0.1, -0.07, 0.04, 0.05, 0.46, -0.04, 0.78, 0.1, 1.2],
+  [0.167, -0.1, 0.07, 0.07, 0.45, -0.02, 0.73, 0.15, 1.1], [0.25, -0.16, 0.12, 0.1, 0.48, -0.01, 0.77, 0.18, 1.09],
+  [0.317, -0.22, 0.15, 0.13, 0.47, 0, 0.77, 0.19, 1.05], [0.367, -0.25, 0.15, 0.15, 0.42, 0.01, 0.73, 0.21, 1],
+  [0.433, -0.34, 0.17, 0.13, 0.34, 0.01, 0.66, 0.21, 0.9], [0.567, -0.42, 0.17, 0.09, 0.08, 0.01, 0.42, 0.22, 0.63],
+  [0.6, -0.42, 0.17, 0.09, 0.08, 0, 0.42, 0.2, 0.63], [0.683, -0.42, 0.16, 0.08, 0.09, 0, 0.42, 0.21, 0.65],
+  [0.8, -0.43, 0.16, 0.08, 0.1, -0.01, 0.43, 0.18, 0.66], [0.85, -0.38, 0.24, 0.1, 0.26, -0.02, 0.57, 0.17, 0.82],
+  [0.9, -0.3, 0.26, 0.12, 0.36, -0.02, 0.64, 0.17, 0.91], [0.933, -0.25, 0.23, 0.13, 0.38, -0.02, 0.64, 0.16, 0.92],
+  [0.983, -0.22, 0.14, 0.11, 0.4, -0.03, 0.64, 0.14, 0.95], [1.03, -0.15, 0.06, 0.09, 0.41, -0.03, 0.63, 0.13, 0.96],
+  [1.07, -0.11, 0.06, 0.08, 0.46, -0.04, 0.7, 0.1, 1.04], [1.12, -0.06, 0.04, 0.04, 0.48, -0.05, 0.78, 0.04, 1.14],
+  [1.18, 0, 0.02, -0.03, 0.48, -0.07, 0.82, -0.03, 1.2], [1.2, 0, 0.02, -0.02, 0.48, -0.07, 0.82, -0.03, 1.2]];
+const fallHead = t => keyed(FALL_HEAD, t);
+function keyed(rows, t) {
+  const n = rows.findIndex(k => k[0] > t), i = n < 0 ? rows.length - 1 : Math.max(1, n);
+  const [t0, ...from] = rows[i - 1], [t1, ...to] = rows[i], u = clamp((t - t0) / (t1 - t0), 0, 1);
+  return from.map((v, j) => v + (to[j] - v) * u);
+}
+// As pieces on the pitch: the legs as thick as a standing body, the trunk as a diving one's (as wide as the shoulders).
+function fallBody(p) {
+  const v = keyed(FALL_BODY, p.act.t), fx = Math.cos(p.face), fy = Math.sin(p.face), at = (a, z) => ({ x: p.x + fx * a, y: p.y + fy * a, z });
+  const toes = at(v[0], v[1]), knees = at(v[2], v[3]), hips = at(v[4], v[5]);
+  return [[toes, knees, CHEST_R], [knees, hips, CHEST_R], [hips, at(v[6], v[7]), TRUNK_R]];
 }
 
 // The keepers' dive: reading the shot, then going for it once their reactions let them.
@@ -654,7 +692,7 @@ function keepersSave(m, was, u, rand, ev) {
   for (const k of m.players) {
     if (k.role !== 'keeper' || k.cool || Math.abs(b.x - guards(k)) >= 7 || Math.abs(b.y) >= 7.5) continue;
     const w = was.get(k), kx = w.x + (k.x - w.x) * u, ky = w.y + (k.y - w.y) * u;
-    const hit = k.act?.kind === 'dive' ? diveGap({ ...k, x: kx, y: ky, act: { ...k.act, t: w.t + (k.act.t - w.t) * u } }, b).gap < R && w.t + (k.act.t - w.t) * u < 0.75
+    const hit = k.act?.kind === 'dive' ? bodyGap(diveBody({ ...k, x: kx, y: ky, act: { ...k.act, t: w.t + (k.act.t - w.t) * u } }), b).gap < R && w.t + (k.act.t - w.t) * u < 0.75
       : !k.down && Math.hypot(b.x - kx, b.y - ky) < 0.55 && b.z < 2.05;
     if (!hit) continue;
     const fast = Math.hypot(b.vx, b.vy, b.vz);
@@ -691,10 +729,10 @@ function clearPosts(k) {
     k.y += shift;
   }
 }
-// How far the ball's middle is outside the diving body (`gap`), from which point of it, and that piece's thickness.
-function diveGap(k, b) {
+// How far the ball's middle is outside a body in pieces (`gap`), from which point of it, and that piece's thickness.
+function bodyGap(pieces, b) {
   let best = null;
-  for (const [p, q, r] of diveBody(k)) {
+  for (const [p, q, r] of pieces) {
     const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, L = dx * dx + dy * dy + dz * dz || 1;
     const t = clamp(((b.x - p.x) * dx + (b.y - p.y) * dy + (b.z - p.z) * dz) / L, 0, 1), cx = p.x + dx * t, cy = p.y + dy * t, cz = p.z + dz * t;
     const ex = b.x - cx, ey = b.y - cy, ez = b.z - cz, d = Math.hypot(ex, ey, ez);
