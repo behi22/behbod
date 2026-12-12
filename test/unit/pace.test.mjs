@@ -163,3 +163,13 @@ test('with no story, or a hidden page, a closing-card piece is done at once, and
   endPacing();
   assert.deepEqual(log, ['new']);
 });
+
+// A held picture's send waits with its painting (canvastex.js), and the painting asks for it again: sent once, painted.
+test('a closing-card piece that asks again for another held one has it done once, there and then', async () => {
+  const { log, renderer } = rig();
+  paceWith(renderer, () => 'on');
+  soon('paint', () => { log.push('paint'); soon('send', () => log.push('send'), { atCard: true }); }, { atCard: true });
+  soon('send', () => log.push('blank send'), { atCard: true });
+  endPacing();
+  assert.deepEqual(log.filter(x => x !== 'fence'), ['paint', 'send']);
+});

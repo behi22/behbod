@@ -22,10 +22,11 @@ import { soon } from './src/pace.js';
 const MONO = "'JetBrains Mono', ui-monospace, Consolas, monospace";
 const TATTOO = ['بنگر و بشنو،', 'بگذر و به شو'];
 
-function surface(w, h) {
+// `atCard`: for a picture painted at my story's closing card (pace.js), so it is sent then too, not first blank.
+function surface(w, h, { atCard = false } = {}) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
-  const t = livePicture(c);
+  const t = livePicture(c, { atCard });
   t.anisotropy = 4;
   // glTF UVs run top-down, so canvases on exported meshes must not be flipped.
   t.flipY = false;
@@ -316,15 +317,15 @@ export function makeCanvases(meta, opts = {}) {
   S.pishi = surface(320, 190);
 
   // Outside the window: Vancouver by the real sun and weather, North Shore mountains, Grouse runs, Lions Gate lights.
-  S.backdrop = surface(2048, 750);
+  S.backdrop = surface(2048, 750, { atCard: true });
   const outside = new Outside(S.backdrop);
   // Painted in turn while my story plays over the loading, the biggest screens at its closing card (pace.js).
   soon(S.backdrop.c, () => outside.draw(new Date()), { atCard: true });
 
   // The world map desk mat, the pomodoro cube and the neon sign over the about board.
-  S.mat = surface(...MAT);
+  S.mat = surface(...MAT, { atCard: true });
   S.timer = surface(220, 150);
-  S.neon = surface(1300, 320);
+  S.neon = surface(1300, 320, { atCard: true });
   const holiday = holidayAt(new Date(), opts.holiday || null);
   // The neon always says hello; the day's holiday has its own screen by the door.
   const neon = () => soon(S.neon.c, () => drawNeon(S.neon, 'hello, friend.', '#ff6a5c'), { atCard: true });
@@ -336,7 +337,7 @@ export function makeCanvases(meta, opts = {}) {
   document.fonts.ready.then(() => { mat(); neon(); panels?.redrawAll(); });
 
   // The post-it: his tattoo in Nastaliq, bottom right of the main screen.
-  S.postit = surface(512, 512);
+  S.postit = surface(512, 512, { atCard: true });
   function drawPostit() {
     const { g, c, t } = S.postit;
     const p = g.createLinearGradient(0, 0, 0, c.height);

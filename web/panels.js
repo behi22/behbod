@@ -162,9 +162,10 @@ function drawClaude(g, c) {
 export function makePanels(surface, ctx) {
   const S = {}, live = [], draws = {};
   const add = (key, w, h, draw, every = 0) => {
-    S[key] = surface(w, h);
     // Painted in turn while my story plays over the loading, the framed kit at its closing card (pace.js).
-    const f = draws[key] = now => soon(S[key].c, () => { draw(S[key].g, S[key].c, now); S[key].t.needsUpdate = true; }, { atCard: key === 'jersey' });
+    const atCard = key === 'jersey';
+    S[key] = surface(w, h, { atCard });
+    const f = draws[key] = now => soon(S[key].c, () => { draw(S[key].g, S[key].c, now); S[key].t.needsUpdate = true; }, { atCard });
     f(Date.now());
     if (every) live.push({ f, every, last: 0 });
   };
