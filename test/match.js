@@ -47,10 +47,19 @@ const STRIDE_SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const KIND = { keeper: ['dive', 'throw', 'punt'], outfield: ['cross', 'tackle', 'header', 'slide', 'booked', 'protest'], official: ['whistle', 'advantage', 'card', 'flag', 'swap'] };
 let fails = 0;
 const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name}${detail ? ': ' + detail : ''} ${ok ? 'PASS' : 'FAIL'}`); };
+// A match opened with &still is the same every run: its draws seeded from the start and the game paused the moment it
+// mounts, so no frame runs at the screen's own pace before the test steps it.
+const STILL = () => {
+  if (!new URLSearchParams(location.search).has('still')) return;
+  let s = 11; Math.random = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  let held = null;
+  Object.defineProperty(window, '__m3d', { configurable: true, get: () => held, set: v => { held = v; v?.pause?.(); } });
+};
 
 (async () => {
   const browser = await launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  await page.addInitScript(STILL);
   const errs = [];
   page.on('pageerror', e => errs.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !/favicon/.test(m.text())) errs.push(m.text().slice(0, 200)); });
@@ -677,6 +686,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     check('in goal my head is on our keeper and our 22 wears the visor', hs[0].includes('V3_head_tv') && hs[3].includes('V3_head_helmet'), `keeper: ${hs[0]} | 22: ${hs[3]}`);
     check('in goal, from kickoff on, the low broadcast camera keeps me in view (computer)', xs.every(x => x > -0.97 && x < 0.97), JSON.stringify(xs));
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await phone.addInitScript(STILL);
     phone.on('pageerror', e => errs.push(e.message));
     const pxs = await inView(phone);
     check('and on a phone held upright', pxs.every(x => x > -0.97 && x < 0.97), JSON.stringify(pxs));
@@ -693,7 +703,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       return { you: M.you === m.pen?.taker ? 'taker' : M.you === m.pen?.keeper ? 'keeper' : M.you?.role, cam: [c.x, c.y, -c.z].map(v => +v.toFixed(1)), ring, aim: m.pen && { ...m.pen.aim }, hint: document.querySelector('.m3-hint.on')?.textContent || '', pad: shown, phase: m.phase };
     });
     const open = async (p, mode) => {
-      await p.goto(`${BASE}/dev/match3d.html?g=match-${mode}`, { waitUntil: 'load' });
+      await p.goto(`${BASE}/dev/match3d.html?g=match-${mode}&still`, { waitUntil: 'load' });
       await p.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
       await p.evaluate(() => { let seed = 11; Math.random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647); __m3d.pause(); });
     };
@@ -736,21 +746,22 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     await key('KeyA', false, page);
     const dive = await page.evaluate(() => { const k = __m3d.m.squad[0]; return k.act && { kind: k.act.kind, side: k.act.side, lift: k.act.lift }; });
     // The same view as taking one until the ball has been dead two seconds; then my goal's view of him going back if it
-    // went in (then out of the goal before its replay starts), or the broadcast once play goes on.
+    // went in (then out of the goal before its replay starts), or the broadcast once play goes on: at once if it was saved
+    // or missed back into play, which ends the penalty (m.pen gone) in the step it is decided, so it is held from the kick.
     const kick = await page.evaluate(() => {
-      const M = __m3d, cams = [];
-      for (let i = 0; i < 150 && !M.m.pen?.result; i++) { M.frame(1 / 30); if (!M.m.pen?.result) cams.push(+M.camera.position.x.toFixed(1)); }
-      const pen = M.m.pen, after = [];
-      for (let i = 0; i < 240 && M.m.pen === pen && !M.goalReplay; i++) { M.frame(1 / 30); const c = M.camera.position; after.push({ t: +(M.m.clock - pen.end).toFixed(2), x: +c.x.toFixed(1), y: +c.y.toFixed(1), on: M.m.pen === pen, replay: !!M.goalReplay }); }
+      const M = __m3d, cams = [], pen = M.m.pen, after = [];
+      if (!pen) return { none: true, during: [], after };
+      for (let i = 0; i < 150 && !pen.result; i++) { M.frame(1 / 30); if (!pen.result) cams.push(+M.camera.position.x.toFixed(1)); }
+      for (let i = 0; i < 240 && pen.result && !M.goalReplay; i++) { M.frame(1 / 30); const c = M.camera.position; after.push({ t: +(M.m.clock - pen.end).toFixed(2), x: +c.x.toFixed(1), y: +c.y.toFixed(1), on: M.m.pen === pen, replay: !!M.goalReplay }); if (M.m.pen !== pen) break; }
       // (The glide out to the broadcast, up to 1.8 s.)
       for (let i = 0; i < 60; i++) M.frame(1 / 30);
-      return { during: [Math.min(...cams), Math.max(...cams)], result: pen?.result, after, then: +M.camera.position.y.toFixed(1) };
+      return { during: [Math.min(...cams), Math.max(...cams)], result: pen.result, inPlay: !!after[0] && !after[0].on, after, then: +M.camera.position.y.toFixed(1) };
     });
     // (Up to the goal's replay.)
     const held = kick.after.filter(a => a.t < 1.9), late = kick.after.filter(a => a.t > 3.8 && a.t < 4.75 && a.on && !a.replay), first = kick.after.find(a => a.replay);
     check('keeping theirs: I am our keeper, the camera low behind the taker as when I take one, the hint, and A with Space dives left as I see it (to his right)', at >= 0 && keep.you === 'keeper' && Math.abs(keep.cam[0] + 8.8) < 1 && keep.cam[1] < 2.5 && /dive/.test(keep.hint) && dive?.kind === 'dive' && dive.side === -1, JSON.stringify({ keep, dive }));
-    check('the view stays behind the taker until the ball is dead and two seconds after; then my goal looking out at him if it went in, back out of it before the replay; the broadcast if not', kick.during[0] > -10.5 && kick.during[1] < -7 && !!kick.result
-      && held.length > 50 && held.every(a => a.on && a.x > -10.5 && a.x < -7) && (kick.result === 'goal' ? late.length > 10 && late.every(a => a.x < -20) && !!first && first.x > -19.5 : !kick.after.at(-1).on && kick.after.at(-1).t < 2.1 && kick.then > 5), JSON.stringify({ ...kick, after: kick.after.filter((a, i) => i % 6 === 0) }));
+    check('the view stays behind the taker until the ball is dead and two seconds after; then my goal looking out at him if it went in, back out of it before the replay; the broadcast if not, at once if it was saved or missed back into play', !kick.none && kick.during[0] > -10.5 && kick.during[1] < -7 && !!kick.result
+      && (kick.inPlay ? kick.then > 5 : held.length > 50 && held.every(a => a.on && a.x > -10.5 && a.x < -7) && (kick.result === 'goal' ? late.length > 10 && late.every(a => a.x < -20) && !!first && first.x > -19.5 : !kick.after.at(-1).on && kick.after.at(-1).t < 2.1 && kick.then > 5)), JSON.stringify({ ...kick, after: kick.after.filter((a, i) => i % 6 === 0) }));
     // A match penalty parried back out, taken and kept: a glide to the broadcast (never black, no replay's wipe), the ring,
     // power bar, hint and the pad's penalty button gone, me back on the team, the assistant back on his line, and play going on.
     const parried = [];
@@ -787,9 +798,12 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
         if (where === 'match') Object.assign(m, { phase: 'stop', wait: 0.05, next: { kind: 'penalty', team: 1, x: -14, y: 0 }, owner: null, pass: null, shot: null });
         else { m.score = [1, 1]; M.left = 0.01; }
         const out = { where, walkup: 0, low: 0, lowEarly: 0, close: null, covered: null };
-        for (let i = 0; i < 3000 && !m.pen?.result; i++) {
+        // Up to the first penalty's result, held as it is given (one saved back into play is gone in the step it is decided).
+        let first = null;
+        for (let i = 0; i < 3000 && !first?.result; i++) {
           M.frame(1 / 30);
           const pen = m.pen;
+          first ||= pen;
           if (!pen || m.phase === 'shootout') continue;
           const low = Math.abs(cam.position.y - 2) < 0.05;
           if (!low) { out.walkup++; continue; }
@@ -833,6 +847,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
     check('time up with a penalty given: it is taken first, then full time', timeUp.taken && timeUp.takenFirst && timeUp.over, JSON.stringify(timeUp));
     // On a phone, playing in goal: the pad has SHOOT alone for ours and SAVE alone for theirs.
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await phone.addInitScript(STILL);
     phone.on('pageerror', e => errs.push(e.message));
     await open(phone, 'keeper');
     const normal = await state(phone);
@@ -865,7 +880,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
   // place (a replay never runs across that), then the strike; stepped until `until` (or 40 s), a record of each frame's
   // replay state.
   const open = async (p, mode = 'team', query = '') => {
-    await p.goto(`${BASE}/dev/match3d.html?g=match-${mode}${query}`, { waitUntil: 'load' });
+    await p.goto(`${BASE}/dev/match3d.html?g=match-${mode}${query}&still`, { waitUntil: 'load' });
     await p.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
     await p.evaluate(() => { const M = __m3d; M.pause(); let s = 7; Math.random = () => ((s = (s * 16807) % 2147483647) / 2147483647); M.auto = true; for (let i = 0; i < 180; i++) M.frame(1 / 30); M.auto = false; });
   };
@@ -928,6 +943,7 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       && held.findIndex(x => !x.angle) >= 24 && held.findIndex(x => !x.angle) <= 36 && held.at(-1).phase === 'play', JSON.stringify({ brief: brief.at(-1).fill, let_go: let_go.at(-1).fill, endsAt: held.findIndex(x => !x.angle) }));
     // A phone: press and hold anywhere.
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await phone.addInitScript(STILL);
     phone.on('pageerror', e => errs.push(e.message));
     await open(phone);
     await goal(phone);
@@ -1203,12 +1219,13 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       return out;
     }, [SCENES[name], mode, LIT]);
     const open = async (p, mode = 'team') => {
-      await p.goto(`${BASE}/dev/match3d.html?g=match-${mode}`, { waitUntil: 'load' });
+      await p.goto(`${BASE}/dev/match3d.html?g=match-${mode}&still`, { waitUntil: 'load' });
       await p.waitForFunction(() => window.__m3d && window.__m3d.ready, null, { timeout: 120000 });
     };
     const res = {};
     for (const name of Object.keys(SCENES)) { await open(page); res[name] = await run(page, name); }
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await phone.addInitScript(STILL);
     phone.on('pageerror', e => errs.push(e.message));
     await open(phone); res.phoneKept = await run(phone, 'kept'); await open(phone); res.phoneKeptStill = await run(phone, 'keptStill');
     await phone.close();
