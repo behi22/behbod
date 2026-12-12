@@ -163,17 +163,16 @@ function kitMaterial() {
   return m;
 }
 
-// The numbers on the backs, all from one sheet.
-let numberSheet = null;
-function numbers() {
-  if (numberSheet) return numberSheet;
+// The numbers on the backs, from one sheet a match (one kept across matches holds on to every closed match's renderer).
+function makeNumbers() {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 256;
-  numberSheet = { canvas: c, tex: new THREE.CanvasTexture(c), slots: new Map() };
-  numberSheet.tex.colorSpace = THREE.SRGBColorSpace; numberSheet.tex.anisotropy = 4;
-  return numberSheet;
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.4, roughness: 0.7, side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: -2 });
+  return { canvas: c, tex, mat, slots: new Map() };
 }
-function numberSlot(num, ink, edge) {
-  const s = numbers(), key = `${num}${ink}${edge}`;
+function numberSlot(s, num, ink, edge) {
+  const key = `${num}${ink}${edge}`;
   if (s.slots.has(key)) return s.slots.get(key);
   const i = s.slots.size, col = i % 8, row = Math.floor(i / 8), g = s.canvas.getContext('2d');
   g.save(); g.translate(col * 128 + 64, row * 128 + 70);
@@ -718,7 +717,14 @@ export function makeSquadKit(src, { heads = { 0: 'visor', 1: 'tv' }, cut = 'shor
   // Where my 22 sits on my back, for the others' numbers.
   let numberAt = null;
   gltf.scene.traverse(o => { if (!numberAt && o.isSkinnedMesh && (o.name === 'V3_kit_22' || o.parent?.name === 'V3_kit_22')) { o.geometry.computeBoundingBox(); numberAt = o.geometry.boundingBox.getCenter(new THREE.Vector3()); numberAt.z = o.geometry.boundingBox.min.z - 0.004; } });
-  return { body, material, clips, gltf, heads, numberAt, faces, grips };
+  // The head's materials and their pictures copied for this match: the model's own, kept across matches, would keep
+  // every closed match's renderer.
+  const owned = new Map();
+  const own = mt => {
+    if (!owned.has(mt)) { const c = mt.clone(); for (const [k, v] of Object.entries(c)) if (v?.isTexture) c[k] = v.clone(); owned.set(mt, c); }
+    return owned.get(mt);
+  };
+  return { body, material, clips, gltf, heads, numberAt, faces, grips, numbers: makeNumbers(), own };
 }
 
 const ONCE = new Set(['Cheer', 'Cheer_Arms', 'Cheer_Legs', 'Fist', 'Clap', 'Hips', 'Hands', 'Wave', 'Kneel', 'Throw', 'Pass', 'Shoot', 'Cross', 'Tackle', 'Header', 'Slide_Start', 'Fall', 'Booked', 'Protest', 'Whistle', 'Advantage', 'Card', 'Flag_R', 'Flag_L', 'Point_R', 'Point_L', 'Swap', 'Dejected', ...DIVE_LIFTS.flatMap(l => [`Dive${l}_L`, `Dive${l}_R`])]);
@@ -906,7 +912,8 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
     o.castShadow = true; o.frustumCulled = false; o.bind(skeleton, o.bindMatrix); heads.push(o);
     const mn = o.material.name;
     if (/Screen/.test(mn)) o.material = squad.faces.material(/TV/.test(mn) ? 'tv' : 'emoji', /TV/.test(mn) ? kit.face || '#3ee6c4' : '#ffd34d', prop || '');
-    else if (visor === 'red' && /^M_Visor/.test(mn)) { o.material = o.material.clone(); if (mn === 'M_Visor') o.material.color.set('#ff2a20'); o.material.emissive?.set('#ff2a20'); }
+    else if (visor === 'red' && /^M_Visor/.test(mn)) { o.material = squad.own(o.material).clone(); if (mn === 'M_Visor') o.material.color.set('#ff2a20'); o.material.emissive?.set('#ff2a20'); }
+    else o.material = squad.own(o.material);
   }
   for (const g of [...host.children]) if (g.isGroup && !g.children.length) g.removeFromParent();
   host.add(mesh);
@@ -914,9 +921,9 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
   root.scale.setScalar(HEIGHT);
   // The number on the back, on the upper spine (officials wear none).
   if (num && num !== 22) {
-    const [u, v] = numberSlot(num, kit.ink, kit.trim), pg = new THREE.PlaneGeometry(0.2, 0.2), uv = pg.attributes.uv;
+    const [u, v] = numberSlot(squad.numbers, num, kit.ink, kit.trim), pg = new THREE.PlaneGeometry(0.2, 0.2), uv = pg.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, u + uv.getX(i) / 8, v + uv.getY(i) / 2);
-    const plate = new THREE.Mesh(pg, numberMaterial());
+    const plate = new THREE.Mesh(pg, squad.numbers.mat);
     const spine = bones.spine_03, idx = skel.bones.findIndex(b => b.name === 'spine_03');
     const inv = new THREE.Matrix4().copy(skel.boneInverses[idx]);
     const at = new THREE.Matrix4().compose(squad.numberAt, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), squad.numberAt.z < 0 ? Math.PI : 0), new THREE.Vector3(1, 1, 1));
@@ -1064,9 +1071,4 @@ export function makeFootballer(squad, kit, { team, keeper, num, head = squad.hea
     hipHeight() { return bones.pelvis.getWorldPosition(_v).y; },
     heads,
   };
-}
-let numMat = null;
-function numberMaterial() {
-  numMat ||= new THREE.MeshStandardMaterial({ map: numbers().tex, transparent: true, alphaTest: 0.4, roughness: 0.7, side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: -2 });
-  return numMat;
 }
