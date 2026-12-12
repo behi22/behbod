@@ -153,14 +153,22 @@ async function ending() {
   await p.addInitScript(() => {
     if (window.top !== window) return;
     window.__ups = []; let n = 0;
-    for (const k of ['texImage2D', 'texSubImage2D']) { const f = WebGL2RenderingContext.prototype[k]; WebGL2RenderingContext.prototype[k] = function (...a) { if (a.some(x => x instanceof HTMLCanvasElement)) n++; return f.apply(this, a); }; }
+    // Each canvas's sends too, with when (below) and whether it had been painted yet.
+    for (const k of ['texImage2D', 'texSubImage2D']) {
+      const f = WebGL2RenderingContext.prototype[k];
+      WebGL2RenderingContext.prototype[k] = function (...a) {
+        const c = a.find(x => x instanceof HTMLCanvasElement);
+        if (c) { n++; window.__sent.set(c, [...(window.__sent.get(c) || []), when() + (window.__painted.has(c) ? '' : ' blank')]); }
+        return f.apply(this, a);
+      };
+    }
     const loop = () => { window.__ups.push(n); n = 0; requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
     const AC = window.AudioContext;
     window.AudioContext = class extends AC { constructor(...a) { window.__soundAt ??= performance.now(); super(...a); } };
     new MutationObserver(() => { const v = document.querySelector('.video.film video'); if (v && !v.__seen) { v.__seen = true; v.requestVideoFrameCallback(now => { window.__frameAt ??= now; }); } }).observe(document, { childList: true, subtree: true });
     // When each 2D canvas was painted: while the story played, at the door, or with the house shown.
-    window.__painted = new Map(); let phase = null;
+    window.__painted = new Map(); window.__sent = new Map(); let phase = null;
     const when = () => {
       if (phase) return phase;
       const v = document.querySelector('.video.film video'), left = v?.duration ? v.duration - v.currentTime : Infinity;
@@ -189,8 +197,8 @@ async function ending() {
   // and built the gold's shaders on the spot, and the story's first frame came 4 s after the key. Three seconds in, the
   // house's screens are part way up, a few at a time.
   await p.waitForTimeout(3000);
-  const most = await p.evaluate(() => Math.max(...__ups));
-  check('ending: while the story plays, the house\'s canvases go to the graphics card a few at a time', most <= 3, `most in one frame: ${most}`);
+  const ups = await p.evaluate(() => __ups.slice()), most = Math.max(...ups);
+  check('ending: while the story plays, the house\'s canvases go to the graphics card a few at a time', ups.length > 0 && most <= 3, `most in one frame: ${most}, frames counted: ${ups.length}`);
   // Skipped before the house is ready: back to the door (no ending), and in by itself once home is ready. Skipped once
   // the house is built (the desk's mouse is its last piece) and waits on the story, and a few seconds on, when the last
   // of its pictures has been asked for.
@@ -209,10 +217,14 @@ async function ending() {
   const big = await p.evaluate(() => {
     const T = __loft.screens.textures, map = n => __loft.scene.getObjectByName(n)?.material?.map?.image;
     const pics = { view: T.backdrop.image, neon: T.neon.image, mat: T.mat.image, postit: T.postit.image, kit: T.jersey.image, stickers: map('laptop_stickers'), miniature: map('miniature_picture') };
-    return Object.fromEntries(Object.entries(pics).map(([k, c]) => [k, c ? { w: c.width, when: [...(window.__painted.get(c) || [])] } : null]));
+    return Object.fromEntries(Object.entries(pics).map(([k, c]) => [k, c ? { w: c.width, when: [...(window.__painted.get(c) || [])], sent: window.__sent.get(c) || [] } : null]));
   });
   check('ending: the biggest pictures wait out the story, and skipped, are all painted before the house is shown',
     Object.values(big).every(x => x && x.w >= 256 && x.when.includes('door') && !x.when.includes('story')), JSON.stringify(big));
+  // Regression: five of them still went to the graphics card blank while the story played, the cost held back, and
+  // again once painted. None goes while it plays; each goes once, painted, before the house is shown.
+  check('ending: the biggest pictures go to the graphics card once, painted, at the door, none while the story plays',
+    Object.values(big).every(x => x && x.sent.filter(s => !s.startsWith('in')).join() === 'door'), JSON.stringify(Object.fromEntries(Object.entries(big).map(([k, x]) => [k, x?.sent]))));
   // Watched to its end (on a fresh visit, home ready): the ending, Watch again plays it from the start.
   await p.goto(BASE + '/?q=low');
   await p.waitForFunction(() => document.querySelector('#enter.ready') && document.querySelector('#enter').getAttribute('aria-disabled') === 'false', null, { timeout: 90000 });

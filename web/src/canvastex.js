@@ -15,8 +15,8 @@ export function usePictures(r) {
 }
 
 // Used as a canvas texture is: needsUpdate after each painting. While my story plays over the loading, the pictures go
-// up one at a time (pace.js).
-export function livePicture(canvas) {
+// up one at a time (pace.js), and one painted at its closing card (`atCard`) goes up then too, not first blank.
+export function livePicture(canvas, { atCard = false } = {}) {
   const plain = new THREE.Texture(canvas);
   Object.assign(plain, { colorSpace: THREE.NoColorSpace, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, flipY: false });
   const target = new THREE.WebGLRenderTarget(canvas.width, canvas.height, { colorSpace: THREE.SRGBColorSpace, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
@@ -24,7 +24,7 @@ export function livePicture(canvas) {
   all.add(pic);
   t.image = canvas;
   t.flipY = true;
-  Object.defineProperty(t, 'needsUpdate', { set(on) { if (!on) return; if (renderer) soon(pic, () => send(pic)); else waiting.add(pic); } });
+  Object.defineProperty(t, 'needsUpdate', { set(on) { if (!on) return; if (renderer) soon(pic, () => send(pic), { atCard }); else waiting.add(pic); } });
   // Sent once even if never painted, as a canvas texture is, but after its maker sets it up: anisotropy is read once.
   queueMicrotask(() => { if (!pic.sent) t.needsUpdate = true; });
   return t;
