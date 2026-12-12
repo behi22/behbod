@@ -491,7 +491,7 @@ function headAim(m, p) {
 const CHEST_R = 0.17, CHEST_TOP = 1.32, HEAD_LOW = 1.3, HEAD_TOP = 1.5, HEAD_R = 0.13, HIPS_BACK = 0.05;
 // A header's jump: how far over HEAD_TOP the drawn head goes against the move's time (the tallest head, from any pace,
 // with 2 cm to spare).
-const HEAD_RISE = [[0, 0.01], [0.067, 0.11], [0.1, 0.13], [0.133, 0.13], [0.167, 0.06], [0.267, 0]];
+const HEAD_RISE = [[0, 0], [0.033, 0.07], [0.067, 0.12], [0.1, 0.13], [0.133, 0.13], [0.167, 0.06], [0.2, 0.05], [0.233, 0.02], [0.267, 0]];
 function headRise(p) {
   const t = p.act?.kind === 'header' ? p.act.t : -1, i = HEAD_RISE.findIndex(k => k[0] > t);
   if (t < 0 || i < 1) return 0;
