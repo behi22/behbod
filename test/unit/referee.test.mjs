@@ -144,7 +144,9 @@ function scene(set) {
   for (const p of m.players) Object.assign(p, { tx: p.x, ty: p.y, want: 0 });
   return m;
 }
-const play = (m, secs, each) => { const ev = []; for (let t = 0; t < secs; t += DT) { const e = stepMatch(m, seeded(5)); ev.push(...e); each?.(m, e); } return ev; };
+// One seeded stream per match, carried on from one call to the next.
+const rngs = new WeakMap(), rngOf = m => rngs.get(m) || rngs.set(m, seeded(5)).get(m);
+const play = (m, secs, each) => { const ev = [], rand = rngOf(m); for (let t = 0; t < secs; t += DT) { const e = stepMatch(m, rand); ev.push(...e); each?.(m, e); } return ev; };
 const tackleNow = (t, face) => Object.assign(t, { face, act: { kind: 'tackle', t: ACTS.tackle.at - DT / 2, ...ACTS.tackle } });
 
 test('a foul from behind on the player on the ball: he goes down, the whistle, a free kick on the spot it happened, taken from there', () => {
@@ -253,7 +255,7 @@ test('with the 22 sent off a forward kicks off; three reds on one side and the m
   // The kickoff once the referee has shown the 22 his card.
   Object.assign(m, { phase: 'goal', wait: DT / 2, kickoff: 0 });
   let ko = false;
-  for (let t = 0; t < 12 && !ko; t += DT) ko = stepMatch(m, seeded(5)).some(e => e.kind === 'kickoff');
+  for (let t = 0, rand = rngOf(m); t < 12 && !ko; t += DT) ko = stepMatch(m, rand).some(e => e.kind === 'kickoff');
   assert.ok(ko && !m.toShow.length);
   assert.ok(m.owner.team === 0 && m.owner.role === 'fwd' && m.owner.num !== 22);
   redFor(10);

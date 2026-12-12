@@ -55,7 +55,7 @@ test('each restart is brought to its spot, never put there (the ball moves no fu
   const by = (k, fan) => rs.filter(r => r.kind === k && (fan === undefined || r.fan === fan)).map(r => r.secs);
   for (const [k, med, most] of [['kickin', 3.5, 9], ['corner', 5.5, 11], ['goalkick', 7, 10], ['freekick', null, 14]]) {
     const s = by(k), own = by(k, false);
-    assert.ok(s.length >= 5 && (med === null || median(s) < med) && Math.max(...own) < most, `${k}: median ${median(s)?.toFixed(1)} s, longest ${Math.max(...own).toFixed(1)} s over ${s.length}`);
+    assert.ok(s.length >= 5 && own.length > 0 && (med === null || median(s) < med) && Math.max(...own) < most, `${k}: median ${median(s)?.toFixed(1)} s, longest ${Math.max(...own).toFixed(1)} s over ${s.length} (${own.length} not through a fan)`);
   }
   // (Over three sets of a hundred matches the longest is 11.7 s: a ball over the bar into the far corner of the stand.)
   const fans = rs.filter(r => r.fan).map(r => r.secs);

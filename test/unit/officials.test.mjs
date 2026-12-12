@@ -16,7 +16,9 @@ function scene(set) {
   for (const p of m.players) Object.assign(p, { tx: p.x, ty: p.y, want: 0 });
   return m;
 }
-const play = (m, secs, each, ctl = null) => { const ev = []; for (let t = 0; t < secs; t += DT) { const e = stepMatch(m, seeded(5), ctl); ev.push(...e); each?.(m, e); } return ev; };
+// One seeded stream per match, carried on from one call to the next.
+const rngs = new WeakMap(), rngOf = m => rngs.get(m) || rngs.set(m, seeded(5)).get(m);
+const play = (m, secs, each, ctl = null) => { const ev = [], rand = rngOf(m); for (let t = 0; t < secs; t += DT) { const e = stepMatch(m, rand, ctl); ev.push(...e); each?.(m, e); } return ev; };
 // One of theirs (8) going into our 22 on the ball from behind: a tackle at `pace`, or a slide.
 const fromBehind = (pace, slide = false, extra) => scene((m, ps) => {
   const a = ps[3], t = ps[8];
@@ -103,7 +105,7 @@ test('the restart waits for the card: nothing is set while the referee is on his
 
 test('a red: he stands where his slide ends until the referee has shown it to him, then runs off over the nearer touchline, and only then does play go on, about five seconds after the whistle', () => {
   const m = fromBehind(5.5, true), s = m.squad[8];
-  let at = null, moved = 0, restart = null, whistled = null, offAtRestart = null;
+  let at = null, moved = 0, restart = null, whistled = null, offAtRestart = null, sentY = null;
   const { shows, ev } = untilShown(m, 12, (m, e) => {
     if (s.off && m.toShow.length && Math.hypot(s.vx, s.vy) < 0.05) { at ||= { x: s.x, y: s.y }; moved = Math.max(moved, Math.hypot(s.x - at.x, s.y - at.y)); }
   });
@@ -113,11 +115,12 @@ test('a red: he stands where his slide ends until the referee has shown it to hi
   const m2 = fromBehind(5.5, true), s2 = m2.squad[8];
   play(m2, 14, (m, e) => {
     if (whistled === null && e.some(x => x.kind === 'whistle')) whistled = m.clock;
+    if (sentY === null && e.some(x => x.kind === 'off')) sentY = s2.y;
     if (restart === null && e.some(x => x.kind === 'freekick')) { restart = m.clock; offAtRestart = Math.abs(s2.y); }
   });
   assert.ok(offAtRestart >= WIDE + 0.3, `${offAtRestart?.toFixed(2)} m out when play went on`);
   assert.ok(restart - whistled < 6.5, `${(restart - whistled).toFixed(1)} s stopped`);
-  assert.ok(Math.abs(Math.abs(s2.y) - (WIDE + 1.45)) < 0.05 && Math.sign(s2.y) === (s2.y > 0 ? 1 : -1), 'just over the touchline');
+  assert.ok(Math.abs(sentY) > 1 && Math.abs(Math.abs(s2.y) - (WIDE + 1.45)) < 0.05 && Math.sign(s2.y) === Math.sign(sentY), `just over the touchline nearer where he was sent off (at y ${sentY?.toFixed(2)}): ${s2.y.toFixed(2)}`);
 });
 
 test('a second yellow: the yellow, then the red, then he walks', () => {
@@ -253,14 +256,17 @@ test('someone standing where the referee would stop: he goes round him, shows th
 
 test('full time level while a card is being shown: the shootout waits for it, and it is shown once', () => {
   const m = fromBehind(3);
-  let started = false;
+  let started = false, shownAt = null, kickAt = null;
   const { shows } = untilShown(m, 12, m => {
     const r = m.officials[0];
     if (!started && r.act?.kind === 'card' && r.act.t > 0.3) { started = true; m.score = [1, 1]; startShootout(m, seeded(4)); }
+    if (started && shownAt === null && !m.toShow.length) shownAt = m.clock;
+    if (started && kickAt === null && m.so?.state === 'kick') kickAt = m.clock;
   });
   assert.ok(started, 'the card went up');
   assert.equal(shows.length, 1, 'shown once');
   assert.equal(m.toShow.length, 0);
+  assert.ok(shownAt !== null && kickAt !== null && shownAt < kickAt, `card shown at ${shownAt?.toFixed(2)} s, the first kick set at ${kickAt?.toFixed(2)} s`);
 });
 
 test('cards are kept per player for the score bug: a booking each, a second yellow turning that player\'s card red', () => {

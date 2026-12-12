@@ -20,7 +20,7 @@ test('while the match builds the bar runs on from where it is, never back, never
 test('the bar heads a little past the build and slows there, at an even pace at most', () => {
   const plan = barPlan({ v: 0, s: 0, built: 0.3, done: false, up: 0 });
   // Up to speed in a quarter of a second, then no faster than a fifth of the bar a second.
-  assert.ok(barAt(plan, 0.3).s > 0.15 && plan.slice(1).every(([t, x], i) => (x - plan[i][1]) / (t - plan[i][0]) <= 0.2 + 1e-9));
+  assert.ok(barAt(plan, 0.25).s > 0.19 && plan.slice(1).every(([t, x], i) => (x - plan[i][1]) / (t - plan[i][0]) <= 0.2 + 1e-9));
   // With no more built it slows near the build plus a bit (0.6), then creeps on.
   const near = barAt(plan, 4), late = barAt(plan, 10);
   assert.ok(near.v > 0.55 && near.v < 0.65 && near.s < 0.05, JSON.stringify(near));

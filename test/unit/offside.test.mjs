@@ -44,9 +44,11 @@ function scene(set) {
 }
 // Our 22 is played by a person standing still (a bot never passes to a teammate offside; a person's pass goes where
 // it is aimed).
+// One seeded stream per match, carried on from one call to the next.
+const rngs = new WeakMap(), rngOf = m => rngs.get(m) || rngs.set(m, seeded(5)).get(m);
 const play = (m, secs, each) => {
-  const ev = [], ctl = { player: m.squad[3], mx: 0, my: 0, pass: false, cross: false, shoot: false, save: false };
-  for (let t = 0; t < secs; t += DT) { const e = stepMatch(m, seeded(5), ctl); ev.push(...e); each?.(m, e); }
+  const ev = [], ctl = { player: m.squad[3], mx: 0, my: 0, pass: false, cross: false, shoot: false, save: false }, rand = rngOf(m);
+  for (let t = 0; t < secs; t += DT) { const e = stepMatch(m, rand, ctl); ev.push(...e); each?.(m, e); }
   return ev;
 };
 // Our 22 on the ball at 2 m, about to pass to our 10 out wide past their two backs at 6 m.

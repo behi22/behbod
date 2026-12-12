@@ -86,7 +86,8 @@ function segGap(q, a, b) {
 }
 
 test('taking ours: the aim moves on the goal mouth (never outside the frame), nothing happens until shoot, then the run-up and the ball from the spot exactly to the aim', () => {
-  const { m, rand } = penaltyFor(0), t = m.pen.taker;
+  // Seed 8: their keeper dives the right way too late, so the ball's flight is seen all the way to the line.
+  const { m, rand } = penaltyFor(0, 8), t = m.pen.taker;
   // Once it is live (he is at his mark, the view behind him up), aim for the top right corner as he sees it (right is
   // -y going +x), held for two seconds.
   run(m, rand, 8, m => ctl(t), m => m.pen.live);
@@ -103,7 +104,7 @@ test('taking ours: the aim moves on the goal mouth (never outside the frame), no
   assert.ok(Math.abs(struck.x - spot.x) < 0.3 && Math.abs(struck.y) < 0.1, 'from the spot');
   assert.ok(struck.tx < spot.x - 0.2, 'the taker behind the ball as it goes');
   assert.ok(struck.shot.y === -1.8 && struck.shot.z === 1.6, `struck at the aim: ${JSON.stringify(struck.shot)}`);
-  if (at) assert.ok(Math.abs(at.y + 1.8) < 0.05 && Math.abs(at.z - 1.6) < 0.05, `and there at the line: ${JSON.stringify(at)}`);
+  assert.ok(at && Math.abs(at.y + 1.8) < 0.05 && Math.abs(at.z - 1.6) < 0.05, `and there at the line: ${JSON.stringify(at)}`);
 });
 
 test('keeping theirs: along the line and never off it before the kick; a dive the way held, high with up, low with back', () => {
