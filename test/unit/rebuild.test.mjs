@@ -84,7 +84,9 @@ test('builds never overlap: a quick back and forth builds one at a time and swap
     swap: (b, q) => log.swaps.push(q), discard: m => log.discarded.push(...m),
   });
   for (const q of ['medium', 'high', 'medium', 'high', 'medium']) watched.want(q);
-  await new Promise(res => setTimeout(res, 100));
+  // Until the last is on screen (not a fixed wait, which a busy machine outruns), then a moment for any stray build.
+  for (const until = Date.now() + 5000; watched.current !== 'medium' && Date.now() < until;) await new Promise(res => setTimeout(res, 5));
+  await new Promise(res => setTimeout(res, 30));
   assert.equal(most, 1, 'one build at a time');
   assert.deepEqual(log.swaps, ['medium']);
   assert.equal(watched.current, 'medium');
