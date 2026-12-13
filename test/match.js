@@ -752,16 +752,26 @@ const STILL = () => {
       const M = __m3d, cams = [], pen = M.m.pen, after = [];
       if (!pen) return { none: true, during: [], after };
       for (let i = 0; i < 150 && !pen.result; i++) { M.frame(1 / 30); if (!pen.result) cams.push(+M.camera.position.x.toFixed(1)); }
-      for (let i = 0; i < 240 && pen.result && !M.goalReplay; i++) { M.frame(1 / 30); const c = M.camera.position; after.push({ t: +(M.m.clock - pen.end).toFixed(2), x: +c.x.toFixed(1), y: +c.y.toFixed(1), on: M.m.pen === pen, replay: !!M.goalReplay }); if (M.m.pen !== pen) break; }
+      for (let i = 0; i < 240 && pen.result && !M.goalReplay; i++) { M.frame(1 / 30); const c = M.camera.position, k = M.m.squad[0]; after.push({ t: +(M.m.clock - pen.end).toFixed(2), x: +c.x.toFixed(1), y: +c.y.toFixed(1), on: M.m.pen === pen, replay: !!M.goalReplay, glide: M.gliding, cx: +c.x.toFixed(2), cz: +c.z.toFixed(2), k: [+k.x.toFixed(2), +(-k.y).toFixed(2)] }); if (M.m.pen !== pen) break; }
       // (The glide out to the broadcast, up to 1.8 s.)
       for (let i = 0; i < 60; i++) M.frame(1 / 30);
       return { during: [Math.min(...cams), Math.max(...cams)], result: pen.result, inPlay: !!after[0] && !after[0].on, after, then: +M.camera.position.y.toFixed(1) };
     });
     // (Up to the goal's replay.)
     const held = kick.after.filter(a => a.t < 1.9), late = kick.after.filter(a => a.t > 3.8 && a.t < 4.75 && a.on && !a.replay), first = kick.after.find(a => a.replay);
+    // My goal's view stands in it, behind its line, but steps out of my way as I walk along its depth by a corner pressing
+    // the camera into it (me within 1.2 m along and 0.8 m across, it by the side): no more than 0.7 m in front of the line,
+    // for no more than 1.5 s, then back behind it or gliding out (at 4.8 s). Out of the goal any other way, further or
+    // longer fails.
+    const standing = kick.after.filter(a => a.on && !a.replay && !a.glide && a.t > 2.2 && a.t < 4.8), out = standing.filter(a => a.cx > -20);
+    const squeezed = a => Math.abs(a.cz) > 2.2 && Math.abs(a.k[0] - a.cx) < 1.2 && Math.abs(a.k[1] - a.cz) < 0.8;
+    let run = 0, longest = 0;
+    standing.forEach(a => { run = a.cx > -20 ? run + 1 : 0; longest = Math.max(longest, run); });
+    const stepOut = { frames: out.length, most: +Math.max(0, ...out.map(a => a.cx + 20)).toFixed(2), longest: +(longest / 30).toFixed(2), unsqueezed: out.filter(a => !squeezed(a)).length, odd: out.filter(a => !squeezed(a)).slice(0, 2), outOfBox: standing.filter(a => a.cx < -20.85 || Math.abs(a.cz) > 2.5).length };
+    const stood = stepOut.most <= 0.7 && stepOut.longest <= 1.5 && !stepOut.unsqueezed && !stepOut.outOfBox && late.every(a => a.cx < -20 || (!a.glide && squeezed(a)));
     check('keeping theirs: I am our keeper, the camera low behind the taker as when I take one, the hint, and A with Space dives left as I see it (to his right)', at >= 0 && keep.you === 'keeper' && Math.abs(keep.cam[0] + 8.8) < 1 && keep.cam[1] < 2.5 && /dive/.test(keep.hint) && dive?.kind === 'dive' && dive.side === -1, JSON.stringify({ keep, dive }));
-    check('the view stays behind the taker until the ball is dead and two seconds after; then my goal looking out at him if it went in, back out of it before the replay; the broadcast if not, at once if it was saved or missed back into play', !kick.none && kick.during[0] > -10.5 && kick.during[1] < -7 && !!kick.result
-      && (kick.inPlay ? kick.then > 5 : held.length > 50 && held.every(a => a.on && a.x > -10.5 && a.x < -7) && (kick.result === 'goal' ? late.length > 10 && late.every(a => a.x < -20) && !!first && first.x > -19.5 : !kick.after.at(-1).on && kick.after.at(-1).t < 2.1 && kick.then > 5)), JSON.stringify({ ...kick, after: kick.after.filter((a, i) => i % 6 === 0) }));
+    check('the view stays behind the taker until the ball is dead and two seconds after; then my goal looking out at him if it went in (out of my way only as I press it into a corner), back out of it before the replay; the broadcast if not, at once if it was saved or missed back into play', !kick.none && kick.during[0] > -10.5 && kick.during[1] < -7 && !!kick.result
+      && (kick.inPlay ? kick.then > 5 : held.length > 50 && held.every(a => a.on && a.x > -10.5 && a.x < -7) && (kick.result === 'goal' ? late.length > 10 && stood && !!first && first.x > -19.5 : !kick.after.at(-1).on && kick.after.at(-1).t < 2.1 && kick.then > 5)), JSON.stringify({ ...kick, stepOut, after: kick.after.filter((a, i) => i % 6 === 0) }));
     // A match penalty parried back out, taken and kept: a glide to the broadcast (never black, no replay's wipe), the ring,
     // power bar, hint and the pad's penalty button gone, me back on the team, the assistant back on his line, and play going on.
     const parried = [];
