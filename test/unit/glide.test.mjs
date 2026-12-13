@@ -81,6 +81,27 @@ test('a glide down into my goal\'s view as I walk across my goal (to fetch the b
   }
 });
 
+test('a glide into my goal\'s view as I walk back from beside a post keeps to the side of me it chose, moves with me, and never comes near me', () => {
+  // Their penalty went in by the other post; I stand by this one, a step off my line, and walk back toward the middle as
+  // the camera glides in from behind the taker to its place past me by the post. As in the match, each frame the way in
+  // is drawn again with me where I am now and the side it chose.
+  for (const gx of [-HALF, HALF]) for (const k0 of [2.05, -2.05]) {
+    const s = Math.sign(gx), n = 42, a = views(gx, 0, 0, 0).spot, b = v([gx + s * 0.4, 1.5, -Math.sign(k0) * 2.1], [gx - s * 6, 0.9, 0]);
+    let side = 0, prev = null, worstStep = 0, worst = 9;
+    const passes = new Set();
+    for (let i = 0; i <= n; i++) {
+      const ky = k0 - (Math.sign(k0) * 1.75 * i) / n, kx = gx - s * (0.36 + (0.5 * i) / n), path = glidePath(a, b, -ky, side);
+      side = path.side;
+      passes.add(Math.sign(path.P[path.P.length - 3].z + ky));
+      for (let j = 0; j < 8; j++) { const q = glideAt(path, ease(Math.min(1, (i + j / 8) / n))).pos; worst = Math.min(worst, Math.hypot(q.x - kx, q.z + ky, Math.max(0, 0.2 - q.y, q.y - 1.75))); }
+      const q = glideAt(path, ease(i / n)).pos;
+      if (prev) worstStep = Math.max(worstStep, Math.hypot(q.x - prev.x, q.y - prev.y, q.z - prev.z));
+      prev = q;
+    }
+    assert.ok(passes.size === 1 && worst >= 0.5 && worstStep < 1.2, `goal ${gx}, me from ${k0} toward the middle: passes me on ${passes.size} sides, ${worst.toFixed(2)} m from me at nearest, ${worstStep.toFixed(2)} m in a frame at worst`);
+  }
+});
+
 test('a glide while the ball is in play is short; a long way or a big turn takes longer, up to its most', () => {
   assert.equal(glideTime(60, 180, true), 0.9);
   assert.ok(glideTime(5, 0) < glideTime(25, 0) && glideTime(25, 0) < glideTime(25, 180));

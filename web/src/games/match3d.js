@@ -138,8 +138,9 @@ const SKIP = 0.8, KEEP_UP = 2.8;
 // out of sight, at BACK_PACE times the match's pace and never more than BACK_MOST steps a frame; the screen stays covered
 // for them up to BACK_WAIT seconds more, then whatever is left is played as it comes.
 const BACK_PACE = 24, BACK_MOST = 64, BACK_WAIT = 1;
-// My goal's view a step to the side of me when I am this near its middle, so it never looks out over my back.
-const KEEP_SIDE = 0.9;
+// My goal's view a step to the side of me when I am this near its middle, so it never looks out over my back; never
+// nearer me than KEEP_CLEAR across, nor nearer the ball in the net than BALL_CLEAR (whoever fetches it walks round it).
+const KEEP_SIDE = 0.9, KEEP_CLEAR = 0.45, BALL_CLEAR = 1;
 const KEYS = { pass: ['KeyJ'], shoot: ['KeyK'], cross: ['KeyL'], save: ['Space'] };
 const LEVEL = { easy: 0.72, normal: 1, hard: 1.32 };
 const NAMES = ['BEHI', 'BOTS'];
@@ -321,15 +322,31 @@ function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
 }
 
 // My goal's view, where it stands across the goal (in the match's y): a step to the side of me away from the ball in
-// the net (whoever fetches it, me too, walks the other way; with it behind me, the side toward the middle), kept as I
-// cross the middle, and as far from anyone else at its depth, on the side of him it is on: it never passes through
-// anybody.
+// the net (whoever fetches it, me too, walks the other way; with it beside me, the side toward the middle), or my other
+// side when the post pins it on me (or past me) or by the ball there; past the ball if it lies on that side. Kept as I
+// cross the middle, and a step from anyone else at its depth, on the side of him it is on, or his inner side when the
+// post pins it on him: it never passes through anybody.
 function keepAcross(ball, state) {
-  const ky = ball.y, at = Math.sign(ball.x) * (HALF + 0.4), now = -state.pos.z, most = GOAL_W / 2 - 0.4;
-  state.keepSide ||= ball.by != null && Math.abs(ball.by - ky) > 0.3 ? -Math.sign(ball.by - ky) : ky >= 0 ? -1 : 1;
-  let y = state.keepSide < 0 ? Math.min(0, ky - KEEP_SIDE) : Math.max(0, ky + KEEP_SIDE);
-  for (const p of ball.near || []) if (Math.abs(p.x - at) < 1.2 && Math.abs(y - p.y) < KEEP_SIDE) y = p.y + (now >= p.y ? KEEP_SIDE : -KEEP_SIDE);
-  return THREE.MathUtils.clamp(y, -most, most);
+  const ky = ball.y, by = ball.by, at = Math.sign(ball.x) * (HALF + 0.4), now = -state.pos.z, most = GOAL_W / 2 - 0.4;
+  const spot = s => {
+    let y = s < 0 ? Math.min(0, ky - KEEP_SIDE) : Math.max(0, ky + KEEP_SIDE);
+    if (by != null && (by - ky) * s > 0 && Math.abs(y - by) < BALL_CLEAR) y = by + s * BALL_CLEAR;
+    return THREE.MathUtils.clamp(y, -most, most);
+  };
+  const room = s => { const y = spot(s); return (y - ky) * s >= KEEP_CLEAR && (by == null || ((y - ky) * (y - by) > 0 && Math.abs(y - by) >= BALL_CLEAR - 0.01)); };
+  if (!state.keepSide) {
+    const s = by != null && Math.abs(by - ky) > 0.3 ? -Math.sign(by - ky) : ky >= 0 ? -1 : 1;
+    state.keepSide = room(s) || !room(-s) ? s : -s;
+  }
+  let y = spot(state.keepSide);
+  for (let n = 0; n < 3; n++) {
+    const p = (ball.near || []).find(q => Math.abs(q.x - at) < 1.2 && Math.abs(y - q.y) < KEEP_SIDE - 0.01);
+    if (!p) break;
+    const d = now >= p.y ? 1 : -1;
+    y = THREE.MathUtils.clamp(p.y + d * KEEP_SIDE, -most, most);
+    if (Math.abs(y - p.y) < KEEP_CLEAR) y = THREE.MathUtils.clamp(p.y - d * KEEP_SIDE, -most, most);
+  }
+  return y;
 }
 
 // `loader`: the loading screen (matchscreens.js makeLoader), already up.
@@ -639,10 +656,10 @@ export function mount(body, api, mode, loader) {
     aimAt(true);
     const c = arena.camera, g = glide;
     if (g.snap) { glide = null; seen.copy(cam.look); return; }
-    const to = { pos: cam.pos, look: cam.look }, side = Math.sign((inGoal(to.pos, 0.3) ? to.pos : g.from.pos).x) || 1;
-    // Where the keeper is across that goal, and the side of him the way in passes, taken once, so the way past him never
-    // flips sides as he (and my goal's view with him) moves.
-    if (g.kz === undefined) { const k = squad.filter(p => p.role === 'keeper').sort((a, b) => Math.abs(a.x - side * HALF) - Math.abs(b.x - side * HALF))[0]; g.kz = k ? -k.y : 0; }
+    const to = { pos: cam.pos, look: cam.look }, into = inGoal(to.pos, 0.3), side = Math.sign((into ? to.pos : g.from.pos).x) || 1;
+    // Where the keeper is across that goal: going in, where he is now, so the way in (on the side of him it chose, kept)
+    // moves with him and he never walks into it; coming out, where he was as it began.
+    if (g.kz === undefined || into) { const k = squad.filter(p => p.role === 'keeper').sort((a, b) => Math.abs(a.x - side * HALF) - Math.abs(b.x - side * HALF))[0]; g.kz = k ? -k.y : 0; }
     const path = glidePath(g.from, to, g.kz, g.keeperSide);
     g.keeperSide = path.side;
     g.dur ??= Math.min(g.most, glideTime(pathLength(path), pathTurn(path), g.live));
