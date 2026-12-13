@@ -6,10 +6,11 @@ import { HALF } from './football.js';
 
 // The view a step to the side of me when I am this near its middle, so it never looks out over my back; never nearer me
 // than KEEP_CLEAR across, nor nearer the ball in the net than BALL_CLEAR (whoever fetches it walks round it).
-export const KEEP_SIDE = 0.9, KEEP_CLEAR = 0.45, BALL_CLEAR = 1;
+const KEEP_SIDE = 0.9, BALL_CLEAR = 1;
+export const KEEP_CLEAR = 0.45;
 // The camera keeps CLEAR across from anybody beside it, less the farther along the pitch he is or the higher over his
 // head (a line up him TALL), none from REACH along: never nearer a line up him than 0.65 m.
-export const CLEAR = 0.7, REACH = 1.2, TALL = 1.95;
+const CLEAR = 0.7, REACH = 1.2, TALL = 1.95;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // 1 at CLEAR along the pitch or nearer, 0 from REACH, smooth between: so a push grows and eases off without a jolt.
