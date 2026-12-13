@@ -3,8 +3,9 @@ import { LOCO, CROUCH, STRIDE, blendWeights, strideRate } from './pure/blend.js'
 import { HEADS as ORDER, GOLD, sanitizeLook, hoodUp, wornColours, accessoryPart } from './pure/look.js';
 import { veilRadius, mirrorImage } from './pure/veil.js';
 import { livePicture } from './canvastex.js';
-import { prepare } from './range/room.js';
+import { prepare, readyBlur } from './range/room.js';
 import { whenIdle } from './pure/slices.js';
+import { settle } from './pace.js';
 
 const HEADS = { hood: ['V3_head_void'], tv: ['V3_head_tv', 'V3_head_tv_neck'], visor: ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], emoji: ['V3_head_emoji'], mosaic: ['V3_head_toy', 'V3_head_toy_neck'] };
 // His picked proportions: 90% height overall and the head at 90%.
@@ -35,11 +36,21 @@ function studio() {
 }
 // The studio blurred into the reflections three draws metal with, while the house loads: made the moment gold was
 // first drawn, it held that frame for a twentieth of a second (two shaders and the blur, on the spot).
-function readyStudio(renderer) {
+function readyStudio(renderer, pm) {
   if (goldStudio?.mapping === THREE.CubeUVReflectionMapping || !renderer) return;
-  const pm = new THREE.PMREMGenerator(renderer), flat = studio();
+  pm ||= new THREE.PMREMGenerator(renderer);
+  const flat = studio();
   goldStudio = pm.fromEquirectangular(flat).texture;
   pm.dispose(); flat.dispose();
+}
+// Before makeMe: its two shaders built first, off the page, then the blur in its turn while my story plays. Built as
+// the studio was blurred, they held the page, and my story's first frame, for over a second.
+export async function readyGold(renderer) {
+  if (goldStudio?.mapping === THREE.CubeUVReflectionMapping || !renderer) return;
+  const pm = new THREE.PMREMGenerator(renderer);
+  await readyBlur(renderer, pm, studio().image.width / 4, 'equirect');
+  await settle();
+  readyStudio(renderer, pm);
 }
 
 function radialShadow() {

@@ -92,3 +92,43 @@ test('before the sound has ever started, hiding the page does nothing', () => {
   assert.doesNotThrow(() => { s.setHidden(true); s.setHidden(false); });
   assert.equal(s.ctx, null);
 });
+
+// A sound clock the browser holds until it is woken (one set to hold sound started away from a key or a tap), or lets
+// run. The page's window, document and listeners stand in until done() puts them back.
+function startWith(state) {
+  const on = {}, was = { window: globalThis.window, document: globalThis.document, add: globalThis.addEventListener, remove: globalThis.removeEventListener };
+  const node = () => ({ connect: n => n, start() {}, gain: { value: 0 }, frequency: { value: 0 } });
+  class Clock {
+    constructor() { Object.assign(this, { state, sampleRate: 100, destination: {} }); }
+    createGain() { return node(); } createBufferSource() { return node(); } createBiquadFilter() { return node(); } createOscillator() { return node(); }
+    createBuffer(c, len) { return { getChannelData: () => new Float32Array(len) }; }
+    resume() { this.state = 'running'; return Promise.resolve(); }
+  }
+  Object.assign(globalThis, { window: { AudioContext: Clock }, document: { hidden: false, addEventListener() {} },
+    addEventListener: (type, f) => { on[type] = f; }, removeEventListener: (type, f) => { if (on[type] === f) delete on[type]; } });
+  const done = () => Object.assign(globalThis, { window: was.window, document: was.document, addEventListener: was.add, removeEventListener: was.remove });
+  const s = new Sound();
+  try { s.start(); } catch (e) { done(); throw e; }
+  return { s, on, done };
+}
+
+// Regression: the house's sound took half a second or more to start, and my story waited for it at the door. It now starts
+// once the story is on screen, after the key, which a browser set to hold sound does not count: there it waits for the
+// next touch or key.
+test('sound started after the key that asked for it, and held by the browser, gets going on the next touch or key', () => {
+  const { s, on, done } = startWith('suspended');
+  try {
+    assert.ok(on.pointerdown && on.keydown, 'the next touch or key is waited for');
+    on.keydown();
+    assert.equal(s.ctx.state, 'running');
+    assert.deepEqual(Object.keys(on), [], 'and then no longer');
+  } finally { done(); }
+});
+
+test('sound the browser lets play at once waits for nothing', () => {
+  const { s, on, done } = startWith('running');
+  try {
+    assert.equal(s.ctx.state, 'running');
+    assert.deepEqual(Object.keys(on), []);
+  } finally { done(); }
+});

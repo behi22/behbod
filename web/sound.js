@@ -26,6 +26,9 @@ export class Sound {
     const fg = ctx.createGain(); fg.gain.value = 0.006;
     fan.connect(fg).connect(this.master); fan.start();
     this.on = true;
+    // Started a moment after the key or the tap that asked for it (my story comes first), a browser set to hold sound
+    // holds it till the next.
+    if (ctx.state === 'suspended') this.wakeOnInput();
   }
   toggle() {
     if (!this.ctx) { this.start(); return this.on; }

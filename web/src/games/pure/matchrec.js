@@ -6,7 +6,7 @@
 import { newMatch, stepMatch, DT, HALF, WIDE, DIVE_LIFTS } from './football.js';
 
 export const HZ = 30, BEFORE = 2.6, AFTER = 1.4, KEY = 'loft.save';
-export const KINDS = ['', 'pass', 'cross', 'shoot', 'header', 'tackle', 'slide', 'dive', 'throw', 'punt'];
+export const KINDS = ['', 'pass', 'cross', 'shoot', 'header', 'tackle', 'slide', 'dive', 'throw', 'punt', 'fall', 'booked', 'protest', 'cheer', 'fist', 'clap', 'hips', 'hands'];
 const r3 = v => Math.round(v * 1000) / 1000 || 0;
 
 // ---------- the week ----------
@@ -32,7 +32,7 @@ function snapshot(m) {
   const b = m.ball;
   return {
     b: [r3(b.x), r3(b.y), r3(b.z), ...b.q.map(r3)],
-    p: m.players.map(p => [r3(p.x), r3(p.y), r3(p.face), r3(p.vx), r3(p.vy), p.act ? KINDS.indexOf(p.act.kind) : 0, p.act ? r3(p.act.t) : 0, p.act?.side || 0, p.act?.lift || 0]),
+    p: m.squad.map(p => [r3(p.x), r3(p.y), r3(p.face), r3(p.vx), r3(p.vy), p.act ? KINDS.indexOf(p.act.kind) : 0, p.act ? r3(p.act.t) : 0, p.act?.side || 0, p.act?.lift || 0]),
   };
 }
 
@@ -43,13 +43,18 @@ export function savePoints({ moved, dived, distance, held }) {
 }
 
 // Films a match step by step: each save BEHI FC's keeper makes becomes a clip of the 2.6 seconds before it and the 1.4
-// after. `length`: the match's seconds, for the minute (0 to 90) each save came in.
-export function makeRecorder({ keeperTeam = 0, length = 360 } = {}) {
+// after. `length`: the match's seconds, for the minute (0 to 90) each save came in, on `clock(m)`: the seconds gone
+// as the match's clock shows them (match3d's stands still while they walk back after a goal, the match played on).
+export function makeRecorder({ keeperTeam = 0, length = 360, clock = m => m.clock } = {}) {
   const ring = [], keep = Math.ceil((BEFORE + AFTER) * HZ) + 4, waiting = [], clips = [];
   let acc = 0, frame = 0, shot = null;
   const cut = w => {
-    const frames = ring.slice(-Math.round((BEFORE + AFTER) * HZ));
-    clips.push({ frames, saveAt: Math.max(0, Math.min(frames.length - 1, frames.length - 1 - (frame - 1 - w.at))), points: savePoints(w.info), ...w.info });
+    let frames = ring.slice(-Math.round((BEFORE + AFTER) * HZ)), at = Math.max(0, Math.min(frames.length - 1, frames.length - 1 - (frame - 1 - w.at)));
+    // Never across a ball or players put in place for a restart: the clip ends before one after the save, starts after one before it.
+    const end = frames.findIndex((f, i) => i > at && jumped(frames[i - 1], f));
+    if (end > 0) frames = frames.slice(0, end);
+    for (let i = at; i > 0; i--) if (jumped(frames[i - 1], frames[i])) { frames = frames.slice(i); at -= i; break; }
+    clips.push({ frames, saveAt: at, points: savePoints(w.info), ...w.info });
   };
   return {
     clips,
@@ -57,9 +62,9 @@ export function makeRecorder({ keeperTeam = 0, length = 360 } = {}) {
     step(m, evs) {
       for (const e of evs) {
         const k = m.players.find(p => p.team === keeperTeam && p.role === 'keeper');
-        if (e.kind === 'shot' && e.by.team !== keeperTeam) shot = { kx: k.x, ky: k.y, distance: Math.hypot(m.ball.x - k.x, m.ball.y - k.y), frame };
+        if (e.kind === 'shot' && e.by.team !== keeperTeam) shot = { kx: k.x, ky: k.y, distance: Math.hypot(m.ball.x - k.x, m.ball.y - k.y) };
         if (e.kind === 'save' && e.by.team === keeperTeam && shot) {
-          const minute = Math.min(90, Math.floor((m.clock / length) * 90));
+          const minute = Math.min(90, Math.floor((clock(m) / length) * 90));
           waiting.push({ until: frame + Math.round(AFTER * HZ), at: frame, info: { moved: Math.hypot(k.x - shot.kx, k.y - shot.ky), dived: k.act?.kind === 'dive', distance: shot.distance, held: !!e.held, minute } });
           shot = null;
         }
@@ -75,6 +80,56 @@ export function makeRecorder({ keeperTeam = 0, length = 360 } = {}) {
     // A save still being filmed when the match ends is kept with what there is of the time after it.
     flush() { while (waiting.length) cut(waiting.shift()); },
   };
+}
+
+// ---------- a goal's replay ----------
+// The match filmed for its last few seconds (every player, the ball and the two officials); at a goal the five seconds
+// before it and the one after are kept, then shown three times: from the broadcast side from the move to just after it
+// goes in, from behind the scorer from just before he struck it, and from behind the net from nearer still, the moment
+// round the strike at a third of the speed. About twelve seconds in all.
+export const GOAL_BEFORE = 5, GOAL_AFTER = 1, REPLAY_SLOW = 1 / 3;
+// Put in place between two frames rather than moved there (a ball set for a restart, players for a kickoff): further
+// than any kick or run goes in a frame.
+const jumped = (a, b) => Math.hypot(a.b[0] - b.b[0], a.b[1] - b.b[1], a.b[2] - b.b[2]) > 1.5 || a.p.some((p, j) => Math.hypot(p[0] - b.p[j][0], p[1] - b.p[j][1]) > 1);
+export function makeFilm() {
+  const ring = [], keep = Math.ceil((GOAL_BEFORE + GOAL_AFTER) * HZ) + 4;
+  // `cut`: the first frame after the last jump (or a ball caught in the crowd); `since`: the last one before the goal. A
+  // clip never runs across one.
+  let acc = 0, frame = 0, mark = null, cut = -Infinity, since = -Infinity;
+  return {
+    // After each step of the match.
+    step(m) {
+      acc += DT;
+      if (acc + 1e-9 < 1 / HZ) return;
+      acc -= 1 / HZ;
+      const f = { ...snapshot(m), o: m.officials.map(o => [r3(o.x), r3(o.y), r3(o.face), r3(o.vx), r3(o.vy)]) };
+      // A ball in a fan's hands is drawn there only live: a clip never runs across that either.
+      if (m.ball.crowd || (ring.length && jumped(ring.at(-1), f))) cut = frame;
+      ring.push(f);
+      frame++;
+      if (ring.length > keep) ring.shift();
+    },
+    // A goal now.
+    goal() { mark = frame; since = cut; },
+    // Once the second after it is filmed: its clip and the goal's frame in it (else null).
+    take() {
+      if (mark === null || frame - mark < GOAL_AFTER * HZ) return null;
+      const first = frame - ring.length, from = Math.max(first, mark - GOAL_BEFORE * HZ, since), to = Math.min(frame, mark + GOAL_AFTER * HZ, cut > mark ? cut : Infinity);
+      const clip = { frames: ring.slice(from - first, to - first), goalAt: mark - from };
+      mark = null;
+      return clip;
+    },
+  };
+}
+// The three passes over a clip of `n` frames with the goal at `goalAt` and the strike at `shotAt` (a third of a second
+// before the goal when it is not known): { angle, from, to, slow: [from, to] played at REPLAY_SLOW, or null }.
+export function replayPlan(n, goalAt, shotAt = null) {
+  const shot = Math.min(goalAt, shotAt ?? goalAt - 10), end = Math.min(n - 1, goalAt + HZ / 2);
+  return [
+    { angle: 'broadcast', from: Math.max(0, goalAt - 4 * HZ), to: end, slow: null },
+    { angle: 'scorer', from: Math.max(0, shot - 2 * HZ), to: end, slow: null },
+    { angle: 'net', from: Math.max(0, shot - 1.2 * HZ), to: Math.min(n - 1, goalAt + HZ), slow: [Math.max(0, shot - 0.4 * HZ), shot + 0.4 * HZ] },
+  ];
 }
 
 // ---------- the same match in every browser ----------
@@ -117,7 +172,8 @@ export function same(fn) {
 function seedOf(text) { let h = 2166136261; for (const c of String(text)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return (h % 2147483646) + 1; }
 
 // Its match for the week (the same seed and the same sums for everyone), played until BEHI FC's keeper has made four
-// saves or six minutes have gone, the best of them kept. `run(steps)` plays a slice; done says when.
+// saves or six minutes have gone (up to twelve while he has made none), the best of them kept. `run(steps)` plays a
+// slice; done says when.
 export function makeWeekSearch(week, { maxClock = 360, maxSaves = 4 } = {}) {
   let s = seedOf(week);
   const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
@@ -129,7 +185,7 @@ export function makeWeekSearch(week, { maxClock = 360, maxSaves = 4 } = {}) {
         return this.done;
       });
     },
-    get done() { return m.clock >= maxClock || rec.clips.length >= maxSaves; },
+    get done() { return (m.clock >= maxClock && (rec.clips.length || m.clock >= 2 * maxClock)) || m.phase === 'over' || rec.clips.length >= maxSaves; },
     get best() { const c = rec.clips.reduce((a, c) => (!a || c.points > a.points ? c : a), null); return c && { ...c, week, who: 'house' }; },
     get clock() { return m.clock; },
   };

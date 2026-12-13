@@ -42,7 +42,7 @@ export function makeBH(el) {
 }
 
 // The door itself. progress(f) as the files arrive, ready(onIn) once the room is warmed up; any key or a tap on the
-// press plays the story (startSound first, inside that gesture), Enter goes straight in once home is ready.
+// press plays the story (its sound starting once it is on screen), Enter goes straight in once home is ready.
 export function makeDoor({ gate, loading, film, coarse, startSound }) {
   gate.querySelector('.i-house').innerHTML = HOUSE;
   loading.innerHTML = '<div class="i-gauge"><div class="base"></div><div class="done"></div><div class="ticks">'
@@ -57,6 +57,9 @@ export function makeDoor({ gate, loading, film, coarse, startSound }) {
   const order = [...LINES];
   for (let i = order.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [order[i], order[j]] = [order[j], order[i]]; }
   let readyNow; const whenReady = new Promise(r => { readyNow = r; });
+  // The story playing, short of its closing card (its last 4 s, a still picture), and whether it is on screen yet.
+  const story = () => film.playing && film.scene === 'film' && film.left >= 4;
+  let on = false;
 
   function draw(now) {
     if (inside) return;
@@ -98,8 +101,13 @@ export function makeDoor({ gate, loading, film, coarse, startSound }) {
   function goIn() { if (inside || !isReady) return; inside = true; loading.hidden = true; loading.classList.remove('over'); onIn?.(); }
   function play() {
     if (film.playing || inside || going) return;
-    startSound();
-    film.open({ door: { ready: () => isReady, whenReady } }).then(how => { if (how === 'in') { gate.classList.add('instant'); goIn(); } else if (how === 'wait') { going = true; gate.classList.add('going'); } });
+    // The house's sound can take half a second or more to start and the story used to wait for it, so it starts once the
+    // story is on screen. Apple's browsers allow it only inside the key or the tap itself, so there it starts first.
+    const soundFirst = navigator.vendor?.startsWith('Apple');
+    if (soundFirst) startSound();
+    // The house holds its loading till the story is on screen, which needs the page as it starts, or has had 3 s to.
+    setTimeout(() => { on = true; }, 3000);
+    film.open({ door: { ready: () => isReady, whenReady }, started: () => { on = true; if (!soundFirst) startSound(); } }).then(how => { if (how === 'in') { gate.classList.add('instant'); goIn(); } else if (how === 'wait') { going = true; gate.classList.add('going'); } });
   }
   // A click or a tap anywhere on the door plays it, bar the way straight in (which waits for home, never plays it).
   gate.addEventListener('click', e => { if (!e.target.closest('#enter')) play(); });
@@ -114,9 +122,10 @@ export function makeDoor({ gate, loading, film, coarse, startSound }) {
   return {
     progress(v) { f = Math.max(f, Math.min(0.97, v)); },
     ready(fn) { onIn = fn; isReady = true; f = 1; readyNow(); },
-    // Resolves when the house may do its heavy graphics work: no story playing, or the story at its closing card
-    // (its last 4 s), skipped or ended.
-    quiet() { return new Promise(done => { const look = () => (!film.playing || film.scene !== 'film' || film.left < 4 ? done() : setTimeout(look, 200)); look(); }); },
+    // Resolves when the house may do its heavy graphics work: no story playing, or the story at its closing card,
+    // skipped or ended. Until then its graphics work is paced (pace.js).
+    quiet() { return new Promise(done => { const look = () => (story() ? setTimeout(look, 200) : done()); look(); }); },
+    get story() { return story() ? (on ? 'on' : 'starting') : null; },
     // Straight in, no door (?auto, for the checks).
     skip() { inside = true; loading.hidden = true; },
     get inside() { return inside; },

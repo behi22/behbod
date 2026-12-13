@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isoWeek, weekKey, sinSame, cosSame, atan2Same, hypotSame, same, savePoints, makeRecorder, makeWeekSearch, pack, unpack, choose, HZ, BEFORE, AFTER, KINDS } from '../../web/src/games/pure/matchrec.js';
-import { newMatch, stepMatch } from '../../web/src/games/pure/football.js';
+import { newMatch, stepMatch, DT } from '../../web/src/games/pure/football.js';
 
 const seeded = (s = 9) => () => ((s = (s * 16807) % 2147483647) / 2147483647);
 const week = '2026-W47';
@@ -65,6 +65,14 @@ test('the house\'s save of the week: a real save by BEHI FC\'s keeper, the same 
   assert.notDeepEqual(played('2026-W48').frames, house.frames);
 });
 
+test('a week whose keeper has made no save by the end of its search plays on, up to twice as long, for one', () => {
+  const searched = opts => { const s = makeWeekSearch(week, opts); while (!s.run(500)); return s; };
+  // When its first save is filmed; a search ending before that plays on to it, unless it would take twice as long.
+  const at = searched({ maxClock: Infinity, maxSaves: 1 }).clock, on = searched({ maxClock: at * 0.75 }), off = searched({ maxClock: at / 3 });
+  assert.ok(on.best && Math.abs(on.clock - at) < 1e-9, `on to ${on.clock.toFixed(2)} s for the save filmed at ${at.toFixed(2)} s`);
+  assert.ok(off.best === null && Math.abs(off.clock - (2 * at) / 3) < 0.01, `given up at ${off.clock.toFixed(2)} s`);
+});
+
 test('it comes out the same whatever the browser\'s own sine, cosine, atan2 and hypot round to', () => {
   const { sin, cos, atan2, hypot } = Math;
   Object.assign(Math, { sin: x => sin(x) * (1 + 2e-16), cos: x => cos(x) * (1 - 2e-16), atan2: (y, x) => atan2(y, x) * (1 + 2e-16), hypot: (...v) => hypot(...v) * (1 + 2e-16) });
@@ -78,26 +86,63 @@ test('a few steps at a time it is the same match as all at once', () => {
 });
 
 test('only BEHI FC\'s keeper\'s saves are filmed, each with the seconds round it, and one still being filmed at the end is kept', () => {
-  const m = newMatch({ kickoff: 1 }), r = seeded(5), rec = makeRecorder({ length: 360 });
-  let shotAt = false, saves = 0;
-  for (let i = 0; i < 120 * 360; i++) {
-    const evs = stepMatch(m, r);
-    for (const e of evs) {
-      if (e.kind === 'shot' && e.by.team === 1) shotAt = true;
-      if (e.kind === 'save' && e.by.team === 0 && shotAt) { saves++; shotAt = false; }
-      if (e.kind === 'goal' || e.kind === 'kickoff') shotAt = false;
+  // Matches until two saves have been filmed (most matches have two or more; the odd one has one).
+  const clips = [];
+  for (let seed = 5; clips.length < 2 && seed < 10; seed++) {
+    const m = newMatch({ kickoff: 1 }), r = seeded(seed), rec = makeRecorder({ length: 360 });
+    let shotAt = false, saves = 0;
+    for (let i = 0; i < 120 * 360; i++) {
+      const evs = stepMatch(m, r);
+      for (const e of evs) {
+        if (e.kind === 'shot' && e.by.team === 1) shotAt = true;
+        if (e.kind === 'save' && e.by.team === 0 && shotAt) { saves++; shotAt = false; }
+        if (e.kind === 'goal' || e.kind === 'kickoff') shotAt = false;
+      }
+      rec.step(m, evs);
     }
-    rec.step(m, evs);
+    rec.flush();
+    assert.equal(rec.clips.length, saves);
+    clips.push(...rec.clips);
   }
-  rec.flush();
-  assert.ok(saves >= 2, `${saves} saves`);
-  assert.equal(rec.clips.length, saves);
-  for (const c of rec.clips) {
+  assert.ok(clips.length >= 2, `${clips.length} saves`);
+  for (const c of clips) {
     assert.ok(c.frames.length >= 10 && c.frames.length <= Math.round((BEFORE + AFTER) * HZ));
     assert.ok(c.saveAt >= 0 && c.saveAt < c.frames.length);
     assert.ok(Number.isInteger(c.minute) && c.minute >= 0 && c.minute <= 90);
     assert.ok(unpack(pack({ ...c, week }), week), 'a clip filmed in play passes the checks for storage');
   }
+});
+
+test('a save\'s clip never runs across a ball put in place: it starts after one before the save and ends before one after it', () => {
+  // The ball drifts 3 cm a step, so each frame says when it was filmed; it is put 5 m away a second before the save and
+  // half a second after it.
+  const m = newMatch(), rec = makeRecorder(), k = m.players.find(p => p.team === 0 && p.role === 'keeper'), them = m.players.find(p => p.team === 1);
+  const steps = s => { for (let i = 0; i < Math.round(s / DT); i++) { m.ball.y += 0.03; rec.step(m, []); } };
+  steps(2); m.ball.x += 5; steps(0.6);
+  rec.step(m, [{ kind: 'shot', by: them }]); steps(0.4);
+  const savedAt = m.ball.y;
+  rec.step(m, [{ kind: 'save', by: k, held: false }]); steps(0.5); m.ball.x += 5; steps(1.5);
+  rec.flush();
+  assert.equal(rec.clips.length, 1);
+  const { frames, saveAt } = rec.clips[0];
+  for (let i = 1; i < frames.length; i++) assert.ok(Math.abs(frames[i].b[0] - frames[i - 1].b[0]) < 1.5, `put in place at frame ${i} of ${frames.length}`);
+  assert.ok(Math.abs(frames[saveAt].b[1] - savedAt) < 0.1, `the save is at ${frames[saveAt].b[1]}, the ball was at ${savedAt}`);
+  assert.ok(frames.length > 30 && frames.length < 50, `${frames.length} frames`);
+});
+
+test('a save\'s minute is the one its clock shows: the match\'s own unless it is given the one on the screen', () => {
+  const save = opts => {
+    const m = newMatch(), rec = makeRecorder(opts), k = m.players.find(p => p.team === 0 && p.role === 'keeper'), them = m.players.find(p => p.team === 1);
+    const steps = s => { for (let i = 0; i < Math.round(s / DT); i++) rec.step(m, []); };
+    m.clock = 50;
+    steps(2); rec.step(m, [{ kind: 'shot', by: them }]); steps(0.4);
+    rec.step(m, [{ kind: 'save', by: k, held: true }]); steps(1.5);
+    rec.flush();
+    return rec.clips[0].minute;
+  };
+  assert.equal(save({ length: 180 }), 25);
+  // After a goal the sim runs on while they walk back and the clock on the screen stands still.
+  assert.equal(save({ length: 180, clock: () => 20 }), 10);
 });
 
 test('a kept save comes back exactly, and anything else in storage is ignored', () => {

@@ -38,8 +38,9 @@ export function makeLantern(scene, { force = null, now = () => new Date() } = {}
   }
   mesh(parts, null, group);
 
-  // The panes: thin glass with the day's colour in it, lit from inside.
-  const glassMat = new THREE.MeshBasicMaterial({ color: WARM, transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide, fog: true });
+  // The panes: thin glass with the day's colour in it, lit from inside. Each pane is flat, so it is drawn in one pass
+  // (three draws a see-through two-sided material twice, looking its shader up again each time).
+  const glassMat = new THREE.MeshBasicMaterial({ color: WARM, transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: true });
   const pane = new THREE.PlaneGeometry(S - 0.02, H - 0.006);
   for (let k = 0; k < 4; k++) {
     const a = k * Math.PI / 2, m = new THREE.Mesh(pane, glassMat);

@@ -73,14 +73,17 @@ export async function prepare(renderer, scene, camera, { screen = true, picture 
   await useAhead(renderer, mats, { rest });
 }
 
-// three builds a reflection's two blur shaders the moment it first draws with them, which held a frame for up to a
-// quarter of a second; here they are asked for first and left to build between frames. These are three's own inner
-// names (three 0.170, pinned in index.html); if any of them differs, this does nothing and fromCubemap builds the blur
+// three builds a reflection's blur shader, and the one the picture comes in through, the moment it first draws with
+// them, which held a frame for up to a quarter of a second; here they are asked for first and left to build between
+// frames. `source`: fromCubemap's way in, fromEquirectangular's, or none (fromScene draws a scene). These are three's
+// own inner names (three 0.170, pinned in index.html); if any of them differs, this does nothing and three builds them
 // itself, as before.
-export async function readyBlur(renderer, pmrem, size) {
+const SOURCES = { cubemap: ['compileCubemapShader', '_cubemapMaterial'], equirect: ['compileEquirectangularShader', '_equirectMaterial'] };
+export async function readyBlur(renderer, pmrem, size, source = 'cubemap') {
   try {
-    if (!renderer.compileAsync || ['_setSize', '_allocateTargets', 'compileCubemapShader'].some(k => typeof pmrem[k] !== 'function')) return;
-    if (!Array.isArray(pmrem._lodPlanes) || !('_cubemapMaterial' in pmrem) || !('_blurMaterial' in pmrem)) return;
+    const [compile, material] = SOURCES[source] || [];
+    if (!renderer.compileAsync || ['_setSize', '_allocateTargets', compile].some(k => k && typeof pmrem[k] !== 'function')) return;
+    if (!Array.isArray(pmrem._lodPlanes) || (material && !(material in pmrem)) || !('_blurMaterial' in pmrem)) return;
     pmrem._setSize(size);
     pmrem._allocateTargets().dispose();
     const was = renderer.getRenderTarget(), mats = [];
@@ -88,15 +91,15 @@ export async function readyBlur(renderer, pmrem, size) {
     // Built for drawing into a picture, as the blur does.
     try {
       renderer.setRenderTarget(linear ||= new THREE.WebGLRenderTarget(1, 1));
-      pmrem.compileCubemapShader();
-      mats.push(pmrem._cubemapMaterial, pmrem._blurMaterial);
+      if (compile) { pmrem[compile](); mats.push(pmrem[material]); }
+      mats.push(pmrem._blurMaterial);
       const plane = pmrem._lodPlanes?.[0];
       if (plane?.isBufferGeometry && mats.every(m => m?.isMaterial)) job = renderer.compileAsync(new THREE.Group().add(...mats.map(m => new THREE.Mesh(plane, m))), new THREE.OrthographicCamera());
     } finally { renderer.setRenderTarget(was); }
     if (!job) return;
     await job;
     await useAhead(renderer, mats, { rest: breathe });
-  } catch (e) { /* fromCubemap builds it */ }
+  } catch (e) { /* three builds them itself */ }
 }
 
 async function picture(url, small) {

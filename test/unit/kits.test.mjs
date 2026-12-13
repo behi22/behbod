@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { KITS, BOTS, PITCHES, kitById, deltaE, lab, teams, strikerKits, MATCH_KITS, matchKitById, clashes, pairKits, CLOSE } from '../../web/src/games/pure/kits.js';
+import { KITS, BOTS, PITCHES, kitById, deltaE, lab, teams, strikerKits, MATCH_KITS, matchKitById, clashes, pairKits, officialKit, CLOSE } from '../../web/src/games/pure/kits.js';
 
 // The kits as Striker 22 drew them before there was a choice.
 const OLD_STRIKER = {
@@ -96,4 +96,17 @@ test('the 3D match: a stored pair that clashes, or ids that are not kits, still 
     assert.ok(!clashes(home, away), `${h}/${w}: ${home.id} v ${away.id}`);
   }
   assert.equal(pairKits('nope', 'nope').home.id, 'home');
+});
+
+test('the officials wear black, or a colour apart from both shirts and both keepers whenever a side is near black', () => {
+  const seen = new Set();
+  for (const h of MATCH_KITS) for (const a of MATCH_KITS) {
+    if (h === a) continue;
+    const kits = pairKits(h.id, a.id), o = officialKit(kits);
+    seen.add(o.id);
+    for (const c of [kits.home.shirt, kits.away.shirt, kits.home.keeper, kits.away.keeper]) assert.ok(deltaE(c, o.shirt) >= CLOSE, `${h.id} v ${a.id}: ${o.id}`);
+  }
+  assert.equal(officialKit(pairKits('home', 'teal')).id, 'black');
+  assert.notEqual(officialKit(pairKits('black', 'home')).id, 'black');
+  assert.ok(seen.size >= 2);
 });

@@ -16,6 +16,8 @@ export const ARMS = {
   head: [2.36, -0.33, 1.66, -0.66], // hands on the head, elbows forward
   ooh: [1.55, 0.12, 0.95, 0.32], // hands up in front, a chance
 };
+// A fan who has caught a ball out of play: holding it up over his head between his palms, then throwing it back.
+export const CATCH = { up: [2.45, -0.05, 0.85, 0.1], throw: [2, -0.05, 0.05, 0] };
 // How long each mood lasts (s), the wave's speed (laps a second), and how long the crowd waits, calm, before one starts.
 const JOY = 7, HOPE = 2.4, APPLAUD = 4, WAVE = 0.065, CALM = 14;
 

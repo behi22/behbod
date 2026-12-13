@@ -4,6 +4,7 @@ import { holidayAt, nextHoliday, dayWords } from './src/pure/calendar.js';
 import { BUILDING } from './src/about.js';
 import { drawSheet } from './src/sheetdraw.js';
 import { drawFramedKit } from './src/framedkit.js';
+import { soon } from './src/pace.js';
 
 const MONO = "'JetBrains Mono', ui-monospace, Consolas, monospace";
 const PROJECTS = {
@@ -161,8 +162,10 @@ function drawClaude(g, c) {
 export function makePanels(surface, ctx) {
   const S = {}, live = [], draws = {};
   const add = (key, w, h, draw, every = 0) => {
-    S[key] = surface(w, h);
-    const f = draws[key] = now => { draw(S[key].g, S[key].c, now); S[key].t.needsUpdate = true; };
+    // Painted in turn while my story plays over the loading, the framed kit at its closing card (pace.js).
+    const atCard = key === 'jersey';
+    S[key] = surface(w, h, { atCard });
+    const f = draws[key] = now => soon(S[key].c, () => { draw(S[key].g, S[key].c, now); S[key].t.needsUpdate = true; }, { atCard });
     f(Date.now());
     if (every) live.push({ f, every, last: 0 });
   };

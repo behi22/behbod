@@ -80,3 +80,13 @@ export function pairKits(homeId, awayId) {
   const h = fix(home, [home.shirt, away.shirt, away.keeper]);
   return { home: h, away: fix(away, [home.shirt, away.shirt, h.keeper]) };
 }
+// The officials' kit: black, unless a side or a keeper is near it, then fluorescent yellow, else coral.
+const OFFICIALS = [
+  { id: 'black', shirt: '#121216', trim: '#e8edf5', shorts: '#0e0e11', socks: '#121216', boots: '#17181d', ink: '#e8edf5' },
+  { id: 'yellow', shirt: '#dff23a', trim: '#141419', shorts: '#141419', socks: '#dff23a', boots: '#17181d', ink: '#141419' },
+  { id: 'coral', shirt: '#ff6f61', trim: '#141419', shorts: '#141419', socks: '#ff6f61', boots: '#17181d', ink: '#141419' },
+];
+export function officialKit({ home, away }) {
+  const worn = [home.shirt, away.shirt, home.keeper, away.keeper];
+  return OFFICIALS.find(k => worn.every(c => deltaE(c, k.shirt) >= CLOSE)) || OFFICIALS[0];
+}

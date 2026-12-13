@@ -221,6 +221,15 @@ const STUDIO_FLOOR = [19.2, 1.7, 0.45];
       localStorage.setItem(R.KEY, R.pack({ ...s.best, points, week: week || R.weekKey() }));
       return s.best.points;
     }, [points, week]);
+    // From here on the house's save of the week is its own, scored `points`, and set against mine by the app's own choice
+    // once the house's match has played out as usual.
+    const houseAt = (p, points) => p.evaluate(async points => {
+      const R = await import('./src/games/pure/matchrec.js'), ws = __keeper.weekSave, s = R.makeWeekSearch(R.weekKey());
+      while (!s.run(500));
+      const house = { ...s.best, points }, get = window.__realGet ||= ws.get;
+      ws.get = async function () { await get.call(this); const week = R.weekKey(); return R.choose(house, R.unpack(localStorage.getItem(R.KEY), week), week); };
+      return { points: house.points, minute: house.minute };
+    }, points);
     const openReplay = async p => {
       await p.evaluate(() => __loft.act('tv'));
       await p.waitForSelector('.tv-menu');
@@ -395,6 +404,13 @@ const STUDIO_FLOOR = [19.2, 1.7, 0.45];
       await playing(p);
       const line = await replayLine(p);
       check('the replay then shows whichever is better, mine or the house\'s, and says whose it is', line.includes(whose === 'you' ? MINE : HOUSE), `${whose} | ${line}`);
+      // Which one wins goes with the week and the match's code (in 2026-W50 the house's 6.3 beat mine), so from here the
+      // house's save is set below mine, then above it.
+      await p.keyboard.press('Escape');
+      await p.waitForTimeout(300);
+      await houseAt(p, r.stored / 2);
+      await openReplay(p);
+      await playing(p);
       // The replay end to end: the save it shows is the one kept, marked where it happens and at the minute it was made;
       // Play and Pause, the four speeds, the three angles and a click on the timeline all do what they say.
       const rp = await p.evaluate(async ([stored, minute]) => {
@@ -435,6 +451,15 @@ const STUDIO_FLOOR = [19.2, 1.7, 0.45];
       const cams = Object.values(rp.cams);
       check('the three angles each move the camera, behind the goal behind its line', new Set(cams.map(c => c.slice(0, 3).join())).size === 3 && Math.abs(rp.cams['Behind the goal'][0]) > 20 && cams.every(c => c[3] === 'true'), JSON.stringify(rp.cams));
       check('a click a quarter along the timeline goes a quarter in', Math.abs(rp.jumped - 0.25) < 0.02, String(rp.jumped));
+      await p.keyboard.press('Escape');
+      await p.waitForTimeout(300);
+      // Above mine: the house's save, with its own points and minute.
+      const better = await houseAt(p, r.stored + 1);
+      await openReplay(p);
+      await playing(p);
+      const hp = await p.evaluate(() => { const c = __m3d.clip, dd = [...document.querySelectorAll('.m3-rinfo dd')].map(e => e.textContent); return { who: c.who, points: c.points, minute: c.minute, minuteShown: dd[dd.length - 1], line: document.querySelector('.m3-rtag')?.textContent || '' }; });
+      check("a house's save better than mine opens on the house's: its points and the minute it was made", hp.who === 'house' && hp.points === better.points && hp.minute === better.minute && hp.minuteShown === `${better.minute}'` && hp.line.includes(HOUSE), JSON.stringify({ ...hp, want: better }));
+      await p.evaluate(() => { __keeper.weekSave.get = window.__realGet; delete window.__realGet; });
       await p.keyboard.press('Escape');
       await p.waitForTimeout(300);
       check('in goal with the recorder: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
