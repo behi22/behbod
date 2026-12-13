@@ -642,7 +642,7 @@ export function mount(body, api, mode, loader) {
     c.position.set(at.pos.x, at.pos.y, at.pos.z); c.lookAt(at.look.x, at.look.y, at.look.z);
     c.fov = g.fov + (fov - g.fov) * e; c.updateProjectionMatrix();
     seen.set(at.look.x, at.look.y, at.look.z);
-    if (u >= 1) { glide = null; if (clear) cam.pos.copy(c.position); }
+    if (u >= 1) { glide = null; if (g.dx || g.dz) cam.pos.copy(c.position); }
   }
 
   // ---------- a goal's replay ----------
