@@ -1,7 +1,8 @@
 // The screening corner: walking up, the wall plays the films' loops in turn and says what E does; E opens the picker
 // (the room holds still, three squares play with no sound); a pick plays from the start with the house gone quiet;
-// the 10 second jumps, the line, captions off then on, pause; Esc back to the picker (sound back), Esc again out (the
-// wall plays again); a film that ends goes back to the picker on the next one. On a computer and a phone in Chrome;
+// the 10 second jumps, the line, captions off then on, pause; Esc back to the picker (sound back, the room still drawn
+// behind it after a new window size), Esc again out (the wall plays again); a film that ends goes back to the picker on
+// the next one. On a computer and a phone in Chrome;
 // in Firefox and WebKit, which may lack the films' codec under Playwright, a film plays or says it cannot.
 // Pass a folder as the first argument to keep pictures of the picker and the player.
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
@@ -40,6 +41,19 @@ const frames = p => p.evaluate(() => new Promise(r => {
 const tiles = p => p.evaluate(() => [...document.querySelectorAll('.scr-tile')].map(t => { const v = t.querySelector('video'); return { title: t.textContent, muted: v.muted, playing: !v.paused && v.currentTime > 0.3 }; }));
 const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png` }); };
 const lineAt = (p, f) => p.evaluate(f => { const r = document.querySelector('.scr-play .track').getBoundingClientRect(); return { x: r.left + r.width * f, y: r.top + r.height / 2 }; }, f);
+// The colour of a strip down the left of the screen, where the room shows through the picker's edge.
+const tint = async (p, clip = { x: 0, y: 200, width: 30, height: 300 }) => {
+  const png = await p.screenshot({ clip });
+  return p.evaluate(async b64 => {
+    const im = await createImageBitmap(await (await fetch('data:image/png;base64,' + b64)).blob());
+    const c = Object.assign(document.createElement('canvas'), { width: im.width, height: im.height }), g = c.getContext('2d');
+    g.drawImage(im, 0, 0);
+    const d = g.getImageData(0, 0, im.width, im.height).data, s = [0, 0, 0];
+    for (let i = 0; i < d.length; i += 4) { s[0] += d[i]; s[1] += d[i + 1]; s[2] += d[i + 2]; }
+    return s.map(v => Math.round(v / (d.length / 4)));
+  }, png.toString('base64'));
+};
+const alike = (a, b, by = 6) => a.every((v, i) => Math.abs(v - b[i]) <= by);
 
 async function computer() {
   const b = await launch(pw.chromium, CHROME);
@@ -111,6 +125,13 @@ async function computer() {
   await until(p, () => [...document.querySelectorAll('.scr-tile video')].every(v => !v.paused), null, 5000);
   const t1 = await tiles(p);
   check('Esc goes back to the picker, the squares play again and the sound comes back, the room still held', back === 'pick' && t1.every(t => t.muted && t.playing) && gain > 0.3 && still === 0, `gain ${gain}`);
+  const tint0 = await tint(p);
+  await p.evaluate(() => { const R = __loft.renderer, draw = R.render; window.__draws = 0; window.__draw = draw; R.render = function (s, c) { if (c === __loft.camera) window.__draws++; return draw.apply(this, arguments); }; });
+  await p.setViewportSize({ width: 1100, height: 700 }); await p.waitForTimeout(400);
+  await p.setViewportSize({ width: 1280, height: 800 }); await p.waitForTimeout(600);
+  const draws = await p.evaluate(() => { __loft.renderer.render = window.__draw; return window.__draws; });
+  const tint1 = await tint(p), heldAfter = await frames(p);
+  check('a new window size (full screen and back, a phone turned) with the picker open draws the room behind it again, then holds still', draws >= 1 && draws <= 4 && heldAfter === 0 && alike(tint0, tint1), `${draws} draws, ${tint0} then ${tint1}, ${heldAfter} frames after`);
   await p.keyboard.press('Escape');
   await p.waitForTimeout(600);
   const gone = await view(p), drawing = await frames(p), wallBack = await until(p, () => __loft.wall.live, null, 6000);

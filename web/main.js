@@ -976,7 +976,11 @@ function step() {
   // Under my story, the films' corner, the about page, my games, the saber's card, a game or a plaque read up close the room
   // holds still (a weak phone spends itself on what is in front, and nothing behind blinks mid-read); the pause must not
   // count as slow frames, or the automatic quality would step down.
-  if (film.playing || screening.isOpen || panels.variant === 'about' || panels.variant === 'games' || saber?.still || isGameOpen() || plaqueOpen) { clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); requestAnimationFrame(step); return; }
+  if (film.playing || screening.isOpen || panels.variant === 'about' || panels.variant === 'games' || saber?.still || isGameOpen() || plaqueOpen) {
+    // The films' picker is see-through, so a held room wiped by a new window size (full screen, a phone turned) is drawn again.
+    if (engine.cleared && screening.view === 'pick') engine.render(0);
+    clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); requestAnimationFrame(step); return;
+  }
   const dt = Math.min(clock.getDelta(), 1 / 20), now = performance.now(), t = now / 1000;
   renderer.info.reset();
   const hs = mode === 'walk' ? walk(dt, now) : 0;
