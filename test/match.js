@@ -1282,23 +1282,29 @@ const STILL = () => {
       !bad.length && Object.values(res).every(r => r.frames > 100), JSON.stringify(Object.fromEntries(Object.entries(res).map(([k, r]) => [k, { frames: r.frames, jump: r.jump, turn: r.turn, worst: r.worst, cuts: r.cuts, post: r.post, body: r.body, bodyAt: r.bodyAt, box: r.box.slice(0, 2), out: r.out.slice(0, 2), lit: r.lit, litAt: r.litAt }]))));
     // My goal's view after a penalty I kept, from many starts in one page each (drawing left off; each start follows the
     // ones before it in the page, so a start's number depends on the run order), diving away from it, diving toward it,
-    // and diving away from one a step off the middle: every start reaches my goal's view (stands in it a second at least),
-    // the camera never comes within BODY_GAP of anybody (the keeper crossing the goal or fetching the ball, one of ours
-    // walking in for it), and standing there it never moves faster in a frame than it did gliding in.
+    // and diving away from one a step off the middle: every start whose penalty goes in reaches my goal's view (stands in
+    // it a second at least), and at least STARTS_IN of each 40 go in (one saved or missed goes back into play, with no
+    // view to reach; those are listed); the camera never comes within BODY_GAP of anybody (the keeper crossing the goal or
+    // fetching the ball, one of ours walking in for it), and standing there it never moves faster in a frame than it did
+    // gliding in.
+    const STARTS_IN = 36;
     const starts = {};
     for (const name of ['kept', 'keptToward', 'keptMiddle']) {
       await open(page);
       starts[name] = await page.evaluate(async ([code, n]) => {
         const THREE = await import('three'), { PEN_HOLD } = await import('/src/games/pure/football.js'), { inGoal } = await import('/src/games/pure/glide.js'), M = __m3d, m = M.m, R = M.arena.renderer, draw = R.render, figs = [...M.players(), ...M.officials()];
-        const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), worst = { gap: 9, reached: 0, step: 0, pace: 9 }, prev = new THREE.Vector3();
+        const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), worst = { gap: 9, reached: 0, step: 0, pace: 9, skipped: [] }, prev = new THREE.Vector3();
         R.render = () => {};
         for (let seed = 1; seed <= n; seed++) {
           M.restart(); let s = seed; Math.random = () => ((s = (s * 16807) % 2147483647) / 2147483647);
           M.auto = true; for (let i = 0; i < 180; i++) M.frame(1 / 30); M.auto = false;
           const scene = new Function('M', 'm', code)(M, m);
-          let keep = 0, inside = 0, glided = 0, step = 0;
+          let keep = 0, inside = 0, glided = 0, step = 0, result = null, frames = 0;
           for (let i = 0; i < 2400; i++) {
-            scene.each(i); M.frame(1 / 30);
+            scene.each(i);
+            const was = m.pen;
+            M.frame(1 / 30); frames = i + 1;
+            if ((m.pen || was)?.result) result = (m.pen || was).result;
             const q = M.camera.position, p = m.pen, since = p?.end != null ? m.clock - p.end : -1, move = i ? q.distanceTo(prev) : 0;
             prev.copy(q);
             if (p?.result && p.team === 1 && m.phase === 'goal' && since >= PEN_HOLD && since < PEN_HOLD + 2.8) { keep++; if (M.gliding) glided = Math.max(glided, move); else { if (inGoal(q, 0.7)) inside++; if (keep > 2) step = Math.max(step, move); } }
@@ -1310,14 +1316,14 @@ const STILL = () => {
             });
             if (scene.until(i)) break;
           }
-          if (inside > 30) { worst.reached++; worst.step = Math.max(worst.step, +step.toFixed(3)); worst.pace = Math.min(worst.pace, +glided.toFixed(3)); }
+          if (inside > 30) { worst.reached++; worst.step = Math.max(worst.step, +step.toFixed(3)); worst.pace = Math.min(worst.pace, +glided.toFixed(3)); } else worst.skipped.push({ seed, result, keep, inside, frames });
           for (const k of ['KeyA', 'KeyD', 'Space']) dispatchEvent(new KeyboardEvent('keyup', { code: k }));
         }
         R.render = draw;
         return worst;
       }, [SCENES[name], 40]);
     }
-    check(`my goal's view after a penalty I kept, from 40 starts each diving away from it, toward it, and away from one a step off the middle (start numbers depend on the run order): every start reaches it, never within ${BODY_GAP * 100} cm of anybody (the keeper too), and standing there never faster in a frame than gliding in`, Object.values(starts).every(s => s.gap >= BODY_GAP && s.reached === 40 && s.step < s.pace), JSON.stringify(starts));
+    check(`my goal's view after a penalty I kept, from 40 starts each diving away from it, toward it, and away from one a step off the middle (start numbers depend on the run order): every one that goes in reaches it, at least ${STARTS_IN} of each 40 do, never within ${BODY_GAP * 100} cm of anybody (the keeper too), and standing there never faster in a frame than gliding in`, Object.values(starts).every(s => s.gap >= BODY_GAP && s.reached >= STARTS_IN && s.skipped.every(k => k.result && k.result !== 'goal') && s.step < s.pace), JSON.stringify(starts));
   }
   if (want('shootout')) {
     // Full time level: the shootout, played out by the bots. Each kick at the home end with the other side's keeper in
