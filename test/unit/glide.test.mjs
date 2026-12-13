@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { glidePath, glideAt, pathLength, pathTurn, glideTime, ease, inGoal } from '../../web/src/games/pure/glide.js';
 import { HALF, WIDE } from '../../web/src/games/pure/football.js';
 import { GOAL_W, GOAL_H } from '../../web/src/games/pure/ball.js';
+import { keepAcross, clearOf, clearGlide, KEEP_CLEAR } from '../../web/src/games/pure/keepview.js';
 
 // The match's views as match3d's aimCamera places them (scene metres: z across, near touchline +z), for the goal at
 // `gx`, a ball at bx, by (the match's own x, y) and the keeper at kz across (scene metres).
@@ -99,6 +100,77 @@ test('a glide into my goal\'s view as I walk back from beside a post keeps to th
       prev = q;
     }
     assert.ok(passes.size === 1 && worst >= 0.5 && worstStep < 1.2, `goal ${gx}, me from ${k0} toward the middle: passes me on ${passes.size} sides, ${worst.toFixed(2)} m from me at nearest, ${worstStep.toFixed(2)} m in a frame at worst`);
+  }
+});
+
+// The camera as the match takes it into my goal's view and keeps it there (camStep gliding in from behind the taker,
+// each frame the way in drawn again with me where I am now, then aimCamera easing): me, the keeper, where `me(i)` says
+// ({ ky across, ahead of my line }), anyone else as `others(i)` says (the match's { x, y }), the ball at `ball(i)` ({ bx,
+// by }). Its nearest to anybody (to a line up him, shins to head), its largest move in a frame, the glide's own largest
+// (with nobody to keep clear of), the view's largest move in a frame while anybody is near its depth, and the nearest it
+// stands across to me once the camera is there.
+const follow = (gx, me, others, ball, n = 42, after = 120) => {
+  const s = Math.sign(gx), a = views(gx, 0, 0, 0).spot, look = { x: gx - s * 6, y: 0.9, z: 0 }, at = gx + s * 0.4;
+  const state = { pos: { ...a.pos }, keepSide: 0, sides: new Map() }, g = {}, out = { worst: 9, step: 0, pace: 0, jump: 0, across: 9 };
+  let prev = null, raw0 = null, side = 0, y0 = null;
+  for (let i = 0; i <= n + after; i++) {
+    const k = me(i), keeper = { x: gx - s * k.ahead, y: k.ky }, rest = others(i), bodies = [keeper, ...rest], b = ball(i);
+    const y = keepAcross({ x: gx, y: keeper.y, near: rest, bx: b.bx, by: b.by }, state), to = { x: at, y: 1.5, z: -y };
+    if (y0 !== null && bodies.some(p => Math.abs(p.x - at) < 1.2)) out.jump = Math.max(out.jump, Math.abs(y - y0));
+    y0 = y;
+    if (i > n) out.across = Math.min(out.across, Math.abs(y - keeper.y));
+    let q;
+    if (i <= n) {
+      const path = glidePath(a, { pos: to, look }, -keeper.y, side), raw = glideAt(path, ease(i / n)).pos;
+      side = path.side;
+      if (raw0) out.pace = Math.max(out.pace, Math.hypot(raw.x - raw0.x, raw.y - raw0.y, raw.z - raw0.z));
+      raw0 = { ...raw };
+      q = clearGlide(g, { ...raw }, bodies, state.sides, 1 / 30);
+      state.pos = i < n ? { ...to } : { ...q };
+    } else {
+      const e = 1 - Math.exp(-3 / 30), p = state.pos;
+      state.pos = { x: p.x + (to.x - p.x) * e, y: p.y + (to.y - p.y) * e, z: p.z + (to.z - p.z) * e };
+      clearOf(state.pos, bodies, state.sides);
+      q = { ...state.pos };
+    }
+    for (const p of bodies) out.worst = Math.min(out.worst, Math.hypot(q.x - p.x, q.z + p.y, Math.max(0, 0.2 - q.y, q.y - 1.75)));
+    if (prev) out.step = Math.max(out.step, Math.hypot(q.x - prev.x, q.y - prev.y, q.z - prev.z));
+    prev = q;
+  }
+  return out;
+};
+const lerp = (a, b, t) => a + (b - a) * Math.max(0, Math.min(1, t));
+
+test('the camera into my goal\'s view and standing there, with me by a post as it begins: whether I stay there, walk back to the middle, or go across into the net to fetch the ball, it never comes near me and never moves faster than its glide', () => {
+  // Their penalty went in by the other post. The view has no room on my post side, nor between me and the ball.
+  const walks = {
+    'stay by the post': [i => ({ ky: 2.05, ahead: 0.36 }), -1],
+    'walk back to the middle': [i => ({ ky: lerp(2.05, 0.3, i / 42), ahead: lerp(0.36, 0.86, i / 42) }), -1.5],
+    'go across, deeper in the net than it, to fetch the ball from the far corner': [i => ({ ky: i < 48 ? 2.17 : lerp(2.17, -2.11, (i - 48) / 26), ahead: i < 48 ? 0.36 : i < 100 ? lerp(0.36, -0.63, (i - 48) / 26) : lerp(-0.63, 0.1, (i - 100) / 15) }), -2.37],
+    'go across to fetch the ball and carry it out': [i => ({ ky: i < 62 ? lerp(2.02, -1.7, (i - 17) / 25) : lerp(-1.7, -0.6, (i - 62) / 40), ahead: i < 62 ? lerp(0.36, -0.37, (i - 22) / 20) : lerp(-0.37, 2.2, (i - 62) / 40) }), -2.39],
+  };
+  for (const gx of [-HALF, HALF]) for (const m of [1, -1]) for (const [name, [walk, by]] of Object.entries(walks)) {
+    const s = Math.sign(gx), me = i => { const w = walk(i); return { ky: m * w.ky, ahead: w.ahead }; };
+    const ball = i => (name.startsWith('go across to') && i >= 62 ? { bx: gx - s * me(i).ahead, by: me(i).ky } : { bx: gx + s * 0.49, by: m * by });
+    const r = follow(gx, me, () => [], ball);
+    const pinned = name.startsWith('stay') && r.across < KEEP_CLEAR;
+    assert.ok(r.worst >= 0.5 && r.step <= r.pace && !pinned, `goal ${gx}, me from ${(m * 2).toFixed(0)}, ${name}: ${r.worst.toFixed(2)} m from me at nearest, ${r.step.toFixed(2)} m in a frame at most (its glide ${r.pace.toFixed(2)}), the view ${r.across.toFixed(2)} m across from me at nearest`);
+  }
+});
+
+test('my goal\'s view as one of ours fetches the ball from beside the post opposite me and carries it out: the view goes round him smoothly, never jumping across him, and the camera never comes near him or me', () => {
+  // I dove the wrong way and lie by the post; it went in a step off the middle, near the view, which stands past it.
+  // He comes for it, takes it a step outward and carries it out.
+  for (const gx of [-HALF, HALF]) for (const m of [1, -1]) for (const by of [0.98, 0.7, 1.4]) {
+    const s = Math.sign(gx), him = { x: 0, y: 0 }, me = () => ({ ky: m * -2.25, ahead: 0.3 });
+    const others = i => {
+      const t = i < 100 ? (i - 20) / 60 : (i - 110) / 150;
+      Object.assign(him, i < 100 ? { x: lerp(gx - s * 9, gx + s * 0.3, t), y: m * lerp(-0.5, by, t) } : { x: lerp(gx + s * 0.3, gx - s * 11, t), y: m * lerp(by + 0.15, 0.3, t) });
+      return [him];
+    };
+    const ball = i => (i < 100 ? { bx: gx + s * 0.49, by: m * by } : { bx: him.x - s * 0.3, by: him.y });
+    const r = follow(gx, me, others, ball, 42, 260);
+    assert.ok(r.worst >= 0.5 && r.step <= r.pace && r.jump < 0.5, `goal ${gx}, me at ${(m * -2.25).toFixed(2)}, the ball at ${(m * by).toFixed(2)}: ${r.worst.toFixed(2)} m from anybody at nearest, ${r.step.toFixed(2)} m in a frame at most (its glide ${r.pace.toFixed(2)}), the view ${r.jump.toFixed(2)} m in a frame at most`);
   }
 });
 

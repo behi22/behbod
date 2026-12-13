@@ -14,7 +14,7 @@ import { makeStadium } from './stadium.js';
 import { loadFootballers, makeSquadKit, makeFootballer } from './footballers.js';
 import { KINDS, HZ, REPLAY_SLOW, makeRecorder, makeFilm, replayPlan, weekKey } from './pure/matchrec.js';
 import { glidePath, glideAt, pathLength, pathTurn, glideTime, ease, inGoal } from './pure/glide.js';
-import { GOAL_W } from './pure/ball.js';
+import { keepAcross, clearOf, clearGlide } from './pure/keepview.js';
 import { weekSave } from '../weeksave.js';
 import { useAhead } from '../useahead.js';
 import { inSlices, breathe } from '../pure/slices.js';
@@ -138,9 +138,6 @@ const SKIP = 0.8, KEEP_UP = 2.8;
 // out of sight, at BACK_PACE times the match's pace and never more than BACK_MOST steps a frame; the screen stays covered
 // for them up to BACK_WAIT seconds more, then whatever is left is played as it comes.
 const BACK_PACE = 24, BACK_MOST = 64, BACK_WAIT = 1;
-// My goal's view a step to the side of me when I am this near its middle, so it never looks out over my back; never
-// nearer me than KEEP_CLEAR across, nor nearer the ball in the net than BALL_CLEAR (whoever fetches it walks round it).
-const KEEP_SIDE = 0.9, KEEP_CLEAR = 0.45, BALL_CLEAR = 1;
 const KEYS = { pass: ['KeyJ'], shoot: ['KeyK'], cross: ['KeyL'], save: ['Space'] };
 const LEVEL = { easy: 0.72, normal: 1, hard: 1.32 };
 const NAMES = ['BEHI', 'BOTS'];
@@ -257,7 +254,8 @@ async function makeArena(stage, canvas, { phone, kits, progress, keeper = false 
 // `ball.nx, ny`, the near side of the referee and the player). Walkup: high over the near touchline square to a
 // penalty's spot as the taker walks to his mark; spot: low behind his mark, over his shoulder, taken or kept; keep: in
 // my goal under its roof, looking out to the spot, once one I kept is over (all three given the goal as `ball`; keep
-// also where I am across it, as its y). Shooter: a goal's replay from behind where it was struck.
+// also where I am across it, as its y, and the camera kept out of everybody's way, pure/keepview.js). Shooter: a goal's
+// replay from behind where it was struck.
 // `ball`: the ball, or what the camera is turned to.
 function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
   const k = snap ? 1 : 1 - Math.exp(-dt * 3), tmp = new THREE.Vector3();
@@ -295,6 +293,7 @@ function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
     // as keepAcross says (`ball.y`, where I am across).
     const s = Math.sign(ball.x), spot = mode === 'spot';
     state.pos.lerp(tmp.set(ball.x - s * (spot ? 11.4 : -0.4), spot ? 2 : 1.5, spot ? s * 0.8 : -keepAcross(ball, state)), k);
+    if (!spot && !snap) clearOf(state.pos, ball.bodies, state.sides);
     state.look.lerp(tmp.set(ball.x - s * (spot ? 0 : 6), 0.9, 0), k);
     camera.fov = spot ? (phone ? 62 : 40) : (phone ? 78 : 64);
   } else if (mode === 'walkup') {
@@ -321,34 +320,6 @@ function aimCamera(camera, mode, ball, you, state, dt, snap, phone) {
   camera.position.copy(state.pos); camera.lookAt(state.look); camera.updateProjectionMatrix();
 }
 
-// My goal's view, where it stands across the goal (in the match's y): a step to the side of me away from the ball in
-// the net (whoever fetches it, me too, walks the other way; with it beside me, the side toward the middle), or my other
-// side when the post pins it on me (or past me) or by the ball there; past the ball if it lies on that side. Kept as I
-// cross the middle, and a step from anyone else at its depth, on the side of him it is on, or his inner side when the
-// post pins it on him: it never passes through anybody.
-function keepAcross(ball, state) {
-  const ky = ball.y, by = ball.by, at = Math.sign(ball.x) * (HALF + 0.4), now = -state.pos.z, most = GOAL_W / 2 - 0.4;
-  const spot = s => {
-    let y = s < 0 ? Math.min(0, ky - KEEP_SIDE) : Math.max(0, ky + KEEP_SIDE);
-    if (by != null && (by - ky) * s > 0 && Math.abs(y - by) < BALL_CLEAR) y = by + s * BALL_CLEAR;
-    return THREE.MathUtils.clamp(y, -most, most);
-  };
-  const room = s => { const y = spot(s); return (y - ky) * s >= KEEP_CLEAR && (by == null || ((y - ky) * (y - by) > 0 && Math.abs(y - by) >= BALL_CLEAR - 0.01)); };
-  if (!state.keepSide) {
-    const s = by != null && Math.abs(by - ky) > 0.3 ? -Math.sign(by - ky) : ky >= 0 ? -1 : 1;
-    state.keepSide = room(s) || !room(-s) ? s : -s;
-  }
-  let y = spot(state.keepSide);
-  for (let n = 0; n < 3; n++) {
-    const p = (ball.near || []).find(q => Math.abs(q.x - at) < 1.2 && Math.abs(y - q.y) < KEEP_SIDE - 0.01);
-    if (!p) break;
-    const d = now >= p.y ? 1 : -1;
-    y = THREE.MathUtils.clamp(p.y + d * KEEP_SIDE, -most, most);
-    if (Math.abs(y - p.y) < KEEP_CLEAR) y = THREE.MathUtils.clamp(p.y - d * KEEP_SIDE, -most, most);
-  }
-  return y;
-}
-
 // `loader`: the loading screen (matchscreens.js makeLoader), already up.
 export function mount(body, api, mode, loader) {
   injectStyles(STYLE);
@@ -363,7 +334,7 @@ export function mount(body, api, mode, loader) {
   let arena = null, m = null, you = null, ready = false, raf = 0, last = performance.now(), acc = 0, left = TIME, over = false, destroyed = false, paused = false, auto = false;
   let film = null, gr = null, goalSeen = null, holdT = 0, holdId = null, glide = null;
   let rec = null, kept = 0, camMode = 'close', flashT = 0, celebrate = 0, scorer = null, stats = null, card = null, ctlOpen = true, moved = 0, switchCool = 0, cardsShown = '', penWas = null, penView = '', soShown = '', soFrom = null;
-  const cam = { pos: new THREE.Vector3(0, 9, 20), look: new THREE.Vector3(), keeper: mode === 'keeper' };
+  const cam = { pos: new THREE.Vector3(0, 9, 20), look: new THREE.Vector3(), keeper: mode === 'keeper', sides: new Map() };
   const keys = new Set(), pulses = new Set(), held = { pass: false, shoot: false, cross: false, save: false }, down = new Set(), stick = { x: 0, y: 0 };
 
   // ---------- the match's screen: score bug, controls card, touch pad ----------
@@ -617,7 +588,7 @@ export function mount(body, api, mode, loader) {
     if (m.call && m.phase === 'stop') return { mode: 'line', at: { x: m.call.x, y: 0 } };
     // A penalty, taken or kept: high while the taker walks to his mark, then from behind him until the ball has been
     // dead a moment; then, one I kept that went in, from my goal as he goes, and back out to the ball for its replay.
-    if (m.pen) { const pm = penMode(); return { mode: pm, at: pm === 'close' ? m.ball : { x: m.pen.goal, y: pm === 'keep' ? m.pen.keeper.y : 0, near: pm === 'keep' ? m.squad.filter(p => p !== m.pen.keeper) : null, by: pm === 'keep' ? m.ball.y : null } }; }
+    if (m.pen) { const pm = penMode(); return { mode: pm, at: pm === 'close' ? m.ball : { x: m.pen.goal, y: pm === 'keep' ? m.pen.keeper.y : 0, near: pm === 'keep' ? m.squad.filter(p => p !== m.pen.keeper) : null, bodies: pm === 'keep' ? [...m.squad, ...m.officials] : null, bx: m.ball.x, by: pm === 'keep' ? m.ball.y : null } }; }
     // The shootout: the walk to the centre circle wide; at the end, on the winners.
     const so = m.so;
     if (so?.state === 'walk') return { mode: 'wide', at: { x: 0, y: 0 } };
@@ -649,14 +620,15 @@ export function mount(body, api, mode, loader) {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, seen = new THREE.Vector3();
   // `most`: its longest (down behind the taker it is over before the penalty goes live); `snap`: a straight cut (out of
   // sight, the way into or out of a goal's replay covering the screen).
-  const cut = (live = false, most = Infinity, snap = false) => { glide = { from: { pos: arena.camera.position.clone(), look: seen.clone() }, fov: arena.camera.fov, t: 0, dur: null, most, live, snap: snap || calm }; };
+  const cut = (live = false, most = Infinity, snap = false) => { cam.sides = new Map(); glide = { from: { pos: arena.camera.position.clone(), look: seen.clone() }, fov: arena.camera.fov, t: 0, dur: null, most, live, snap: snap || calm }; };
   // The camera this frame: `aimAt(snap)` aims it at the view as it is now; during a glide it is put on the way there.
-  function camStep(dt, aimAt, squad) {
+  function camStep(dt, aimAt, squad, bodies = squad) {
     if (!glide) { aimAt(false); seen.copy(cam.look); return; }
     aimAt(true);
     const c = arena.camera, g = glide;
     if (g.snap) { glide = null; seen.copy(cam.look); return; }
     const to = { pos: cam.pos, look: cam.look }, into = inGoal(to.pos, 0.3), side = Math.sign((into ? to.pos : g.from.pos).x) || 1;
+    const clear = into || inGoal(g.from.pos, 0.3);
     // Where the keeper is across that goal: going in, where he is now, so the way in (on the side of him it chose, kept)
     // moves with him and he never walks into it; coming out, where he was as it began.
     if (g.kz === undefined || into) { const k = squad.filter(p => p.role === 'keeper').sort((a, b) => Math.abs(a.x - side * HALF) - Math.abs(b.x - side * HALF))[0]; g.kz = k ? -k.y : 0; }
@@ -665,10 +637,12 @@ export function mount(body, api, mode, loader) {
     g.dur ??= Math.min(g.most, glideTime(pathLength(path), pathTurn(path), g.live));
     g.t += dt;
     const u = Math.min(1, g.t / g.dur), e = ease(u), at = glideAt(path, e), fov = c.fov;
+    // Into or out of my goal, kept out of everybody's way (all of them, the keeper too), and left where that put it.
+    if (clear) clearGlide(g, at.pos, bodies, cam.sides, dt);
     c.position.set(at.pos.x, at.pos.y, at.pos.z); c.lookAt(at.look.x, at.look.y, at.look.z);
     c.fov = g.fov + (fov - g.fov) * e; c.updateProjectionMatrix();
     seen.set(at.look.x, at.look.y, at.look.z);
-    if (u >= 1) glide = null;
+    if (u >= 1) { glide = null; if (clear) cam.pos.copy(c.position); }
   }
 
   // ---------- a goal's replay ----------
@@ -842,7 +816,7 @@ export function mount(body, api, mode, loader) {
     arena.sync(m, dt, over ? null : you, m.phase === 'goal' ? scorer : null);
     arena.drawCall(m.phase === 'stop' ? m.call : null, m.wait, dt);
     drawCards();
-    camStep(dt, snap => aim(dt, snap), m.squad);
+    camStep(dt, snap => aim(dt, snap), m.squad, [...m.squad, ...m.officials]);
   }
   // The bots playing for the tests (auto) make no saves of mine.
   function offerSaves() { if (!rec) return; while (kept < rec.clips.length) { const c = rec.clips[kept++]; if (!auto) weekSave.offer(c); } }
@@ -868,7 +842,7 @@ export function mount(body, api, mode, loader) {
   // For the tests: step the match by hand, steer it, and read the picture back.
   window.__m3d = {
     get m() { return m; }, get you() { return you; }, get ready() { return ready; }, get arena() { return arena; }, get clip() { return clip; }, get scene() { return arena.scene; }, get camera() { return arena.camera; },
-    pause(v = true) { paused = v; }, get goalReplay() { return gr && { angle: gr.plan[Math.min(gr.pass, gr.plan.length - 1)].angle, t: gr.t }; }, setCam(v) { camMode = v; aim(0, true); }, set auto(v) { auto = v; }, restart: () => start(), set left(v) { left = v; },
+    pause(v = true) { paused = v; }, get goalReplay() { return gr && { angle: gr.plan[Math.min(gr.pass, gr.plan.length - 1)].angle, t: gr.t }; }, setCam(v) { camMode = v; aim(0, true); }, get gliding() { return !!glide; }, set auto(v) { auto = v; }, restart: () => start(), set left(v) { left = v; },
     get rt() { return rt; }, set rt(v) { rt = v; }, set rplaying(v) { rplaying = v; playIcon(); },
     frame(dt = 1 / 30) { tick(dt); arena.renderer.render(arena.scene, arena.camera); },
     still(type = 'image/jpeg', q = 0.9) { arena.renderer.render(arena.scene, arena.camera); return canvas.toDataURL(type, q); },
