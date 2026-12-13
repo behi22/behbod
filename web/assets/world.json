@@ -3706,7 +3706,7 @@
   },
   {
    "id": "video0",
-   "label": "Pick one to watch from the start",
+   "label": "Watch a video",
    "at": [
     20.7,
     7.65,
@@ -3716,7 +3716,7 @@
   },
   {
    "id": "lounge_chair0",
-   "label": "Sit and watch",
+   "label": "Sit",
    "at": [
     20.55,
     6.65,
@@ -3733,7 +3733,7 @@
   },
   {
    "id": "lounge_chair1",
-   "label": "Sit and watch",
+   "label": "Sit",
    "at": [
     20.55,
     8.65,

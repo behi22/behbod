@@ -47,7 +47,7 @@ async function computer() {
   await p.evaluate(v => { __loft.sound.start(); __loft.pos.set(v.x, v.y + 0.05, v.z); __loft.yaw = -Math.PI / 2; }, SPOT);
   const near = await until(p, () => __loft.near === 'video0', null, 8000);
   const words = await p.evaluate(() => document.querySelector('.prompt')?.textContent.trim() || '');
-  check('at the screen, E says what it does', near && /Pick one to watch from the start/.test(words), words);
+  check('at the screen, E says what it does', near && /Watch a video/.test(words), words);
   const live = await until(p, () => __loft.wall.live && __loft.wall.time > 0.5, null, 15000);
   const first = await p.evaluate(() => __loft.wall.at);
   const turned = await until(p, a => __loft.wall.at === (a + 1) % 3, first, 12000);
