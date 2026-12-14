@@ -141,6 +141,7 @@ const CSS = `
   .scr-play.has-cc .ib { width: var(--b); height: var(--b); }
   .scr-play.has-cc .ib svg { width: calc(var(--b) * .6); height: calc(var(--b) * .6); }
   .scr-play.has-cc .ib.big { width: calc(var(--b) + 8px); height: calc(var(--b) + 8px); }
+  .scr-play.has-cc .ib.big svg { width: calc(var(--b) * .64); height: calc(var(--b) * .64); }
 }
 `;
 
