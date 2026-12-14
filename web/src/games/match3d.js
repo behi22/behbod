@@ -21,6 +21,7 @@ import { inSlices, breathe } from '../pure/slices.js';
 import { makeReplayHud } from './matchscreens.js';
 import { goalCard } from './pure/screens.js';
 import { h, injectStyles, ACCENT, PURPLE, DIM, INK, MONO } from './ui.js';
+import { makeStadiumSound } from '../audio/stadium.js';
 
 const STYLE = { id: 'match3d', css: `
 .m3-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
@@ -330,6 +331,8 @@ export function mount(body, api, mode, loader) {
   stage.append(canvas, flash);
   body.append(stage);
   const progress = loader.progress;
+  // The stadium's sound, with the house's held under it (none on a page without the house's sound).
+  const crowd = api.sound ? makeStadiumSound(api.sound, { screen: replay ? 'replay' : 'match', half: HALF }) : null;
 
   let arena = null, m = null, you = null, ready = false, raf = 0, last = performance.now(), acc = 0, left = TIME, over = false, destroyed = false, paused = false, auto = false;
   let film = null, gr = null, goalSeen = null, holdT = 0, holdId = null, glide = null;
@@ -483,7 +486,7 @@ export function mount(body, api, mode, loader) {
     if (destroyed) return;
     if (!replay) start();
     ready = true;
-  })().catch(e => { if (destroyed) return; console.error(e); loader.fail(); });
+  })().catch(e => { if (destroyed) return; console.error(e); crowd?.stop(); loader.fail(); });
   const ro = new ResizeObserver(() => arena?.layout()); ro.observe(stage);
 
   function start() {
@@ -495,6 +498,7 @@ export function mount(body, api, mode, loader) {
     // In goal, each save is filmed and offered as my save of the week (kept only when it is my best this week).
     rec = keeper ? makeRecorder({ length: TIME, clock: () => TIME - left }) : null; kept = 0;
     showCtl(true);
+    crowd?.hear({ kind: 'kickoff' }, m);
   }
 
   // ---------- the person's input ----------
@@ -543,6 +547,7 @@ export function mount(body, api, mode, loader) {
 
   function onEvents(evs) {
     for (const e of evs) {
+      crowd?.hear(e, m);
       // The referee's calls: advantage played on, the whistle for a free kick or a penalty, a card, a sending off.
       if (e.kind === 'foul' && e.advantage) say('ADVANTAGE');
       if (e.kind === 'whistle') say(e.for === 'penalty' ? 'PENALTY' : 'FOUL', e.team !== 0);
@@ -712,7 +717,7 @@ export function mount(body, api, mode, loader) {
     if (left <= 0 && !m.so && !over) fullTime();
   }
   // Full time: a shootout when level, else the end card.
-  function fullTime() { if (m.score[0] === m.score[1]) { startShootout(m, Math.random); say('PENALTIES'); cut(); soFrom = m.clock; } else finish(); }
+  function fullTime() { if (m.score[0] === m.score[1]) { crowd?.hear({ kind: 'end', won: false }, m); startShootout(m, Math.random); say('PENALTIES'); cut(); soFrom = m.clock; } else finish(); }
 
   // ---------- the replay ----------
   function setupReplay() {
@@ -750,7 +755,7 @@ export function mount(body, api, mode, loader) {
     const off = Math.abs(rt - clip.saveAt) / HZ;
     const speed = rspeed === 'auto' ? (rt < clip.saveAt - 0.9 * HZ ? 1 : off < 0.7 ? 0.25 : 0.5) : +rspeed;
     let step = 0;
-    if (rplaying) { step = dt * HZ * speed; rt = Math.min(n, rt + step); if (rt >= n) { rplaying = false; playIcon(); } }
+    if (rplaying) { const was = rt; step = dt * HZ * speed; rt = Math.min(n, rt + step); crowd?.replayed(was, rt, clip.saveAt); if (rt >= n) { rplaying = false; playIcon(); } }
     showFrame(rt);
     officiate(ractors, [], step / HZ);
     rline.querySelector('i').style.width = `${(rt / n) * 100}%`; rline.querySelector('b').style.left = `${(rt / n) * 100}%`;
@@ -763,6 +768,8 @@ export function mount(body, api, mode, loader) {
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
+    // The crowd from the moment the loading screen is up: walking in, the ground is already murmuring.
+    crowd?.tick(dt, ready && !replay ? m : null);
     if (!ready || paused) return;
     tick(dt);
     arena.renderer.render(arena.scene, arena.camera);
@@ -827,6 +834,7 @@ export function mount(body, api, mode, loader) {
     rec?.flush(); offerSaves();
     const [a, b] = m.score, so = m.so, t = so && tally(so.st), won = short !== null ? short === 1 : so ? so.winner === 0 : a > b;
     if (won) api.emit('win', { mode });
+    crowd?.hear({ kind: 'end', won }, m);
     const cell = (v, t) => h('div', {}, h('b', { text: String(v) }), h('span', { text: t }));
     const st = keeper ? [cell(stats.saves, 'SAVES'), cell(stats.conceded, 'LET IN'), cell(stats.catches, 'CATCHES'), cell(stats.throws, 'THROWS')] : [cell(stats.goals, 'GOALS'), cell(stats.shots, 'SHOTS'), cell(stats.passes, 'PASSES'), cell(stats.tackles, 'TACKLES')];
     card = h('div', { class: 'm3-end' }, h('div', { class: 'card', role: 'alertdialog', 'aria-label': 'Full time' },
@@ -847,7 +855,7 @@ export function mount(body, api, mode, loader) {
     frame(dt = 1 / 30) { tick(dt); arena.renderer.render(arena.scene, arena.camera); },
     still(type = 'image/jpeg', q = 0.9) { arena.renderer.render(arena.scene, arena.camera); return canvas.toDataURL(type, q); },
     hideHud(v = true) { for (const e of stage.querySelectorAll('.m3-bug,.m3-ctl,.m3-pill,.m3-pad,.m3-flash,.m3-rtag,.m3-rlive,.m3-rinfo,.m3-rbar')) e.style.visibility = v ? 'hidden' : ''; },
-    players: () => arena.players, officials: () => arena.officials, stadium: () => arena.stadium,
+    players: () => arena.players, officials: () => arena.officials, stadium: () => arena.stadium, crowd,
   };
   return {
     key(e) {
@@ -861,6 +869,7 @@ export function mount(body, api, mode, loader) {
     keyup(e) { keys.delete(e.code); },
     destroy() {
       destroyed = true; cancelAnimationFrame(raf); ro.disconnect(); removeEventListener('blur', release);
+      crowd?.stop();
       // A save made just before leaving is still mine.
       if (!over) { rec?.flush(); offerSaves(); }
       arena?.destroy(); arena = null;
