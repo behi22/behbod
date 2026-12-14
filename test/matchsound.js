@@ -3,9 +3,10 @@
 // asked for only then; a goal roars over the bed; the match's sound button is the house's switch; closing fades the
 // stadium out and lets the house back as it was; a match with the sound never started makes nothing and plays nothing;
 // the save of the week has the bed lower and cheers its save when played through, never on a jump; the referee blows
-// at every stoppage; a real goal of ours roars without the house's horn; on a first visit nothing of the stadium is
-// asked for before a match opens; a match closed while loading starts nothing after, and a hidden page silences it all.
-// The browser stays silent (test/quiet.js): the levels are read off the sound's own nodes.
+// at every stoppage; a real goal of ours roars without the house's horn, a real goal of theirs groans and our end goes
+// quiet; on a first visit nothing of the stadium is asked for before a match opens; a match closed while loading
+// starts nothing after, and a hidden page silences it all. The browser stays silent (test/quiet.js): the levels are
+// read off the sound's own nodes.
 //   LOFT_URL=http://127.0.0.1:8866 node test/matchsound.js [outdir] [parts]
 // Parts: load, match, unstarted, closed, replay.
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
@@ -172,6 +173,11 @@ const openMode = async (p, title) => {
       await p.waitForTimeout(2500);
       const afterOurs = await p.evaluate(n => ({ played: __m3d.crowd.state.played.slice(n), levels: __m3d.crowd.state.levels, house: { ...__house } }), n0);
       check('our goal in the match: the crowd roars and stays up, the house counts it without its horn', ours.in && afterOurs.played.includes('goal') && afterOurs.levels.lift > 0.45 && afterOurs.house.goal === 1 && afterOurs.house.horn === 0, JSON.stringify({ ours, ...afterOurs }));
+      const n1 = await p.evaluate(() => __m3d.crowd.state.played.length);
+      const theirs = await score(p, true);
+      await p.waitForTimeout(3000);
+      const afterTheirs = await p.evaluate(n => ({ played: __m3d.crowd.state.played.slice(n), levels: __m3d.crowd.state.levels, loops: __m3d.crowd.state.loops }), n1);
+      check('their goal: the groan, our end deflated and not singing', theirs.in && afterTheirs.played.includes('against') && !afterTheirs.played.includes('goal') && afterTheirs.levels.lift < 0.05 && Math.abs(afterTheirs.levels.bed - 0.7) < 0.05 && afterTheirs.levels.chant === 0, JSON.stringify({ theirs, ...afterTheirs }));
       await p.evaluate(() => __m3d.pause(false));
       // The match's own sound button is the house's switch.
       const btn = p.locator('.g-snd');

@@ -33,31 +33,33 @@ export function makeCrowd(rand = Math.random) {
   return { lift: 0, spike: 0, bed: 1, chanting: 0, nextChant: 16 + rand() * 14, shotAt: -99, pen: null };
 }
 
-// What the crowd is watching, from the match (`half`: from the centre to a goal line): play stopped, a penalty, a
-// goal's celebration, the end; in play how far BEHI FC are going forward with it (`push`, 0 to 1, theirs near our goal
-// a little), and a match's penalty that went wide (the save makes its own sound).
+// What the crowd is watching, from the match (`half`: from the centre to a goal line): play stopped, a penalty, our
+// goal's celebration or their goal (whoever kicks off next conceded), the end; in play how far BEHI FC are going
+// forward with it (`push`, 0 to 1, theirs near our goal a little), and a match's penalty that went wide (the save
+// makes its own sound).
 export function crowdView(m, half) {
   const missed = m.pen && !m.so && m.pen.result === 'missed' ? m.pen : null;
   if (m.phase === 'over') return { mode: 'over', push: 0, missed };
   if (m.pen && !m.pen.result) return { mode: 'penalty', push: 0, missed };
-  if (m.phase === 'goal') return { mode: 'goal', push: 0, missed };
+  if (m.phase === 'goal') return { mode: m.kickoff === 1 ? 'goal' : 'conceded', push: 0, missed };
   if (m.phase !== 'play') return { mode: 'stop', push: 0, missed };
   const x = m.ball.x / half, ours = (m.owner || m.last)?.team === 0;
   return { mode: 'play', push: ours ? clamp((x - 0.2) / 0.6) : clamp((-x - 0.45) / 0.45) * 0.45, missed };
 }
 
 // A step of `dt` s: how loud the bed, the crowd rising (`lift`) and the chant are now (0 to 1 each), and any cry the
-// step itself calls for. The crowd rises fast and settles slowly; play stopped is quieter, a penalty quieter still.
+// step itself calls for. The crowd rises fast and settles slowly; play stopped is quieter, their goal and a penalty
+// quieter still.
 export function crowdTick(c, dt, view, { screen = 'match', rand = Math.random } = {}) {
   if (screen === 'replay') return { bed: REPLAY_BED, lift: 0, chant: 0, cues: [] };
   c.spike = Math.max(0, c.spike - dt * 0.35);
-  const want = view.mode === 'penalty' ? 0 : view.mode === 'goal' ? Math.max(0.5, c.spike) : view.mode === 'play' ? Math.max(view.push, c.spike) : c.spike;
+  const want = view.mode === 'penalty' || view.mode === 'conceded' ? 0 : view.mode === 'goal' ? Math.max(0.5, c.spike) : view.mode === 'play' ? Math.max(view.push, c.spike) : c.spike;
   c.lift += Math.max(-dt / 2.5, Math.min(dt / 0.8, want - c.lift));
-  const bed = view.mode === 'penalty' ? 0.55 : view.mode === 'stop' ? 0.85 : 1;
+  const bed = view.mode === 'penalty' ? 0.55 : view.mode === 'conceded' ? 0.7 : view.mode === 'stop' ? 0.85 : 1;
   c.bed += Math.max(-dt / 1.5, Math.min(dt / 1.5, bed - c.bed));
-  // The chant now and then while the ball is nowhere near a goal, never at a penalty or a goal.
+  // The chant now and then while the ball is nowhere near a goal, never at a penalty or a goal either way.
   if (c.chanting > 0) {
-    c.chanting = view.mode === 'penalty' || view.mode === 'goal' || c.lift > 0.7 ? 0 : c.chanting - dt;
+    c.chanting = ['penalty', 'goal', 'conceded'].includes(view.mode) || c.lift > 0.7 ? 0 : c.chanting - dt;
     if (c.chanting <= 0) c.nextChant = CHANT_GAP[0] + rand() * (CHANT_GAP[1] - CHANT_GAP[0]);
   } else if ((view.mode === 'play' || view.mode === 'stop') && Math.max(c.lift, view.push) < 0.5 && (c.nextChant -= dt) <= 0) c.chanting = CHANT_RUN;
   const cues = [];

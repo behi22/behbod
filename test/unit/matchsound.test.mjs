@@ -133,8 +133,11 @@ test('stopped play is quieter, a penalty quieter still and without the crowd ris
   c.spike = 1;
   const pen = run(crowdView(match({ phase: 'set', pen: { team: 0, result: null } }), HALF), 4);
   assert.ok(Math.abs(pen.bed - 0.55) < 0.01 && pen.lift < 0.01, JSON.stringify(pen));
-  const goal = run(crowdView(match({ phase: 'goal' }), HALF), 4);
-  assert.ok(goal.lift >= 0.49 && goal.bed > 0.99);
+  const goal = run(crowdView(match({ phase: 'goal', kickoff: 1 }), HALF), 4);
+  assert.ok(goal.lift >= 0.49 && goal.bed > 0.99, 'ours celebrated');
+  c.spike = 0.45; c.chanting = 10;
+  const conceded = run(crowdView(match({ phase: 'goal', kickoff: 0 }), HALF), 4);
+  assert.ok(conceded.lift < 0.01 && Math.abs(conceded.bed - 0.7) < 0.01 && !conceded.chant, `theirs: our end deflated, ${JSON.stringify(conceded)}`);
   assert.equal(crowdView(match({ phase: 'over' }), HALF).mode, 'over');
 });
 
