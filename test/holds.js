@@ -2,8 +2,9 @@
 // board, the guestbook, the mailbox, the Shahnameh reader, the projects, my games), the chess plaque's card, the board
 // games, the arcade and its two games, the TV's menu and each of its three modes (the match, in goal, the save of the
 // week), the screening corner. Held means no frame of the house drawn and no draw call on its canvas; each time it
-// closes the room draws again. Under a panel the prompt lets go. The printer's panel keeps the room live (you watch it
-// print). In Chrome.
+// closes the room draws again. Under a panel the prompt lets go; under the story book and the about board a new window
+// size draws the room again once and then it holds still. The printer's panel keeps the room live (you watch it print).
+// In Chrome.
 //   LOFT_URL=http://127.0.0.1:8851 node test/holds.js
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
@@ -44,7 +45,32 @@ const arcade = async (p, k, title) => {
   return until(p, t => document.querySelector('.g-title')?.textContent === t, title);
 };
 const panel = sel => async (p, id) => { await act(p, id); return until(p, s => !!document.querySelector(s), sel); };
+// The colour of a strip down the left of the screen, where the room shows through what covers it.
+const tint = async p => {
+  const png = await p.screenshot({ clip: { x: 0, y: 200, width: 30, height: 300 } });
+  return p.evaluate(async b64 => {
+    const im = await createImageBitmap(await (await fetch('data:image/png;base64,' + b64)).blob());
+    const c = Object.assign(document.createElement('canvas'), { width: im.width, height: im.height }), g = c.getContext('2d');
+    g.drawImage(im, 0, 0);
+    const d = g.getImageData(0, 0, im.width, im.height).data, s = [0, 0, 0];
+    for (let i = 0; i < d.length; i += 4) { s[0] += d[i]; s[1] += d[i + 1]; s[2] += d[i + 2]; }
+    return s.map(v => Math.round(v / (d.length / 4)));
+  }, png.toString('base64'));
+};
+const alike = (a, b, by = 6) => a.every((v, i) => Math.abs(v - b[i]) <= by);
+// A new window size (full screen and back, a phone turned) wipes the held room: the house's draws across two, the strip
+// before and after, and its frames once the size has settled.
+const resized = async p => {
+  const before = await tint(p);
+  await p.evaluate(() => { const R = __loft.renderer, draw = R.render; window.__rs = 0; window.__rd = draw; R.render = function (s, c) { if (c === __loft.camera) __rs++; return draw.apply(this, arguments); }; });
+  await p.setViewportSize({ width: 1100, height: 700 }); await p.waitForTimeout(400);
+  await p.setViewportSize({ width: 1280, height: 800 }); await p.waitForTimeout(600);
+  const draws = await p.evaluate(() => { __loft.renderer.render = __rd; return __rs; });
+  return { draws, before, after: await tint(p), then: await drawn(p) };
+};
 const shut = p => p.keyboard.press('Escape');
+// The see-through ones a new window size is checked under: a reading panel and the about board.
+const RESIZED = ['the story book', 'the about board'];
 
 // Name, how to open it, whether it is open, and how to close it.
 const HELD = [
@@ -89,6 +115,10 @@ const HELD = [
       const held = await drawn(p);
       const prompt = await p.evaluate(() => [!!document.querySelector('.pn'), document.getElementById('prompt').classList.contains('on')]);
       if (prompt[0]) check(`${name}: the prompt lets go under it`, !prompt[1]);
+      if (RESIZED.includes(name)) {
+        const r = await resized(p);
+        check(`${name}: a new window size draws the room behind it again, once a size, then it holds still`, r.draws >= 1 && r.draws <= 4 && alike(r.before, r.after) && r.then.frames === 0 && r.then.calls === 0, `${r.draws} draws, ${r.before} then ${r.after}, after ${JSON.stringify(r.then)}`);
+      }
       await shut(p);
       await until(p, () => !document.querySelector('.pn, .g-overlay, .plq-back') && !__loft.screening.isOpen, null, 5000);
       await p.waitForTimeout(400);

@@ -979,8 +979,8 @@ function step() {
   if (film.playing || screening.isOpen || (panels.open && panels.variant !== 'printer') || saber?.still || isGameOpen() || plaqueOpen) {
     // Walking would have let go of the prompt and the Use button under a panel (the two never overlap); held, it cannot.
     if (panels.open && mode === 'walk') { $('prompt').classList.remove('on'); if (coarse) { $('use').classList.remove('hot'); if ($('use').textContent !== 'Use') $('use').textContent = 'Use'; } }
-    // The films' picker is see-through, so a held room wiped by a new window size (full screen, a phone turned) is drawn again.
-    if (engine.cleared && screening.view === 'pick') engine.render(0);
+    // Panels and the films' picker are see-through: a held room wiped by a new size (full screen, a phone turned) is redrawn.
+    if (engine.cleared) engine.render(0);
     clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); requestAnimationFrame(step); return;
   }
   const dt = Math.min(clock.getDelta(), 1 / 20), now = performance.now(), t = now / 1000;
