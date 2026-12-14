@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
+import { newMatch, stepMatch, startShootout, HALF as PITCH, DT } from '../../web/src/games/pure/football.js';
+import { SPOT } from '../../web/src/games/pure/rules.js';
 import { soundsFor, soundsToMake, levelOf, LOOP, WRAP, isReaction, makeCrowd, crowdView, crowdTick, crowdHears, passesSave, FADE } from '../../web/src/audio/pure/matchsound.js';
 
 // A stand-in for the browser's sound: every node remembers what it is connected to, every level where it is headed.
@@ -176,7 +178,7 @@ test('what the crowd does with each thing that happens', () => {
   assert.equal(hear({ kind: 'kickoff' }), 'kickoff@1');
   assert.equal(hear({ kind: 'kickin', team: 1 }), 'out@1', 'out of play: the short light whistle');
   assert.equal(hear({ kind: 'corner', team: 1 }), 'out@1');
-  assert.equal(hear({ kind: 'penalty', team: 0 }), 'peep@1', 'the penalty\'s kick allowed');
+  assert.equal(hear({ kind: 'penalty', team: 0 }), '', 'the ball carried to the spot: no whistle yet');
   const corner = makeCrowd();
   crowdHears(corner, { kind: 'corner', team: 0 }, match());
   assert.equal(corner.spike, 0.5, 'a corner to us lifts the crowd');
@@ -230,6 +232,37 @@ test('one cry for each shot, whatever it meets after the first', () => {
   // The next shot is answered again.
   crowdHears(b, { kind: 'shot', by: PLAYER(0) }, match({ clock: 40 }));
   assert.deepEqual(near(crowdHears(b, { kind: 'save', by: PLAYER(1) }, match({ clock: 40.5 }))), ['ooh@0.9']);
+});
+
+test('the referee blows for a penalty once its taker and keeper are set, before the kick, once, in a match and a shootout', () => {
+  const seeded = n => () => ((n = (n * 16807) % 2147483647) / 2147483647);
+  // The match itself, bots only, from the foul's restart to the kick; the crowd hears every event and every step.
+  const blows = (m, rand, steps) => {
+    const c = makeCrowd(), out = [];
+    let live = null, shot = null;
+    for (let i = 0; i < steps && shot === null; i++) {
+      for (const e of stepMatch(m, rand)) {
+        for (const [n] of crowdHears(c, e, m)) if (n === 'peep') out.push(i);
+        if (e.kind === 'shot') shot = i;
+      }
+      if (live === null && m.pen?.live) live = i;
+      for (const [n] of crowdTick(c, DT, crowdView(m, PITCH)).cues) if (n === 'peep') out.push(i);
+    }
+    return { out, live, shot };
+  };
+  const m = newMatch(), rand = seeded(5), d = 1;
+  m.players.forEach((p, i) => { if (p.role !== 'keeper') Object.assign(p, { x: d * (PITCH - SPOT - 3 - (i % 5) * 0.8), y: (i % 5) * 1.6 - 3.2 + (p.team ? 0.8 : 0), vx: 0, vy: 0, act: null, think: 10 }); });
+  Object.assign(m.ball, { x: d * (PITCH - SPOT), y: 0 });
+  Object.assign(m, { phase: 'stop', wait: DT / 2, next: { kind: 'penalty', team: 0, x: d * (PITCH - SPOT), y: 0 }, owner: null, last: null, pass: null, shot: null });
+  const match = blows(m, rand, 20 / DT);
+  assert.ok(match.live !== null && match.shot !== null && match.live < match.shot, JSON.stringify(match));
+  assert.deepEqual(match.out, [match.live], `a match penalty: one whistle, as it goes live (${JSON.stringify(match)})`);
+  const so = newMatch(), r2 = seeded(9);
+  so.score = [1, 1];
+  startShootout(so, r2);
+  const first = blows(so, r2, 30 / DT);
+  assert.ok(first.live !== null && first.shot !== null, JSON.stringify(first));
+  assert.deepEqual(first.out, [first.live], `a shootout's first kick (${JSON.stringify(first)})`);
 });
 
 test('a match\'s penalty that goes wide is heard once, and the save of the week cheers its save only when played through', () => {
