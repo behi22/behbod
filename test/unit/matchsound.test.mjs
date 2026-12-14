@@ -1,0 +1,297 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, statSync } from 'node:fs';
+import { soundsFor, soundsToMake, levelOf, LOOP, WRAP, isReaction, makeCrowd, crowdView, crowdTick, crowdHears, passesSave, FADE } from '../../web/src/audio/pure/matchsound.js';
+
+// A stand-in for the browser's sound: every node remembers what it is connected to, every level where it is headed.
+function fakeAudio() {
+  const param = v => ({ value: v, to: v, setTargetAtTime(x) { this.to = x; }, setValueAtTime(x) { this.value = x; this.to = x; }, cancelScheduledValues() {}, linearRampToValueAtTime(x) { this.to = x; }, exponentialRampToValueAtTime(x) { this.to = x; } });
+  const node = extra => ({ outs: [], connect(n) { this.outs.push(n); return n; }, disconnect() {}, ...extra });
+  class Ctx {
+    constructor() { this.currentTime = 0; this.sampleRate = 48000; this.state = 'running'; this.destination = node({ name: 'speakers' }); }
+    createGain() { return node({ gain: param(1) }); }
+    createBiquadFilter() { return node({ frequency: param(350), Q: param(1) }); }
+    createOscillator() { return node({ frequency: param(440), start() {} }); }
+    createBufferSource() { const n = node({ start(t, at) { this.started = [t, at]; }, stop(t) { this.stopped = t; } }); fakeAudio.sources.push(n); return n; }
+    createDynamicsCompressor() { return node({ threshold: param(-24), knee: param(30), ratio: param(12), attack: param(0.003), release: param(0.25) }); }
+    decodeAudioData() { return Promise.resolve({ duration: 30 }); }
+    createBuffer(ch, len) { return { getChannelData: () => new Float32Array(len) }; }
+    resume() { return Promise.resolve(); }
+    suspend() { return Promise.resolve(); }
+  }
+  globalThis.window = globalThis;
+  globalThis.AudioContext = Ctx;
+  globalThis.document = { hidden: false, addEventListener() {} };
+  globalThis.addEventListener = () => {};
+  globalThis.removeEventListener = () => {};
+  fakeAudio.sources = [];
+}
+// The page's fetch, as a list of what was asked for; `missing` answer 404.
+function fakeFetch(missing = []) {
+  const asked = [];
+  globalThis.fetch = async url => { asked.push(url); return { ok: !missing.includes(url), status: 404, arrayBuffer: async () => new ArrayBuffer(8) }; };
+  return asked;
+}
+const settle = async () => { for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r)); };
+const reaches = (from, to) => from === to || from.outs.some(n => reaches(n, to));
+
+test('the house plays in the house and at the TV menu; a match, in goal or the save of the week has the stadium instead', () => {
+  assert.deepEqual(soundsFor('house'), { house: true, stadium: false });
+  assert.deepEqual(soundsFor('menu'), { house: true, stadium: false });
+  assert.deepEqual(soundsFor('match'), { house: false, stadium: true });
+  assert.deepEqual(soundsFor('replay'), { house: false, stadium: true });
+});
+
+test('a match holds the house out and lets it back just as it was, the switch untouched', async () => {
+  fakeAudio();
+  const { Sound } = await import('../../web/sound.js');
+  const s = new Sound();
+  s.start();
+  const master = s.master.gain.value;
+  assert.equal(s.held.gain.value, 1);
+  s.hold(true, FADE.houseOut);
+  assert.equal(s.held.gain.to, 0, 'held out under the match');
+  assert.equal(s.master.gain.value, master, 'the house\'s own level is not touched');
+  // The switch flicked in the match does not let the house through.
+  s.toggle(); s.toggle();
+  assert.equal(s.held.gain.to, 0);
+  assert.equal(s.master.gain.to, 0.9);
+  s.hold(false, FADE.houseIn);
+  assert.equal(s.held.gain.to, 1, 'back as it was');
+  // The film's hush and the switch work on the master, before the hold; a hidden page after it.
+  assert.ok(reaches(s.master, s.held) && reaches(s.held, s.shown) && reaches(s.shown, s.ctx.destination));
+});
+
+test('held before the sound has started, it starts held', async () => {
+  fakeAudio();
+  const { Sound } = await import('../../web/sound.js');
+  const s = new Sound();
+  s.hold(true, 0.25);
+  assert.equal(s.gameBus(), null, 'no bus without sound');
+  s.start();
+  assert.equal(s.held.gain.value, 0);
+  s.hold(false, 0.4);
+  assert.equal(s.held.gain.to, 1);
+});
+
+test('the stadium goes round the hold but obeys the switch and a hidden page', async () => {
+  fakeAudio();
+  const { Sound } = await import('../../web/sound.js');
+  const s = new Sound();
+  s.start();
+  const bus = s.gameBus();
+  assert.equal(s.gameBus(), bus, 'one bus');
+  assert.equal(bus.gain.value, 1);
+  assert.ok(reaches(bus, s.shown) && !reaches(bus, s.held) && !reaches(bus, s.master));
+  s.toggle();
+  assert.equal(bus.gain.to, 0, 'the switch off silences it');
+  s.toggle();
+  assert.equal(bus.gain.to, 1);
+  // Switched off before a match opens: its bus starts silent.
+  const t = new Sound();
+  t.start(); t.toggle();
+  assert.equal(t.gameBus().gain.value, 0);
+});
+
+test('what a match fetches, in order: the bed and the kick-off first, the save of the week only its bed and its save', () => {
+  const all = soundsToMake('match');
+  assert.deepEqual(all.slice(0, 2), ['bed', 'kickoff']);
+  assert.ok(all.indexOf('goal') < all.indexOf('against') && all.indexOf('save') < all.indexOf('boo'));
+  assert.deepEqual(soundsToMake('replay'), ['bed', 'save']);
+  for (const n of all) assert.ok(levelOf(n) > 0 && levelOf(n) <= 1, `${n} has a level`);
+  assert.deepEqual(Object.keys(LOOP).sort(), ['bed', 'chant', 'lift']);
+  assert.ok(isReaction('goal') && isReaction('boo') && !isReaction('peep') && !isReaction('out') && !isReaction('bed'));
+  assert.ok(levelOf('goal') > levelOf('bed') * 1.5, 'a goal is well over the bed');
+  assert.ok(levelOf('out') < levelOf('peep') && levelOf('peep') < levelOf('save'), 'the whistles sit under the crowd\'s cries, out of play lightest');
+});
+
+const PLAYER = team => ({ team });
+const match = (over = {}) => ({ phase: 'play', ball: { x: 0, y: 0 }, owner: null, last: null, pen: null, so: null, clock: 10, shot: null, ...over });
+const HALF = 20;
+
+test('the crowd rises as BEHI FC go forward, faster than it settles, and a little when they come at us', () => {
+  const c = makeCrowd(() => 0.5);
+  const attack = crowdView(match({ ball: { x: 17, y: 0 }, owner: PLAYER(0) }), HALF);
+  assert.equal(attack.mode, 'play');
+  assert.ok(attack.push > 0.9);
+  let up = 0;
+  while (c.lift < 0.9) { crowdTick(c, 0.05, attack); up += 0.05; }
+  assert.ok(up < 1.2, `up in ${up} s`);
+  const back = crowdView(match({ ball: { x: -2, y: 0 }, owner: PLAYER(0) }), HALF);
+  let down = 0;
+  while (c.lift > 0.1) { crowdTick(c, 0.05, back); down += 0.05; }
+  assert.ok(down > up * 2, `down in ${down} s`);
+  const theirs = crowdView(match({ ball: { x: -19, y: 0 }, owner: PLAYER(1) }), HALF);
+  assert.ok(theirs.push > 0.3 && theirs.push <= 0.45, String(theirs.push));
+  assert.equal(crowdView(match({ ball: { x: 5, y: 0 }, owner: PLAYER(1) }), HALF).push, 0);
+});
+
+test('stopped play is quieter, a penalty quieter still and without the crowd rising, a goal celebrated', () => {
+  const c = makeCrowd(() => 0.5), run = (view, secs) => { let o; for (let t = 0; t < secs; t += 0.05) o = crowdTick(c, 0.05, view); return o; };
+  assert.equal(crowdView(match({ phase: 'set' }), HALF).mode, 'stop');
+  assert.ok(Math.abs(run({ mode: 'stop', push: 0 }, 4).bed - 0.85) < 0.01);
+  c.spike = 1;
+  const pen = run(crowdView(match({ phase: 'set', pen: { team: 0, result: null } }), HALF), 4);
+  assert.ok(Math.abs(pen.bed - 0.55) < 0.01 && pen.lift < 0.01, JSON.stringify(pen));
+  const goal = run(crowdView(match({ phase: 'goal' }), HALF), 4);
+  assert.ok(goal.lift >= 0.49 && goal.bed > 0.99);
+  assert.equal(crowdView(match({ phase: 'over' }), HALF).mode, 'over');
+});
+
+test('the chant comes now and then in quiet play, runs its course, and never through a penalty or a goal', () => {
+  const c = makeCrowd(() => 0), quiet = { mode: 'play', push: 0 };
+  let first = null;
+  for (let t = 0; t < 40 && first === null; t += 0.1) if (crowdTick(c, 0.1, quiet).chant) first = t;
+  assert.ok(first > 10 && first < 20, `first chant at ${first} s`);
+  let run = 0;
+  while (crowdTick(c, 0.1, quiet).chant) run += 0.1;
+  assert.ok(run > 18 && run < 21, `ran ${run} s`);
+  let next = 0;
+  while (!crowdTick(c, 0.1, quiet).chant) next += 0.1;
+  assert.ok(next >= 29.9, `next after ${next} s`);
+  assert.equal(crowdTick(c, 0.1, { mode: 'penalty', push: 0 }).chant, 0, 'stopped for a penalty');
+  c.nextChant = 0;
+  assert.equal(crowdTick(c, 0.1, { mode: 'goal', push: 0 }).chant, 0);
+  assert.equal(crowdTick(c, 0.1, { mode: 'play', push: 0.9 }).chant, 0, 'not with the ball near their goal');
+  assert.deepEqual(crowdTick(makeCrowd(), 0.1, quiet, { screen: 'replay' }), { bed: 0.6, lift: 0, chant: 0, cues: [] }, 'the save of the week: the bed lower, nothing else');
+});
+
+test('what the crowd does with each thing that happens', () => {
+  const names = cues => cues.map(([n, g]) => `${n}@${g}`).join(' ');
+  const hear = (e, m = match()) => names(crowdHears(makeCrowd(), e, m));
+  assert.equal(hear({ kind: 'goal', team: 0 }), 'goal@1');
+  assert.equal(hear({ kind: 'goal', team: 1 }), 'against@1');
+  assert.equal(hear({ kind: 'save', by: PLAYER(0) }), 'save@1', 'our keeper');
+  assert.equal(hear({ kind: 'save', by: PLAYER(1) }), 'ooh@0.9', 'theirs, from our shot');
+  assert.equal(hear({ kind: 'save', by: PLAYER(0) }, match({ so: {} })), '', 'a shootout\'s saves are its kicks');
+  assert.equal(hear({ kind: 'post' }, match({ shot: PLAYER(0) })), 'ooh@1');
+  assert.equal(hear({ kind: 'bar' }, match({ last: PLAYER(1) })), 'save@0.55');
+  assert.equal(hear({ kind: 'whistle', for: 'freekick', team: 0 }), 'peep@1');
+  assert.equal(hear({ kind: 'offside', by: PLAYER(0) }), 'peep@1');
+  assert.equal(hear({ kind: 'kickoff' }), 'kickoff@1');
+  assert.equal(hear({ kind: 'kickin', team: 1 }), 'out@1', 'out of play: the short light whistle');
+  assert.equal(hear({ kind: 'corner', team: 1 }), 'out@1');
+  assert.equal(hear({ kind: 'penalty', team: 0 }), 'peep@1', 'the penalty\'s kick allowed');
+  const corner = makeCrowd();
+  crowdHears(corner, { kind: 'corner', team: 0 }, match());
+  assert.equal(corner.spike, 0.5, 'a corner to us lifts the crowd');
+  assert.equal(hear({ kind: 'foul', by: PLAYER(1), on: PLAYER(0) }), 'boo@0.5', 'a foul on us');
+  assert.equal(hear({ kind: 'foul', by: PLAYER(1), on: PLAYER(0), penalty: true }), '', 'our penalty: the crowd rises instead');
+  assert.equal(hear({ kind: 'foul', by: PLAYER(0), on: PLAYER(1), penalty: true }), 'boo@1', 'a penalty against us');
+  assert.equal(hear({ kind: 'foul', by: PLAYER(0), on: PLAYER(1), card: 'yellow' }), 'boo@0.7');
+  assert.equal(hear({ kind: 'foul', by: PLAYER(0), on: PLAYER(1) }), '', 'our foul, no card: nothing');
+  assert.equal(hear({ kind: 'kick', team: 0, result: 'goal' }), 'goal@0.85');
+  assert.equal(hear({ kind: 'kick', team: 0, result: 'saved' }), 'ooh@0.9');
+  assert.equal(hear({ kind: 'kick', team: 1, result: 'missed' }), 'save@0.9');
+  assert.equal(hear({ kind: 'kick', team: 1, result: 'goal' }), 'against@0.85');
+  assert.equal(hear({ kind: 'shootout', winner: 0 }), 'goal@1');
+  assert.equal(hear({ kind: 'end', won: true }), 'end@1 goal@0.6');
+  assert.equal(hear({ kind: 'end', won: false }), 'end@1');
+  assert.equal(hear({ kind: 'end', won: true }, match({ so: {} })), '', 'a shootout ends on its own cheer');
+  for (const kind of ['pass', 'tackle', 'control', 'bounce', 'net', 'abandoned', 'freekick', 'throw']) assert.equal(hear({ kind, by: PLAYER(0), team: 0 }), '', kind);
+  // A shot of ours rises the crowd; wide of the goal, a groan at their goal kick soon after, none long after.
+  const c = makeCrowd();
+  crowdHears(c, { kind: 'shot', by: PLAYER(0) }, match({ clock: 30 }));
+  assert.equal(c.spike, 1);
+  assert.equal(names(crowdHears(c, { kind: 'goalkick', team: 1 }, match({ clock: 32 }))), 'out@1 ooh@0.6');
+  assert.equal(names(crowdHears(c, { kind: 'goalkick', team: 1 }, match({ clock: 40 }))), 'out@1');
+  assert.equal(names(crowdHears(c, { kind: 'goalkick', team: 0 }, match({ clock: 31 }))), 'out@1');
+});
+
+test('a match\'s penalty that goes wide is heard once, and the save of the week cheers its save only when played through', () => {
+  const c = makeCrowd(), pen = { team: 0, result: 'missed' };
+  const view = crowdView(match({ phase: 'play', pen }), HALF);
+  assert.deepEqual(crowdTick(c, 0.05, view).cues, [['ooh', 1, 0]]);
+  assert.deepEqual(crowdTick(c, 0.05, view).cues, []);
+  assert.equal(crowdView(match({ pen, so: {} }), HALF).missed, null, 'a shootout\'s are its kicks');
+  assert.ok(passesSave(99.2, 100.4, 100));
+  assert.ok(!passesSave(100, 101, 100) && !passesSave(98, 99.9, 100), 'not before it, not again after it');
+  assert.ok(!passesSave(20, 140, 100), 'a jump over it is not playing through it');
+});
+
+// An MP3's length from its Info (or Xing) header: frames of 1152 samples at its rate.
+function mp3Secs(b) {
+  let i = b.toString('latin1', 0, 3) === 'ID3' ? 10 + ((b[6] << 21) | (b[7] << 14) | (b[8] << 7) | b[9]) : 0;
+  const rate = [44100, 48000, 32000][(b[i + 2] >> 2) & 3], tag = b.indexOf('Info', i) >= 0 ? b.indexOf('Info', i) : b.indexOf('Xing', i);
+  assert.ok(tag > 0 && tag - i < 64 && b.readUInt32BE(tag + 4) & 1, 'a frame count');
+  return (b.readUInt32BE(tag + 8) * 1152) / rate;
+}
+test('every sound the match plays is a recording the runtime names, the loops the length it loops, all small and credited', () => {
+  const root = new URL('../../web/', import.meta.url), runtime = readFileSync(new URL('src/audio/stadium.js', root), 'utf8');
+  const credits = readFileSync(new URL('assets/stadium/CREDITS.txt', root), 'utf8');
+  let bytes = 0;
+  for (const n of soundsToMake('match')) {
+    const path = `assets/stadium/${n}.mp3`, file = new URL(path, root);
+    assert.ok(runtime.includes(`'${path}'`), `${n} named in audio/stadium.js`);
+    bytes += statSync(file).size;
+    const secs = mp3Secs(readFileSync(file));
+    if (n in LOOP) assert.ok(Math.abs(secs - (LOOP[n] + 2 * WRAP)) < 0.1, `${n}: ${secs} s holds its ${LOOP[n]} s loop and the wrap either side`);
+    else assert.ok(secs > 1 && secs < 20, `${n}: ${secs} s`);
+  }
+  assert.ok(bytes < 2e6, `${bytes} bytes`);
+  assert.match(credits, /CC0 1\.0/);
+  assert.equal((credits.match(/https:\/\/freesound\.org\/people\/[^/]+\/sounds\/\d+\//g) || []).length >= 6, true, 'each recording credited');
+});
+
+test('the stadium at work: the house held at once, nothing fetched before the sound starts, the bed first and looped in its middle, the cries once fetched, all let go on leaving', async () => {
+  fakeAudio();
+  const asked = fakeFetch();
+  const { Sound } = await import('../../web/sound.js');
+  const { makeStadiumSound } = await import('../../web/src/audio/stadium.js?at-work');
+  const s = new Sound(), st = makeStadiumSound(s, { screen: 'match', half: 20 });
+  assert.equal(s.holding, true, 'the house held as the match opens');
+  st.tick(0.02, null);
+  await settle();
+  assert.deepEqual(asked, [], 'nothing fetched before the visitor turns the sound on');
+  st.hear({ kind: 'goal', team: 0 }, null);
+  assert.deepEqual(st.state.played, []);
+  s.start();
+  const house = fakeAudio.sources.length;
+  assert.equal(s.held.gain.value, 0, 'started held');
+  st.tick(0.02, null);
+  await settle();
+  assert.deepEqual(asked, soundsToMake('match').map(n => `assets/stadium/${n}.mp3`), 'one at a time, the bed first');
+  assert.equal(st.state.wired, true);
+  const bed = fakeAudio.sources.slice(house).find(n => n.loop);
+  assert.ok(bed && bed.loopStart === WRAP && bed.loopEnd === WRAP + LOOP.bed && bed.started[1] >= WRAP && bed.started[1] < WRAP + LOOP.bed, 'the bed loops its middle, from anywhere in it');
+  st.hear({ kind: 'goal', team: 0 }, null);
+  st.hear({ kind: 'whistle', for: 'freekick', team: 0 }, null);
+  assert.deepEqual(st.state.played, ['goal', 'peep']);
+  st.stop();
+  assert.equal(s.holding, false);
+  assert.equal(s.held.gain.to, 1, 'the house let back');
+  assert.ok(fakeAudio.sources.slice(house).every(n => n.stopped !== undefined), 'every one of its sounds stopped');
+  // Back in: what was fetched is kept for the visit.
+  const again = makeStadiumSound(s, { screen: 'replay', half: 20 });
+  again.tick(0.02, null);
+  await settle();
+  assert.equal(asked.length, soundsToMake('match').length, 'nothing fetched twice');
+  assert.deepEqual(again.state.loops, ['bed']);
+  again.stop();
+});
+
+test('without its bed the match has no stadium and the house is let back; any other file missing is one cry fewer', async () => {
+  fakeAudio();
+  fakeFetch(['assets/stadium/bed.mp3']);
+  const { Sound } = await import('../../web/sound.js');
+  const { makeStadiumSound } = await import('../../web/src/audio/stadium.js?no-bed');
+  const s = new Sound();
+  s.start();
+  const st = makeStadiumSound(s, { screen: 'match', half: 20 });
+  st.tick(0.02, null);
+  await settle();
+  st.tick(0.02, null);
+  assert.ok(st.state.broken && !s.holding && s.held.gain.to === 1, JSON.stringify(st.state));
+  st.stop();
+  fakeAudio();
+  const asked = fakeFetch(['assets/stadium/goal.mp3']);
+  const { makeStadiumSound: make } = await import('../../web/src/audio/stadium.js?no-goal');
+  const t = new Sound();
+  t.start();
+  const one = make(t, { screen: 'match', half: 20 });
+  one.tick(0.02, null);
+  await settle();
+  one.hear({ kind: 'goal', team: 0 }, null);
+  assert.ok(!one.state.broken && one.state.loops.includes('bed') && t.holding && asked.length === soundsToMake('match').length && !one.state.played.length);
+  one.stop();
+});
