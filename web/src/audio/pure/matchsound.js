@@ -1,12 +1,4 @@
-// What the TV's match sounds like, in plain numbers: which sound each screen has, how loud each of the stadium's sounds
-// plays, and what the crowd does with what happens on the pitch. audio/stadium.js plays them.
-
-// The house's sound everywhere but a match (the TV's menu included); the stadium's in a match, in goal or the save of
-// the week, with the house held under it.
-export function soundsFor(screen) {
-  const stadium = screen === 'match' || screen === 'replay';
-  return { house: !stadium, stadium };
-}
+// The crowd's rules kept apart from Web Audio, so they are tested without a browser; audio/stadium.js plays them.
 
 // Each sound against the others.
 const LEVEL = { bed: 0.45, lift: 0.6, chant: 0.55, goal: 0.95, save: 0.9, ooh: 0.8, against: 0.8, boo: 0.65, peep: 0.3, out: 0.2, kickoff: 0.32, end: 0.36 };
@@ -15,8 +7,7 @@ export const levelOf = name => LEVEL[name];
 export const LOOP = { bed: 24, lift: 26, chant: 26 }, WRAP = 0.25;
 // The cries that take over from one still sounding (a whistle sounds over anything).
 export const isReaction = name => !(name in LOOP) && !['peep', 'out', 'kickoff', 'end'].includes(name);
-// What a screen fetches, the first needed first: the bed and the kick-off whistle before anything happens, the goal
-// and the save before the rarer cries. The save of the week has its bed and the save.
+// Most needed first, so the ground murmurs and the kick-off is blown before the rarer cries have arrived.
 export function soundsToMake(screen) {
   if (screen === 'replay') return ['bed', 'save'];
   return ['bed', 'kickoff', 'peep', 'out', 'lift', 'goal', 'save', 'ooh', 'chant', 'against', 'boo', 'end'];
@@ -35,10 +26,7 @@ export function makeCrowd(rand = Math.random) {
 // A shot can meet a save, the woodwork, the line and a goal kick in turn; the crowd answers only the first.
 const once = (c, cry) => (c.answered ? [] : ((c.answered = true), [cry]));
 
-// What the crowd is watching, from the match (`half`: from the centre to a goal line): play stopped, a penalty, our
-// goal's celebration or their goal (whoever kicks off next conceded), the end; in play how far BEHI FC are going
-// forward with it (`push`, 0 to 1, theirs near our goal a little), and a match's penalty that went wide (the save
-// makes its own sound).
+// Read off the match's state each step, not its events, so the crowd follows the play all the time (`half`: centre to goal line).
 export function crowdView(m, half) {
   const missed = m.pen && !m.so && m.pen.result === 'missed' ? m.pen : null, kick = m.pen?.live && !m.pen.result ? m.pen : null;
   const at = (mode, push = 0) => ({ mode, push, missed, kick });
@@ -50,9 +38,7 @@ export function crowdView(m, half) {
   return at('play', ours ? clamp((x - 0.2) / 0.6) : clamp((-x - 0.45) / 0.45) * 0.45);
 }
 
-// A step of `dt` s: how loud the bed, the crowd rising (`lift`) and the chant are now (0 to 1 each), and any cry the
-// step itself calls for. The crowd rises fast and settles slowly; play stopped is quieter, their goal and a penalty
-// quieter still.
+// The crowd rises fast and settles slowly, as a real one does: a chance is heard at once, a dull spell drifts down.
 export function crowdTick(c, dt, view, { screen = 'match', rand = Math.random } = {}) {
   if (screen === 'replay') return { bed: REPLAY_BED, lift: 0, chant: 0, cues: [] };
   c.spike = Math.max(0, c.spike - dt * 0.35);
@@ -72,8 +58,7 @@ export function crowdTick(c, dt, view, { screen = 'match', rand = Math.random } 
   return { bed: c.bed, lift: c.lift, chant: c.chanting > 0 ? 1 : 0, cues };
 }
 
-// What the crowd does with one of the match's events (pure/football.js, and the screen's own: `end` at full time):
-// the cries it sets off, each [sound, gain, delay s]. BEHI FC are team 0, the home end.
+// Most cries come from the match's events rather than its state, so one that starts and ends within a step is still heard.
 export function crowdHears(c, e, m = null) {
   const ours = e.team === 0;
   switch (e.kind) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import { newMatch, stepMatch, startShootout, HALF as PITCH, DT } from '../../web/src/games/pure/football.js';
 import { SPOT } from '../../web/src/games/pure/rules.js';
-import { soundsFor, soundsToMake, levelOf, LOOP, WRAP, isReaction, makeCrowd, crowdView, crowdTick, crowdHears, passesSave, FADE } from '../../web/src/audio/pure/matchsound.js';
+import { soundsToMake, levelOf, LOOP, WRAP, isReaction, makeCrowd, crowdView, crowdTick, crowdHears, passesSave, FADE } from '../../web/src/audio/pure/matchsound.js';
 
 // A stand-in for the browser's sound: every node remembers what it is connected to, every level where it is headed.
 function fakeAudio() {
@@ -38,11 +38,11 @@ function fakeFetch(missing = []) {
 const settle = async () => { for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r)); };
 const reaches = (from, to) => from === to || from.outs.some(n => reaches(n, to));
 
-test('the house plays in the house and at the TV menu; a match, in goal or the save of the week has the stadium instead', () => {
-  assert.deepEqual(soundsFor('house'), { house: true, stadium: false });
-  assert.deepEqual(soundsFor('menu'), { house: true, stadium: false });
-  assert.deepEqual(soundsFor('match'), { house: false, stadium: true });
-  assert.deepEqual(soundsFor('replay'), { house: false, stadium: true });
+test('the TV\'s menu and every other game keep the house\'s sound; a match, in goal or the save of the week has a stadium instead', async () => {
+  const { hasOwnSound } = await import('../../web/src/games/index.js');
+  assert.equal(hasOwnSound('tv'), false, 'the menu where a mode is picked');
+  for (const g of ['match-team', 'match-keeper', 'replay']) assert.equal(hasOwnSound(g), true, g);
+  for (const g of ['arcade', 'skills', 'striker', 'holochess', 'backgammon', 'nothing']) assert.equal(hasOwnSound(g), false, g);
 });
 
 test('a match holds the house out and lets it back just as it was, the switch untouched', async () => {
@@ -300,6 +300,8 @@ test('every sound the match plays is a recording the runtime names, the loops th
   assert.ok(bytes < 2e6, `${bytes} bytes`);
   assert.match(credits, /CC0 1\.0/);
   assert.equal((credits.match(/https:\/\/freesound\.org\/people\/[^/]+\/sounds\/\d+\//g) || []).length >= 6, true, 'each recording credited');
+  const named = credits.split(/\r?\n/).filter(l => /^[a-z]+(, [a-z]+)*(\s{2,}|$)/.test(l)).flatMap(l => l.split(/\s{2,}/)[0].split(', '));
+  assert.deepEqual(named.sort(), soundsToMake('match').sort(), 'all twelve credited by name');
 });
 
 test('the stadium at work: the house held at once, nothing fetched before the sound starts, the bed first and looped in its middle, the cries once fetched, all let go on leaving, its recordings and its limiter too', async () => {

@@ -49,8 +49,7 @@ export class Sound {
     g.setValueAtTime(g.value, t);
     g.setTargetAtTime(on ? 0 : 1, t, secs);
   }
-  // Where a game's own sound goes: beside the house's, never held with it, silent with the switch off and with the page
-  // hidden. Null until the sound has started.
+  // A game's own sound joins after the hold, so holding the house never quiets it; the switch and a hidden page still do.
   gameBus() {
     if (!this.ctx) return null;
     if (!this.bus) { this.bus = this.ctx.createGain(); this.bus.gain.value = this.on ? 1 : 0; this.bus.connect(this.shown); }

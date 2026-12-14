@@ -20,24 +20,23 @@ const GAMES = {
   backgammon: { title: 'BACKGAMMON', load: () => import('./backgammon.js') },
 };
 
-// The house's own sound icons, off and on.
-const SPEAKER = ['<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h3.5L12 6.5v11L7.5 14H4z"/><path d="M16 10l4 4M20 10l-4 4"/></svg>',
-  '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h3.5L12 6.5v11L7.5 14H4z"/><path d="M16 9.5a3.6 3.6 0 0 1 0 5M18.5 7.5a6.5 6.5 0 0 1 0 9"/></svg>'];
 let current = null;
 export const isGameOpen = () => !!(current && current.open);
+// The match's modes play a stadium; every other game, and the TV's menu, keeps the house's sound.
+export const hasOwnSound = name => !!GAMES[name]?.sound;
 
 // `sound` and `toggleSound`: the house's Sound, for a game with a sound of its own, and its switch.
 export function openGame(name, opts = {}) {
-  const { onClose, onEvent, sound, toggleSound } = opts, def = GAMES[name];
+  const { onClose, onEvent, sound, toggleSound } = opts, def = GAMES[name], own = hasOwnSound(name);
   if (!def) throw new Error(`Unknown game "${name}". Use ${Object.keys(GAMES).join(', ')}.`);
   if (current) current.close();
   injectStyles();
 
   const before = document.activeElement;
   const score = h('div', { class: 'g-score', 'aria-live': 'polite' });
-  // A match plays a stadium, so the house's sound switch comes into its head (the house's own is under it).
-  const mute = def.sound && toggleSound ? h('button', { class: 'g-btn g-snd', type: 'button', onclick: () => { toggleSound(); showMute(); } }) : null;
-  const showMute = () => { const on = !!sound?.on; mute.innerHTML = SPEAKER[on ? 1 : 0]; mute.setAttribute('aria-pressed', String(on)); mute.setAttribute('aria-label', on ? 'Sound on' : 'Sound off'); };
+  // The house's switch is under the overlay, so a game with its own sound carries a copy of it in its head.
+  const mute = own && toggleSound ? h('button', { class: 'g-btn g-snd', type: 'button', onclick: () => { toggleSound(); showMute(); } }, [...document.querySelectorAll('#snd svg')].map(s => s.cloneNode(true))) : null;
+  const showMute = () => { const on = !!sound?.on; mute.setAttribute('aria-pressed', String(on)); mute.setAttribute('aria-label', on ? 'Sound on' : 'Sound off'); };
   if (mute) showMute();
   const cover = def.cover?.();
   const body = h('div', { class: 'g-body' }, cover ? cover.el : h('div', { class: 'g-stage' }, h('p', { class: 'g-dim', style: 'text-align:center;margin-top:30vh', text: 'Loading' })));
@@ -51,7 +50,7 @@ export function openGame(name, opts = {}) {
     try { onEvent(type, { game: name, ...data }); } catch (err) { console.error(err); }
   };
   const api = {
-    emit, sound: def.sound ? sound : null,
+    emit, sound: own ? sound : null,
     score(you, them) {
       if (shown === `${you}:${them}`) return;
       shown = `${you}:${them}`;

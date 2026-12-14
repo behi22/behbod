@@ -2,11 +2,11 @@
 // keeps the house's sound; a match holds the house out (its own level untouched) and brings the crowd in, its sounds
 // asked for only then; a goal roars over the bed; the match's sound button is the house's switch; closing fades the
 // stadium out and lets the house back as it was; a match with the sound never started makes nothing and plays nothing;
-// the save of the week has the bed lower and cheers its save when played through, never on a jump; the referee blows
-// at every stoppage; a real goal of ours roars without the house's horn, a real goal of theirs groans and our end goes
-// quiet; on a first visit nothing of the stadium is asked for before a match opens; a match closed while loading
-// starts nothing after, and a hidden page silences it all. The browser stays silent (test/quiet.js): the levels are
-// read off the sound's own nodes.
+// the save of the week has the bed lower and cheers its save when played through, never on a jump; each stoppage's
+// event is heard as its whistle; a real goal of ours roars without the house's horn, a real goal of theirs groans and
+// our end goes quiet; on a first visit nothing of the stadium is asked for before a match opens; a match closed while
+// loading starts nothing after, a hidden page silences it all, and five times in and out leaves no audio held. The
+// browser stays silent (test/quiet.js): the levels are read off the sound's own nodes.
 //   LOFT_URL=http://127.0.0.1:8866 node test/matchsound.js [outdir] [parts]
 // Parts: load, match, unstarted, closed, replay, cycles.
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
@@ -151,8 +151,7 @@ const openMode = async (p, title) => {
       await p.waitForTimeout(300);
       const roar = await level(p, 'bus', 2000), live = await p.evaluate(() => __m3d.crowd.state.live);
       check('a goal roars well over the bed', live.includes('goal') && roar - calm > 5, `${calm.toFixed(1)} -> ${roar.toFixed(1)} dB`);
-      // The referee at every stoppage, each through the match's own events: a foul, offside, a penalty given, the ball
-      // out (a throw, a goal kick, a corner), full time.
+      // Made-up events in the match's shapes: this proves each maps to its whistle, not that the match sends them.
       const whistles = await p.evaluate(() => {
         const c = __m3d.crowd, m = __m3d.m, said = [], kinds = [
           { kind: 'whistle', for: 'freekick', team: 1 }, { kind: 'offside', by: { team: 1 } }, { kind: 'whistle', for: 'penalty', team: 0 },
@@ -160,7 +159,7 @@ const openMode = async (p, title) => {
         for (const e of kinds) { const n = c.state.played.length; c.hear(e, m); said.push(`${e.kind}:${c.state.played.slice(n).filter(x => ['peep', 'out', 'end'].includes(x)).join('+')}`); }
         return said;
       });
-      check('the referee blows at every stoppage', whistles.join() === 'whistle:peep,offside:peep,whistle:peep,kickin:out,goalkick:out,corner:out,end:end', whistles.join());
+      check('each stoppage\'s event, in the match\'s shape, is heard as its whistle', whistles.join() === 'whistle:peep,offside:peep,whistle:peep,kickin:out,goalkick:out,corner:out,end:end', whistles.join());
       // A real goal of ours, through the match: the crowd's roar, the house's goal kept but not its horn.
       await p.evaluate(() => {
         const a = __loft.audio.sfx, w = __loft.world, horn = a.goalHorn, goal = w.goal;
@@ -181,11 +180,12 @@ const openMode = async (p, title) => {
       await p.evaluate(() => __m3d.pause(false));
       // The match's own sound button is the house's switch.
       const btn = p.locator('.g-snd');
-      check('the match has a sound button, on', (await btn.count()) === 1 && (await btn.getAttribute('aria-pressed')) === 'true');
+      const icon = () => btn.evaluate(b => [...b.querySelectorAll('svg')].map(s => `${s.getAttribute('class')}:${getComputedStyle(s).display !== 'none' && s.getBoundingClientRect().width === 18}`).join());
+      check('the match has a sound button, on, with the house\'s speaker', (await btn.count()) === 1 && (await btn.getAttribute('aria-pressed')) === 'true' && (await icon()) === 'i-off:false,i-on:true', await icon());
       await btn.click();
       await p.waitForTimeout(600);
       const off = await p.evaluate(() => ({ on: __loft.sound.on, bus: __loft.sound.bus.gain.value, house: document.getElementById('snd').classList.contains('on') }));
-      check('switched off in the match: the stadium silent, the house button off too', !off.on && off.bus < 0.01 && !off.house && (await btn.getAttribute('aria-pressed')) === 'false', JSON.stringify(off));
+      check('switched off in the match: the stadium silent, the house button off too', !off.on && off.bus < 0.01 && !off.house && (await btn.getAttribute('aria-pressed')) === 'false' && (await icon()) === 'i-off:true,i-on:false', `${JSON.stringify(off)} ${await icon()}`);
       await btn.click();
       await p.waitForTimeout(600);
       const on = await p.evaluate(() => ({ on: __loft.sound.on, bus: __loft.sound.bus.gain.value, held: __loft.sound.held.gain.value }));
