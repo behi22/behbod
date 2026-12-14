@@ -54,6 +54,8 @@ export function makeEngine(canvas, coarse) {
     radius: new THREE.Uniform(0), radius2: new THREE.Uniform(0), cells: new THREE.Uniform(3.4), aspect: new THREE.Uniform(1) };
   const onTier = [], layers = [];
   let composer = null, tier = TIERS.medium, wanted = null, chains = null, bg = null, bgOn = true;
+  // A new size wipes the picture; it stays wiped until the next draw.
+  let cleared = false;
 
   // The world outside the glass is its own scene with its own far-reaching camera, drawn first; the loft goes on top.
   // Layers are scenes of their own drawn with it. One marked `under` (the range's rooms) goes in before the loft and
@@ -179,6 +181,7 @@ export function makeEngine(canvas, coarse) {
     composer?.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    cleared = true;
   }
   // A change of tier: the sharpness changes at once (the old chain keeps drawing at the new size); a new set of effects
   // is built in the background, at that size, and swapped in when it is ready. The first tier, while the house loads,
@@ -196,6 +199,7 @@ export function makeEngine(canvas, coarse) {
     chains.want(effectsOf(name));
   }
   function render(dt) {
+    cleared = false;
     if (composer) composer.render(dt);
     else if (bg) drawScenes(null);
     else { renderer.render(scene, camera); if (layers.some(l => l.on())) { renderer.autoClear = false; drawLayers(); renderer.autoClear = true; } }
@@ -294,5 +298,5 @@ export function makeEngine(canvas, coarse) {
   resize();
   return { renderer, scene, camera, mosaicU, setTier, resize, render, setBackground, warmUp, addLayer, onTier: f => onTier.push(f),
     // The world outside is not drawn while nothing of it can be seen (at the range's firing line).
-    showBackground(on) { bgOn = on; }, get tier() { return tier; } };
+    showBackground(on) { bgOn = on; }, get tier() { return tier; }, get cleared() { return cleared; } };
 }

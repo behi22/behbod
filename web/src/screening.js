@@ -2,8 +2,9 @@ import { FILMS, loopOf, stillOf, srcFor, clock, step, jump, along, side, cueText
 
 // The screening corner over the room: a picker like a streaming shelf (the chosen film plays big, the three play
 // silently in a row of squares under it) and a player built on my story's (the picture on black, the title at the
-// very top), with pause, 10 second jumps, a line to drag, sound and captions. Esc goes from the player back to the
-// picker and from the picker out. The room holds still while either is open (main.js asks `open`).
+// very top), with pause, 10 second jumps, a line to drag, sound, captions and full screen. Esc leaves full screen, then
+// goes from the player back to the picker and from the picker out. The room holds still while either is open (main.js
+// asks `open`).
 const I = {
   play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6L19 12z" fill="currentColor"/></svg>',
   pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z" fill="currentColor"/></svg>',
@@ -13,6 +14,8 @@ const I = {
   sound: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M15.2 8.6a4.6 4.6 0 0 1 0 6.8M17.6 6.2a8 8 0 0 1 0 11.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
   muted: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
   x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  full: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9.5v-3a2 2 0 0 1 2-2h3M14.5 4.5h3a2 2 0 0 1 2 2v3M19.5 14.5v3a2 2 0 0 1-2 2h-3M9.5 19.5h-3a2 2 0 0 1-2-2v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  unfull: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 4.5v3a2 2 0 0 1-2 2h-3M19.5 9.5h-3a2 2 0 0 1-2-2v-3M14.5 19.5v-3a2 2 0 0 1 2-2h3M4.5 14.5h3a2 2 0 0 1 2 2v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 const CSS = `
 .scr { position: fixed; inset: 0; z-index: 40; font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; color: #e8edf5; -webkit-tap-highlight-color: transparent; }
@@ -116,12 +119,29 @@ const CSS = `
 @keyframes scr-bump { 0% { opacity: 1; transform: scale(.85); } 100% { opacity: 0; transform: scale(1.1); } }
 .scr-play .note { position: absolute; left: 0; right: 0; top: 46%; margin: 0; text-align: center; font-size: 13px; color: #c9d2df; }
 .scr-play .note a { color: #b49cff; }
+.scr-play.full > video { top: 0; height: 100%; }
+.scr-play.full .top, .scr-play.full .bot { isolation: isolate; }
+.scr-play.full .cap { z-index: 1; }
+.scr-play.full .top { transition: opacity .35s; }
+.scr-play.full .top::before, .scr-play.full .bot::before { content: ''; position: absolute; left: 0; right: 0; z-index: -1; pointer-events: none; }
+.scr-play.full .top::before { top: 0; height: 160%; background: linear-gradient(rgba(0,0,0,.85), rgba(0,0,0,.68) 45%, rgba(0,0,0,0)); }
+.scr-play.full .bot::before { bottom: 0; height: 170%; background: linear-gradient(0deg, rgba(0,0,0,.9), rgba(0,0,0,.8) 45%, rgba(0,0,0,.42) 72%, rgba(0,0,0,0)); }
+.scr-play.full.idle .top { opacity: 0; }
+.scr-play.full.idle .top .scr-x { pointer-events: none; }
 @media (max-width: 700px) {
   .scr-play { --top: calc(64px + env(safe-area-inset-top, 0px)); --bot: calc(124px + env(safe-area-inset-bottom, 0px)); --side: 16px; }
   .scr-play .btns .mid { gap: 8px; }
+  .scr-play .btns .end { gap: 0; }
   .scr-play .line { gap: 10px; }
   .scr-play .time { font-size: 11px; }
   .scr-play .cap span { font-size: 14px; }
+}
+@media (max-width: 359px) {
+  .scr-play.has-cc { --b: calc((100vw - 56px) / 7); }
+  .scr-play.has-cc .ib { width: var(--b); height: var(--b); }
+  .scr-play.has-cc .ib svg { width: calc(var(--b) * .6); height: calc(var(--b) * .6); }
+  .scr-play.has-cc .ib.big { width: calc(var(--b) + 8px); height: calc(var(--b) + 8px); }
+  .scr-play.has-cc .ib.big svg { width: calc(var(--b) * .64); height: calc(var(--b) * .64); }
 }
 `;
 
@@ -263,12 +283,13 @@ function makePlayer(f, { store, muted }, done) {
   const [, buf, fillBar, knob, tip] = track.children;
   const btn = (cls, svg, label) => { const b = el('button', 'ib ' + cls, svg); b.type = 'button'; b.setAttribute('aria-label', label); return b; };
   const bBack = btn('back', I.back, 'Back 10 seconds'), bPlay = btn('big', I.pause, 'Pause'), bFwd = btn('fwd', I.fwd, 'Forward 10 seconds');
-  const bSound = btn('snd', muted ? I.muted : I.sound, muted ? 'Sound on' : 'Sound off'), bCC = btn('cc', I.cc, 'Captions');
+  const bSound = btn('snd', muted ? I.muted : I.sound, muted ? 'Sound on' : 'Sound off'), bCC = btn('cc', I.cc, 'Captions'), bFull = btn('fs', I.full, 'Full screen');
   bCC.hidden = !f.captions;
+  box.classList.toggle('has-cc', !!f.captions);
   const now = el('span', 'time', '0:00'), end = el('span', 'time', '0:00');
   const line = el('div', 'line'); line.append(now, track, end);
   const mid = el('div', 'mid'); mid.append(bBack, bPlay, bFwd);
-  const endCell = el('div', 'end'); endCell.append(bCC);
+  const endCell = el('div', 'end'); endCell.append(bCC, bFull);
   const btns = el('div', 'btns'); btns.append(bSound, mid, endCell);
   const bot = el('div', 'bot'); bot.append(line, btns);
   const wait = el('div', 'wait'), bl = el('div', 'bump l'), br = el('div', 'bump r');
@@ -284,6 +305,26 @@ function makePlayer(f, { store, muted }, done) {
   if (tt) { tt.mode = 'hidden'; tt.addEventListener('cuechange', showCue); }
   setCC(ccOn);
   const paintSound = () => { bSound.innerHTML = vid.muted ? I.muted : I.sound; bSound.setAttribute('aria-label', vid.muted ? 'Sound on' : 'Sound off'); };
+  // Full screen is this player alone. Where the page cannot have it (an iPhone) the player takes the same look inside the
+  // page, as the phone's own video view would drop these captions.
+  let full = false;
+  const real = () => document.fullscreenElement === box;
+  const setFull = on => {
+    if (!alive) return;
+    full = on;
+    box.classList.toggle('full', on);
+    bFull.innerHTML = on ? I.unfull : I.full; bFull.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen');
+    wake();
+  };
+  const onFull = () => setFull(real());
+  document.addEventListener('fullscreenchange', onFull);
+  // The page's own state, not `full`: it changes a frame before its event comes.
+  function toggleFull() {
+    if (real()) document.exitFullscreen().catch(() => {});
+    else if (full) setFull(false);
+    else if (document.fullscreenEnabled && box.requestFullscreen) box.requestFullscreen().catch(() => setFull(true));
+    else setFull(true);
+  }
 
   const wake = () => {
     box.classList.remove('idle');
@@ -330,6 +371,8 @@ function makePlayer(f, { store, muted }, done) {
   bFwd.addEventListener('click', () => seekBy(10));
   bCC.addEventListener('click', () => { setCC(!ccOn); store?.set(key, ccOn ? '1' : '0'); wake(); });
   bSound.addEventListener('click', () => { vid.muted = !vid.muted; wake(); });
+  // After a click (not a key) the focus leaves the button, so Space then pauses instead of leaving full screen.
+  bFull.addEventListener('click', e => { toggleFull(); if (e.detail) box.focus({ preventScroll: true }); });
   x.addEventListener('click', () => shut('back'));
   box.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') wake(); });
   // On the picture a click pauses; on a phone a tap shows or hides the controls and two quick taps on a side jump 10 s.
@@ -346,6 +389,8 @@ function makePlayer(f, { store, muted }, done) {
     if (!alive) return;
     alive = false;
     clearTimeout(idleTimer); clearTimeout(tapTimer);
+    document.removeEventListener('fullscreenchange', onFull);
+    if (real()) document.exitFullscreen().catch(() => {});
     vid.pause(); vid.removeAttribute('src'); vid.load(); box.remove();
     done(how);
   }
@@ -358,15 +403,18 @@ function makePlayer(f, { store, muted }, done) {
     video: vid, box,
     key(e) {
       const kk = e.key;
-      if (kk === 'Escape') { e.preventDefault(); shut('back'); }
+      // Ctrl, Cmd and Alt keys stay the browser's (Ctrl+F finds, Ctrl+L the address bar, Alt+Left back).
+      if (e.ctrlKey || e.metaKey || e.altKey) { wake(); return; }
+      if (kk === 'Escape') { e.preventDefault(); if (full || real()) toggleFull(); else shut('back'); }
       else if (kk === ' ' || kk === 'k' || kk === 'K') { if (e.target instanceof HTMLButtonElement && kk === ' ') return; e.preventDefault(); if (!e.repeat) toggle(); }
       else if (kk === 'ArrowLeft' || kk === 'j' || kk === 'J') { e.preventDefault(); seekBy(-10); bump(-1, '-10 s'); }
       else if (kk === 'ArrowRight' || kk === 'l' || kk === 'L') { e.preventDefault(); seekBy(10); bump(1, '+10 s'); }
       else if ((kk === 'c' || kk === 'C') && f.captions) { setCC(!ccOn); store?.set(key, ccOn ? '1' : '0'); wake(); }
       else if (kk === 'm' || kk === 'M') { vid.muted = !vid.muted; wake(); }
+      else if (kk === 'f' || kk === 'F') { e.preventDefault(); if (!e.repeat) toggleFull(); }
       else wake();
     },
     drop() { shut('drop'); },
-    state: () => ({ id: f.id, t: vid.currentTime, d: vid.duration, paused: vid.paused, muted: vid.muted, cc: ccOn, cap: capSpan.textContent, src: vid.currentSrc, cues: tt?.cues?.length ?? 0, idle: box.classList.contains('idle') }),
+    state: () => ({ id: f.id, t: vid.currentTime, d: vid.duration, paused: vid.paused, muted: vid.muted, cc: ccOn, cap: capSpan.textContent, src: vid.currentSrc, cues: tt?.cues?.length ?? 0, idle: box.classList.contains('idle'), full, fs: real() }),
   };
 }
