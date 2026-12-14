@@ -161,14 +161,16 @@ test('the chant comes now and then in quiet play, runs its course, and never thr
 
 test('what the crowd does with each thing that happens', () => {
   const names = cues => cues.map(([n, g]) => `${n}@${g}`).join(' ');
-  const hear = (e, m = match()) => names(crowdHears(makeCrowd(), e, m));
+  // Each heard by a crowd that has just seen a shot, as a save or the woodwork always follow one.
+  const hear = (e, m = match()) => { const c = makeCrowd(); crowdHears(c, { kind: 'shot', by: PLAYER(0) }, m); return names(crowdHears(c, e, m)); };
   assert.equal(hear({ kind: 'goal', team: 0 }), 'goal@1');
   assert.equal(hear({ kind: 'goal', team: 1 }), 'against@1');
   assert.equal(hear({ kind: 'save', by: PLAYER(0) }), 'save@1', 'our keeper');
   assert.equal(hear({ kind: 'save', by: PLAYER(1) }), 'ooh@0.9', 'theirs, from our shot');
   assert.equal(hear({ kind: 'save', by: PLAYER(0) }, match({ so: {} })), '', 'a shootout\'s saves are its kicks');
   assert.equal(hear({ kind: 'post' }, match({ shot: PLAYER(0) })), 'ooh@1');
-  assert.equal(hear({ kind: 'bar' }, match({ last: PLAYER(1) })), 'save@0.55');
+  assert.equal(hear({ kind: 'bar' }, match({ shot: PLAYER(1) })), 'save@0.55');
+  assert.equal(hear({ kind: 'post' }, match({ last: PLAYER(0) })), '', 'the woodwork with no shot on: a dead ball');
   assert.equal(hear({ kind: 'whistle', for: 'freekick', team: 0 }), 'peep@1');
   assert.equal(hear({ kind: 'offside', by: PLAYER(0) }), 'peep@1');
   assert.equal(hear({ kind: 'kickoff' }), 'kickoff@1');
@@ -201,8 +203,38 @@ test('what the crowd does with each thing that happens', () => {
   assert.equal(names(crowdHears(c, { kind: 'goalkick', team: 0 }, match({ clock: 31 }))), 'out@1');
 });
 
+test('one cry for each shot, whatever it meets after the first', () => {
+  const near = cues => cues.filter(([n]) => n === 'ooh' || n === 'save').map(([n, g]) => `${n}@${g}`);
+  // Our penalty, struck at 10 s, goes wide; their goal kick 2.5 s later.
+  const a = makeCrowd(() => 0.5), wide = [], pen = { team: 0, result: 'missed' };
+  crowdHears(a, { kind: 'shot', by: PLAYER(0) }, match({ clock: 10 }));
+  for (let t = 10.5; t < 12.5; t += 0.05) wide.push(...crowdTick(a, 0.05, crowdView(match({ phase: 'pen', pen, clock: t }), HALF)).cues);
+  wide.push(...crowdHears(a, { kind: 'goalkick', team: 1 }, match({ clock: 12.5 })));
+  assert.deepEqual(near(wide), ['ooh@1'], 'our penalty wide, then their goal kick');
+  // Ours off the post and wide.
+  const b = makeCrowd(), post = [];
+  crowdHears(b, { kind: 'shot', by: PLAYER(0) }, match({ clock: 30 }));
+  post.push(...crowdHears(b, { kind: 'post' }, match({ clock: 30.4, shot: PLAYER(0) })), ...crowdHears(b, { kind: 'goalkick', team: 1 }, match({ clock: 30.7 })));
+  assert.deepEqual(near(post), ['ooh@1'], 'ours off the post, then wide');
+  // Theirs in a shootout off the post and out, and their match penalty off the bar and wide: the relief once, as big
+  // as a miss.
+  const so = makeCrowd(), kick = [];
+  crowdHears(so, { kind: 'shot', by: PLAYER(1) }, match({ so: {}, shot: PLAYER(1) }));
+  kick.push(...crowdHears(so, { kind: 'post' }, match({ so: {}, shot: PLAYER(1) })), ...crowdHears(so, { kind: 'kick', team: 1, result: 'missed' }, match({ so: {} })));
+  assert.deepEqual(near(kick), ['save@0.9'], 'their shootout kick off the post');
+  const p = makeCrowd(), bar = [], theirs = { team: 1, result: 'missed' };
+  crowdHears(p, { kind: 'shot', by: PLAYER(1) }, match());
+  bar.push(...crowdHears(p, { kind: 'bar' }, match({ phase: 'pen', pen: { team: 1, result: null }, shot: PLAYER(1) })));
+  for (let t = 0; t < 1; t += 0.05) bar.push(...crowdTick(p, 0.05, crowdView(match({ phase: 'pen', pen: theirs }), HALF)).cues);
+  assert.deepEqual(near(bar), ['save@0.8'], 'their penalty off the bar, then wide');
+  // The next shot is answered again.
+  crowdHears(b, { kind: 'shot', by: PLAYER(0) }, match({ clock: 40 }));
+  assert.deepEqual(near(crowdHears(b, { kind: 'save', by: PLAYER(1) }, match({ clock: 40.5 }))), ['ooh@0.9']);
+});
+
 test('a match\'s penalty that goes wide is heard once, and the save of the week cheers its save only when played through', () => {
   const c = makeCrowd(), pen = { team: 0, result: 'missed' };
+  crowdHears(c, { kind: 'shot', by: PLAYER(0) }, match());
   const view = crowdView(match({ phase: 'play', pen }), HALF);
   assert.deepEqual(crowdTick(c, 0.05, view).cues, [['ooh', 1, 0]]);
   assert.deepEqual(crowdTick(c, 0.05, view).cues, []);
