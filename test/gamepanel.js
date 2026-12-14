@@ -94,6 +94,7 @@ async function computer(name, b, q) {
   const { ctx, p, errs } = await page(b, DESK, q);
   const before = await p.evaluate(() => __loft.pos.toArray());
   check(`${tag}: E opens my games`, await openIt(p, false));
+  check(`${tag}: the prompt lets go under the panel`, await until(p, () => !document.getElementById('prompt').classList.contains('on'), null, 2000));
   const head = await p.evaluate(() => {
     const h = document.querySelector('.pn-games .pn-box > h2'), cs = getComputedStyle(h);
     return { text: h.firstChild.nodeValue, upper: cs.textTransform, colour: cs.color, extra: [...document.querySelectorAll('.pn-games .pn-box > *')].map(e => e.tagName + '.' + e.className), drawn: /drawn for this house|favourite/i.test(document.querySelector('.pn-games').textContent) };
@@ -181,6 +182,7 @@ async function phone(name, b, opts, how) {
   const tag = `${name} phone ${how}`;
   const { ctx, p, errs } = await page(b, opts, 'low');
   check(`${tag}: Use opens my games`, await openIt(p, true));
+  check(`${tag}: the Use button lets go under the panel`, await until(p, () => { const u = document.getElementById('use'); return !u.classList.contains('hot') && u.textContent === 'Use'; }, null, 2000));
   await until(p, () => [...document.querySelectorAll('.gf-item')].every(it => it.querySelector('canvas')), null, 30000);
   await p.waitForTimeout(600);
   const f = await fit(p);
