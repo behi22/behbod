@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import { newMatch, stepMatch, startShootout, HALF as PITCH, DT } from '../../web/src/games/pure/football.js';
@@ -8,14 +8,14 @@ import { soundsFor, soundsToMake, levelOf, LOOP, WRAP, isReaction, makeCrowd, cr
 // A stand-in for the browser's sound: every node remembers what it is connected to, every level where it is headed.
 function fakeAudio() {
   const param = v => ({ value: v, to: v, setTargetAtTime(x) { this.to = x; }, setValueAtTime(x) { this.value = x; this.to = x; }, cancelScheduledValues() {}, linearRampToValueAtTime(x) { this.to = x; }, exponentialRampToValueAtTime(x) { this.to = x; } });
-  const node = extra => ({ outs: [], connect(n) { this.outs.push(n); return n; }, disconnect() {}, ...extra });
+  const node = extra => ({ outs: [], connect(n) { this.outs.push(n); return n; }, disconnect() { this.cut = true; }, ...extra });
   class Ctx {
     constructor() { this.currentTime = 0; this.sampleRate = 48000; this.state = 'running'; this.destination = node({ name: 'speakers' }); }
     createGain() { return node({ gain: param(1) }); }
     createBiquadFilter() { return node({ frequency: param(350), Q: param(1) }); }
     createOscillator() { return node({ frequency: param(440), start() {} }); }
     createBufferSource() { const n = node({ start(t, at) { this.started = [t, at]; }, stop(t) { this.stopped = t; } }); fakeAudio.sources.push(n); return n; }
-    createDynamicsCompressor() { return node({ threshold: param(-24), knee: param(30), ratio: param(12), attack: param(0.003), release: param(0.25) }); }
+    createDynamicsCompressor() { const n = node({ threshold: param(-24), knee: param(30), ratio: param(12), attack: param(0.003), release: param(0.25) }); fakeAudio.limiters.push(n); return n; }
     decodeAudioData() { return Promise.resolve({ duration: 30 }); }
     createBuffer(ch, len) { return { getChannelData: () => new Float32Array(len) }; }
     resume() { return Promise.resolve(); }
@@ -27,6 +27,7 @@ function fakeAudio() {
   globalThis.addEventListener = () => {};
   globalThis.removeEventListener = () => {};
   fakeAudio.sources = [];
+  fakeAudio.limiters = [];
 }
 // The page's fetch, as a list of what was asked for; `missing` answer 404.
 function fakeFetch(missing = []) {
@@ -301,7 +302,7 @@ test('every sound the match plays is a recording the runtime names, the loops th
   assert.equal((credits.match(/https:\/\/freesound\.org\/people\/[^/]+\/sounds\/\d+\//g) || []).length >= 6, true, 'each recording credited');
 });
 
-test('the stadium at work: the house held at once, nothing fetched before the sound starts, the bed first and looped in its middle, the cries once fetched, all let go on leaving', async () => {
+test('the stadium at work: the house held at once, nothing fetched before the sound starts, the bed first and looped in its middle, the cries once fetched, all let go on leaving, its recordings and its limiter too', async () => {
   fakeAudio();
   const asked = fakeFetch();
   const { Sound } = await import('../../web/sound.js');
@@ -325,20 +326,27 @@ test('the stadium at work: the house held at once, nothing fetched before the so
   st.hear({ kind: 'goal', team: 0 }, null);
   st.hear({ kind: 'whistle', for: 'freekick', team: 0 }, null);
   assert.deepEqual(st.state.played, ['goal', 'peep']);
+  mock.timers.enable({ apis: ['setTimeout'] });
   st.stop();
   assert.equal(s.holding, false);
   assert.equal(s.held.gain.to, 1, 'the house let back');
   assert.ok(fakeAudio.sources.slice(house).every(n => n.stopped !== undefined), 'every one of its sounds stopped');
-  // Back in: what was fetched is kept for the visit.
+  assert.deepEqual(st.state.made, [], 'no recording kept once the match is shut');
+  mock.timers.tick(2000);
+  mock.timers.reset();
+  assert.ok(fakeAudio.limiters.length === 1 && fakeAudio.limiters[0].cut, 'its limiter let go once faded out');
+  assert.ok(!st.state.wired && !st.state.loops.length && !st.state.live.length, `nothing of it held after, whoever still holds it: ${JSON.stringify(st.state)}`);
+  // Back in: the recordings asked for again (the browser's cache has them), the bed looping as before.
   const again = makeStadiumSound(s, { screen: 'replay', half: 20 });
   again.tick(0.02, null);
   await settle();
-  assert.equal(asked.length, soundsToMake('match').length, 'nothing fetched twice');
+  assert.deepEqual(asked.slice(soundsToMake('match').length), ['assets/stadium/bed.mp3', 'assets/stadium/save.mp3']);
   assert.deepEqual(again.state.loops, ['bed']);
   again.stop();
+  assert.deepEqual(again.state.made, []);
 });
 
-test('without its bed the match has no stadium and the house is let back; any other file missing is one cry fewer', async () => {
+test('without its bed the match has no stadium and the house is let back, and the next match tries again; any other file missing is one cry fewer', async () => {
   fakeAudio();
   fakeFetch(['assets/stadium/bed.mp3']);
   const { Sound } = await import('../../web/sound.js');
@@ -351,6 +359,13 @@ test('without its bed the match has no stadium and the house is let back; any ot
   st.tick(0.02, null);
   assert.ok(st.state.broken && !s.holding && s.held.gain.to === 1, JSON.stringify(st.state));
   st.stop();
+  const retried = fakeFetch();
+  const next = makeStadiumSound(s, { screen: 'match', half: 20 });
+  next.tick(0.02, null);
+  await settle();
+  next.tick(0.02, null);
+  assert.ok(!next.state.broken && next.state.loops.includes('bed') && s.holding && retried[0] === 'assets/stadium/bed.mp3', `the next match: ${JSON.stringify({ ...next.state, retried })}`);
+  next.stop();
   fakeAudio();
   const asked = fakeFetch(['assets/stadium/goal.mp3']);
   const { makeStadiumSound: make } = await import('../../web/src/audio/stadium.js?no-goal');

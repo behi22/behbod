@@ -8,11 +8,11 @@
 // starts nothing after, and a hidden page silences it all. The browser stays silent (test/quiet.js): the levels are
 // read off the sound's own nodes.
 //   LOFT_URL=http://127.0.0.1:8866 node test/matchsound.js [outdir] [parts]
-// Parts: load, match, unstarted, closed, replay.
+// Parts: load, match, unstarted, closed, replay, cycles.
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
-const ONLY = process.argv[3] || 'load,match,unstarted,closed,replay';
+const ONLY = process.argv[3] || 'load,match,unstarted,closed,replay,cycles';
 const want = part => ONLY.split(',').includes(part);
 const WHICH = process.env.BROWSER || 'chromium';
 let fails = 0;
@@ -196,15 +196,15 @@ const openMode = async (p, title) => {
       const after = await p.evaluate(() => ({ held: __loft.sound.held.gain.value, master: __loft.sound.master.gain.value, st: __crowd.state, overlay: !!document.querySelector('.g-overlay') }));
       const houseAfter = await level(p, 'house'), busAfter = await level(p, 'bus');
       check('closed: the house back just as it was', !after.overlay && after.held > 0.99 && Math.abs(after.master - masterBefore) < 1e-6 && Math.abs(houseAfter - houseBefore) < 6, `${JSON.stringify({ held: after.held, master: after.master })} ${houseAfter.toFixed(1)} dB`);
-      check('closed: the stadium faded out and stopped', after.st.stopped && busAfter < -90, `${busAfter.toFixed(1)} dB`);
-      // Straight back in: the sounds are kept for the visit, so the bed is there at once.
+      check('closed: the stadium faded out and stopped, no recording kept', after.st.stopped && !after.st.made.length && busAfter < -90, `${busAfter.toFixed(1)} dB, ${after.st.made.length} kept`);
+      // Straight back in: the recordings asked for again (the browser's cache has them), the bed there at once.
       const t1 = Date.now();
       await openMode(p, 'Play in goal');
       await p.waitForFunction(() => __m3d.crowd.state.loops.includes('bed'), null, { timeout: 30000 });
       const second = Date.now() - t1, asked2 = (await stadiumAsked(p)).filter(n => n.endsWith('.mp3')).length;
       await p.waitForTimeout(1500);
       const inGoal = await p.evaluate(() => __loft.sound.held.gain.value);
-      check('in goal, a second time: the house held, the bed at once from what was fetched, nothing fetched again', inGoal < 0.01 && second < 4000 && asked2 === 12, `held ${inGoal.toFixed(3)}, ${second} ms, ${asked2} files`);
+      check('in goal, a second time: the house held, the bed back at once, its recordings asked for again', inGoal < 0.01 && second < 4000 && asked2 > 12, `held ${inGoal.toFixed(3)}, ${second} ms, ${asked2} asked in all`);
       await p.keyboard.press('Escape');
       await p.waitForTimeout(2500);
       check('closed again: the house back', (await p.evaluate(() => __loft.sound.held.gain.value)) > 0.99);
@@ -246,15 +246,16 @@ const openMode = async (p, title) => {
       await p.waitForTimeout(4000);
       const gone = await p.evaluate(() => ({ ...__gone.state, held: __loft.sound.held.gain.value, overlay: !!document.querySelector('.g-overlay') }));
       const quiet = await level(p, 'bus');
-      check('closed while still loading: its bed arrives and nothing starts, the house back', early === 0 && !gone.overlay && gone.stopped && gone.made.includes('bed') && !gone.loops.length && !gone.live.length && gone.held > 0.99 && quiet < -90,
+      check('closed while still loading: its bed arrives, is not kept and nothing starts, the house back', early === 0 && !gone.overlay && gone.stopped && !gone.made.length && !gone.loops.length && !gone.live.length && gone.held > 0.99 && quiet < -90,
         `${quiet.toFixed(1)} dB, ${JSON.stringify({ early, made: gone.made, loops: gone.loops, live: gone.live, held: gone.held })}`);
       await p.unroute('**/assets/stadium/bed.mp3');
       await openMode(p, 'Play the match');
       await p.waitForFunction(() => __m3d.ready && __m3d.crowd.state.loops.includes('bed'), null, { timeout: 120000 });
       await p.evaluate(() => { __m3d.pause(); __taps.out = __tap(__loft.sound.shown); });
+      // The crowd goes on while paused (a chant may start), so what comes out is read against what goes in, together.
+      const both = () => Promise.all([level(p, 'bus'), level(p, 'out')]);
       await p.waitForFunction(() => !__m3d.crowd.state.live.length, null, { timeout: 30000 });
-      await p.waitForTimeout(3000);
-      const playing = await level(p, 'out');
+      const [busBefore, playing] = await both();
       const hide = v => p.evaluate(v => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }, v);
       await hide(true);
       await p.waitForTimeout(800);
@@ -263,8 +264,9 @@ const openMode = async (p, title) => {
       await hide(false);
       await p.waitForTimeout(1200);
       const shown = await p.evaluate(() => ({ shown: __loft.sound.shown.gain.value, clock: __loft.sound.ctx.state, held: __loft.sound.held.gain.value }));
-      const again = await level(p, 'out');
-      check('shown again: the stadium back as loud, the house still held', shown.shown > 0.99 && shown.clock === 'running' && shown.held < 0.01 && Math.abs(again - playing) < 6, `${JSON.stringify(shown)}, ${playing.toFixed(1)} -> ${again.toFixed(1)} dB`);
+      const [busAgain, again] = await both();
+      check('shown again: the stadium back as loud, the house still held', shown.shown > 0.99 && shown.clock === 'running' && shown.held < 0.01 && again > -50 && Math.abs(again - busAgain) < 1 && Math.abs(playing - busBefore) < 1,
+        `${JSON.stringify(shown)}, the stadium in -> out ${busBefore.toFixed(1)} -> ${playing.toFixed(1)} dB before, ${busAgain.toFixed(1)} -> ${again.toFixed(1)} dB after`);
       await p.keyboard.press('Escape');
       await p.waitForTimeout(2500);
       check('closed: the house back', (await p.evaluate(() => __loft.sound.held.gain.value)) > 0.99);
@@ -295,6 +297,56 @@ const openMode = async (p, title) => {
       await p.keyboard.press('Escape');
       await p.waitForTimeout(2500);
       check('closed: the house back', (await p.evaluate(() => __loft.sound.held.gain.value)) > 0.99);
+      check('no error', errs.length === 0, errs.slice(0, 3).join(' | '));
+      await ctx.close();
+    }
+
+    if (want('cycles')) {
+      // In and out of the three match modes five times: the page's sound nodes and decoded recordings, counted in its
+      // heap after a collection, come back to where they were after the first match (its game bus stays for the visit).
+      const { ctx, p, errs } = await open(b);
+      const cdp = await ctx.newCDPSession(p);
+      await cdp.send('HeapProfiler.enable');
+      const KINDS = ['AudioBuffer', 'AudioBufferSourceNode', 'GainNode', 'DynamicsCompressorNode'];
+      const count = async () => {
+        for (let i = 0; i < 2; i++) { await cdp.send('HeapProfiler.collectGarbage'); await p.waitForTimeout(300); }
+        const out = {};
+        for (const k of KINDS) {
+          const { result: proto } = await cdp.send('Runtime.evaluate', { expression: `${k}.prototype`, objectGroup: 'count' });
+          const { objects } = await cdp.send('Runtime.queryObjects', { prototypeObjectId: proto.objectId, objectGroup: 'count' });
+          out[k] = (await cdp.send('Runtime.callFunctionOn', { objectId: objects.objectId, functionDeclaration: 'function () { return this.length; }', returnByValue: true })).result.value;
+          // The list found holds what it found until let go.
+          await cdp.send('Runtime.releaseObjectGroup', { objectGroup: 'count' });
+        }
+        return out;
+      };
+      const visit = async title => {
+        await openMode(p, title);
+        await p.waitForFunction(() => __m3d.crowd.state.loops.includes('bed'), null, { timeout: 120000 });
+        await p.waitForTimeout(1000);
+        const t0 = Date.now();
+        await p.keyboard.press('Escape');
+        // Waited for, not timed: how soon a close lands depends on what the page is still busy with.
+        await p.waitForFunction(() => !__loft.sound.holding && __loft.sound.held.gain.value > 0.99, null, { timeout: 6000 }).catch(() => {});
+        return p.evaluate(ms => ({ held: __loft.sound.held.gain.value, holding: __loft.sound.holding, ms }), Date.now() - t0);
+      };
+      const same = (a, b) => KINDS.every(k => a[k] === b[k]);
+      // The browser lets audio go some seconds late and the house's own short sounds come and go: the floor of a quiet spell
+      // is where things rest, and each round must come back down to it.
+      const floor = async () => { const f = await count(); for (let i = 0; i < 10; i++) { const n = await count(); for (const k of KINDS) f[k] = Math.min(f[k], n[k]); } return f; };
+      const backTo = async want => { let n; for (let i = 0; i < 12; i++) if (same((n = await count()), want)) return { ...n, tries: i + 1 }; return { ...n, tries: 'never' }; };
+      await p.click('#snd');
+      await p.waitForFunction(() => __loft.sound.ctx?.state === 'running', null, { timeout: 10000 });
+      const before = await count();
+      await visit('Play the match');
+      const base = await floor(), rounds = [], back = [];
+      for (let i = 0; i < 5; i++) {
+        for (const title of ['Play the match', 'Play in goal', 'Save of the week']) back.push(await visit(title));
+        rounds.push(await backTo(base));
+      }
+      check('in and out five times: sound nodes and recordings back where they were each time', rounds.every(r => same(r, base)),
+        `before any match ${JSON.stringify(before)}, after the first ${JSON.stringify(base)}, then ${rounds.map(r => `${KINDS.map(k => r[k]).join('/')} (${r.tries})`).join(' ')}`);
+      check('and the house let back after every one', back.every(h => h.held > 0.99 && !h.holding), `within ${Math.max(...back.map(h => h.ms))} ms ${JSON.stringify(back.filter(h => h.held <= 0.99 || h.holding))}`);
       check('no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
     }

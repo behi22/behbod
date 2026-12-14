@@ -10,20 +10,22 @@ const FILES = {
   peep: 'assets/stadium/peep.mp3', out: 'assets/stadium/out.mp3', kickoff: 'assets/stadium/kickoff.mp3', end: 'assets/stadium/end.mp3',
 };
 const made = new Map();
-let busy = null, queue = [], broken = false;
+let busy = null, queue = [];
 const waiting = new Set();
 
 // One file at a time, the most needed first, and only while a match wants them. Without its bed the match has no
 // stadium (and the house is let back); any other file missing is a cry the crowd goes without.
 function pump(ctx) {
-  if (busy || broken) return;
+  if (busy) return;
   const name = queue.shift();
   if (!name) return;
   busy = name;
   const done = buf => {
     busy = null;
-    if (buf) made.set(name, buf); else if (name === 'bed') { broken = true; queue = []; }
-    for (const w of waiting) w(buf ? name : null);
+    // Kept only while a match is open: decoded, the twelve are about 50 MB, and the files come back from the cache.
+    if (buf && waiting.size) made.set(name, buf);
+    if (!buf && name === 'bed') queue = [];
+    for (const w of waiting) w(name, !!buf);
     pump(ctx);
   };
   fetch(FILES[name]).then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status)))).then(b => ctx.decodeAudioData(b)).then(done, () => done(null));
@@ -33,18 +35,19 @@ function pump(ctx) {
 export function makeStadiumSound(sound, { screen = 'match', half = 1 } = {}) {
   const mix = soundsFor(screen), mood = makeCrowd(), names = soundsToMake(screen);
   const loops = {}, live = new Set(), played = [];
-  let out = null, stopped = false, holding = !mix.house, sinceApply = 1, levels = { bed: 0, lift: 0, chant: 0 };
+  let out = null, lim = null, stopped = false, broken = false, holding = !mix.house, sinceApply = 1, levels = { bed: 0, lift: 0, chant: 0 };
   sound.hold(holding, FADE.houseOut);
 
   const ctx = () => sound.ctx;
-  function ready(name) {
+  function ready(name, ok = true) {
+    if (!ok) { if (name === 'bed') broken = true; return; }
     if (!stopped && out && name in LOOP && names.includes(name) && !loops[name]) startLoop(name);
   }
   // Wired once the sound has started and is on: the limiter, the stadium faded in, its sounds asked for.
   function wire() {
     const c = ctx(), bus = sound.gameBus();
     out = c.createGain(); out.gain.value = 0;
-    const lim = c.createDynamicsCompressor();
+    lim = c.createDynamicsCompressor();
     lim.threshold.value = -4; lim.knee.value = 4; lim.ratio.value = 6; lim.attack.value = 0.003; lim.release.value = 0.25;
     out.connect(lim).connect(bus);
     out.gain.setTargetAtTime(1, c.currentTime, FADE.stadiumIn);
@@ -91,7 +94,7 @@ export function makeStadiumSound(sound, { screen = 'match', half = 1 } = {}) {
   function tick(dt, m) {
     if (stopped) return;
     if (broken && holding) { holding = false; sound.hold(false, FADE.houseIn); }
-    if (!out) { if (sound.ctx && sound.on && !broken) wire(); else return; }
+    if (!out) { if (sound.ctx && sound.on) wire(); else return; }
     const view = m ? crowdView(m, half) : { mode: 'play', push: 0, missed: null };
     const now = crowdTick(mood, dt, view, { screen });
     levels = now;
@@ -111,15 +114,16 @@ export function makeStadiumSound(sound, { screen = 'match', half = 1 } = {}) {
       if (stopped) return;
       stopped = true;
       waiting.delete(ready);
-      if (!waiting.size) queue = [];
+      if (!waiting.size) { queue = []; made.clear(); }
       if (holding) sound.hold(false, FADE.houseIn);
       if (!out) return;
-      const c = ctx(), t = c.currentTime, o = out;
+      const c = ctx(), t = c.currentTime, o = out, l = lim;
       o.gain.cancelScheduledValues(t); o.gain.setValueAtTime(o.gain.value, t); o.gain.setTargetAtTime(0, t, FADE.stadiumOut);
       for (const l of Object.values(loops)) l.src.stop(t + FADE.stadiumOut * 8);
       for (const s of live) try { s.src.stop(t + FADE.stadiumOut * 8); } catch { /* already stopped */ }
       for (const l of Object.values(loops)) l.src.onended = () => { l.src.disconnect(); l.g.disconnect(); };
-      setTimeout(() => o.disconnect(), FADE.stadiumOut * 8000 + 200);
+      // Its screen can be held a while after closing, so the stadium lets go of its nodes, and their recordings, itself.
+      setTimeout(() => { o.disconnect(); l.disconnect(); out = lim = null; for (const k of Object.keys(loops)) delete loops[k]; live.clear(); }, FADE.stadiumOut * 8000 + 200);
     },
     // For the tests: what is playing and at what level, and what has been fetched.
     get state() { return { wired: !!out, stopped, holding, loops: Object.keys(loops), live: [...live].map(s => s.name), played: [...played], levels: { ...levels }, made: [...made.keys()], broken }; },
