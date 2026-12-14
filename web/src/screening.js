@@ -136,6 +136,12 @@ const CSS = `
   .scr-play .time { font-size: 11px; }
   .scr-play .cap span { font-size: 14px; }
 }
+@media (max-width: 359px) {
+  .scr-play.has-cc { --b: calc((100vw - 56px) / 7); }
+  .scr-play.has-cc .ib { width: var(--b); height: var(--b); }
+  .scr-play.has-cc .ib svg { width: calc(var(--b) * .6); height: calc(var(--b) * .6); }
+  .scr-play.has-cc .ib.big { width: calc(var(--b) + 8px); height: calc(var(--b) + 8px); }
+}
 `;
 
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
@@ -278,6 +284,7 @@ function makePlayer(f, { store, muted }, done) {
   const bBack = btn('back', I.back, 'Back 10 seconds'), bPlay = btn('big', I.pause, 'Pause'), bFwd = btn('fwd', I.fwd, 'Forward 10 seconds');
   const bSound = btn('snd', muted ? I.muted : I.sound, muted ? 'Sound on' : 'Sound off'), bCC = btn('cc', I.cc, 'Captions'), bFull = btn('fs', I.full, 'Full screen');
   bCC.hidden = !f.captions;
+  box.classList.toggle('has-cc', !!f.captions);
   const now = el('span', 'time', '0:00'), end = el('span', 'time', '0:00');
   const line = el('div', 'line'); line.append(now, track, end);
   const mid = el('div', 'mid'); mid.append(bBack, bPlay, bFwd);
@@ -395,6 +402,8 @@ function makePlayer(f, { store, muted }, done) {
     video: vid, box,
     key(e) {
       const kk = e.key;
+      // Ctrl, Cmd and Alt keys stay the browser's (Ctrl+F finds, Ctrl+L the address bar, Alt+Left back).
+      if (e.ctrlKey || e.metaKey || e.altKey) { wake(); return; }
       if (kk === 'Escape') { e.preventDefault(); if (full || real()) toggleFull(); else shut('back'); }
       else if (kk === ' ' || kk === 'k' || kk === 'K') { if (e.target instanceof HTMLButtonElement && kk === ' ') return; e.preventDefault(); if (!e.repeat) toggle(); }
       else if (kk === 'ArrowLeft' || kk === 'j' || kk === 'J') { e.preventDefault(); seekBy(-10); bump(-1, '-10 s'); }

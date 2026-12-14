@@ -158,7 +158,8 @@ async function computer() {
   check('in full screen Space still pauses (the click gave the focus back) and the buttons work', fPaused && !fPlaying.paused && fPlaying.fs, JSON.stringify({ fPaused, playing: !fPlaying.paused }));
   await p.keyboard.press('c');
   const fCap = await until(p, () => __loft.screening.player.state().cap.length > 0, null, 12000);
-  await p.waitForTimeout(3400);
+  // Wait for the fade itself, not a fixed time: a busy machine can run the 2.6 s timer and the fade late.
+  await until(p, () => ['.top', '.bot'].every(s => getComputedStyle(document.querySelector('.scr-play ' + s)).opacity === '0'), null, 8000);
   const fIdle = await p.evaluate(() => { const q = s => document.querySelector('.scr-play ' + s), cap = q('.cap span').getBoundingClientRect(); return { idle: q('.scr-x').closest('.scr-play').classList.contains('idle'), top: getComputedStyle(q('.top')).opacity, bot: getComputedStyle(q('.bot')).opacity, x: getComputedStyle(q('.scr-x')).pointerEvents, cap: cap.height > 0 && cap.top >= 0 && cap.bottom <= innerHeight }; });
   await shot(p, 'corner-player-full-idle');
   await p.mouse.move(at.x, at.y - 120);
@@ -190,6 +191,12 @@ async function computer() {
   const quickOut = await until(p, () => !document.fullscreenElement && !__loft.screening.player.state().full, null, 3000);
   if (!quickOut) { await p.evaluate(() => document.fullscreenElement && document.exitFullscreen()); await until(p, () => !document.fullscreenElement, null, 3000); }
   check('F pressed again before the page has heard it is in full screen still brings it out', inHeld && quickOut);
+  // Ctrl and Cmd keys stay the browser's: Ctrl+F is find in page, not full screen; Ctrl+L is the address bar, not a skip.
+  const tMod = (await st(p)).t;
+  await p.keyboard.press('Control+f'); await p.keyboard.press('Meta+f'); await p.keyboard.press('Control+l');
+  await p.waitForTimeout(600);
+  const mod = await p.evaluate(() => { const s = __loft.screening.player.state(); return { full: s.full, fs: s.fs, fe: !!document.fullscreenElement, t: s.t }; });
+  check('Ctrl+F and Cmd+F leave full screen alone and Ctrl+L skips nothing', !mod.full && !mod.fs && !mod.fe && mod.t - tMod < 3, JSON.stringify({ tMod, ...mod }));
   await p.keyboard.press('Escape');
   await p.waitForTimeout(800);
   const back = await view(p), gain = await p.evaluate(() => __loft.houseGain), still = await frames(p);
@@ -322,14 +329,19 @@ async function phone() {
   await until(p, () => __loft.screening.view === 'pick', null, 5000);
   await p.evaluate(() => __loft.screening.play(1));
   const narrow = [];
-  for (const width of [360, 320]) {
+  for (const width of [360, 320, 280]) {
     await p.setViewportSize({ width, height: 760 }); await p.waitForTimeout(400);
     narrow.push(await p.evaluate(() => {
       const r = s => document.querySelector('.scr-play ' + s).getBoundingClientRect(), mid = r('.btns .mid'), cc = r('.ib.cc'), fs = r('.ib.fs'), snd = r('.ib.snd');
-      return { w: innerWidth, mid: Math.round((mid.left + mid.right) / 2 - innerWidth / 2), clear: cc.left >= mid.right && snd.right <= mid.left && fs.left >= cc.right, fits: fs.right <= innerWidth && snd.left >= 0 };
+      return { w: innerWidth, b: Math.round(snd.width), mid: Math.round((mid.left + mid.right) / 2 - innerWidth / 2), clear: cc.left >= mid.right && snd.right <= mid.left && fs.left >= cc.right, fits: fs.right <= innerWidth && snd.left >= 0 };
     }));
   }
-  check('phone: with captions, CC and full screen fit at the right and the middle buttons stay in the middle, down to 360 wide (320 still fits)', narrow[0].clear && narrow[0].fits && Math.abs(narrow[0].mid) <= 2 && narrow[1].clear && narrow[1].fits, JSON.stringify(narrow));
+  check('phone: with captions, CC and full screen fit at the right and the middle buttons stay in the middle, down to 280 wide (the buttons as big as ever at 360)', narrow.every(n => n.clear && n.fits && Math.abs(n.mid) <= 2) && narrow[0].b === 44, JSON.stringify(narrow));
+  // A film with no captions keeps its full size buttons on a narrow phone.
+  await p.keyboard.press('Escape'); await until(p, () => __loft.screening.view === 'pick', null, 5000);
+  await p.evaluate(() => __loft.screening.play(0)); await p.waitForTimeout(600);
+  const plain = await p.evaluate(() => { const r = s => document.querySelector('.scr-play ' + s).getBoundingClientRect(), mid = r('.btns .mid'), fs = r('.ib.fs'), snd = r('.ib.snd'); return { cc: document.querySelector('.scr-play .ib.cc').hidden, b: Math.round(snd.width), mid: Math.round((mid.left + mid.right) / 2 - innerWidth / 2), fits: fs.right <= innerWidth && snd.left >= 0 }; });
+  check('phone: a film with no captions keeps its buttons full size and in the middle at 280 wide', plain.cc && plain.b === 44 && Math.abs(plain.mid) <= 2 && plain.fits, JSON.stringify(plain));
   await p.keyboard.press('Escape'); await p.waitForTimeout(300); await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   check('phone: no page errors', !errs.length, errs.slice(0, 3).join(' | '));
   await ctx.close();
