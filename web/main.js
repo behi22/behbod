@@ -16,7 +16,7 @@ import { makeCmdFill } from './src/cmdfill.js';
 import { forIme } from './src/pure/ime.js';
 import { makeWardrobe } from './src/wardrobe.js';
 import { makeCreatures } from './src/creatures.js';
-import { openGame, isGameOpen } from './src/games/index.js';
+import { openGame, isGameOpen, hasOwnSound } from './src/games/index.js';
 import { makeAudio } from './src/audio/index.js';
 import { makeOutside3d } from './src/outside3d.js';
 import { makeRange } from './src/range/index.js';
@@ -572,7 +572,7 @@ function playGame(name) {
     onClose: restJudge, sound, toggleSound: () => soundShown(sound.toggle()),
     onEvent: (type, d) => {
       if (type === 'win' && GAME_WIN[d.game]) { earn(GAME_WIN[d.game]); creatures.feel('happy'); }
-      if (type === 'goal' && d.by === 'you') { earn('goal'); world.goal(performance.now() / 1000); if (d.game !== 'match-team') audio.sfx.goalHorn(); creatures.feel('happy'); }
+      if (type === 'goal' && d.by === 'you') { earn('goal'); world.goal(performance.now() / 1000); if (!hasOwnSound(d.game)) audio.sfx.goalHorn(); creatures.feel('happy'); }
     },
   });
 }
