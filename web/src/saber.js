@@ -499,7 +499,12 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
     flight = { legs, time: wayTime(legs), free: legs.findIndex(l => l.free), t: 0, grow, done, s0: drone.group.scale.x };
   }
 
-  function stepBlade(dt) {
+  // Recomputed each frame so the blade and the drone fit any screen shape.
+  function shape() {
+    view.tanY = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)); view.tanX = view.tanY * camera.aspect;
+    if (hand.camera.fov !== camera.fov || hand.camera.aspect !== camera.aspect) { hand.camera.fov = camera.fov; hand.camera.aspect = camera.aspect; hand.camera.updateProjectionMatrix(); }
+  }
+  function stepBlade(dt, snap = false) {
     const k = dt > 0 ? dt : 0;
     if (held.size) {
       const sp = 1.8 * k;
@@ -510,8 +515,8 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
       pointer.x = THREE.MathUtils.clamp(pointer.x, -1, 1); pointer.y = THREE.MathUtils.clamp(pointer.y, -1, 1);
     }
     const g = guard(pointer.x, pointer.y, view);
-    handAt.lerp(tmp.fromArray(g.hand), Math.min(1, k * 26));
-    dirAt.lerp(tmp.fromArray(g.dir), Math.min(1, k * 15)).normalize();
+    handAt.lerp(tmp.fromArray(g.hand), snap ? 1 : Math.min(1, k * 26));
+    dirAt.lerp(tmp.fromArray(g.dir), snap ? 1 : Math.min(1, k * 15)).normalize();
     litK = THREE.MathUtils.clamp(litK + (lit ? k / LIGHT_UP : -k / GO_OUT), 0, 1);
     was.a = now.a; was.b = now.b;
     const ends = bladeEnds({ hand: handAt.toArray(), dir: dirAt.toArray() }, litK);
@@ -623,11 +628,14 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
       }
       lookAt.copy(camera.position).add(tmp.set(0, 0, -3).applyQuaternion(camera.quaternion));
     },
+    // Held (its card up) through a new window size: the hand drawn at once at the new shape, where it would come to rest.
+    fit() {
+      shape();
+      if (active) stepBlade(0, true);
+    },
     tick(dt, t, eye) {
       const step = Math.min(dt, 0.05);
-      // Recomputed each frame so the blade and the drone fit any screen shape.
-      view.tanY = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)); view.tanX = view.tanY * camera.aspect;
-      if (hand.camera.fov !== camera.fov || hand.camera.aspect !== camera.aspect) { hand.camera.fov = camera.fov; hand.camera.aspect = camera.aspect; hand.camera.updateProjectionMatrix(); }
+      shape();
       // The game runs on its own clock: held while the card is up, slowed in the slow moment. The hand never slows.
       const playing = active && !card, slow = slowStep(slowLeft, step), g = playing ? step * slow.scale : 0;
       slowLeft = playing ? slow.left : slowLeft;

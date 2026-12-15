@@ -1,7 +1,9 @@
 // My favorite games, the panel by the console table: E (or Use on a phone) opens it over the held-still room, titled and
 // with no line under the title; the games A to Z, each with its number and its one line; the arrows, Home and End, Tab
-// round its own buttons, Enter on them, a click or a drag on the covers, a swipe on a phone; every cover painted; it
-// fits a phone held upright or sideways; Esc closes it where you stood. In Chrome, Firefox and WebKit, no page errors.
+// round its own buttons, Enter on them, a click or a drag on the covers, a swipe on a phone; every cover painted; no
+// mirrored copy under the covers; all of it fits with nothing to scroll, from his laptop's window to 1080 tall and on
+// phones held upright or sideways; on the narrowest phones (320 wide) the cover one size whichever game; Esc closes it
+// where you stood. In Chrome, Firefox and WebKit, no page errors.
 //   LOFT_URL=http://127.0.0.1:8851 node test/gamepanel.js [picture folder]     (GAMES_ONLY=chrome, firefox or webkit runs one)
 const path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
@@ -57,12 +59,22 @@ const painted = p => p.evaluate(() => [...document.querySelectorAll('.gf-item')]
   for (let i = 0; i < d.length; i += 64) if (d[i] + d[i + 1] + d[i + 2] > 90) lit++;
   return lit;
 }));
-// Where everything sits: the screen, the box, the chosen cover, the name and line, the row, the Close button.
+// Where everything sits: the screen, the box, the chosen cover, the number, name and line, the row, the keys, the Close button.
 const fit = p => p.evaluate(() => {
-  const q = s => document.querySelector(s)?.getBoundingClientRect(), R = r => r && [r.left, r.top, r.right, r.bottom].map(Math.round);
+  const q = s => document.querySelector(s)?.getBoundingClientRect(), R = r => r && r.width && [r.left, r.top, r.right, r.bottom].map(Math.round);
   return { w: innerWidth, h: innerHeight, sideways: document.documentElement.scrollWidth > innerWidth + 1, box: R(q('.pn-games .pn-box')), boxScroll: (() => { const b = document.querySelector('.pn-games .pn-box'); return b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1; })(),
-    cover: R(q('.gf-item.on')), h3: R(q('.gf-info h3')), line: R(q('.gf-info p')), nav: R(q('.gf-nav')), close: R(q('.pn-games h2 button')) };
+    pageScroll: document.documentElement.scrollHeight > innerHeight + 1, over: (() => { const g = document.querySelector('.gf'); return g.scrollHeight - g.clientHeight; })(), cover: R(q('.gf-item.on')), kick: R(q('.gf-kick')), h3: R(q('.gf-info h3')), line: R(q('.gf-info p')), nav: R(q('.gf-nav')), keys: R(q('.gf-keys')), close: R(q('.pn-games h2 button')) };
 });
+// All of it on screen with nothing to scroll, none over another (the keys only where they show).
+const fits = f => [f.cover, f.kick, f.h3, f.line, f.nav, f.keys].every(r => !r || inside(r, f.w, f.h)) && apart(f.cover, f.kick) && apart(f.cover, f.h3) && apart(f.h3, f.nav)
+  && apart(f.line, f.nav) && (!f.keys || apart(f.nav, f.keys)) && !f.sideways && !f.boxScroll && !f.pageScroll && f.over <= 1;
+// No mirrored copy of anything under the covers (Firefox has no such property, so it has none).
+const reflected = p => p.evaluate(() => [...document.querySelectorAll('.pn-games, .pn-games *')].filter(e => { const v = getComputedStyle(e).webkitBoxReflect; return v && v !== 'none'; }).length);
+// The screen sizes the panel is checked at: his laptop's Chrome window (2x) and a shorter one, then the usual heights.
+const HEIGHTS = [[1212, 600], [1212, 645], [1280, 720], [1366, 768], [1280, 800], [1600, 900], [1920, 1080]];
+const SHORT_PHONES = [[375, 667, 'upright'], [667, 375, 'sideways'], [360, 640, 'upright'], [640, 360, 'sideways']];
+// The narrowest phones, where some names and lines take more rows than others.
+const NARROW = [[320, 568], [320, 480], [320, 460]];
 // A point on the visible edge of the cover `i` (the far side from the middle, where the nearer covers do not overlap it,
 // kept on the screen).
 const edge = (p, i) => p.evaluate(i => { const it = document.querySelector(`.gf-item[data-i="${i}"]`), r = it.getBoundingClientRect(), on = document.querySelector('.gf-item.on').getBoundingClientRect(); return [r.left > on.left ? Math.min(r.right, innerWidth) - 12 : Math.max(r.left, 0) + 12, r.top + r.height / 2]; }, i);
@@ -85,6 +97,7 @@ async function computer(name, b, q) {
   const { ctx, p, errs } = await page(b, DESK, q);
   const before = await p.evaluate(() => __loft.pos.toArray());
   check(`${tag}: E opens my games`, await openIt(p, false));
+  check(`${tag}: the prompt lets go under the panel`, await until(p, () => !document.getElementById('prompt').classList.contains('on'), null, 2000));
   const head = await p.evaluate(() => {
     const h = document.querySelector('.pn-games .pn-box > h2'), cs = getComputedStyle(h);
     return { text: h.firstChild.nodeValue, upper: cs.textTransform, colour: cs.color, extra: [...document.querySelectorAll('.pn-games .pn-box > *')].map(e => e.tagName + '.' + e.className), drawn: /drawn for this house|favourite/i.test(document.querySelector('.pn-games').textContent) };
@@ -120,8 +133,9 @@ async function computer(name, b, q) {
   const lit = await painted(p);
   check(`${tag}: all twenty covers painted`, drawn && lit.every(n => n > 200), lit.join(' '));
   check(`${tag}: the room holds still behind it`, (await frames(p)) === 0);
+  check(`${tag}: no mirrored copy of the covers or their names under them`, (await reflected(p)) === 0);
   const f = await fit(p);
-  check(`${tag}: the chosen cover, its name, line and row all on screen, none over another`, inside(f.cover, f.w, f.h) && inside(f.h3, f.w, f.h) && inside(f.line, f.w, f.h) && inside(f.nav, f.w, f.h) && apart(f.cover, f.h3) && apart(f.h3, f.nav) && apart(f.line, f.nav) && !f.sideways && !f.boxScroll, JSON.stringify(f));
+  check(`${tag}: the chosen cover, its number, name, line, row and keys all on screen, none over another, nothing to scroll`, fits(f), JSON.stringify(f));
   if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${name}-computer.png`) });
   // The mouse: a click on the cover two along goes there; a drag of 140 px left moves two on; a sideways wheel one.
   await p.mouse.click(...(await edge(p, 5)));
@@ -145,14 +159,38 @@ async function computer(name, b, q) {
   await ctx.close();
 }
 
+// Down through the heights at his laptop's 2x: everything fits with nothing to scroll, the covers shrinking with the
+// height and never growing as it shrinks; from 900 up they keep their full size.
+async function heights(name, b, q) {
+  const tag = `${name} heights`;
+  const { ctx, p, errs } = await page(b, { viewport: { width: HEIGHTS[0][0], height: HEIGHTS[0][1] }, deviceScaleFactor: 2 }, q);
+  check(`${tag}: E opens my games`, await openIt(p, false));
+  await until(p, () => [...document.querySelectorAll('.gf-item')].every(it => it.querySelector('canvas')), null, 30000);
+  const widths = [];
+  for (const [w, h] of HEIGHTS) {
+    await p.setViewportSize({ width: w, height: h });
+    await p.waitForTimeout(400);
+    const f = await fit(p);
+    widths.push(f.cover[2] - f.cover[0]);
+    check(`${tag}: at ${w}x${h} the cover, number, name, line, row and keys all show, none over another, nothing to scroll`, fits(f) && !!f.keys, JSON.stringify(f));
+    if (SHOTS && (h === 645 || h === 1080)) await p.screenshot({ path: path.join(SHOTS, `${name}-${w}x${h}.png`) });
+  }
+  check(`${tag}: the covers grow with the height, full size from 900 up`, widths.every((v, i) => !i || v >= widths[i - 1] - 0.5) && widths.slice(-2).every(v => Math.abs(v - widths.at(-1)) < 1) && widths.at(-1) >= 319.5, widths.map(Math.round).join(' '));
+  await p.keyboard.press('Escape');
+  check(`${tag}: no page errors`, errs.length === 0, errs.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
 async function phone(name, b, opts, how) {
   const tag = `${name} phone ${how}`;
   const { ctx, p, errs } = await page(b, opts, 'low');
   check(`${tag}: Use opens my games`, await openIt(p, true));
+  check(`${tag}: the Use button lets go under the panel`, await until(p, () => { const u = document.getElementById('use'); return !u.classList.contains('hot') && u.textContent === 'Use'; }, null, 2000));
   await until(p, () => [...document.querySelectorAll('.gf-item')].every(it => it.querySelector('canvas')), null, 30000);
   await p.waitForTimeout(600);
   const f = await fit(p);
-  check(`${tag}: it fits: the chosen cover, its name, line and row on screen, none over another, nothing sideways`, inside(f.cover, f.w, f.h) && inside(f.h3, f.w, f.h) && inside(f.line, f.w, f.h) && inside(f.nav, f.w, f.h) && apart(f.cover, f.h3) && apart(f.h3, f.nav) && apart(f.line, f.nav) && !f.sideways && !f.boxScroll, JSON.stringify(f));
+  check(`${tag}: it fits: the chosen cover, its number, name, line and row on screen, none over another, nothing to scroll`, fits(f), JSON.stringify(f));
+  check(`${tag}: no mirrored copy under the covers`, (await reflected(p)) === 0);
   check(`${tag}: the chosen cover is a good size (a third of the screen's width or more)`, f.cover[2] - f.cover[0] >= Math.min(f.w, f.h) * 0.33, JSON.stringify(f.cover));
   check(`${tag}: Close is big enough to tap`, f.close[3] - f.close[1] >= 32 && f.close[2] - f.close[0] >= 32, JSON.stringify(f.close));
   if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${name}-phone-${how}.png`) });
@@ -171,7 +209,9 @@ async function phone(name, b, opts, how) {
   if (name === 'firefox') await p.keyboard.press('ArrowRight').then(() => p.keyboard.press('ArrowRight'));
   else if (name === 'chrome') {
     const cdp = await ctx.newCDPSession(p), touch = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: sy }] });
-    await touch('touchStart', sx); for (let k = 1; k <= 8; k++) await touch('touchMove', sx - k * 17); await touch('touchEnd');
+    // A finger's pace, resting before it lifts: a flick's fling (run even with nothing to scroll) would spend the next tap.
+    await touch('touchStart', sx); for (let k = 1; k <= 8; k++) { await touch('touchMove', sx - k * 17); await p.waitForTimeout(16); }
+    await p.waitForTimeout(150); await touch('touchEnd');
   } else {
     await p.mouse.move(sx, sy); await p.mouse.down(); await p.mouse.move(sx - 70, sy, { steps: 6 }); await p.mouse.move(sx - 136, sy, { steps: 6 }); await p.mouse.up();
   }
@@ -182,6 +222,35 @@ async function phone(name, b, opts, how) {
   check(`${tag}: tap the next cover, swipe two on${name === 'firefox' ? ' (keys in Firefox)' : ''}, tap a tile`, tapped === AZ[1] && swiped === AZ[3] && jumped === AZ[19], [tapped, swiped, jumped].join(' | '));
   const lit = await painted(p);
   check(`${tag}: all twenty covers painted`, lit.every(n => n > 100), lit.join(' '));
+  // Smaller phones, held either way: still all of it on screen with nothing to scroll.
+  if (how === 'upright') {
+    for (const [w, h, way] of SHORT_PHONES) {
+      await p.setViewportSize({ width: w, height: h });
+      await p.waitForTimeout(400);
+      const s = await fit(p);
+      check(`${tag}: a ${w}x${h} phone held ${way}: all of it on screen, none over another, nothing to scroll`, fits(s), JSON.stringify(s));
+      if (SHOTS && w === 667) await p.screenshot({ path: path.join(SHOTS, `${name}-phone-${w}x${h}.png`) });
+    }
+    // Without the glide between covers, so each one is measured where it stops.
+    await p.emulateMedia({ reducedMotion: 'reduce' });
+    for (const [w, h] of NARROW) {
+      await p.setViewportSize({ width: w, height: h });
+      await p.waitForTimeout(400);
+      await p.keyboard.press('Home');
+      await p.waitForTimeout(100);
+      const sizes = new Set(), wrong = [];
+      for (let i = 0; i < 20; i++) {
+        sizes.add(await p.evaluate(() => document.querySelector('.gf-item.on').offsetWidth));
+        const s = await fit(p);
+        if (!fits(s)) wrong.push(AZ[i]);
+        await p.keyboard.press('ArrowRight');
+      }
+      await p.keyboard.press('Home');
+      check(`${tag}: a ${w}x${h} phone, all twenty: the cover one size whichever game, and all of it fits`, sizes.size === 1 && !wrong.length, `covers ${[...sizes].join(' or ')} px wide, ${wrong.length ? 'not fitting: ' + wrong.join(', ') : 'all fit'}`);
+    }
+    await p.emulateMedia({ reducedMotion: null });
+    await p.setViewportSize(opts.viewport);
+  }
   await p.tap('.pn-games h2 button');
   check(`${tag}: Close closes it`, !(await p.evaluate(() => !!document.querySelector('.pn'))));
   check(`${tag}: no page errors`, errs.length === 0, errs.slice(0, 3).join(' | '));
@@ -195,6 +264,7 @@ async function phone(name, b, opts, how) {
     const b = await start();
     try {
       await computer(name, b, q);
+      await heights(name, b, q);
       // Firefox has no phone mode under Playwright; it takes the phone's size and touch.
       const strip = o => (name === 'firefox' ? { ...o, isMobile: undefined } : o);
       await phone(name, b, strip(UPRIGHT), 'upright');
