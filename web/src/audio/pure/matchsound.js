@@ -18,10 +18,12 @@ export const FADE = { houseOut: 0.25, houseIn: 0.4, stadiumIn: 0.6, stadiumOut: 
 const REPLAY_BED = 0.6;
 // How long the home end sings once it starts, and the quiet before the next time.
 const CHANT_RUN = 20, CHANT_GAP = [30, 55];
+// Off the woodwork it can still go in (up to 0.7 s later in the engine's matches), so its cry waits until it cannot.
+const WOOD_WAIT = 1;
 const clamp = x => Math.max(0, Math.min(1, x));
 
 export function makeCrowd(rand = Math.random) {
-  return { lift: 0, spike: 0, bed: 1, chanting: 0, nextChant: 16 + rand() * 14, shotAt: -99, pen: null, answered: true, blown: null };
+  return { lift: 0, spike: 0, bed: 1, chanting: 0, nextChant: 16 + rand() * 14, shotAt: -99, pen: null, answered: true, blown: null, wood: null };
 }
 // A shot can meet a save, the woodwork, the line and a goal kick in turn; the crowd answers only the first.
 const once = (c, cry) => (c.answered ? [] : ((c.answered = true), [cry]));
@@ -29,7 +31,7 @@ const once = (c, cry) => (c.answered ? [] : ((c.answered = true), [cry]));
 // Read off the match's state each step, not its events, so the crowd follows the play all the time (`half`: centre to goal line).
 export function crowdView(m, half) {
   const missed = m.pen && !m.so && m.pen.result === 'missed' ? m.pen : null, kick = m.pen?.live && !m.pen.result ? m.pen : null;
-  const at = (mode, push = 0) => ({ mode, push, missed, kick });
+  const away = m.ball.x * m.ball.vx < 0, at = (mode, push = 0) => ({ mode, push, missed, kick, away });
   if (m.phase === 'over') return at('over');
   if (m.pen && !m.pen.result) return at('penalty');
   if (m.phase === 'goal') return at(m.kickoff === 1 ? 'goal' : 'conceded');
@@ -54,12 +56,21 @@ export function crowdTick(c, dt, view, { screen = 'match', rand = Math.random } 
   const cues = [];
   // The referee lets a penalty be taken once its taker and keeper are set (pen.live), not as the ball reaches the spot.
   if (view.kick && view.kick !== c.blown) { c.blown = view.kick; cues.push(['peep', 1, 0]); }
+  if (c.wood && ((c.wood.left -= dt) <= 0 || view.away)) { cues.push(c.wood.cry); c.wood = null; }
   if (view.missed && view.missed !== c.pen) { c.pen = view.missed; cues.push(...once(c, view.missed.team === 0 ? ['ooh', 1, 0] : ['save', 0.8, 0])); }
   return { bed: c.bed, lift: c.lift, chant: c.chanting > 0 ? 1 : 0, cues };
 }
 
 // Most cries come from the match's events rather than its state, so one that starts and ends within a step is still heard.
 export function crowdHears(c, e, m = null) {
+  const wood = c.wood && !SETTLES_NOTHING.includes(e.kind) ? c.wood.cry : null;
+  if (wood) c.wood = null;
+  const cries = heard(c, e, m);
+  return wood && e.kind !== 'goal' && !(e.kind === 'kick' && e.result === 'goal') ? [wood, ...cries] : cries;
+}
+// The ball's own knocks and a keeper's dive leave a shot off the woodwork still going in or not.
+const SETTLES_NOTHING = ['bounce', 'net', 'post', 'bar', 'dive'];
+function heard(c, e, m) {
   const ours = e.team === 0;
   switch (e.kind) {
     case 'kickoff': c.spike = Math.max(c.spike, 0.4); return [['kickoff', 1, 0]];
@@ -71,7 +82,11 @@ export function crowdHears(c, e, m = null) {
     // A shootout's saves are its kicks.
     case 'save': return m?.so ? [] : once(c, e.by?.team === 0 ? ['save', 1, 0] : ['ooh', 0.9, 0]);
     // A penalty off the woodwork is as big as one saved or wide, since its save or miss will not be heard after it.
-    case 'post': case 'bar': return m?.shot ? once(c, m.shot.team === 0 ? ['ooh', 1, 0] : ['save', m.so ? 0.9 : m.pen ? 0.8 : 0.55, 0]) : [];
+    case 'post': case 'bar': {
+      const [w] = m?.shot ? once(c, m.shot.team === 0 ? ['ooh', 1, 0] : ['save', m.so ? 0.9 : m.pen ? 0.8 : 0.55, 0]) : [];
+      if (w) c.wood = { cry: w, left: WOOD_WAIT };
+      return [];
+    }
     // Out of play: a short light whistle; our shot gone wide, a groan with their goal kick; a corner to us, a lift.
     case 'kickin': return [['out', 1, 0]];
     case 'goalkick': return [['out', 1, 0], ...(e.team === 1 && m && m.clock - c.shotAt < 4 ? once(c, ['ooh', 0.6, 0]) : [])];

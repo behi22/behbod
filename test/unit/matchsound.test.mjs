@@ -171,8 +171,7 @@ test('what the crowd does with each thing that happens', () => {
   assert.equal(hear({ kind: 'save', by: PLAYER(0) }), 'save@1', 'our keeper');
   assert.equal(hear({ kind: 'save', by: PLAYER(1) }), 'ooh@0.9', 'theirs, from our shot');
   assert.equal(hear({ kind: 'save', by: PLAYER(0) }, match({ so: {} })), '', 'a shootout\'s saves are its kicks');
-  assert.equal(hear({ kind: 'post' }, match({ shot: PLAYER(0) })), 'ooh@1');
-  assert.equal(hear({ kind: 'bar' }, match({ shot: PLAYER(1) })), 'save@0.55');
+  assert.equal(hear({ kind: 'post' }, match({ shot: PLAYER(0) })), '', 'off the woodwork it may still go in: held');
   assert.equal(hear({ kind: 'post' }, match({ last: PLAYER(0) })), '', 'the woodwork with no shot on: a dead ball');
   assert.equal(hear({ kind: 'whistle', for: 'freekick', team: 0 }), 'peep@1');
   assert.equal(hear({ kind: 'offside', by: PLAYER(0) }), 'peep@1');
@@ -228,11 +227,59 @@ test('one cry for each shot, whatever it meets after the first', () => {
   const p = makeCrowd(), bar = [], theirs = { team: 1, result: 'missed' };
   crowdHears(p, { kind: 'shot', by: PLAYER(1) }, match());
   bar.push(...crowdHears(p, { kind: 'bar' }, match({ phase: 'pen', pen: { team: 1, result: null }, shot: PLAYER(1) })));
-  for (let t = 0; t < 1; t += 0.05) bar.push(...crowdTick(p, 0.05, crowdView(match({ phase: 'pen', pen: theirs }), HALF)).cues);
+  for (let t = 0; t < 1.5; t += 0.05) bar.push(...crowdTick(p, 0.05, crowdView(match({ phase: 'pen', pen: theirs }), HALF)).cues);
   assert.deepEqual(near(bar), ['save@0.8'], 'their penalty off the bar, then wide');
   // The next shot is answered again.
   crowdHears(b, { kind: 'shot', by: PLAYER(0) }, match({ clock: 40 }));
   assert.deepEqual(near(crowdHears(b, { kind: 'save', by: PLAYER(1) }, match({ clock: 40.5 }))), ['ooh@0.9']);
+});
+
+test('a shot off the woodwork that goes in is only the goal; one that does not is its cry, once, as soon as it cannot', () => {
+  const said = (c, events, ticks = []) => {
+    const out = [];
+    for (const [e, m] of events) out.push(...crowdHears(c, e, m));
+    for (const view of ticks) out.push(...crowdTick(c, 0.05, view).cues);
+    return out.map(([n, g]) => `${n}@${g}`).join(' ');
+  };
+  const shot = (team, over = {}) => { const c = makeCrowd(); crowdHears(c, { kind: 'shot', by: PLAYER(team) }, match({ shot: PLAYER(team), ...over })); return c; };
+  const still = Array(40).fill({ mode: 'goal', push: 0, missed: null });
+  const ours = match({ shot: PLAYER(0) }), theirs = match({ shot: PLAYER(1) });
+  assert.equal(said(shot(0), [[{ kind: 'post' }, ours], [{ kind: 'net' }, ours], [{ kind: 'goal', team: 0 }, ours]], still), 'goal@1', 'ours in off the post: the roar alone, no groan under it');
+  assert.equal(said(shot(1), [[{ kind: 'bar' }, theirs], [{ kind: 'bounce' }, theirs], [{ kind: 'goal', team: 1 }, theirs]], still), 'against@1', 'theirs in off the bar: the groan alone, no relief under it');
+  const pen = match({ phase: 'pen', pen: { team: 0, result: null }, shot: PLAYER(0) });
+  assert.equal(said(shot(0, { phase: 'pen' }), [[{ kind: 'post' }, pen], [{ kind: 'goal', team: 0, penalty: true }, pen]], still), 'goal@1', 'our penalty in off the post');
+  const so = match({ so: {}, shot: PLAYER(1) });
+  assert.equal(said(shot(1, { so: {} }), [[{ kind: 'post' }, so], [{ kind: 'kick', team: 1, result: 'goal' }, match({ so: {} })]], still), 'against@0.85', 'their shootout kick in off the post');
+  assert.equal(said(shot(0), [[{ kind: 'post' }, ours], [{ kind: 'save', by: PLAYER(1) }, ours]]), 'ooh@1', 'ours off the post into their keeper\'s hands: the post\'s ooh, once');
+  assert.equal(said(shot(0), [[{ kind: 'bar' }, ours], [{ kind: 'goalkick', team: 1 }, match({ clock: 10.2 })]]), 'ooh@1 out@1', 'ours off the bar and over: the ooh as it goes out');
+  const back = said(shot(0), [[{ kind: 'post' }, ours]], [{ mode: 'play', push: 0, missed: null, away: true }]);
+  assert.equal(back, 'ooh@1', 'ours off the post and back into play: the ooh as soon as it comes out');
+  const held = shot(1), waits = [];
+  crowdHears(held, { kind: 'post' }, theirs);
+  for (let i = 0; i < 30; i++) waits.push(crowdTick(held, 0.05, { mode: 'play', push: 0, missed: null, away: false }).cues.length);
+  assert.equal(waits.indexOf(1), 19, 'still on the line: the relief after a second at most');
+  assert.equal(waits.filter(Boolean).length, 1);
+  assert.equal(said(makeCrowd(), [[{ kind: 'post' }, match({ last: PLAYER(0) })], [{ kind: 'goalkick', team: 1 }, match()]]), 'out@1', 'the woodwork with no shot on: nothing of its own');
+  // A real one: the engine's shootout (seeded), their kick in off the woodwork; the crowd hears every event and step.
+  const seeded = n => () => ((n = (n * 16807) % 2147483647) / 2147483647);
+  const m = newMatch(), r = seeded(104729), c = makeCrowd(), cries = [];
+  m.score = [1, 1];
+  startShootout(m, r);
+  let wood = null, scored = null;
+  for (let i = 0; i < 20 / DT && scored === null; i++) {
+    const ev = stepMatch(m, r);
+    for (const [n] of crowdTick(c, DT, crowdView(m, PITCH)).cues) cries.push(n);
+    for (const e of ev) {
+      if ((e.kind === 'post' || e.kind === 'bar') && m.shot && wood === null) wood = cries.length;
+      for (const [n] of crowdHears(c, e, m)) cries.push(n);
+      if (wood !== null && e.kind === 'kick') scored = e.result === 'goal' ? cries.length : -1;
+    }
+  }
+  assert.ok(wood !== null && scored > wood, `a kick in off the woodwork (${JSON.stringify({ wood, scored, clock: m.clock })})`);
+  assert.deepEqual(cries.slice(wood, scored), ['against'], 'the engine\'s own: the groan alone');
+  // The view sees a ball coming back out from the goal it is near, never one going in.
+  assert.ok(crowdView(match({ ball: { x: 19.5, y: 1, vx: -3 } }), HALF).away && crowdView(match({ ball: { x: -19.5, y: 1, vx: 3 } }), HALF).away);
+  assert.ok(!crowdView(match({ ball: { x: 19.5, y: 1, vx: 3 } }), HALF).away && !crowdView(match(), HALF).away);
 });
 
 test('the referee blows for a penalty once its taker and keeper are set, before the kick, once, in a match and a shootout', () => {
