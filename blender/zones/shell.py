@@ -61,7 +61,7 @@ def build(M, E, G):
             box(f'pit_step{i}', (0.3, sy1 - sy0, z - PIT_Z), ((xa + xb) / 2, (sy0 + sy1) / 2, (PIT_Z + z) / 2), M['floor'], bevel=0.006)
             floor(xa, sy0, xb, sy1, z)
             box(f'pit_step{i}_led', (0.012, sy1 - sy0 - 0.1, 0.01), (xa - 0.008, (sy0 + sy1) / 2, z - 0.02), E['warm_soft'], kind='emit')
-        box('pit_edge_led', (0.012, sy1 - sy0 - 0.1, 0.01), (x1 + 0.006, (sy0 + sy1) / 2, -0.02), E['warm_soft'], kind='emit')
+        box('pit_edge_led', (0.012, sy1 - sy0 - 0.1, 0.01), (x1 - 0.008, (sy0 + sy1) / 2, -0.02), E['warm_soft'], kind='emit')
         collider('pit_edge_n', (x0, y1, -1), (x1, y1 + 0.05, 0.0), structure=True)
         collider('pit_edge_s', (x0, y0 - 0.05, -1), (x1, y0, 0.0), structure=True)
         collider('pit_edge_w', (x0 - 0.05, y0, -1), (x0, y1, 0.0), structure=True)

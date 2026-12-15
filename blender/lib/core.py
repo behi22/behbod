@@ -555,6 +555,19 @@ def lamp(name, power, loc, color, soft=0.15):
     return o
 
 
+def spot(name, power, loc, color, cone, blend=0.3, soft=0.15, zone=None):
+    # Pointing straight down, its cone `cone` degrees across. With `zone`, only that zone's bake sees it (lib/bake.py).
+    sl = bpy.data.lights.new(name, 'SPOT')
+    sl.energy, sl.color, sl.shadow_soft_size = power, color, soft
+    sl.spot_size, sl.spot_blend = math.radians(cone), blend
+    o = bpy.data.objects.new(name, sl)
+    bpy.context.scene.collection.objects.link(o)
+    o.location = P(loc)
+    if zone:
+        o['zone'] = zone
+    return o
+
+
 def tilt_obj(o, pivot, angle_x, lift=0.0, axis='X'):
     # Turn a finished piece about a horizontal axis through `pivot` (east-west, or north-south with axis='Y'), for
     # screens lying on tilted surfaces.

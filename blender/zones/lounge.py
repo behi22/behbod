@@ -5,7 +5,7 @@ import math
 import bmesh
 from mathutils import Vector, Matrix
 from zones import aquarium, lounge_props as F
-from lib.core import zone, box, cyl, sphere, plane, link, collider, floor, point, screen, interact, seat, rug, wallspot, char_light, area, lamp, principled, P, META
+from lib.core import zone, box, cyl, sphere, plane, link, collider, floor, point, screen, interact, seat, rug, wallspot, char_light, area, lamp, spot, principled, P, META
 from zones.layout import PIT, PIT_Z, D
 
 # The seating, the bean bag, the window seat, the egg chair and the firebox's inside bake into their own light map:
@@ -166,6 +166,8 @@ def build(M, E, G):
         lamp('L_fire', 160, (0.85, TVY, 0.45), (1.0, 0.5, 0.2), soft=0.4)
         area('L_tv', 48, (1.95, 1.1), (0.55, TVY, 1.8), (0, math.radians(-90), 0), (0.55, 0.65, 1.0))
         lamp('L_lounge_lamp', 100, lamp_bulb, (1.0, 0.72, 0.45))
+        # The old floor lamp's warm pool on the pit floor round the lamp's base, kept for the floor: the shell's bake alone.
+        spot('L_lounge_pool', 100, (LX, LY - 0.05, z + 1.25), (1.0, 0.72, 0.45), cone=124, zone='shell')
         lamp('L_console_lamp', 50, console_bulb, (1.0, 0.72, 0.45))
         area('L_lounge_down', 200, (3.0, 3.6), (GX, GY, 4.2), (0, 0, 0), (1.0, 0.8, 0.6))
         char_light('point', '#ffa25e', 2.6, (1.0, TVY, 0.6), 5)
