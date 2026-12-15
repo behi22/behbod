@@ -72,9 +72,7 @@ const shot = async (p, name, eye, at, w = 960, h = 600, fov = 50) => {
   }, [b2t(...eye), b2t(...at), w, h, fov]);
   fs.writeFileSync(path.join(OUT, name + '.png'), Buffer.from(url.split(',')[1], 'base64'));
 };
-// An eye moving from e0 to e1 while looking from a0 to a1, n frames, the character hidden. Each frame is drawn in colour
-// and again as each pixel's place in the room, so for each region ([x0, x1], [y0, y1], [z0, z1], Blender axes) it counts
-// the pixels showing a surface inside it: all, dark (under 0.1), lit (over 0.9), and their mean brightness.
+// Each frame drawn twice, in colour and as world positions, so a region's pixels are counted by where they are, not how they look.
 const sweep = (p, e0, e1, a0, a1, regions, n = 24) => p.evaluate(async ([e0, e1, a0, a1, regions, n]) => {
   const L = __loft, r = L.renderer, THREE = await import('three'), W = 1280, H = 800, gl = r.getContext();
   const c = L.camera.clone(); c.fov = 40; c.aspect = W / H; c.updateProjectionMatrix();
@@ -497,8 +495,7 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
     }
 
     if (want('clean')) {
-      // From a moving eye looking down into the lounge, as a visitor does: the couch backs' ledges, the floor beside the
-      // arc lamp and the pit's top step strip, every frame.
+      // A moving eye, as a visitor's: a flicker shows only from frame to frame.
       const { p, errs } = await open(b, DESK);
       const LEDGE = [-0.124, -0.116];
       for (const [name, e0, e1, a0, a1, x, y] of [
@@ -510,13 +507,12 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
         check(`${name}: the ledge behind its back never shows black as the eye moves`, f.every(g => g.n > 300 && g.dark <= 10), `dark px per frame ${f.map(g => g.dark).join(' ')}`);
       }
       const FLOOR = [-0.451, -0.449];
-      const POOL = 1.25;
+      const POOL = 1.25, POOL_LIT = 85;
       const lamp = await sweep(p, [7.4, 6.9, 1.9], [7.9, 7.9, 1.9], [6.15, 8.6, -0.45], [6.15, 8.6, -0.45],
         [[[6.04, 6.16], [8.56, 8.68], FLOOR], [[6.04, 6.16], [7.94, 8.06], FLOOR], [[6.54, 6.66], [8.64, 8.76], FLOOR]]);
       const k = lamp.map(([old, a, c]) => old.mean / ((a.mean + c.mean) / 2));
       check('the floor between the arc lamp and the rug is plain floor, no dark spot where the old lamp stood', lamp.every(([old]) => old.n > 300) && k.every(v => v > 0.8), `against the floor round it ${Math.min(...k).toFixed(2)} to ${Math.max(...k).toFixed(2)}`);
-      // The warm pool the old floor lamp left on the pit floor, kept round the arc lamp's base: read from the shell's
-      // light map itself, so neither the view nor the hour moves it. The floor 2 m west, past the pool's edge, is the yardstick.
+      // Read from the shell's light map itself, so neither the view nor the hour of day moves it.
       const pool = await p.evaluate(async () => {
         const THREE = await import('three');
         let shell = null;
@@ -540,7 +536,7 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
         return [floor([5.8, 6.8], [7.5, 8.05]), floor([4.0, 4.6], [6.9, 7.5])];
       });
       const glow = pool[0].mean / pool[1].mean;
-      check('the floor round the arc lamp keeps its warm pool', pool.every(f => f.n > 100) && glow > POOL,
+      check('the floor round the arc lamp keeps its warm pool', pool.every(f => f.n > 100) && pool[0].mean >= POOL_LIT && glow > POOL,
         `against the floor 2 m west ${glow.toFixed(2)} (${pool.map(f => `${f.mean.toFixed(1)} over ${f.n} points`).join(', ')})`);
       const steps = await sweep(p, [7.0, 9.3, 1.3], [7.0, 11.3, 1.3], [9.6, 9.8, -0.15], [9.6, 10.8, -0.15], [
         [[9.7855, 9.7985], [8.85, 11.75], [-0.0255, -0.0145]], [[9.4855, 9.4985], [8.85, 11.75], [-0.1755, -0.1645]], [[9.1855, 9.1985], [8.85, 11.75], [-0.3255, -0.3145]]]);

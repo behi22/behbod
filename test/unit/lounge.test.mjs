@@ -41,10 +41,7 @@ function clip(poly, by) {
   }
   return poly;
 }
-// Pairs of triangles in one plane, facing the same way, that cover each other: the graphics card draws them in turn
-// pixel by pixel (a flickering stripe), and the bake shades each as hidden under the other (black). A patch that a face
-// turned the other way presses on all over (an end held against an arm) is out of sight and left out. Returns the area
-// they share, by mesh pair, in square metres.
+// Same-facing faces sharing a plane flicker and bake black; a patch pressed all over by an opposite face is out of sight.
 function lyingOnEachOther(tris) {
   const shared = new Map(), flat = [];
   for (const t of tris) {
@@ -97,22 +94,38 @@ test('the three warm strips on the pit\'s steps sit alike, each 2 mm in front of
   assert.equal(shared.length, 0, shared.map(([k, a]) => `${k}: ${(a * 1e4).toFixed(1)} cm2`).join('; '));
 });
 
-test('the warm pool under the arc lamp is a light only the shell bakes with: every other zone bakes without it', () => {
+test('the warm pool under the arc lamp is a light only the shell bakes with, and every bake lets go of its light map', () => {
   const ROOT = fileURLToPath(new URL('../../', import.meta.url)), read = f => readFileSync(ROOT + f, 'utf8').replaceAll('\r\n', '\n');
   assert.match(read('blender/zones/lounge.py'), /^\s+spot\('L_lounge_pool', [\d.]+, \(LX, LY - [\d.]+, z \+ [\d.]+\), .*, zone='shell'\)$/m);
-  const bake = read('blender/lib/bake.py'), body = bake.slice(bake.indexOf('\ndef bake('), bake.indexOf('\ndef ', bake.indexOf('\ndef bake(') + 1));
-  const at = ['shut_lights(', 'hide_render = True', 'bpy.ops.object.bake(', 'hide_render = False'].map(k => body.indexOf(k));
-  assert.ok(at.every((v, i) => v > 0 && (i === 0 || v > at[i - 1])), `bake(): the zone's lights shut, the bake, then back on (${at})`);
-  // bake.py's own shut_lights, run on stand-in lights for every zone of the house.
-  const py = `import ast, json, sys
+  // bake.py's own bake() on stand-ins for Blender, for every zone of the house.
+  const py = `import ast, json, os, sys, types
+S = types.SimpleNamespace
+class Nodes(dict):
+    active = None
+    def new(self, kind):
+        self['bake_target'] = S(image=None)
+        return self['bake_target']
+class Obj(S):
+    def get(self, k, d=None):
+        return getattr(self, k, d)
+    def select_set(self, v):
+        pass
+def run(zid):
+    baked = Obj(name=zid + '_baked', type='MESH', hide_render=False, data=S(polygons=[]), material_slots=[S(material=S(node_tree=S(nodes=Nodes()))) for _ in range(2)])
+    lights = [Obj(name='L_lounge_pool', type='LIGHT', hide_render=False, material_slots=[], zone='shell'), Obj(name='L_lounge_lamp', type='LIGHT', hide_render=False, material_slots=[])]
+    seen = []
+    bpy = S(context=S(scene=S(cycles=S(samples=0, use_denoising=True, sample_clamp_indirect=0.0), objects=[baked] + lights), view_layer=S(objects=S(active=None))),
+            data=S(images=S(new=lambda *a, **k: S(save=lambda: None), remove=lambda im: None)),
+            ops=S(object=S(select_all=lambda **k: None, bake=lambda **k: seen.extend(o.name for o in lights if o.hide_render))))
+    ns = {'bpy': bpy, 'os': os, 'GROUPS': {zid: {'object': baked}}}
+    exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('shut_lights', 'bake')], []), 'bake.py', 'exec'), ns)
+    ns['bake'](zid, 64, 1, '.')
+    return {'off': seen, 'still_off': [o.name for o in lights if o.hide_render], 'maps_held': sum(s.material.node_tree.nodes['bake_target'].image is not None for s in baked.material_slots)}
 tree = ast.parse(open(sys.argv[1], encoding='utf-8').read())
-ns = {}
-exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'shut_lights'], []), 'bake.py', 'exec'), ns)
-lights = [{'name': 'L_lounge_pool', 'zone': 'shell'}, {'name': 'L_lounge_lamp'}]
-print(json.dumps({z: [o['name'] for o in ns['shut_lights'](lights, z)] for z in json.loads(sys.argv[2])}))`;
+print(json.dumps({z: run(z) for z in json.loads(sys.argv[2])}))`;
   const zones = WORLD.zones.map(z => z.id), r = spawnSync(process.env.PYTHON || 'python', ['-c', py, ROOT + 'blender/lib/bake.py', JSON.stringify(zones)], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  const off = JSON.parse(r.stdout);
+  const got = JSON.parse(r.stdout.trim().split('\n').pop());
   assert.ok(zones.includes('shell') && zones.length > 5, zones.join());
-  for (const z of zones) assert.deepEqual(off[z], z === 'shell' ? [] : ['L_lounge_pool'], z);
+  for (const z of zones) assert.deepEqual(got[z], { off: z === 'shell' ? [] : ['L_lounge_pool'], still_off: [], maps_held: 0 }, z);
 });
