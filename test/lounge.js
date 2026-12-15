@@ -1,14 +1,15 @@
 // The lounge's half of R4 in a real Chrome: the khatam on the backgammon boards, the fire, the game shelf and its covers, the
-// Shahnameh on the mezzanine opening the reader, and the project frames up the stairs, at a desk and on phones.
+// Shahnameh on the mezzanine opening the reader, and the project frames up the stairs, at a desk and on phones; and the
+// couch backs drawn clean, with nothing flickering.
 //   LOFT_URL=http://127.0.0.1:8823 node test/lounge.js [outdir] [parts]
-// Parts: covers, khatam, game, fire, shelf, reader, frames, phone, and inlay and smooth (they time the page: run them alone,
-// under `timing`).
+// Parts: covers, khatam, game, fire, shelf, reader, frames, clean, phone, and inlay and smooth (they time the page: run
+// them alone, under `timing`).
 const fs = require('fs'), path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const OUT = process.argv[2] || 'test-output/lounge';
-const ONLY = process.argv[3] || 'covers,khatam,game,fire,shelf,reader,frames,phone';
+const ONLY = process.argv[3] || 'covers,khatam,game,fire,shelf,reader,frames,clean,phone';
 fs.mkdirSync(OUT, { recursive: true });
 const want = part => ONLY === 'all' || ONLY.split(',').includes(part);
 const b2t = (x, y, z) => ({ x, y: z, z: -y });
@@ -71,6 +72,50 @@ const shot = async (p, name, eye, at, w = 960, h = 600, fov = 50) => {
   }, [b2t(...eye), b2t(...at), w, h, fov]);
   fs.writeFileSync(path.join(OUT, name + '.png'), Buffer.from(url.split(',')[1], 'base64'));
 };
+// An eye moving from e0 to e1 while looking from a0 to a1, n frames, the character hidden. Each frame is drawn in colour
+// and again as each pixel's place in the room, so for each region ([x0, x1], [y0, y1], [z0, z1], Blender axes) it counts
+// the pixels showing a surface inside it: all, dark (under 0.1), lit (over 0.9), and their mean brightness.
+const sweep = (p, e0, e1, a0, a1, regions, n = 24) => p.evaluate(async ([e0, e1, a0, a1, regions, n]) => {
+  const L = __loft, r = L.renderer, THREE = await import('three'), W = 1280, H = 800, gl = r.getContext();
+  const c = L.camera.clone(); c.fov = 40; c.aspect = W / H; c.updateProjectionMatrix();
+  const pr = r.getPixelRatio(), size = r.getSize(new THREE.Vector2()), vis = L.me.root.visible, clear = [r.getClearColor(new THREE.Color()), r.getClearAlpha()];
+  const rgb = new Uint8Array(W * H * 4), pos = new Float32Array(W * H * 4), rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType });
+  const where = new THREE.ShaderMaterial({
+    vertexShader: 'varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: 'varying vec3 vW; void main() { gl_FragColor = vec4(vW, 1.0); }',
+  });
+  const glass = [];
+  L.scene.traverse(o => { if (o.visible && [].concat(o.material || []).some(m => m.transparent)) glass.push(o); });
+  r.setPixelRatio(1); r.setSize(W, H, false); L.me.root.visible = false;
+  const out = [];
+  try {
+    for (let f = 0; f < n; f++) {
+      const mix = (u, v) => u.map((x, i) => x + (v[i] - x) * f / (n - 1)), e = mix(e0, e1), a = mix(a0, a1);
+      c.position.set(e[0], e[2], -e[1]); c.lookAt(a[0], a[2], -a[1]);
+      r.setRenderTarget(null); r.render(L.scene, c); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, rgb);
+      const fog = L.scene.fog, bg = L.scene.background;
+      glass.forEach(o => { o.visible = false; }); L.scene.overrideMaterial = where; L.scene.fog = null; L.scene.background = null;
+      r.setRenderTarget(rt); r.setClearColor(0, 0); r.clear(); r.render(L.scene, c); r.readRenderTargetPixels(rt, 0, 0, W, H, pos);
+      L.scene.overrideMaterial = null; L.scene.fog = fog; L.scene.background = bg; glass.forEach(o => { o.visible = true; });
+      r.setRenderTarget(null); r.setClearColor(...clear);
+      const got = regions.map(() => ({ n: 0, dark: 0, lit: 0, sum: 0 }));
+      for (let k = 0; k < pos.length; k += 4) {
+        if (!pos[k + 3]) continue;
+        const x = pos[k], y = -pos[k + 2], z = pos[k + 1];
+        for (let i = 0; i < regions.length; i++) {
+          const [[x0, x1], [y0, y1], [z0, z1]] = regions[i];
+          if (x < x0 || x > x1 || y < y0 || y > y1 || z < z0 || z > z1) continue;
+          const l = (0.2126 * rgb[k] + 0.7152 * rgb[k + 1] + 0.0722 * rgb[k + 2]) / 255, g = got[i];
+          g.n++; g.sum += l; if (l < 0.1) g.dark++; if (l > 0.9) g.lit++;
+        }
+      }
+      out.push(got.map(g => ({ n: g.n, dark: g.dark, lit: g.lit, mean: g.n ? g.sum / g.n : 0 })));
+    }
+  } finally {
+    rt.dispose(); where.dispose(); L.me.root.visible = vis; r.setPixelRatio(pr); r.setSize(size.x, size.y, false);
+  }
+  return out;
+}, [e0, e1, a0, a1, regions, n]);
 // How many pixels of a canvas (or a part of it) are near each of the khatam's materials.
 const MATS = { bone: [236, 226, 200], brass: [201, 162, 78], green: [47, 106, 76] };
 const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
@@ -448,6 +493,22 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       check('a click on a frame walks me up to it and opens its project', on === names[2], `${on} ${JSON.stringify(at)}`);
       await p.keyboard.press('Escape');
       check('frames: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
+      await p.close();
+    }
+
+    if (want('clean')) {
+      // From a moving eye looking down into the lounge, as a visitor does: the couch backs' ledges, every frame.
+      const { p, errs } = await open(b, DESK);
+      const LEDGE = [-0.124, -0.116];
+      for (const [name, e0, e1, a0, a1, x, y] of [
+        ['the sofa', [8.2, 9.4, 2.6], [8.2, 11.6, 2.6], [6.43, 9.6, -0.12], [6.43, 11.4, -0.12], [6.24, 6.5], [9.18, 11.82]],
+        ['the south armchair', [3.6, 6.7, 2.4], [5.6, 6.7, 2.4], [4.6, 8.4, -0.12], [4.6, 8.4, -0.12], [4.31, 4.89], [8.275, 8.535]],
+        ['the north armchair', [3.6, 14.3, 2.4], [5.6, 14.3, 2.4], [4.6, 12.6, -0.12], [4.6, 12.6, -0.12], [4.31, 4.89], [12.465, 12.725]],
+      ]) {
+        const f = (await sweep(p, e0, e1, a0, a1, [[x, y, LEDGE]])).map(([g]) => g);
+        check(`${name}: the ledge behind its back never shows black as the eye moves`, f.every(g => g.n > 300 && g.dark <= 10), `dark px per frame ${f.map(g => g.dark).join(' ')}`);
+      }
+      check('clean: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();
     }
 
