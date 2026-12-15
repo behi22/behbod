@@ -20,6 +20,8 @@ const CSS = `
 .g-btn:focus-visible { outline: 2px solid ${ACCENT}; outline-offset: 2px; }
 .g-btn:disabled { opacity: .35; cursor: default; }
 .g-btn.g-main { background: ${ACCENT}; border-color: ${ACCENT}; color: #05070b; font-weight: 700; }
+.g-btn.g-snd { padding: 0; width: 36px; flex: none; display: grid; place-items: center; } .g-btn.g-snd[aria-pressed="false"] { color: ${DIM}; }
+.g-snd svg { width: 18px; height: 18px; } .g-snd .i-on, .g-snd[aria-pressed="true"] .i-off { display: none; } .g-snd[aria-pressed="true"] .i-on { display: block; }
 .g-btn.g-main:disabled { background: transparent; color: ${ACCENT}; border-color: rgba(62,230,196,.5); }
 @media (hover: hover) { .g-btn:hover:not(:disabled) { border-color: ${ACCENT}; color: ${ACCENT}; } .g-btn.g-main:hover:not(:disabled) { color: #05070b; background: #6af0d5; } }
 .g-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }

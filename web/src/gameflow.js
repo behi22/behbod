@@ -15,12 +15,12 @@ const CSS = `
 .pn.pn-games .pn-box > h2 > button { flex: none; width: 36px; height: 36px; padding: 0; border-radius: 50%; font-size: 0; background: rgba(255,255,255,.06) ${X} center / 18px no-repeat; border: 1px solid rgba(255,255,255,.14); }
 .pn.pn-games .pn-box > h2 > button:hover { background-color: rgba(255,255,255,.12); }
 .pn.pn-games button:focus-visible { outline: 2px solid #3ee6c4; outline-offset: 3px; }
-.gf { --cw: max(120px, min(320px, 58vw, (100dvh - 340px) * .81)); --spread: 1; flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; gap: clamp(10px, 2vh, 18px); user-select: none; -webkit-user-select: none; }
-.gf-stage { position: relative; flex: none; height: calc(var(--cw) * 1.238 * 1.2); margin: 0 calc(-1 * max(20px, 4vw)); perspective: 1200px; overflow: hidden; touch-action: pan-y; cursor: grab;
+.gf { --cw: max(120px, min(320px, 58vw)); --spread: 1; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: clamp(10px, 2vh, 18px); user-select: none; -webkit-user-select: none; }
+.gf-stage { position: relative; flex: 0 1 auto; height: calc(var(--cw) * 1.238 * 1.2); min-height: calc(120px * 1.238 * 1.2); container-type: size; margin: 0 calc(-1 * max(20px, 4vw)); perspective: 1200px; overflow: hidden; touch-action: pan-y; cursor: grab;
   -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 8%, #000 92%, transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 8%, #000 92%, transparent 100%); }
 .gf-stage.drag { cursor: grabbing; }
-.gf-item { position: absolute; left: 50%; top: 44%; width: var(--cw); aspect-ratio: 256 / 317; border-radius: 4px; background: var(--bg); box-shadow: 0 18px 30px -12px rgba(0,0,0,.85);
-  transition: transform .5s cubic-bezier(.2,.75,.2,1), opacity .35s, filter .35s; -webkit-box-reflect: below 4px linear-gradient(transparent 78%, rgba(255,255,255,.13)); }
+.gf-item { position: absolute; left: 50%; top: 44%; width: var(--cw); width: min(var(--cw), 100cqh / 1.238 / 1.2); aspect-ratio: 256 / 317; border-radius: 4px; background: var(--bg); box-shadow: 0 18px 30px -12px rgba(0,0,0,.85);
+  transition: transform .5s cubic-bezier(.2,.75,.2,1), opacity .35s, filter .35s; }
 .gf-item canvas { display: block; width: 100%; height: 100%; border-radius: 4px; }
 .gf-item:not(.on) { filter: brightness(.6) saturate(.85); cursor: pointer; }
 .gf-item.on { box-shadow: 0 0 0 1px rgba(255,255,255,.14), 0 26px 44px -14px rgba(0,0,0,.9), 0 0 50px -12px var(--a); }
@@ -32,8 +32,8 @@ const CSS = `
 .pn.pn-games .gf-arrow { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; font-size: 20px; line-height: 1; color: #e8edf5; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); }
 .pn.pn-games .gf-arrow:hover { background: rgba(255,255,255,.12); }
 .pn.pn-games .gf-arrow[aria-disabled="true"] { opacity: .3; cursor: default; }
-.gf-row { display: flex; align-items: flex-end; gap: 4px; height: 38px; padding: 0 2px; }
-.pn.pn-games .gf-tile { flex: none; width: 12px; height: 28px; padding: 0; border: 0; border-radius: 2px; cursor: pointer; background: linear-gradient(180deg, var(--a) 0 20%, var(--bg) 20%);
+.gf-row { display: flex; align-items: flex-end; gap: 4px; height: 38px; min-width: 0; padding: 0 2px; }
+.pn.pn-games .gf-tile { flex: 0 1 auto; width: 12px; height: 28px; padding: 0; border: 0; border-radius: 2px; cursor: pointer; background: linear-gradient(180deg, var(--a) 0 20%, var(--bg) 20%);
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); filter: brightness(.7); transition: height .2s, filter .2s; }
 .pn.pn-games .gf-tile:hover { filter: none; }
 .pn.pn-games .gf-tile[aria-current="true"] { height: 38px; filter: none; box-shadow: 0 0 0 2px #3ee6c4, 0 0 12px rgba(62,230,196,.45); }
@@ -41,14 +41,19 @@ const CSS = `
 .gf-keys kbd { font: 700 10px 'JetBrains Mono', monospace; border: 1px solid currentColor; border-radius: 4px; padding: 1px 6px; opacity: .8; }
 @media (max-width: 700px), (pointer: coarse) { .gf-keys { display: none; } }
 @media (max-width: 700px) {
-  .gf { --cw: max(120px, min(320px, 70vw, (100dvh - 330px) * .81)); --spread: .8; }
+  .gf { --cw: max(120px, min(320px, 70vw)); --spread: .8; }
   .gf-info { min-height: 130px; justify-content: flex-start; }
   .gf-info h3 { font-size: 26px; }
   .gf-row { gap: 3px; } .pn.pn-games .gf-tile { width: 9px; }
 }
+/* Under 350 wide some names and lines take more rows: room kept for the tallest, so the cover stays one size. */
+@media (max-width: 349px) {
+  .gf-info { min-height: 148px; }
+  .gf-stage { min-height: calc(100px * 1.238 * 1.2); }
+}
 @media (max-height: 520px) and (orientation: landscape) {
   .gf { --cw: max(110px, min(320px, (100dvh - 110px) / 1.49)); display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-rows: auto auto; align-content: center; column-gap: 20px; row-gap: 12px; }
-  .gf-stage { grid-row: 1 / 3; align-self: center; margin-right: 0; }
+  .gf-stage { grid-row: 1 / 3; align-self: center; min-height: 0; margin-right: 0; }
   .gf-info { grid-row: 1; align-self: end; min-height: 146px; justify-content: flex-end; }
   .gf-info h3 { font-size: 24px; }
   .gf-nav { grid-row: 2; align-self: start; }

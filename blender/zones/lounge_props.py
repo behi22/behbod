@@ -1,6 +1,6 @@
 """The lounge's furniture, piece by piece, as he picked them on 2026-12-04 (the drafts' options in brackets): the
 tailored sofa and armchairs (A), the gored bean bag (A), the rug's bound edge (A), the walnut coffee table (A), the
-steel console table and its ribbed lamp (B), the brass floor lamp (A), the fireplace with a real firebox and logs (A),
+steel console table and its ribbed lamp (B), the arc floor lamp (C), the fireplace with a real firebox and logs (A),
 the slim TV (A), walnut towers (A), the open steel console unit with the headset on its stand (B), the sci-fi holochess
 table (B) with piped poufs (A), the slatted window seat (B), the egg chair on its low seat (A), the snake plant (B), the
 walnut cat tree (B) and the cat walk on brackets (A). Each registers its colliders; lounge.py places the seats."""
@@ -89,7 +89,8 @@ def seating(pre, front_mid, v_dir, W, n, M, mat, pillows=()):
     _, lp = cushion(f'{pre}_back_frame', (2 * inner, bf_h / math.cos(rake), bf_t), e + r_up * (bf_h / math.cos(rake)) / 2 - n_f * bf_t / 2, M[mat], Rk,
                     rc=0.02, re=0.03, crown=0, belly=0.0)
     pipe_seam(f'{pre}_back_frame_welt', lp['top'], 0.005, M['piping'])
-    rbox(f'{pre}_deck_back', (2 * inner, DP - sv1, 0.02), T(0, (DP + sv1) / 2, deck1 - 0.01), M[mat], B)
+    # 2 mm over the base's top: sharing its face, the two baked black and flickered over each other.
+    rbox(f'{pre}_deck_back', (2 * inner, DP - sv1, 0.02), T(0, (DP + sv1) / 2, deck1 - 0.008), M[mat], B)
     for su in (-1, 1):
         _, lp = cushion(f'{pre}_arm{su}', (ta, DP, arm_top - deck0), T(su * (W / 2 - ta / 2), DP / 2, (deck0 + arm_top) / 2), M[mat], B, rc=0.03, re=0.03, crown=0.004, belly=0.0, step=0.25)
         pipe_seam(f'{pre}_arm{su}_welt', lp['top'], 0.005, M['piping'], push=0.001)

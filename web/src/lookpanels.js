@@ -90,8 +90,8 @@ export function makeLookPanels(panels, { coarse = false } = {}) {
         return [el('p', { className: 'dim', textContent: 'Each link opens in a new tab.' }), list];
       }, 'look');
     },
-    // My favorite games, back at the game you left it on: the room holds still behind it (main.js asks for the 'games'
-    // variant).
+    // My favorite games, back at the game you left it on: the room holds still behind it, as behind every panel but the
+    // printer's (main.js).
     games() {
       const flow = gameFlow({ start: gameAt });
       panels.show('My favorite games', () => flow.nodes, 'games', () => { gameAt = flow.at; flow.stop(); }, flow.key);

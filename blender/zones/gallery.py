@@ -29,7 +29,7 @@ def build(M, E, G):
         plane('screen_video0', 1.92, 1.08, (W - 0.042, y, z), E['screen'], '-X')
         screen('video0', (W - 0.042, y, z), 1.92, 1.08, slot=0)
         wallspot('video0', 'e', y - 1.0, y + 1.0, z - 0.58, z + 0.58)
-        interact('video0', 'Pick one to watch from the start', (W - 1.3, y, 0), r=0.6)
+        interact('video0', 'Watch a video', (W - 1.3, y, 0), r=0.6)
         for s in (1, -1):
             cyl(f'video_lamp0_plate{s}', 0.022, 0.01, (W - 0.005, y + s * 0.4, 2.45), M['brass'], seg=20, axis='X')
             tube(f'video_lamp0_arm{s}', [(W - 0.01, y + s * 0.4, 2.45), (W - 0.09, y + s * 0.4, 2.47), (W - 0.15, y + s * 0.4, 2.51)], 0.007, M['brass'])
@@ -64,7 +64,7 @@ def build(M, E, G):
             for j, (by, bzz) in enumerate((yy, zz) for zz in (0.07, -0.06) for yy in (-0.16, 0, 0.16)):
                 sphere(f'{n}_button{j}', 0.009, (bx + 0.066 * math.cos(t) + bzz * math.sin(t), cy + by, bz - 0.066 * math.sin(t) + bzz * math.cos(t)), M['leather'], sub=1)
             collider(n, (cx - 0.44, cy - 0.445, -1), (cx + 0.45, cy + 0.445, 0.5))
-            seat(n, 'Sit and watch', (cx + 0.85, cy + (0.5 if i else -0.5), 0), (cx + 0.10, cy, 0.49), 0, 'club')
+            seat(n, 'Sit', (cx + 0.85, cy + (0.5 if i else -0.5), 0), (cx + 0.10, cy, 0.49), 0, 'club')
         lamp('L_videos', 60, (W - 0.8, 7.65, 2.7), (1.0, 0.78, 0.55))
         char_light('point', '#ffc890', 1.2, (W - 1.0, 7.65, 2.2), 3.5)
         META['looks'] += [[W - 0.04, 7.65, 1.75], [0.03, 6.4, 2.6]]

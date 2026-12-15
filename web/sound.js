@@ -1,6 +1,6 @@
 // Every sound is synthesised here, so the slice ships no audio files.
 export class Sound {
-  constructor() { this.ctx = null; this.on = false; this.lastPhase = null; }
+  constructor() { this.ctx = null; this.on = false; this.lastPhase = null; this.holding = false; }
   start() {
     if (this.ctx) return;
     const C = window.AudioContext || window.webkitAudioContext;
@@ -10,7 +10,10 @@ export class Sound {
     this.master.gain.value = 0.9;
     // After the master, so a hidden page never touches the Sound switch or what the film and the piano have faded.
     this.shown = ctx.createGain();
-    this.master.connect(this.shown).connect(ctx.destination);
+    // Between the two, the house held under a game with a sound of its own (the match's stadium), whatever the switch says.
+    this.held = ctx.createGain();
+    this.held.gain.value = this.holding ? 0 : 1;
+    this.master.connect(this.held).connect(this.shown).connect(ctx.destination);
     document.addEventListener('visibilitychange', () => this.setHidden(document.hidden));
     const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
     let b = 0;
@@ -34,7 +37,23 @@ export class Sound {
     if (!this.ctx) { this.start(); return this.on; }
     this.on = !this.on;
     this.master.gain.setTargetAtTime(this.on ? 0.9 : 0, this.ctx.currentTime, 0.05);
+    this.bus?.gain.setTargetAtTime(this.on ? 1 : 0, this.ctx.currentTime, 0.05);
     return this.on;
+  }
+  // The house's sound faded out under a game's own (`on`) or back to just as it was, over about `secs` * 4.
+  hold(on, secs) {
+    this.holding = on;
+    if (!this.ctx) return;
+    const g = this.held.gain, t = this.ctx.currentTime;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(g.value, t);
+    g.setTargetAtTime(on ? 0 : 1, t, secs);
+  }
+  // A game's own sound joins after the hold, so holding the house never quiets it; the switch and a hidden page still do.
+  gameBus() {
+    if (!this.ctx) return null;
+    if (!this.bus) { this.bus = this.ctx.createGain(); this.bus.gain.value = this.on ? 1 : 0; this.bus.connect(this.shown); }
+    return this.bus;
   }
   // A quick fade, then the sound's clock stops: every loop and record waits where it is until the page is shown again.
   setHidden(hidden) {

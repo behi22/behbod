@@ -59,6 +59,7 @@ test('every export is used inside its own file or by a file that loads it', () =
 const NAMED_AT_RUN_TIME = [
   [/^assets\/piano\/(A|C|Ds|Fs)\d\.mp3$/, 'audio/piano.js builds each sample\'s name from its note'],
   [/^assets\/piano\/CREDITS\.txt$/, 'the piano samples\' licence asks for this credit; the page never loads it'],
+  [/^assets\/stadium\/CREDITS\.txt$/, 'where the match\'s crowd recordings come from; the page never loads it'],
   [/^assets\/screening\/loop-\w+\.(mp4|jpg)$/, 'pure/screening.js builds each loop\'s and still\'s name from its film'],
 ];
 test('every asset is named by the page, its data, or a name the page builds at run time', () => {

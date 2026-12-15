@@ -16,7 +16,7 @@ import { makeCmdFill } from './src/cmdfill.js';
 import { forIme } from './src/pure/ime.js';
 import { makeWardrobe } from './src/wardrobe.js';
 import { makeCreatures } from './src/creatures.js';
-import { openGame, isGameOpen } from './src/games/index.js';
+import { openGame, isGameOpen, hasOwnSound } from './src/games/index.js';
 import { makeAudio } from './src/audio/index.js';
 import { makeOutside3d } from './src/outside3d.js';
 import { makeRange } from './src/range/index.js';
@@ -569,10 +569,10 @@ function playGame(name) {
   keys.clear(); route = null;
   restJudge();
   openGame(name, {
-    onClose: restJudge,
+    onClose: restJudge, sound, toggleSound: () => soundShown(sound.toggle()),
     onEvent: (type, d) => {
       if (type === 'win' && GAME_WIN[d.game]) { earn(GAME_WIN[d.game]); creatures.feel('happy'); }
-      if (type === 'goal' && d.by === 'you') { earn('goal'); world.goal(performance.now() / 1000); audio.sfx.goalHorn(); creatures.feel('happy'); }
+      if (type === 'goal' && d.by === 'you') { earn('goal'); world.goal(performance.now() / 1000); if (!hasOwnSound(d.game)) audio.sfx.goalHorn(); creatures.feel('happy'); }
     },
   });
 }
@@ -973,10 +973,16 @@ const qualityNotice = makeQualityNotice({ seen: () => !!store.get('home.qnote'),
 // The automatic quality moves to another level (the judge in the frame loop calls this).
 function autoTierTo(next) { heldTier = null; qualityNotice.stepped(tierName, next); tierName = next; engine.setTier(next); }
 function step() {
-  // Under my story, the films' corner, the about page, my games, the saber's card, a game or a plaque read up close the room
-  // holds still (a weak phone spends itself on what is in front, and nothing behind blinks mid-read); the pause must not
-  // count as slow frames, or the automatic quality would step down.
-  if (film.playing || screening.isOpen || panels.variant === 'about' || panels.variant === 'games' || saber?.still || isGameOpen() || plaqueOpen) { clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); requestAnimationFrame(step); return; }
+  // Under my story, the films' corner, any panel but the printer's (you watch it print), the saber's card, a game or a plaque
+  // read up close the room holds still (a weak phone spends itself on what is in front, and nothing behind blinks
+  // mid-read); the pause must not count as slow frames, or the automatic quality would step down.
+  if (film.playing || screening.isOpen || (panels.open && panels.variant !== 'printer') || saber?.still || isGameOpen() || plaqueOpen) {
+    // Walking would have let go of the prompt and the Use button under a panel (the two never overlap); held, it cannot.
+    if (panels.open && mode === 'walk') { $('prompt').classList.remove('on'); if (coarse) { $('use').classList.remove('hot'); if ($('use').textContent !== 'Use') $('use').textContent = 'Use'; } }
+    // Every hold but the two black films shows the room, so a new size redraws it once with everything at the new shape.
+    if (engine.cleared && !film.playing && screening.view !== 'play') { out3d?.follow(camera); saber?.fit(); me.tickMosaic(performance.now(), camera, engine.mosaicU); engine.render(0); }
+    clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); requestAnimationFrame(step); return;
+  }
   const dt = Math.min(clock.getDelta(), 1 / 20), now = performance.now(), t = now / 1000;
   renderer.info.reset();
   const hs = mode === 'walk' ? walk(dt, now) : 0;
