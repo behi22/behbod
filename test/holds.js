@@ -3,7 +3,10 @@
 // games, the arcade and its two games, the TV's menu and each of its three modes (the match, in goal, the save of the
 // week), the screening corner. Held means no frame of the house drawn and no draw call on its canvas; each time it
 // closes the room draws again. Under a panel the prompt lets go; under the story book and the about board a new window
-// size draws the room again once and then it holds still. The printer's panel keeps the room live (you watch it print).
+// size draws the room again once and then it holds still. Turned from wide to tall under the story book and the
+// saber's card, it is drawn again at the new shape: every camera, the sky through the windows (as it is once the book
+// closes and opens again), the mosaic head, the saber's hand. The printer's panel keeps the room live (you watch it
+// print).
 // In Chrome.
 //   LOFT_URL=http://127.0.0.1:8851 node test/holds.js
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
@@ -68,7 +71,30 @@ const resized = async p => {
   const draws = await p.evaluate(() => { __loft.renderer.render = __rd; return __rs; });
   return { draws, before, after: await tint(p), then: await drawn(p) };
 };
+// Turned to a new shape, held: the shape (wide over high) of each camera the room is drawn with, from its projection.
+const reshaped = async (p, width, height) => {
+  await p.evaluate(() => { const R = __loft.renderer, draw = R.render; window.__shapes = new Set(); window.__rd = draw; R.render = function (s, c) { if (c.isPerspectiveCamera) { const e = c.projectionMatrix.elements; __shapes.add((e[5] / e[0]).toFixed(3)); } return draw.apply(this, arguments); }; });
+  await p.setViewportSize({ width, height }); await p.waitForTimeout(800);
+  return p.evaluate(() => { __loft.renderer.render = __rd; return { want: (innerWidth / innerHeight).toFixed(3), shapes: [...__shapes].join() }; });
+};
+// How many of a picture's pixels differ by more than a little from another's.
+const differ = (p, a, b) => p.evaluate(async ([a, b]) => {
+  const px = async s => { const im = await createImageBitmap(await (await fetch('data:image/png;base64,' + s)).blob()); const c = Object.assign(document.createElement('canvas'), { width: im.width, height: im.height }), g = c.getContext('2d'); g.drawImage(im, 0, 0); return g.getImageData(0, 0, im.width, im.height).data; };
+  const x = await px(a), y = await px(b);
+  let n = 0;
+  for (let i = 0; i < x.length; i += 4) if (Math.max(Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2])) > 16) n++;
+  return n;
+}, [a.toString('base64'), b.toString('base64')]);
+// The mosaic head's blur, read from the settings handed to it each frame: drawn at which shape.
+const veil = p => p.evaluate(() => window.__veil ? window.__veil.aspect.value.toFixed(3) : null);
+// Where the saber's hand rests across the screen, as a share of the half width (the same at any shape).
+const handAt = p => p.evaluate(() => { const a = __saber.blade.a, c = __loft.camera; return +(a[0] / -a[2] / (Math.tan(c.fov * Math.PI / 360) * c.aspect)).toFixed(3); });
 const shut = p => p.keyboard.press('Escape');
+const b2t = (x, y, z) => ({ x, y: z, z: -y });
+const VADER = b2t(...require('../web/assets/world.json').interact.find(i => i.id === 'vader').at);
+// Turned tall (700x1000) where the visit starts, the story book open: the windows' top (the mountains, the top of the
+// skyline), and how many of its 40,800 pixels may differ from the same view a moment later (the clouds drift).
+const SKY = { x: 360, y: 60, width: 340, height: 120 }, SKY_PX = 400;
 // The see-through ones a new window size is checked under: a reading panel and the about board.
 const RESIZED = ['the story book', 'the about board'];
 
@@ -109,6 +135,28 @@ const HELD = [
     await p.waitForTimeout(3000);
     const walking = await drawn(p);
     check('walking, the room draws', walking.frames > 5 && walking.calls > 100, JSON.stringify(walking));
+    // Turned from wide to tall under the story book, wearing the mosaic head, from where the visit starts.
+    const head = await p.evaluate(() => { const m = __loft.me, tick = m.tickMosaic, was = m.head; m.tickMosaic = (now, cam, u) => { window.__veil = u; tick(now, cam, u); }; m.unlockMosaic(); m.setLook({ head: 'mosaic', hood: false }); return was; });
+    await p.waitForTimeout(1000);
+    const veil0 = await veil(p);
+    await panel('.pn')(p, 'book');
+    await p.waitForTimeout(600);
+    const tall = await reshaped(p, 700, 1000), veil1 = await veil(p), sky = await p.screenshot({ clip: SKY }), tallThen = await drawn(p);
+    await shut(p);
+    await until(p, () => !document.querySelector('.pn'), null, 5000);
+    await p.waitForTimeout(1500);
+    await panel('.pn')(p, 'book');
+    await p.waitForTimeout(600);
+    const off = await differ(p, sky, await p.screenshot({ clip: SKY }));
+    check('the story book, the window turned from wide to tall: the room is drawn again at the new shape (every camera, the sky through the windows as it is once the book closes and opens again, the mosaic head), then it holds still',
+      tall.shapes === tall.want && off <= SKY_PX && veil0 === '1.600' && veil1 === tall.want && tallThen.frames === 0 && tallThen.calls === 0,
+      `cameras at ${tall.shapes} for ${tall.want}, ${off} of the windows' pixels differ, the mosaic at ${veil0} then ${veil1}, after ${JSON.stringify(tallThen)}`);
+    await shut(p);
+    await until(p, () => !document.querySelector('.pn'), null, 5000);
+    await p.setViewportSize({ width: 1280, height: 800 });
+    await p.evaluate(was => __loft.me.setLook({ head: was }), head);
+    await p.waitForTimeout(600);
+
     for (const [name, open] of HELD) {
       const opened = await open(p);
       await p.waitForTimeout(600);
@@ -132,6 +180,20 @@ const HELD = [
     const live = await drawn(p);
     check("the printer's panel keeps the room live", printing && live.frames > 5, `opened ${printing}, ${JSON.stringify(live)}`);
     await shut(p);
+    await until(p, () => !document.querySelector('.pn'), null, 5000);
+
+    // The saber's card, turned from wide to tall: the room and the hand drawn again at the new shape, the hand where it rests.
+    await p.evaluate(v => { __loft.pos.set(v.x, v.y + 0.05, v.z); }, VADER);
+    await p.waitForTimeout(600);
+    await p.keyboard.press('KeyE');
+    const carded = await until(p, () => !!window.__saber?.still, null, 15000);
+    await p.waitForTimeout(400);
+    const hand0 = carded ? await handAt(p) : null, turned = await reshaped(p, 700, 1000), hand1 = carded ? await handAt(p) : null, cardThen = await drawn(p);
+    check("the saber's card, the window turned from wide to tall: the room and the hand are drawn again at the new shape, the hand where it rests on the screen, then it holds still",
+      carded && turned.shapes === turned.want && hand0 === hand1 && cardThen.frames === 0 && cardThen.calls === 0,
+      `card ${carded}, cameras at ${turned.shapes} for ${turned.want}, the hand at ${hand0} then ${hand1}, after ${JSON.stringify(cardThen)}`);
+    await shut(p);
+    await p.setViewportSize({ width: 1280, height: 800 });
     check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
     await ctx.close();
   } catch (e) { check('ran to the end', false, e.message.split('\n')[0]); } finally { await b.close(); }

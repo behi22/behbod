@@ -246,15 +246,9 @@ export function makeOutside3d(opts = {}) {
   const setV = (u, a, k = 1) => u.value.set(a[0] * k, a[1] * k, a[2] * k);
 
   let disposed = false;
-  function tick(dt, t, mainCamera) {
+  // Seen from where the house's camera is, at its shape (also on its own, for a held room redrawn at a new size).
+  function follow(mainCamera) {
     if (disposed) return;
-    dt = Math.min(Math.max(dt || 0, 0), 0.25);
-    tNow = t;
-    const q = tier();
-    if (rebuilder) rebuilder.want(q); else if (q !== quality) rebuild(q);
-    slowLeft -= dt;
-    if (slowLeft <= 0) { slowLeft = 0.5; slow(); }
-
     if (mainCamera) {
       mainCamera.getWorldPosition(camera.position);
       mainCamera.getWorldQuaternion(camera.quaternion);
@@ -268,6 +262,17 @@ export function makeOutside3d(opts = {}) {
       else if (o?.enabled) camera.clearViewOffset();
     }
     camera.updateMatrixWorld();
+  }
+  function tick(dt, t, mainCamera) {
+    if (disposed) return;
+    dt = Math.min(Math.max(dt || 0, 0), 0.25);
+    tNow = t;
+    const q = tier();
+    if (rebuilder) rebuilder.want(q); else if (q !== quality) rebuild(q);
+    slowLeft -= dt;
+    if (slowLeft <= 0) { slowLeft = 0.5; slow(); }
+
+    follow(mainCamera);
 
     const blend = first ? 1 : Math.min(1, dt * 0.35);
     for (let i = 0; i < WKEYS.length; i++) W[WKEYS[i]] += (target[WKEYS[i]] - W[WKEYS[i]]) * blend;
@@ -360,5 +365,5 @@ export function makeOutside3d(opts = {}) {
 
   rebuild(tier());
   rebuilder = makeRebuilder({ current: quality, build: buildInBackground, swap: swapIn, discard: made => made.forEach(drop), onError: e => console.warn('[outside] the new quality could not be built', e) });
-  return { scene, camera, tick, light, deathStar, dispose, U, extras, clock, towers, vessels: VS, get parts() { return parts; }, get quality() { return quality; } };
+  return { scene, camera, tick, follow, light, deathStar, dispose, U, extras, clock, towers, vessels: VS, get parts() { return parts; }, get quality() { return quality; } };
 }
