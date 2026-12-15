@@ -3,7 +3,7 @@
 // games, the arcade and its two games, the TV's menu and each of its three modes (the match, in goal, the save of the
 // week), the screening corner. Held means no frame of the house drawn and no draw call on its canvas; each time it
 // closes the room draws again. Under a panel the prompt lets go; under the story book and the about board a new window
-// size draws the room again once and then it holds still. Turned from wide to tall under the story book and the
+// size draws the room again once a size and then it holds still. Turned from wide to tall under the story book and the
 // saber's card, it is drawn again at the new shape: every camera, the sky through the windows (as it is once the book
 // closes and opens again), the mosaic head, the saber's hand. The printer's panel keeps the room live (you watch it
 // print).
@@ -61,15 +61,17 @@ const tint = async p => {
   }, png.toString('base64'));
 };
 const alike = (a, b, by = 6) => a.every((v, i) => Math.abs(v - b[i]) <= by);
-// A new window size (full screen and back, a phone turned) wipes the held room: the house's draws across two, the strip
-// before and after, and its frames once the size has settled.
+// A new window size (full screen and back, a phone turned) wipes the held room: the house's draws at each of two sizes,
+// the strip before and after, and its frames once the size has settled.
 const resized = async p => {
-  const before = await tint(p);
+  const before = await tint(p), draws = [];
   await p.evaluate(() => { const R = __loft.renderer, draw = R.render; window.__rs = 0; window.__rd = draw; R.render = function (s, c) { if (c === __loft.camera) __rs++; return draw.apply(this, arguments); }; });
-  await p.setViewportSize({ width: 1100, height: 700 }); await p.waitForTimeout(400);
-  await p.setViewportSize({ width: 1280, height: 800 }); await p.waitForTimeout(600);
-  const draws = await p.evaluate(() => { __loft.renderer.render = __rd; return __rs; });
-  return { draws, before, after: await tint(p), then: await drawn(p) };
+  for (const [width, height, ms] of [[1100, 700, 400], [1280, 800, 600]]) {
+    await p.setViewportSize({ width, height }); await p.waitForTimeout(ms);
+    draws.push(await p.evaluate(() => { const n = __rs; __rs = 0; return n; }));
+  }
+  await p.evaluate(() => { __loft.renderer.render = __rd; });
+  return { draws: draws.join(), before, after: await tint(p), then: await drawn(p) };
 };
 // Turned to a new shape, held: the shape (wide over high) of each camera the room is drawn with, from its projection.
 const reshaped = async (p, width, height) => {
@@ -165,7 +167,7 @@ const HELD = [
       if (prompt[0]) check(`${name}: the prompt lets go under it`, !prompt[1]);
       if (RESIZED.includes(name)) {
         const r = await resized(p);
-        check(`${name}: a new window size draws the room behind it again, once a size, then it holds still`, r.draws >= 1 && r.draws <= 4 && alike(r.before, r.after) && r.then.frames === 0 && r.then.calls === 0, `${r.draws} draws, ${r.before} then ${r.after}, after ${JSON.stringify(r.then)}`);
+        check(`${name}: a new window size draws the room behind it again, once a size, then it holds still`, r.draws === '1,1' && alike(r.before, r.after) && r.then.frames === 0 && r.then.calls === 0, `draws ${r.draws}, ${r.before} then ${r.after}, after ${JSON.stringify(r.then)}`);
       }
       await shut(p);
       await until(p, () => !document.querySelector('.pn, .g-overlay, .plq-back') && !__loft.screening.isOpen, null, 5000);
