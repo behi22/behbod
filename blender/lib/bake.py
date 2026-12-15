@@ -88,6 +88,11 @@ def join(zid):
     return o
 
 
+def shut_lights(lights, zid):
+    # A light kept for one zone's bake is off while any other zone bakes.
+    return [o for o in lights if o.get('zone') not in (None, zid)]
+
+
 def bake(zid, px, samples, raw_dir):
     o = GROUPS[zid]['object']
     scn = bpy.context.scene
@@ -116,7 +121,12 @@ def bake(zid, px, samples, raw_dir):
                 finish_was.append((b.inputs[key], b.inputs[key].default_value))
                 b.inputs[key].default_value = v
         scn.cycles.sample_clamp_indirect = 8.0
+    shut = shut_lights([o for o in scn.objects if o.type == 'LIGHT'], zid)
+    for o in shut:
+        o.hide_render = True
     bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'} if lit else {'DIRECT', 'INDIRECT', 'COLOR'}, margin=6, use_clear=True)
+    for o in shut:
+        o.hide_render = False
     for socket, v in finish_was:
         socket.default_value = v
     scn.cycles.sample_clamp_indirect = clamp

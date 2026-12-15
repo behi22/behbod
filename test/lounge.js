@@ -1,6 +1,6 @@
 // The lounge's half of R4 in a real Chrome: the khatam on the backgammon boards, the fire, the game shelf and its covers, the
 // Shahnameh on the mezzanine opening the reader, and the project frames up the stairs, at a desk and on phones; and the
-// couch backs drawn clean, with nothing flickering.
+// couch backs, the floor by the arc lamp and the pit's step strips drawn clean, with nothing flickering.
 //   LOFT_URL=http://127.0.0.1:8823 node test/lounge.js [outdir] [parts]
 // Parts: covers, khatam, game, fire, shelf, reader, frames, clean, phone, and inlay and smooth (they time the page: run
 // them alone, under `timing`).
@@ -497,7 +497,8 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
     }
 
     if (want('clean')) {
-      // From a moving eye looking down into the lounge, as a visitor does: the couch backs' ledges, every frame.
+      // From a moving eye looking down into the lounge, as a visitor does: the couch backs' ledges, the floor beside the
+      // arc lamp and the pit's top step strip, every frame.
       const { p, errs } = await open(b, DESK);
       const LEDGE = [-0.124, -0.116];
       for (const [name, e0, e1, a0, a1, x, y] of [
@@ -508,6 +509,43 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
         const f = (await sweep(p, e0, e1, a0, a1, [[x, y, LEDGE]])).map(([g]) => g);
         check(`${name}: the ledge behind its back never shows black as the eye moves`, f.every(g => g.n > 300 && g.dark <= 10), `dark px per frame ${f.map(g => g.dark).join(' ')}`);
       }
+      const FLOOR = [-0.451, -0.449];
+      const POOL = 1.25;
+      const lamp = await sweep(p, [7.4, 6.9, 1.9], [7.9, 7.9, 1.9], [6.15, 8.6, -0.45], [6.15, 8.6, -0.45],
+        [[[6.04, 6.16], [8.56, 8.68], FLOOR], [[6.04, 6.16], [7.94, 8.06], FLOOR], [[6.54, 6.66], [8.64, 8.76], FLOOR]]);
+      const k = lamp.map(([old, a, c]) => old.mean / ((a.mean + c.mean) / 2));
+      check('the floor between the arc lamp and the rug is plain floor, no dark spot where the old lamp stood', lamp.every(([old]) => old.n > 300) && k.every(v => v > 0.8), `against the floor round it ${Math.min(...k).toFixed(2)} to ${Math.max(...k).toFixed(2)}`);
+      // The warm pool the old floor lamp left on the pit floor, kept round the arc lamp's base: read from the shell's
+      // light map itself, so neither the view nor the hour moves it. The floor 2 m west, past the pool's edge, is the yardstick.
+      const pool = await p.evaluate(async () => {
+        const THREE = await import('three');
+        let shell = null;
+        __loft.scene.traverse(o => { if (o.name === 'shell_baked') shell = o; });
+        const img = shell.material.map.image, cv = document.createElement('canvas');
+        cv.width = img.width; cv.height = img.height;
+        const g = cv.getContext('2d', { willReadFrequently: true });
+        g.drawImage(img, 0, 0);
+        const rc = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0);
+        const floor = ([x0, x1], [y0, y1]) => {
+          let s = 0, n = 0;
+          for (let x = x0; x <= x1 + 1e-6; x += 0.05) for (let y = y0; y <= y1 + 1e-6; y += 0.05) {
+            rc.set(new THREE.Vector3(x, -0.2, -y), down);
+            const hit = rc.intersectObject(shell)[0];
+            if (!hit || Math.abs(hit.point.y + 0.45) > 0.002) continue;
+            const [r, gr, b] = g.getImageData(Math.floor(hit.uv.x * cv.width), Math.floor(hit.uv.y * cv.height), 1, 1).data;
+            s += 0.2126 * r + 0.7152 * gr + 0.0722 * b; n++;
+          }
+          return { n, mean: n ? s / n : 0 };
+        };
+        return [floor([5.8, 6.8], [7.5, 8.05]), floor([4.0, 4.6], [6.9, 7.5])];
+      });
+      const glow = pool[0].mean / pool[1].mean;
+      check('the floor round the arc lamp keeps its warm pool', pool.every(f => f.n > 100) && glow > POOL,
+        `against the floor 2 m west ${glow.toFixed(2)} (${pool.map(f => `${f.mean.toFixed(1)} over ${f.n} points`).join(', ')})`);
+      const steps = await sweep(p, [7.0, 9.3, 1.3], [7.0, 11.3, 1.3], [9.6, 9.8, -0.15], [9.6, 10.8, -0.15], [
+        [[9.7855, 9.7985], [8.85, 11.75], [-0.0255, -0.0145]], [[9.4855, 9.4985], [8.85, 11.75], [-0.1755, -0.1645]], [[9.1855, 9.1985], [8.85, 11.75], [-0.3255, -0.3145]]]);
+      check('the top step strip shows whole and lit in every frame, as thick as the one below it', steps.every(([top, mid]) => top.n > 0 && top.lit >= 0.95 * top.n && top.lit >= 0.6 * mid.lit),
+        `top lit px ${Math.min(...steps.map(s => s[0].lit))} to ${Math.max(...steps.map(s => s[0].lit))}, below ${Math.min(...steps.map(s => s[1].lit))} to ${Math.max(...steps.map(s => s[1].lit))}`);
       check('clean: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();
     }

@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const WORLD = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8'));
 // A zone's meshes as the page gets them, in Blender axes (x east, y north, z up), each triangle with its mesh's name.
@@ -75,4 +77,42 @@ test('the sofa and the armchairs have no two faces lying on each other, so their
   assert.ok(seen.length > 15000, `${seen.length} triangles on the three`);
   const shared = lyingOnEachOther(seen);
   assert.equal(shared.size, 0, [...shared].map(([k, a]) => `${k}: ${(a * 1e4).toFixed(1)} cm2`).join('; '));
+});
+
+test('the three warm strips on the pit\'s steps sit alike, each 2 mm in front of its riser and 2 cm under its step, none in the floor', () => {
+  const tris = triangles('shell'), names = ['pit_edge_led', 'pit_step0_led', 'pit_step1_led'];
+  const fits = names.map(name => {
+    const p = tris.filter(t => t.name === name).flatMap(t => t.p), hi = [0, 1, 2].map(i => Math.max(...p.map(v => v[i]))), lo = [0, 1, 2].map(i => Math.min(...p.map(v => v[i])));
+    assert.ok(p.length, name);
+    // The step it lights: the floor just over it whose edge it runs along.
+    const step = WORLD.floors.find(f => f.z > hi[2] && f.z < hi[2] + 0.03 && Math.abs(f.min[0] - hi[0]) < 0.03 && f.min[1] <= lo[1] && f.max[1] >= hi[1]);
+    assert.ok(step, `${name}: no step over it`);
+    return { name, gap: step.min[0] - hi[0], under: step.z - hi[2], deep: hi[0] - lo[0] };
+  });
+  for (const f of fits) {
+    assert.ok(Math.abs(f.gap - 0.002) < 5e-4, `${f.name}: ${(f.gap * 1000).toFixed(1)} mm in front of its riser`);
+    assert.ok(Math.abs(f.under - 0.015) < 5e-4 && Math.abs(f.deep - 0.012) < 5e-4, `${f.name}: ${(f.under * 1000).toFixed(1)} mm under its step, ${(f.deep * 1000).toFixed(1)} mm deep`);
+  }
+  const shared = [...lyingOnEachOther(tris.filter(t => names.includes(t.name) || t.name === 'shell_baked'))].filter(([k]) => names.some(n => k.includes(n)));
+  assert.equal(shared.length, 0, shared.map(([k, a]) => `${k}: ${(a * 1e4).toFixed(1)} cm2`).join('; '));
+});
+
+test('the warm pool under the arc lamp is a light only the shell bakes with: every other zone bakes without it', () => {
+  const ROOT = fileURLToPath(new URL('../../', import.meta.url)), read = f => readFileSync(ROOT + f, 'utf8').replaceAll('\r\n', '\n');
+  assert.match(read('blender/zones/lounge.py'), /^\s+spot\('L_lounge_pool', [\d.]+, \(LX, LY - [\d.]+, z \+ [\d.]+\), .*, zone='shell'\)$/m);
+  const bake = read('blender/lib/bake.py'), body = bake.slice(bake.indexOf('\ndef bake('), bake.indexOf('\ndef ', bake.indexOf('\ndef bake(') + 1));
+  const at = ['shut_lights(', 'hide_render = True', 'bpy.ops.object.bake(', 'hide_render = False'].map(k => body.indexOf(k));
+  assert.ok(at.every((v, i) => v > 0 && (i === 0 || v > at[i - 1])), `bake(): the zone's lights shut, the bake, then back on (${at})`);
+  // bake.py's own shut_lights, run on stand-in lights for every zone of the house.
+  const py = `import ast, json, sys
+tree = ast.parse(open(sys.argv[1], encoding='utf-8').read())
+ns = {}
+exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'shut_lights'], []), 'bake.py', 'exec'), ns)
+lights = [{'name': 'L_lounge_pool', 'zone': 'shell'}, {'name': 'L_lounge_lamp'}]
+print(json.dumps({z: [o['name'] for o in ns['shut_lights'](lights, z)] for z in json.loads(sys.argv[2])}))`;
+  const zones = WORLD.zones.map(z => z.id), r = spawnSync(process.env.PYTHON || 'python', ['-c', py, ROOT + 'blender/lib/bake.py', JSON.stringify(zones)], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const off = JSON.parse(r.stdout);
+  assert.ok(zones.includes('shell') && zones.length > 5, zones.join());
+  for (const z of zones) assert.deepEqual(off[z], z === 'shell' ? [] : ['L_lounge_pool'], z);
 });
