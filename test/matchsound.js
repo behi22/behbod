@@ -45,18 +45,25 @@ const level = (p, which, ms = 800) => p.evaluate(([w, ms]) => __level(window.__t
 const stadiumAsked = p => p.evaluate(() => performance.getEntriesByType('resource').filter(r => /audio\/(stadium|pure\/matchsound)\.js|assets\/stadium\/\w+\.mp3/.test(r.name)).map(r => r.name.replace(/^.*\//, '')));
 // One goal staged in the match itself (as test/match.js stages it), stepped by hand until it is in: ours or theirs.
 const score = (p, them) => p.evaluate(them => {
-  const M = __m3d, m = M.m, side = them ? 1 : 0, was = m.score[side];
-  M.pause();
-  const by = m.squad.find(q => q.team === side && q.num === (them ? 9 : 22)), mate = m.squad.find(q => q.team === side && q.num === (them ? 11 : 10)), d = them ? -1 : 1;
-  const still = () => { for (const q of m.squad) Object.assign(q, { tx: q.x, ty: q.y, vx: 0, vy: 0, think: 1, cool: 1 }); for (const k of m.squad) if (k.role === 'keeper' && k.team !== side) Object.assign(k, { y: 2.4 }); };
-  Object.assign(by, { x: d * 17.6, y: -1.4, face: them ? Math.PI : 0, act: null });
-  Object.assign(m, { phase: 'play', set: null, next: null, pen: null, call: null, toShow: [], wait: 0, owner: by, hands: false, last: by, pass: null, shot: null });
-  Object.assign(m.ball, { x: d * 18.0, y: -1.4, z: 0.11, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 });
-  for (let i = 0; i < 156; i++) { still(); M.frame(1 / 30); }
-  Object.assign(m, { owner: null, last: by, kick: { by, x: d * 17.8, y: -1.3, speed: 22.5, at: m.clock }, passer: mate, shot: { team: side, by, t: 0 } });
-  Object.assign(m.ball, { x: d * 18.4, y: -1.3, z: 0.4, vx: d * 11, vy: 0.3, vz: 0.6, wx: 0, wy: 0, wz: 0 });
-  for (let i = 0; i < 120 && m.score[side] === was; i++) M.frame(1 / 30);
-  return { in: m.score[side] === was + 1, phase: m.phase, kickoff: m.kickoff };
+  // Seeded as test/match.js seeds its draws, and the page's own put back after.
+  const rand = Math.random;
+  let s = 11; Math.random = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  try {
+    const M = __m3d, m = M.m, side = them ? 1 : 0, was = m.score[side];
+    M.pause();
+    const by = m.squad.find(q => q.team === side && q.num === (them ? 9 : 22)), mate = m.squad.find(q => q.team === side && q.num === (them ? 11 : 10)), d = them ? -1 : 1;
+    // A goal of the match's own just before is played out first: its celebration and replay would take these frames.
+    for (let i = 0; i < 1800 && (M.goalReplay || m.phase === 'goal'); i++) M.frame(1 / 30);
+    const still = () => { for (const q of m.squad) Object.assign(q, { tx: q.x, ty: q.y, vx: 0, vy: 0, think: 1, cool: 1 }); for (const k of m.squad) if (k.role === 'keeper' && k.team !== side) Object.assign(k, { y: 2.4 }); };
+    Object.assign(by, { x: d * 17.6, y: -1.4, face: them ? Math.PI : 0, act: null });
+    Object.assign(m, { phase: 'play', set: null, next: null, pen: null, call: null, toShow: [], wait: 0, owner: by, hands: false, last: by, pass: null, shot: null });
+    Object.assign(m.ball, { x: d * 18.0, y: -1.4, z: 0.11, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 });
+    for (let i = 0; i < 156; i++) { still(); M.frame(1 / 30); }
+    Object.assign(m, { owner: null, last: by, kick: { by, x: d * 17.8, y: -1.3, speed: 22.5, at: m.clock }, passer: mate, shot: { team: side, by, t: 0 } });
+    Object.assign(m.ball, { x: d * 18.4, y: -1.3, z: 0.4, vx: d * 11, vy: 0.3, vz: 0.6, wx: 0, wy: 0, wz: 0 });
+    for (let i = 0; i < 120 && m.score[side] === was; i++) M.frame(1 / 30);
+    return { in: m.score[side] === was + 1, phase: m.phase, kickoff: m.kickoff };
+  } finally { Math.random = rand; }
 }, them);
 const openMode = async (p, title) => {
   await p.evaluate(() => __loft.act('tv'));
@@ -107,6 +114,8 @@ const openMode = async (p, title) => {
       await p.click('#snd');
       await p.waitForFunction(() => __loft.sound.ctx?.state === 'running', null, { timeout: 10000 });
       await p.evaluate(() => { window.__taps = { house: __tap(__loft.sound.held), bus: null }; });
+      // The house comes up a moment after its clock starts, later on a busy machine: read once it is there.
+      for (const t = Date.now(); Date.now() - t < 15000 && (await level(p, 'house', 200)) <= -70;);
       const houseBefore = await level(p, 'house');
       check('the house sounds once the visitor turns it on', houseBefore > -70, `${houseBefore.toFixed(1)} dB`);
       await p.evaluate(() => __loft.act('tv'));

@@ -256,9 +256,9 @@ test('a shot off the woodwork that goes in is only the goal; one that does not i
   assert.equal(back, 'ooh@1', 'ours off the post and back into play: the ooh as soon as it comes out');
   const held = shot(1), waits = [];
   crowdHears(held, { kind: 'post' }, theirs);
-  for (let i = 0; i < 30; i++) waits.push(crowdTick(held, 0.05, { mode: 'play', push: 0, missed: null, away: false }).cues.length);
-  assert.equal(waits.indexOf(1), 19, 'still on the line: the relief after a second at most');
-  assert.equal(waits.filter(Boolean).length, 1);
+  for (let i = 0; i < 30; i++) waits.push(crowdTick(held, 0.05, { mode: 'play', push: 0, missed: null, away: false }).cues.map(([n, g]) => `${n}@${g}`).join(' '));
+  assert.equal(waits.findIndex(Boolean), 19, 'still on the line: the relief after a second at most');
+  assert.deepEqual(waits.filter(Boolean), ['save@0.55'], 'their open-play shot off the post: the relief, at its size');
   assert.equal(said(makeCrowd(), [[{ kind: 'post' }, match({ last: PLAYER(0) })], [{ kind: 'goalkick', team: 1 }, match()]]), 'out@1', 'the woodwork with no shot on: nothing of its own');
   // A real one: the engine's shootout (seeded), their kick in off the woodwork; the crowd hears every event and step.
   const seeded = n => () => ((n = (n * 16807) % 2147483647) / 2147483647);
