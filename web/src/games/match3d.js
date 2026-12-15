@@ -533,7 +533,6 @@ export function mount(body, api, mode, loader) {
     // Shoot held down: a penalty's power, or a shot's.
     c.charge = keys.has('KeyK') || down.has('shoot');
     pulses.clear(); for (const a of Object.keys(held)) held[a] = false;
-    // On the whole team, Space is the switch: to whoever else is nearest the ball.
     // On the whole team, J without the ball switches to whoever else is nearest it, and keeps me there a moment
     // before I am handed back to the nearest; Space does nothing here.
     const pen = m.pen && !m.pen.result;

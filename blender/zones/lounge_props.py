@@ -1,6 +1,6 @@
 """The lounge's furniture, piece by piece, as he picked them on 2026-12-04 (the drafts' options in brackets): the
 tailored sofa and armchairs (A), the gored bean bag (A), the rug's bound edge (A), the walnut coffee table (A), the
-steel console table and its ribbed lamp (B), the brass floor lamp (A), the fireplace with a real firebox and logs (A),
+steel console table and its ribbed lamp (B), the arc floor lamp (C), the fireplace with a real firebox and logs (A),
 the slim TV (A), walnut towers (A), the open steel console unit with the headset on its stand (B), the sci-fi holochess
 table (B) with piped poufs (A), the slatted window seat (B), the egg chair on its low seat (A), the snake plant (B), the
 walnut cat tree (B) and the cat walk on brackets (A). Each registers its colliders; lounge.py places the seats."""
