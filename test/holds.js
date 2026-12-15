@@ -5,8 +5,8 @@
 // closes the room draws again. Under a panel the prompt lets go; under the story book and the about board a new window
 // size draws the room again once a size and then it holds still. Turned from wide to tall under the story book and the
 // saber's card, it is drawn again at the new shape: every camera, the sky through the windows (as it is once the book
-// closes and opens again), the mosaic head, the saber's hand. The printer's panel keeps the room live (you watch it
-// print).
+// closes and opens again), the mosaic head, the saber's hand. Under the two films (black) a new size draws nothing,
+// and back at the picker the room is there again. The printer's panel keeps the room live (you watch it print).
 // In Chrome.
 //   LOFT_URL=http://127.0.0.1:8851 node test/holds.js
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
@@ -175,6 +175,37 @@ const HELD = [
       const back = await drawn(p);
       check(`${name}: the room holds still behind it, and draws again once it closes`, opened && held.frames === 0 && held.calls === 0 && back.frames > 5, `opened ${opened}, behind ${JSON.stringify(held)}, after ${JSON.stringify(back)}`);
     }
+    // The two films are black: a new window size under them draws nothing, and back at the films' picker the room is there.
+    // Not awaited: its promise ends with the film.
+    await p.evaluate(() => { __loft.playFilm(); });
+    const filmOn = await until(p, () => __loft.filmPlaying, null, 10000);
+    await p.waitForTimeout(600);
+    const f = await resized(p);
+    await shut(p);
+    await until(p, () => !__loft.filmPlaying, null, 5000);
+    await p.waitForTimeout(400);
+    const filmGone = await drawn(p);
+    check('my story film: a new window size draws nothing behind it (it is black), and the room draws again once it closes', filmOn && f.draws === '0,0' && f.then.frames === 0 && filmGone.frames > 5,
+      `playing ${filmOn}, draws ${f.draws}, after ${JSON.stringify(f.then)}, closed ${JSON.stringify(filmGone)}`);
+    await act(p, 'video0');
+    const picking = await until(p, () => __loft.screening.view === 'pick', null, 5000);
+    await p.waitForTimeout(600);
+    const picked = await tint(p);
+    await p.click('.scr-tile[data-i="0"]');
+    const playing = await until(p, () => __loft.screening.view === 'play', null, 10000);
+    await p.waitForTimeout(600);
+    const sc = await resized(p);
+    await shut(p);
+    const backToPick = await until(p, () => __loft.screening.view === 'pick', null, 5000);
+    await p.waitForTimeout(600);
+    const pickedAgain = await tint(p), pickStill = await drawn(p);
+    check("the films' corner, a film playing: a new window size draws nothing behind the player (it is black); back at the picker the room is there again, then it holds still",
+      picking && playing && sc.draws === '0,0' && backToPick && alike(picked, pickedAgain) && pickStill.frames === 0 && pickStill.calls === 0,
+      `draws ${sc.draws}, ${picked} then ${pickedAgain}, after ${JSON.stringify(pickStill)}`);
+    await shut(p);
+    await until(p, () => !__loft.screening.isOpen, null, 5000);
+    await p.waitForTimeout(400);
+
     // The printer's screen: the camera goes to the printer and the room stays live behind the panel.
     await act(p, 'printer');
     const printing = await until(p, () => !!document.querySelector('.pn.pn-printer'), null, 30000);
