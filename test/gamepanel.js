@@ -2,7 +2,8 @@
 // with no line under the title; the games A to Z, each with its number and its one line; the arrows, Home and End, Tab
 // round its own buttons, Enter on them, a click or a drag on the covers, a swipe on a phone; every cover painted; no
 // mirrored copy under the covers; all of it fits with nothing to scroll, from his laptop's window to 1080 tall and on
-// phones held upright or sideways; Esc closes it where you stood. In Chrome, Firefox and WebKit, no page errors.
+// phones held upright or sideways; on the narrowest phones (320 wide) the cover one size whichever game; Esc closes it
+// where you stood. In Chrome, Firefox and WebKit, no page errors.
 //   LOFT_URL=http://127.0.0.1:8851 node test/gamepanel.js [picture folder]     (GAMES_ONLY=chrome, firefox or webkit runs one)
 const path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
@@ -62,16 +63,18 @@ const painted = p => p.evaluate(() => [...document.querySelectorAll('.gf-item')]
 const fit = p => p.evaluate(() => {
   const q = s => document.querySelector(s)?.getBoundingClientRect(), R = r => r && r.width && [r.left, r.top, r.right, r.bottom].map(Math.round);
   return { w: innerWidth, h: innerHeight, sideways: document.documentElement.scrollWidth > innerWidth + 1, box: R(q('.pn-games .pn-box')), boxScroll: (() => { const b = document.querySelector('.pn-games .pn-box'); return b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1; })(),
-    pageScroll: document.documentElement.scrollHeight > innerHeight + 1, cover: R(q('.gf-item.on')), kick: R(q('.gf-kick')), h3: R(q('.gf-info h3')), line: R(q('.gf-info p')), nav: R(q('.gf-nav')), keys: R(q('.gf-keys')), close: R(q('.pn-games h2 button')) };
+    pageScroll: document.documentElement.scrollHeight > innerHeight + 1, over: (() => { const g = document.querySelector('.gf'); return g.scrollHeight - g.clientHeight; })(), cover: R(q('.gf-item.on')), kick: R(q('.gf-kick')), h3: R(q('.gf-info h3')), line: R(q('.gf-info p')), nav: R(q('.gf-nav')), keys: R(q('.gf-keys')), close: R(q('.pn-games h2 button')) };
 });
 // All of it on screen with nothing to scroll, none over another (the keys only where they show).
 const fits = f => [f.cover, f.kick, f.h3, f.line, f.nav, f.keys].every(r => !r || inside(r, f.w, f.h)) && apart(f.cover, f.kick) && apart(f.cover, f.h3) && apart(f.h3, f.nav)
-  && apart(f.line, f.nav) && (!f.keys || apart(f.nav, f.keys)) && !f.sideways && !f.boxScroll && !f.pageScroll;
+  && apart(f.line, f.nav) && (!f.keys || apart(f.nav, f.keys)) && !f.sideways && !f.boxScroll && !f.pageScroll && f.over <= 1;
 // No mirrored copy of anything under the covers (Firefox has no such property, so it has none).
 const reflected = p => p.evaluate(() => [...document.querySelectorAll('.pn-games, .pn-games *')].filter(e => { const v = getComputedStyle(e).webkitBoxReflect; return v && v !== 'none'; }).length);
 // The screen sizes the panel is checked at: his laptop's Chrome window (2x) and a shorter one, then the usual heights.
 const HEIGHTS = [[1212, 600], [1212, 645], [1280, 720], [1366, 768], [1280, 800], [1600, 900], [1920, 1080]];
 const SHORT_PHONES = [[375, 667, 'upright'], [667, 375, 'sideways'], [360, 640, 'upright'], [640, 360, 'sideways']];
+// The narrowest phones, where some names and lines take more rows than others.
+const NARROW = [[320, 568], [320, 480], [320, 460]];
 // A point on the visible edge of the cover `i` (the far side from the middle, where the nearer covers do not overlap it,
 // kept on the screen).
 const edge = (p, i) => p.evaluate(i => { const it = document.querySelector(`.gf-item[data-i="${i}"]`), r = it.getBoundingClientRect(), on = document.querySelector('.gf-item.on').getBoundingClientRect(); return [r.left > on.left ? Math.min(r.right, innerWidth) - 12 : Math.max(r.left, 0) + 12, r.top + r.height / 2]; }, i);
@@ -228,6 +231,24 @@ async function phone(name, b, opts, how) {
       check(`${tag}: a ${w}x${h} phone held ${way}: all of it on screen, none over another, nothing to scroll`, fits(s), JSON.stringify(s));
       if (SHOTS && w === 667) await p.screenshot({ path: path.join(SHOTS, `${name}-phone-${w}x${h}.png`) });
     }
+    // Without the glide between covers, so each one is measured where it stops.
+    await p.emulateMedia({ reducedMotion: 'reduce' });
+    for (const [w, h] of NARROW) {
+      await p.setViewportSize({ width: w, height: h });
+      await p.waitForTimeout(400);
+      await p.keyboard.press('Home');
+      await p.waitForTimeout(100);
+      const sizes = new Set(), wrong = [];
+      for (let i = 0; i < 20; i++) {
+        sizes.add(await p.evaluate(() => document.querySelector('.gf-item.on').offsetWidth));
+        const s = await fit(p);
+        if (!fits(s)) wrong.push(AZ[i]);
+        await p.keyboard.press('ArrowRight');
+      }
+      await p.keyboard.press('Home');
+      check(`${tag}: a ${w}x${h} phone, all twenty: the cover one size whichever game, and all of it fits`, sizes.size === 1 && !wrong.length, `covers ${[...sizes].join(' or ')} px wide, ${wrong.length ? 'not fitting: ' + wrong.join(', ') : 'all fit'}`);
+    }
+    await p.emulateMedia({ reducedMotion: null });
     await p.setViewportSize(opts.viewport);
   }
   await p.tap('.pn-games h2 button');

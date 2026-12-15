@@ -46,6 +46,11 @@ const CSS = `
   .gf-info h3 { font-size: 26px; }
   .gf-row { gap: 3px; } .pn.pn-games .gf-tile { width: 9px; }
 }
+/* Under 350 wide some names and lines take more rows: room kept for the tallest, so the cover stays one size. */
+@media (max-width: 349px) {
+  .gf-info { min-height: 148px; }
+  .gf-stage { min-height: calc(100px * 1.238 * 1.2); }
+}
 @media (max-height: 520px) and (orientation: landscape) {
   .gf { --cw: max(110px, min(320px, (100dvh - 110px) / 1.49)); display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-rows: auto auto; align-content: center; column-gap: 20px; row-gap: 12px; }
   .gf-stage { grid-row: 1 / 3; align-self: center; min-height: 0; margin-right: 0; }
