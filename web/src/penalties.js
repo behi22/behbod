@@ -42,8 +42,7 @@ export function makePenalties(scene, meta, { camera, creatures, sfx, toast, say,
   const keeperAt = lineT.clone().add(mouth.normal.clone().multiplyScalar(0.16));
   const toPoint = (y, z) => lineT.clone().addScaledVector(across, y).setY(lineT.y + z);
   function place() { ring.position.copy(toPoint(aim.y, aim.z)).addScaledVector(mouth.normal, 0.01); }
-  // The ball's box on the screen as the penalties' camera will see it, whether or not the house's has got there yet: the
-  // circle where the eye's lines just graze the ball, taken at 24 points.
+  // From the penalties' own view, so the line is placed right before the house's camera has finished gliding there.
   const eye = new THREE.PerspectiveCamera(), eyeAt = new THREE.Vector3(), edge = new THREE.Vector3(), mid = new THREE.Vector3();
   const toEye = new THREE.Vector3(), across2 = new THREE.Vector3(), up2 = new THREE.Vector3();
   function ballBox() {
@@ -63,8 +62,7 @@ export function makePenalties(scene, meta, { camera, creatures, sfx, toast, say,
     }
     return box;
   }
-  // The line goes low in the middle unless the ball would be under it there; then the next seat along that clears it and
-  // has room for the whole line.
+  // On a short window the line would cover the ball, so it takes the first seat that clears it.
   function seat() {
     const box = ballBox(), line = hud.firstElementChild;
     for (const s of SEATS) {

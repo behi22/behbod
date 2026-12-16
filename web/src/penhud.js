@@ -52,8 +52,7 @@ function hint(s) {
 }
 // Whether two boxes on the screen ({ left, top, right, bottom }) are at least `gap` apart.
 export const apart = (a, b, gap = 0) => a.left >= b.right + gap || a.right <= b.left - gap || a.top >= b.bottom + gap || a.bottom <= b.top - gap;
-// Where the line may sit, tried in turn: low in the middle, there made compact (one row where it fits), low on the right,
-// at the top.
+// Tried in this order, so the A look stays wherever it fits.
 export const SEATS = ['', 'compact', 'side', 'top'];
 
 // `s`: { kicks: ['goal', 'saved', ...], phase: 'calling' | 'aim' | 'result' | 'done', touch }.
