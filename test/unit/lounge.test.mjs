@@ -106,6 +106,16 @@ test('the three warm strips on the pit\'s steps sit alike, each 2 mm in front of
   assert.equal(shared.length, 0, shared.map(([k, a]) => `${k}: ${(a * 1e4).toFixed(1)} cm2`).join('; '));
 });
 
+test('the cat tree has no two faces lying on each other, so its den\'s edges never show a black line', () => {
+  const c = WORLD.colliders.find(c => c.name === 'cat_tree');
+  const inside = p => p[0] >= c.min[0] && p[0] <= c.max[0] && p[1] >= c.min[1] && p[1] <= c.max[1] && p[2] > -0.01 && p[2] <= c.max[2];
+  const tris = triangles('lounge').filter(t => t.p.every(inside));
+  assert.ok(tris.length > 1000, `${tris.length} triangles on the cat tree`);
+  const shared = lyingOnEachOther(tris);
+  const total = [...shared.values()].reduce((s, a) => s + a, 0);
+  assert.equal(shared.size, 0, `${(total * 1e4).toFixed(1)} cm2 shared`);
+});
+
 test('the warm pool under the arc lamp is a light only the shell bakes with, and every bake lets go of its light map', () => {
   const ROOT = fileURLToPath(new URL('../../', import.meta.url)), read = f => readFileSync(ROOT + f, 'utf8').replaceAll('\r\n', '\n');
   assert.match(read('blender/zones/lounge.py'), /^\s+spot\('L_lounge_pool', [\d.]+, \(LX, LY - [\d.]+, z \+ [\d.]+\), .*, zone='shell'\)$/m);
