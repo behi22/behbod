@@ -1,18 +1,19 @@
 // The desk shelf and the keeper's corner in a real Chrome, at a computer and on phones: the three figures in place of
 // the baked pegs, lamps on and off; the penalty ball (the old keepy-up ball's football, made smaller, on the spot, and
-// no juggling left anywhere); and the save of the week in 3D on the TV menu (the house's, the visitor's own when better,
-// an old week's ignored, storage blocked, and a save made in goal kept as the visitor's, then replayed from its own
-// moment and minute with Play, Pause, the four speeds, the three angles and the timeline all checked).
+// no juggling left anywhere); penalties, first to three, won and lost at a computer, left on a phone, and their sounds;
+// and the save of the week in 3D on the TV menu (the house's, the visitor's own when better, an old week's ignored,
+// storage blocked, and a save made in goal kept as the visitor's, then replayed from its own moment and minute with
+// Play, Pause, the four speeds, the three angles and the timeline all checked).
 //   LOFT_URL=http://127.0.0.1:8852 node test/keeper.js [outdir] [parts]
-// Parts: shelf, shelfphone, penball, replay, replayown, replayphone, keepersave, and cost (it times frames: run it
-// alone, under `timing`; SMOOTH_CPU=4 slows the processor; against a version without the shelf it prints the house's
-// own frames).
+// Parts: shelf, shelfphone, penball, pens, pensphone, pensound, replay, replayown, replayphone, keepersave, and cost (it
+// times frames: run it alone, under `timing`; SMOOTH_CPU=4 slows the processor; against a version without the shelf it
+// prints the house's own frames).
 const fs = require('fs'), path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const OUT = process.argv[2] || 'test-output/keeper';
-const ONLY = process.argv[3] || 'shelf,shelfphone,penball,replay,replayown,replayphone,keepersave';
+const ONLY = process.argv[3] || 'shelf,shelfphone,penball,pens,pensphone,pensound,replay,replayown,replayphone,keepersave';
 fs.mkdirSync(OUT, { recursive: true });
 const want = part => ONLY.split(',').includes(part);
 const b2t = (x, y, z) => ({ x, y: z, z: -y });
@@ -209,6 +210,133 @@ const STUDIO_FLOOR = [19.2, 1.7, 0.45];
       await p.waitForTimeout(900);
       check('on the spot, E takes a penalty', await p.evaluate(() => __loft.near) === 'penalties');
       check('penalty ball: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
+      await ctx.close();
+    }
+
+    // ---------- penalties: first to three ----------
+    // Where a point on the mini goal's mouth is on the screen: `across` metres off its middle, `up` from the floor.
+    const mouthAt = (p, across, up) => p.evaluate(([a, u]) => {
+      const L = __loft, P = L.meta.points.pen_line, v = L.camera.position.clone().set(P[0], P[2] + u, -P[1] - a).project(L.camera);
+      return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight };
+    }, [across, up]);
+    // A click at `at` once a kick is up, with the dice fixed so BH-22 always dives the same way (away from 0.3 m off the
+    // middle) and the ball lands where aimed, give or take; then the line's word for it and what a screen reader heard.
+    const kick = async (p, at) => {
+      await p.waitForSelector('.pen-hud .pip.cur', { timeout: 30000 });
+      await p.evaluate(() => { window.__rand = Math.random; Math.random = () => 0.2; });
+      await p.mouse.move(at.x, at.y); await p.mouse.down(); await p.mouse.up();
+      await p.evaluate(() => { Math.random = window.__rand; });
+      await p.waitForSelector('.pen-hud .msg', { timeout: 5000 });
+      return p.evaluate(() => `${document.querySelector('.pen-hud .msg').textContent}|${document.getElementById('toast').textContent}`);
+    };
+    // Every penalties sound and BH-22's word on the result, as they are asked for (its hops after a win too).
+    const spyPens = p => p.evaluate(() => {
+      const s = __loft.audio.sfx, c = __loft.creatures, log = window.__pens = [];
+      for (const n of ['penGoal', 'penWin', 'penLose', 'bh22Result', 'miss', 'goalHorn']) { const f = s[n]; s[n] = (...a) => { log.push(n === 'bh22Result' ? `voice:${a[0] ? 'win' : 'lose'}` : n); return f.apply(s, a); }; }
+      const say = c.keeperSay, dive = c.keeperDive;
+      c.keeperSay = (...a) => { log.push(`says:${a[0]}:${a[1]}`); return say.apply(c, a); };
+      c.keeperDive = (...a) => { if (a[0] === 0 && a[1] === 0.16) log.push('hop'); return dive.apply(c, a); };
+    });
+    const pensNow = p => p.evaluate(() => ({
+      msg: document.querySelector('.pen-hud .msg')?.textContent ?? null,
+      pips: [...document.querySelectorAll('.pen-hud .pip')].map(e => e.className.replace(/^pip ?/, '')).join(),
+      log: window.__pens.slice(), heard: document.getElementById('toast').textContent, lane: __loft.notes.shown,
+    }));
+    const settled = p => p.waitForFunction(() => /^YOU /.test(document.querySelector('.pen-hud .msg')?.textContent || ''), null, { timeout: 5000 });
+    const times = (log, what) => log.filter(x => x === what).length;
+    const LANE = /goal!|saved by|wide of|over the bar|you win|you lose/i;
+
+    if (want('pens')) {
+      // At a computer, sound on: three goals win 3 : 0 and it stops there; E, then three kicks wide lose 0 : 3. Each end is
+      // said once (the line, its sound, BH-22's word and face, BH-22's voice), screen readers hear every kick and the
+      // result, and none of it goes to the lane at the top left, as the line says it. A goal is the net's sound, not the horn.
+      const { ctx, p, errs } = await open(b, DESK);
+      await p.click('#snd'); await p.waitForTimeout(300);
+      await spyPens(p);
+      // The first goal ever earns its achievement, which screen readers then hear; earned already, so the kicks' own words stay.
+      await p.evaluate(() => __loft.progress.earn('goal'));
+      await p.evaluate(() => __loft.act('penalties'));
+      await p.waitForSelector('.pen-hud .pip.cur', { timeout: 30000 });
+      await p.waitForTimeout(1500);
+      const into = await mouthAt(p, 0.3, 0.3), wide = await mouthAt(p, 0.7, 0.3);
+      const goals = [];
+      for (let i = 0; i < 3; i++) goals.push(await kick(p, into));
+      await settled(p); await p.waitForTimeout(2500);
+      const won = await pensNow(p);
+      await p.waitForTimeout(2000);
+      const later = await pensNow(p);
+      check('three goals, each said on the line and to screen readers as it lands', goals.join() === 'GOAL|Goal!,GOAL|Goal!,GOAL|Goal!', goals.join());
+      check('3 : 0 settles it after three kicks: YOU WIN 3 : 0, the two balls not needed faded', won.msg === 'YOU WIN3 : 0' && won.pips === 'g,g,g,off,off', JSON.stringify(won));
+      check('each goal makes the net\'s sound, never the horn', times(won.log, 'penGoal') === 3 && times(won.log, 'goalHorn') === 0, won.log.join());
+      check('the win said once: its sound, "you win! gg" seeing stars, and BH-22\'s voice, nothing of a loss',
+        times(won.log, 'penWin') === 1 && times(won.log, 'says:you win! gg:dizzy') === 1 && times(won.log, 'voice:win') === 1 && !won.log.some(x => /penLose|voice:lose|says:you lose|hop/.test(x)), won.log.join());
+      check('and only once: nothing more two seconds on', later.log.length === won.log.length, later.log.slice(won.log.length).join());
+      check('screen readers hear the result; the lane at the top left stays out of it', won.heard === 'You win 3 : 0.' && !won.lane.some(x => LANE.test(x)), JSON.stringify({ heard: won.heard, lane: won.lane }));
+      await p.keyboard.press('KeyE');
+      const from = won.log.length, misses = [];
+      for (let i = 0; i < 3; i++) misses.push(await kick(p, wide));
+      await settled(p); await p.waitForTimeout(2500);
+      const lost = await pensNow(p), log = lost.log.slice(from);
+      check('E plays again; three kicks wide, each said as it lands', misses.join() === 'WIDE|Wide of the post.,WIDE|Wide of the post.,WIDE|Wide of the post.', misses.join());
+      check('0 : 3 settles it after three kicks: YOU LOSE 0 : 3, the two balls not needed faded', lost.msg === 'YOU LOSE0 : 3' && lost.pips === 'm,m,m,off,off', JSON.stringify(lost));
+      check('each miss makes the soft miss sound', times(log, 'miss') === 3 && times(log, 'penGoal') === 0, log.join());
+      check('the loss said once: its sound, "you lose! hehe" pleased, BH-22\'s voice, two hops in goal, nothing of a win',
+        times(log, 'penLose') === 1 && times(log, 'says:you lose! hehe:happy') === 1 && times(log, 'voice:lose') === 1 && times(log, 'hop') === 2 && !log.some(x => /penWin|voice:win|says:you win/.test(x)), log.join());
+      check('screen readers hear the loss; the lane stays out of it', lost.heard === 'You lose 0 : 3.' && !lost.lane.some(x => LANE.test(x)), JSON.stringify({ heard: lost.heard, lane: lost.lane }));
+      await p.keyboard.press('Escape'); await p.waitForTimeout(500);
+      const out = await p.evaluate(() => ({ mode: __loft.mode, line: !!document.querySelector('.pen-hud') }));
+      check('Esc leaves: walking again, the line gone', out.mode === 'walk' && !out.line, JSON.stringify(out));
+      check('penalties: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
+      await ctx.close();
+    }
+
+    if (want('pensphone')) {
+      // On a phone the walking buttons (and Use) do nothing at the penalties, so they go and the line has its own Leave;
+      // they come back whichever way I leave, by Leave or by Esc.
+      const { ctx, p, errs } = await open(b, UPRIGHT);
+      const now = () => p.evaluate(() => ({ mode: __loft.mode, row: getComputedStyle(document.querySelector('.touch')).display, leave: !!document.querySelector('.pen-hud .leave'), line: !!document.querySelector('.pen-hud') }));
+      const walking = await now();
+      for (const how of ['Leave', 'Esc']) {
+        await p.evaluate(() => __loft.act('penalties'));
+        await p.waitForSelector('.pen-hud .pip.cur', { timeout: 30000 });
+        const during = await now();
+        if (how === 'Leave') await p.tap('.pen-hud .leave'); else await p.keyboard.press('Escape');
+        await p.waitForTimeout(500);
+        const after = await now();
+        check(`phone: the walking buttons go at the penalties, the line has Leave, and ${how} brings them back`,
+          walking.row !== 'none' && during.mode === 'pens' && during.row === 'none' && during.leave && after.mode === 'walk' && after.row === walking.row && !after.line, JSON.stringify({ walking, during, after }));
+      }
+      check('penalties on a phone: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
+      await ctx.close();
+    }
+
+    if (want('pensound')) {
+      // The penalties' sounds rendered offline and heard every 10 ms (the test page sends what reaches the speakers to
+      // silence): each is heard, never clips and dies away, and BH-22's "you lose" runs unbroken, "you lose" and not
+      // "you lo-ose".
+      const { ctx, p, errs } = await open(b, DESK);
+      const r = await p.evaluate(async () => {
+        const { makeEngine } = await import('/src/audio/core.js'), { makeSfx } = await import('/src/audio/sfx.js'), out = {};
+        for (const [name, play, dur] of [['goal', s => s.penGoal(), 2.6], ['win', s => s.penWin(), 3.2], ['loss', s => s.penLose(), 2.4], ['"you win"', s => s.bh22Result(true), 1.6], ['"you lose"', s => s.bh22Result(false), 1.6]]) {
+          const sr = 48000, ctx = new OfflineAudioContext(1, sr * dur, sr), an = ctx.createAnalyser(), buf = new Float32Array(512), env = [];
+          an.fftSize = 512; an.connect(ctx.destination);
+          const e = makeEngine(ctx, an);
+          play(makeSfx({ ready: () => e, eng: () => e, sound: { on: true } }));
+          for (let k = 1; k <= Math.round(dur * 100) - 1; k++) ctx.suspend(k / 100).then(() => { an.getFloatTimeDomainData(buf); let s = 0, pk = 0; for (const v of buf) { s += v * v; pk = Math.max(pk, Math.abs(v)); } env.push([Math.sqrt(s / buf.length), pk]); ctx.resume(); });
+          await ctx.startRendering();
+          out[name] = env;
+        }
+        return out;
+      });
+      for (const [name, env] of Object.entries(r)) {
+        const loud = Math.max(...env.map(v => v[0])), peak = Math.max(...env.map(v => v[1])), tail = env.at(-1)[0];
+        check(`the penalties' ${name}: heard, never clipping, then quiet`, loud > 0.01 && peak < 0.95 && tail < 0.005, JSON.stringify({ loud: +loud.toFixed(4), peak: +peak.toFixed(3), tail: +tail.toFixed(5) }));
+      }
+      // From the first moment at a fifth of its loudest to the last, never two frames running under a tenth.
+      const v = r['"you lose"'].map(x => x[0]), top = Math.max(...v), on = v.findIndex(x => x > top / 5), off = v.length - 1 - [...v].reverse().findIndex(x => x > top / 5);
+      const breaks = v.slice(on, off).filter((x, i, a) => x < top / 10 && a[i + 1] < top / 10).length;
+      check('BH-22\'s "you lose" in one go: no break inside, about half a second (two syllables)', breaks === 0 && (off - on) / 100 < 0.6, JSON.stringify({ from: on / 100, to: off / 100, breaks }));
+      check('penalty sounds: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
     }
 

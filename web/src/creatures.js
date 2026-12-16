@@ -1642,6 +1642,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     // A dive: `dy` metres across the goal mouth (room y), with a hop of `hop` metres.
     keeperDive(dy, hop) { if (r2.keep) Object.assign(r2.keep, { dy, hop, dive: 0.45 }); },
     keeperReset() { if (r2.keep) Object.assign(r2.keep, { dy: 0, hop: 0, dive: 0 }); },
+    // In goal, its word on how the penalties went, with the face to match ('happy' or 'dizzy').
+    keeperSay(text, mood) { if (!r2.keep) return; r2.bub.say(text, now, 3.4); feel(mood, 3.4); },
     keeperRelease() {
       // Drop the walk to the goal too, or arriving after I left would put it back in goal for good.
       r2.keep = null; r2.body.rotation.z = 0;

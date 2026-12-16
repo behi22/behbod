@@ -273,9 +273,15 @@ const exact = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
       const { ctx, p, errs } = await open(b, DESK);
       await findStrip(p);
       await p.click('#snd'); await p.waitForTimeout(300);
-      await p.evaluate(() => { const s = __loft.audio.sfx, f = s.goalHorn; window.__horns = []; s.goalHorn = (...a) => { __horns.push(a[0] ? 'at the goal' : 'everywhere'); return f(...a); }; });
+      await p.evaluate(() => {
+        const s = __loft.audio.sfx, f = s.goalHorn, net = s.penGoal; window.__horns = []; window.__nets = 0;
+        s.goalHorn = (...a) => { __horns.push(a[0] ? 'at the goal' : 'everywhere'); return f(...a); };
+        s.penGoal = (...a) => { __nets++; return net(...a); };
+      });
+      // The first goal ever earns its achievement, which screen readers then hear; earned already, so the goal's own word stays.
+      await p.evaluate(() => __loft.progress.earn('goal'));
       await p.evaluate(() => __loft.act('penalties'));
-      await p.waitForFunction(() => /Kick 1 of 5/.test(document.querySelector('.pen-hud')?.textContent || ''), null, { timeout: 30000 });
+      await p.waitForSelector('.pen-hud .pip.cur', { timeout: 30000 });
       await p.waitForTimeout(1500);
       const conf0 = await p.evaluate(() => __loft.scene.getObjectByName('goal_confetti').visible);
       // BH-22 is sent the other way and the kick goes into the right of the goal.
@@ -286,11 +292,11 @@ const exact = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
       await p.evaluate(() => { window.__rand = Math.random; Math.random = () => 0.2; });
       await p.mouse.move(at.x, at.y); await p.mouse.down(); await p.mouse.up();
       await p.evaluate(() => { Math.random = window.__rand; });
-      await p.waitForFunction(() => /GOAL|SAVED|MISSED/.test(document.querySelector('.pen-hud')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
-      const g = await p.evaluate(() => ({ hud: document.querySelector('.pen-hud')?.textContent, toast: document.getElementById('toast').textContent, leds: __loft.world.leds, confetti: __loft.scene.getObjectByName('goal_confetti').visible, horns: __horns.slice() }));
+      await p.waitForSelector('.pen-hud .msg', { timeout: 5000 }).catch(() => {});
+      const g = await p.evaluate(() => ({ hud: document.querySelector('.pen-hud .msg')?.textContent, toast: document.getElementById('toast').textContent, nets: __nets, leds: __loft.world.leds, confetti: __loft.scene.getObjectByName('goal_confetti').visible, horns: __horns.slice() }));
       await p.screenshot({ path: path.join(OUT, 'mini-goal-burst.png') });
-      check('the mini goal: a goal', /GOAL/.test(g.hud) && g.toast === 'GOAL!', `${g.hud} ${g.toast}`);
-      check('the mini goal: the horn from the goal, a burst of confetti, the strips flash', g.horns.join() === 'at the goal' && g.confetti && !conf0 && g.leds.goal, JSON.stringify(g));
+      check('the mini goal: a goal', g.hud === 'GOAL' && g.toast === 'Goal!', `${g.hud} ${g.toast}`);
+      check('the mini goal: the net\'s sound from the goal and no horn, a burst of confetti, the strips flash', g.nets === 1 && g.horns.length === 0 && g.confetti && !conf0 && g.leds.goal, JSON.stringify(g));
       const mid = (await strip(p)).colour;
       check('the flash is white and gold', exact(mid, [3.2, 3.2, 3.2]) || exact(mid, [3.2, 0.72 * 3.2, 0.18 * 3.2]), JSON.stringify(mid));
       await p.waitForTimeout(2300);
@@ -314,7 +320,7 @@ const exact = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
       await p.evaluate(() => { Math.random = window.__rand; });
       const sg = await p.evaluate(() => ({ score: document.querySelector('.g-score')?.textContent, leds: __loft.world.leds, horns: __horns.slice() }));
       await p.screenshot({ path: path.join(OUT, 'striker-goal.png') });
-      check('Striker 22: a goal sounds the horn and flashes the strips', sg.score.replace(/\s/g, '') === 'You1:0Bot' && sg.horns.join() === 'at the goal,everywhere' && sg.leds.goal, JSON.stringify(sg));
+      check('Striker 22: a goal sounds the horn and flashes the strips', sg.score.replace(/\s/g, '') === 'You1:0Bot' && sg.horns.join() === 'everywhere' && sg.leds.goal, JSON.stringify(sg));
       await p.keyboard.press('Escape'); await p.waitForTimeout(2500);
       // The TV match: up the left from kickoff and a shot across the keeper; the bots never tackle while the dice are fixed.
       let tv = null;
@@ -332,7 +338,7 @@ const exact = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
         tv = await p.evaluate(() => ({ tally: document.querySelector('.g-mt-tally')?.textContent, leds: __loft.world.leds, horns: __horns.slice() }));
         await p.keyboard.press('Escape'); await p.waitForTimeout(300);
       }
-      check('the TV match: a goal sounds the horn and flashes the strips', /^1 scored/.test(tv.tally) && tv.horns.join() === 'at the goal,everywhere,everywhere' && tv.leds.goal, JSON.stringify(tv));
+      check('the TV match: a goal sounds the horn and flashes the strips', /^1 scored/.test(tv.tally) && tv.horns.join() === 'everywhere,everywhere' && tv.leds.goal, JSON.stringify(tv));
       check('goals: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
     }
