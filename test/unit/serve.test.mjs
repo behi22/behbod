@@ -9,6 +9,16 @@ import http from 'node:http';
 const SERVER = new URL('../../serve.js', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
+// A random port can be taken; the server then exits at once, so another is tried.
+async function start(root, flags = []) {
+  for (let i = 0; i < 8; i++) {
+    const port = 8900 + Math.floor(Math.random() * 90);
+    const child = spawn(process.execPath, [SERVER, String(port), ...flags], { env: { ...process.env, LOFT_ROOT: root }, stdio: 'pipe' });
+    if (await new Promise(res => { child.stdout.once('data', () => res(true)); child.once('exit', () => res(false)); child.once('error', () => res(false)); })) return { child, port };
+  }
+  throw new Error('no free port in 8900 to 8989');
+}
+
 // Listens to the server's reload stream and counts reloads.
 function listen(port) {
   return new Promise((resolve, reject) => {
@@ -32,10 +42,8 @@ test('the live server reloads when a file changes, never when it is only read', 
   // Whole-second times, so moving only the access time later leaves the modified time exactly as it was.
   const t0 = new Date(Math.floor(Date.now() / 1000) * 1000 - 60000);
   utimesSync(f, t0, t0);
-  const port = 8900 + Math.floor(Math.random() * 90);
-  const child = spawn(process.execPath, [SERVER, String(port)], { env: { ...process.env, LOFT_ROOT: root }, stdio: 'pipe' });
+  const { child, port } = await start(root);
   t.after(() => { child.kill(); rmSync(root, { recursive: true, force: true }); });
-  await new Promise((res, rej) => { child.stdout.on('data', res); child.on('error', rej); });
   await wait(300);
   const s = await listen(port);
   t.after(() => s.close());
@@ -65,10 +73,8 @@ test('the server serves a file in pieces when asked, and whole otherwise', async
   const root = mkdtempSync(join(tmpdir(), 'serve-range-'));
   const body = '0123456789abcdefghij';
   writeFileSync(join(root, 'film.mp4'), body);
-  const port = 8900 + Math.floor(Math.random() * 90);
-  const child = spawn(process.execPath, [SERVER, String(port), '--no-live'], { env: { ...process.env, LOFT_ROOT: root }, stdio: 'pipe' });
+  const { child, port } = await start(root, ['--no-live']);
   t.after(() => { child.kill(); rmSync(root, { recursive: true, force: true }); });
-  await new Promise((res, rej) => { child.stdout.on('data', res); child.on('error', rej); });
 
   const whole = await get(port, '/film.mp4');
   assert.equal(whole.status, 200);
