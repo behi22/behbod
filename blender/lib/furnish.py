@@ -196,15 +196,17 @@ def turned(name, profile, centre, mat, seg=24, kind='baked', flat=False):
     return o if flat else soft.smooth(o)
 
 
-def rbox(name, size, centre, mat, basis=None, bevel=0.0, seg=None, kind='baked'):
-    # A hard box (wood, metal) in a piece's own axes, edges bevelled; flat shaded as the bake keeps hard pieces.
+def rbox(name, size, centre, mat, basis=None, bevel=0.0, seg=None, kind='baked', sharp=()):
+    # A hard box (wood, metal) in a piece's own axes, edges bevelled; flat shaded as the bake keeps hard pieces. Edges in
+    # sharp stay square, each named by the sides it lies on: (1, 0, -1) is the +x face's bottom edge, along y.
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=1.0)
     bmesh.ops.scale(bm, vec=Vector(size), verts=bm.verts)
     if bevel:
         # Small bevels as one chamfer: two segments there cost faces the bake cannot show.
         seg = seg or (1 if bevel <= 0.006 else 2)
-        bmesh.ops.bevel(bm, geom=bm.edges[:], offset=bevel, segments=seg, profile=0.5, affect='EDGES')
+        side = lambda e: tuple(0 if abs(c) < 1e-9 else int(math.copysign(1, c)) for c in (e.verts[0].co + e.verts[1].co) / 2)
+        bmesh.ops.bevel(bm, geom=[e for e in bm.edges if side(e) not in sharp], offset=bevel, segments=seg, profile=0.5, affect='EDGES')
     if basis is not None:
         bmesh.ops.rotate(bm, cent=Vector(), matrix=basis, verts=bm.verts)
     bmesh.ops.translate(bm, vec=P(Vector(centre)), verts=bm.verts)
@@ -268,6 +270,8 @@ def holed_panel(name, w, h, r, t, centre, B, mat, seg=24, hole=(0.0, 0.0)):
     # A board w x h, t thick, with a round hole of radius r: an opening for a den.
     bm = bmesh.new()
     hx, hy = hole
+    # The outline steps round in angle, so its point nearest each corner goes onto the corner, or the corners are cut off.
+    corner = {round(math.atan2(sy * h, sx * w) % (2 * math.pi) / (2 * math.pi) * seg) % seg: (sx * w / 2, sy * h / 2) for sx in (-1, 1) for sy in (-1, 1)}
     faces = []
     for side in (-1, 1):
         ring_in, ring_out = [], []
@@ -276,7 +280,8 @@ def holed_panel(name, w, h, r, t, centre, B, mat, seg=24, hole=(0.0, 0.0)):
             ca, sa = math.cos(a), math.sin(a)
             ring_in.append(Vector((hx + r * ca, hy + r * sa, side * t / 2)))
             m = max(abs(ca) / (w / 2), abs(sa) / (h / 2))
-            ring_out.append(Vector((ca / m, sa / m, side * t / 2)))
+            ox, oy = corner.get(k, (ca / m, sa / m))
+            ring_out.append(Vector((ox, oy, side * t / 2)))
         faces.append((ring_in, ring_out))
     vs = [[[bm.verts.new(P(Vector(centre) + B @ p)) for p in ring] for ring in pair] for pair in faces]
     for s in range(2):

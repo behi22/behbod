@@ -104,6 +104,52 @@ test('the cat tree has no two faces lying on each other, so its den\'s edges nev
   assert.equal(shared.size, 0, `${(total * 1e4).toFixed(1)} cm2 shared`);
 });
 
+test('the cat tree\'s den is closed: a ray at its front stops on the door board unless it goes through the round door, and one at a side or the back stops on that board', () => {
+  // The den as lounge_props.py builds it: x, y, z ranges, its boards' thickness, the door hole's centre (y, z) and radius.
+  const X = [0.32, 0.92], Y = [13.95, 14.27], Z = [0.035, 0.4], T = 0.018, DOOR = [14.11, 0.2075, 0.1];
+  const near = p => p[0] > X[0] - 0.05 && p[0] < X[1] + 0.05 && p[1] > Y[0] - 0.05 && p[1] < Y[1] + 0.05 && p[2] > Z[0] - 0.05 && p[2] < Z[1] + 0.05;
+  const tris = triangles('lounge').filter(t => t.p.every(near));
+  // Where a ray along axis ax first meets the den, coming from the + side (s = -1) or the - side (s = 1), at (u, v) on the other two axes.
+  const firstHit = ax => {
+    const [i, j] = [0, 1, 2].filter(q => q !== ax), cell = new Map(), C = 0.005, key = (a, b) => a * 100000 + b;
+    for (const t of tris) {
+      const us = t.p.map(p => p[i]), vs = t.p.map(p => p[j]);
+      for (let a = Math.floor(Math.min(...us) / C); a <= Math.floor(Math.max(...us) / C); a++) {
+        for (let b = Math.floor(Math.min(...vs) / C); b <= Math.floor(Math.max(...vs) / C); b++) {
+          if (!cell.has(key(a, b))) cell.set(key(a, b), []);
+          cell.get(key(a, b)).push(t);
+        }
+      }
+    }
+    return (s, u, v) => {
+      let best = s < 0 ? -Infinity : Infinity;
+      for (const { p: [P, Q, R] } of cell.get(key(Math.floor(u / C), Math.floor(v / C))) || []) {
+        const d = (Q[i] - P[i]) * (R[j] - P[j]) - (R[i] - P[i]) * (Q[j] - P[j]);
+        if (Math.abs(d) < 1e-14) continue;
+        const l1 = ((u - P[i]) * (R[j] - P[j]) - (R[i] - P[i]) * (v - P[j])) / d, l2 = ((Q[i] - P[i]) * (v - P[j]) - (u - P[i]) * (Q[j] - P[j])) / d;
+        if (l1 < -1e-9 || l2 < -1e-9 || l1 + l2 > 1 + 1e-9) continue;
+        const at = P[ax] + l1 * (Q[ax] - P[ax]) + l2 * (R[ax] - P[ax]);
+        best = s < 0 ? Math.max(best, at) : Math.min(best, at);
+      }
+      return best;
+    };
+  };
+  // Every square millimetre of a face; rays skimming along a bevelled edge or seam that runs with them are left out.
+  const grid = (a, b, f) => { for (let u = a[0] + 0.00037; u < a[1]; u += 0.001) for (let v = b[0] + 0.00037; v < b[1]; v += 0.001) f(u, v); };
+  const alongX = firstHit(0), alongY = firstHit(1), open = { front: 0, back: 0, left: 0, right: 0 };
+  grid(Y, Z, (y, z) => {
+    if (Math.min(y - Y[0], Y[1] - y) < 0.004) return;
+    if (Math.hypot(y - DOOR[0], z - DOOR[1]) > DOOR[2] + 0.001 && alongX(-1, y, z) < X[1] - T - 0.0005) open.front++;
+    if (alongX(1, y, z) > X[0] + T + 0.0005) open.back++;
+  });
+  grid(X, Z, (x, z) => {
+    if (Math.min(x - X[0], X[1] - x) < 0.004) return;
+    if (alongY(1, x, z) > Y[0] + T + 0.0005) open.left++;
+    if (alongY(-1, x, z) < Y[1] - T - 0.0005) open.right++;
+  });
+  assert.deepEqual(open, { front: 0, back: 0, left: 0, right: 0 }, `square millimetres open: ${JSON.stringify(open)}`);
+});
+
 test('the warm pool under the arc lamp is a light only the shell bakes with, and every bake lets go of its light map', () => {
   const ROOT = fileURLToPath(new URL('../../', import.meta.url)), read = f => readFileSync(ROOT + f, 'utf8').replaceAll('\r\n', '\n');
   assert.match(read('blender/zones/lounge.py'), /^\s+spot\('L_lounge_pool', [\d.]+, \(LX, LY - [\d.]+, z \+ [\d.]+\), .*, zone='shell'\)$/m);
