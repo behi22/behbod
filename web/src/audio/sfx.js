@@ -526,11 +526,11 @@ export function makeSfx(env) {
       th.frequency.setValueAtTime(80, t + 0.92); th.frequency.exponentialRampToValueAtTime(45, t + 1.1);
       S.play(t, t + 1.3);
     },
-    // BH-22 saying "you win" or "you lose", `delay` seconds from now, the "lose" ending on its "z".
-    bh22Result(won, pos, delay = 0) {
+    // BH-22 saying "you win" or "you lose", the "lose" ending on its "z".
+    bh22Result(won, pos) {
       const S = go(pos);
       if (!S) return;
-      const t = S.t + delay;
+      const t = S.t;
       let end = speak(S, t, RESULT[won ? 'win' : 'lose'], { level: 0.32, breath: 0.04 });
       if (!won) { noisy(S, 'highpass', 4500, 0.7, 0.05, 0.01, 0.1, end - 0.04); end += 0.12; }
       S.play(S.t, end + 0.1);

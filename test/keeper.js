@@ -283,7 +283,16 @@ const STUDIO_FLOOR = [19.2, 1.7, 0.45];
       check('the loss said once: its sound, "you lose! hehe" pleased, BH-22\'s voice, two hops in goal, nothing of a win',
         times(log, 'penLose') === 1 && times(log, 'says:you lose! hehe:happy') === 1 && times(log, 'voice:lose') === 1 && times(log, 'hop') === 2 && !log.some(x => /penWin|voice:win|says:you win/.test(x)), log.join());
       check('screen readers hear the loss; the lane stays out of it', lost.heard === 'You lose 0 : 3.' && !lost.lane.some(x => LANE.test(x)), JSON.stringify({ heard: lost.heard, lane: lost.lane }));
-      await p.keyboard.press('Escape'); await p.waitForTimeout(500);
+      // E or Esc the moment it is settled: the end's sound and word, but BH-22's voice (due 0.6 s after the end) never comes.
+      const from2 = lost.log.length;
+      await p.keyboard.press('KeyE');
+      for (let i = 0; i < 3; i++) await kick(p, into);
+      await settled(p); await p.keyboard.press('KeyE');
+      for (let i = 0; i < 3; i++) await kick(p, wide);
+      await settled(p); await p.keyboard.press('Escape');
+      await p.waitForTimeout(1500);
+      const quick = (await pensNow(p)).log.slice(from2);
+      check('E or Esc at once after the end: no voice from BH-22 once I have gone on', times(quick, 'penWin') === 1 && times(quick, 'penLose') === 1 && !quick.some(x => /^voice:/.test(x)), quick.join());
       const out = await p.evaluate(() => ({ mode: __loft.mode, line: !!document.querySelector('.pen-hud') }));
       check('Esc leaves: walking again, the line gone', out.mode === 'walk' && !out.line, JSON.stringify(out));
       check('penalties: no error', errs.length === 0, errs.slice(0, 3).join(' | '));

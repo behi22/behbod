@@ -38,7 +38,7 @@ export function makePenalties(scene, meta, { creatures, sfx, toast, say, onGoal,
   const settle = () => lineT.y + 0.004;
   const touch = matchMedia('(pointer: coarse)').matches;
 
-  let active = false, state = 'idle', kicks = [], aim = { y: 0, z: GH * 0.45 }, flight = null, wait = 0, hud = null, hops = 0, hopT = 0;
+  let active = false, state = 'idle', kicks = [], aim = { y: 0, z: GH * 0.45 }, flight = null, wait = 0, hud = null, hops = 0, hopT = 0, voice = null;
   const keeperAt = lineT.clone().add(mouth.normal.clone().multiplyScalar(0.16));
   const toPoint = (y, z) => lineT.clone().addScaledVector(across, y).setY(lineT.y + z);
   function place() { ring.position.copy(toPoint(aim.y, aim.z)).addScaledVector(mouth.normal, 0.01); }
@@ -69,7 +69,7 @@ export function makePenalties(scene, meta, { creatures, sfx, toast, say, onGoal,
     showHud();
     if (won) { sfx?.penWin?.(lineT); burst(); } else { sfx?.penLose?.(lineT); hops = 2; hopT = 0.2; }
     creatures.keeperSay(end.says, end.mood);
-    sfx?.bh22Result?.(won, creatures.bh22.pos, 0.6);
+    voice = { won, t: 0.6 };
     say?.(`${won ? 'You win' : 'You lose'} ${v.goals} : ${v.missed}.`);
     onDone?.(v.goals);
   }
@@ -105,13 +105,13 @@ export function makePenalties(scene, meta, { creatures, sfx, toast, say, onGoal,
     enter() { active = true; aim = { y: 0, z: GH * 0.45 }; start(); },
     exit() {
       if (!active) return;
-      active = false; state = 'idle'; ring.visible = false; flight = null; rest(); hops = 0;
+      active = false; state = 'idle'; ring.visible = false; flight = null; rest(); hops = 0; voice = null;
       confetti.stop();
       hud?.remove(); hud = null;
       creatures.keeperRelease();
       onExit?.();
     },
-    again() { if (active && state === 'done') { kicks = []; hops = 0; nextKick(); } },
+    again() { if (active && state === 'done') { kicks = []; hops = 0; voice = null; nextKick(); } },
     shoot,
     // Aiming: by the pointer over the goal mouth, or nudged by the arrows (dy across, dz up, in metres a second).
     aimAt(ray) {
@@ -137,6 +137,8 @@ export function makePenalties(scene, meta, { creatures, sfx, toast, say, onGoal,
       confetti.tick(dt);
       // BH-22 hopping about in its goal, having won.
       if (active && state === 'done' && hops > 0 && (hopT -= dt) <= 0) { creatures.keeperDive(0, 0.16); hops--; hopT = 0.6; }
+      // BH-22 says it a moment after the end, unless I have left or started again by then.
+      if (active && state === 'done' && voice && (voice.t -= dt) <= 0) { sfx?.bh22Result?.(voice.won, creatures.bh22.pos); voice = null; }
       if (!active || state !== 'flight' || !flight) {
         if (active && state === 'result' && (wait -= dt) <= 0) nextKick();
         return;
