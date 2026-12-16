@@ -22,3 +22,13 @@ export function penaltyResult(at, guess, width, height) {
   if (Math.abs(at.y - guess.dy) < REACH_Y && at.z < REACH_Z + guess.hop) return 'saved';
   return 'goal';
 }
+
+// First to three: three goals wins, three kicks saved or missed loses. Five kicks always settle it, and it ends there.
+export const TO_WIN = 3, KICKS = 5;
+export function verdict(kicks) {
+  const goals = kicks.filter(k => k === 'goal').length, missed = kicks.length - goals;
+  return { goals, missed, over: goals >= TO_WIN ? 'win' : missed >= TO_WIN ? 'lose' : null };
+}
+
+// Once it is settled, BH-22's word on it and its face: seeing stars when beaten, pleased with itself when it wins.
+export const ending = won => (won ? { says: 'you win! gg', mood: 'dizzy' } : { says: 'you lose! hehe', mood: 'happy' });

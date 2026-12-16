@@ -1,15 +1,16 @@
 // The lounge's half of R4 in a real Chrome: the khatam on the backgammon boards, the fire, the game shelf and its covers, the
 // Shahnameh on the mezzanine opening the reader, and the project frames up the stairs, at a desk and on phones; and the
-// couch backs, the floor by the arc lamp and the pit's step strips drawn clean, with nothing flickering.
+// couch backs, the video corner's club chair arms, the floor by the arc lamp and the pit's step strips drawn clean, with
+// nothing flickering.
 //   LOFT_URL=http://127.0.0.1:8823 node test/lounge.js [outdir] [parts]
-// Parts: covers, khatam, game, fire, shelf, reader, frames, clean, phone, and inlay and smooth (they time the page: run
+// Parts: covers, khatam, game, fire, holo, shelf, reader, frames, clean, phone, and inlay and smooth (they time the page: run
 // them alone, under `timing`).
 const fs = require('fs'), path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const OUT = process.argv[2] || 'test-output/lounge';
-const ONLY = process.argv[3] || 'covers,khatam,game,fire,shelf,reader,frames,clean,phone';
+const ONLY = process.argv[3] || 'covers,khatam,game,fire,holo,shelf,reader,frames,clean,phone';
 fs.mkdirSync(OUT, { recursive: true });
 const want = part => ONLY === 'all' || ONLY.split(',').includes(part);
 const b2t = (x, y, z) => ({ x, y: z, z: -y });
@@ -33,7 +34,7 @@ function watch(p, errs) {
 async function open(b, opts, query = '') {
   const p = await b.newPage(opts), errs = [];
   watch(p, errs);
-  await p.goto(`${BASE}/?auto&q=${opts.isMobile ? 'medium' : 'high'}${query}`);
+  await p.goto(`${BASE}/?auto${/(^|&)q=/.test(query) ? '' : `&q=${opts.isMobile ? 'medium' : 'high'}`}${query}`);
   await p.waitForFunction(() => { if (window.__loft && __loft.renderer.info.render.calls > 0) { window.__up ||= performance.now(); return true; } return false; }, null, { timeout: 120000 });
   await p.evaluate(() => { const g = document.getElementById('gate'); if (g) g.style.display = 'none'; });
   await p.waitForTimeout(600);
@@ -330,6 +331,48 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       check('fire: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();
     }
+    if (want('holo')) {
+      // The holochess table's layout tests use pure/holoboard.js's outlines, so the real pieces must fit inside them.
+      const { p, errs } = await open(b, DESK);
+      const r = await p.evaluate(async () => {
+        const { BOARD, MUZZLE, KINDS, turnOf } = await import('/src/pure/holoboard.js');
+        const m = __loft.scene.getObjectByName('holoboard_pieces');
+        if (!m) return null;
+        const g = m.geometry, sq = m.material.uniforms.uSq.value, pos = g.attributes.position, slot = g.attributes.aSlot;
+        const r = { out: 0, rim: 0, nose: 0, half: 0, back: 0, corners: pos.count, shared: !!g.index };
+        for (let i = 0; i < pos.count; i++) {
+          const s = Math.round(slot.getX(i)), t = -turnOf(s), c = Math.cos(t), n = Math.sin(t);
+          const x0 = pos.getX(i) / sq, z0 = pos.getZ(i) / sq, x = x0 * c + z0 * n, z = -x0 * n + z0 * c, d = Math.hypot(x, z);
+          const knight = Math.abs(KINDS[s]) === 2, head = knight && d > BOARD.foot + 0.002;
+          if (!knight) r.rim = Math.max(r.rim, d);
+          if (head) { r.nose = Math.max(r.nose, -x); r.half = Math.max(r.half, Math.abs(z)); r.back = Math.max(r.back, x); }
+          if (d > BOARD.foot + 0.002 && !(knight && x >= -MUZZLE.nose - 0.002 && x <= MUZZLE.back + 0.002 && Math.abs(z) <= MUZZLE.half + 0.002)) r.out++;
+        }
+        return { ...r, foot: BOARD.foot, muzzle: MUZZLE };
+      });
+      check('the holochess set is there', !!r);
+      if (r) {
+        const f = v => v.toFixed(3), tight = (v, k) => Math.abs(v - k) <= 0.005;
+        check('every corner of every piece is inside the outline the layout tests use', r.out === 0, `${r.out} outside`);
+        check('and the outlines are the real ones: bases, and a knight\'s nose, side and back', tight(r.rim, r.foot) && tight(r.nose, r.muzzle.nose) && tight(r.half, r.muzzle.half) && tight(r.back, r.muzzle.back),
+          `base ${f(r.rim)}, nose ${f(r.nose)}, side ${f(r.half)}, back ${f(r.back)}`);
+        check('the set shares its corners', r.shared && r.corners < 30000, `${r.corners} corners`);
+      }
+      const t = await p.evaluate(() => {
+        const at = () => ({ light: __holo.light, corners: __loft.scene.getObjectByName('holoboard_pieces').geometry.attributes.position.count, glow: __loft.scene.getObjectByName('holoboard_glow').visible });
+        const full = at(); __holo.setLight(true); const lean = at(); __holo.setLight(false);
+        return { full, lean, back: at() };
+      });
+      check('the low tier draws the phones\' lighter set, without the glow, and the full one comes back',
+        !t.full.light && t.full.glow && t.lean.light && !t.lean.glow && t.lean.corners < t.full.corners * 0.7 && JSON.stringify(t.back) === JSON.stringify(t.full), JSON.stringify(t));
+      check('holo: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
+      await p.close();
+      const low = await open(b, DESK, '&q=low');
+      const l = await low.p.evaluate(() => ({ light: __holo.light, glow: __loft.scene.getObjectByName('holoboard_glow').visible }));
+      check('a page on the low tier from the start has the lighter set', l.light && !l.glow, JSON.stringify(l));
+      check('holo low: no error', low.errs.length === 0, low.errs.slice(0, 3).join(' | '));
+      await low.p.close();
+    }
     if (want('shelf')) {
       const { p, errs } = await open(b, DESK);
       check('the shelf is not built while the house loads', !(await p.evaluate(() => !!__loft.scene.getObjectByName('game_shelf'))));
@@ -505,6 +548,14 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       ]) {
         const f = (await sweep(p, e0, e1, a0, a1, [[x, y, LEDGE]])).map(([g]) => g);
         check(`${name}: the ledge behind its back never shows black as the eye moves`, f.every(g => g.n > 300 && g.dark <= 10), `dark px per frame ${f.map(g => g.dark).join(' ')}`);
+      }
+      // The video corner's club chairs: each outer arm where the back runs down inside it, against the arm further forward.
+      for (const [name, y, ey] of [['the south club chair', 6.72, 5.6], ['the north club chair', 8.58, 9.7]]) {
+        const face = [[y - 0.004, y + 0.004], [0.42, 0.55]];
+        const f = await sweep(p, [19.0, ey, 1.5], [20.5, ey, 1.5], [19.45, y, 0.48], [19.45, y, 0.48], [[[19.3, 19.47], ...face], [[19.6, 20.05], ...face]]);
+        const k = f.map(([back, front]) => back.mean / front.mean);
+        check(`${name}: its outer arm by the back is plain leather as the eye moves, no black patch`, f.every(([back, front]) => back.n > 300 && front.n > 300) && k.every(v => v > 0.9),
+          `against the arm further forward ${Math.min(...k).toFixed(2)} to ${Math.max(...k).toFixed(2)}`);
       }
       const FLOOR = [-0.451, -0.449];
       const POOL = 1.25, POOL_LIT = 85;

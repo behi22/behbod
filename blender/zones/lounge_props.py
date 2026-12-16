@@ -664,11 +664,15 @@ def cat_tree(M):
     rod('cat_tree_post2', (cx + 0.16, cy - 0.14, 0.4), (cx + 0.16, cy - 0.14, 1.18), 0.04, 0.04, M['walnut'], seg=14)
     dz0, dz1 = 0.035, 0.4
     dx0, dx1, dy0, dy1 = cx - 0.3, cx + 0.3, cy - 0.3, cy + 0.02
-    for nm, a, b in (('cat_tree_den_l', (dx0, dy0, dz0), (dx1, dy0 + 0.018, dz1)), ('cat_tree_den_r', (dx0, dy1 - 0.018, dz0), (dx1, dy1, dz1)),
-                     ('cat_tree_den_back', (dx0, dy0, dz0), (dx0 + 0.018, dy1, dz1)), ('cat_tree_den_top', (dx0, dy0, dz1 - 0.018), (dx1, dy1, dz1))):
-        a, b = Vector(a), Vector(b)
-        rbox(nm, b - a, (a + b) / 2, M['walnut'], bevel=0.003)
-    holed_panel('cat_tree_den', 0.32, dz1 - dz0, 0.1, 0.018, (dx1 - 0.009, (dy0 + dy1) / 2, (dz0 + dz1) / 2), FACE_X, M['walnut'], hole=(0.0, -0.01))
+    # The boards butt, the top over the rest: overlapping, their outer faces shared planes, baked black and flickered. The
+    # edges along each joint's inside corner stay square: bevelled, they leave a pinhole through the joint.
+    t, dzt = 0.018, dz1 - 0.018
+    ends, inner = ((-1, 0, 1), (-1, 0, -1), (1, 0, 1), (1, 0, -1)), ((1, 0, 1), (1, 0, -1))
+    for nm, lo, hi, sq in (('cat_tree_den_l', (dx0 + t, dy0, dz0), (dx1 - t, dy0 + t, dzt), ends), ('cat_tree_den_r', (dx0 + t, dy1 - t, dz0), (dx1 - t, dy1, dzt), ends),
+                           ('cat_tree_den_back', (dx0, dy0, dz0), (dx0 + t, dy1, dzt), inner), ('cat_tree_den_top', (dx0, dy0, dzt), (dx1, dy1, dz1), ())):
+        lo, hi = Vector(lo), Vector(hi)
+        rbox(nm, hi - lo, (lo + hi) / 2, M['walnut'], bevel=0.003, sharp=sq)
+    holed_panel('cat_tree_den', 0.32, dzt - dz0, 0.1, t, (dx1 - t / 2, (dy0 + dy1) / 2, (dz0 + dzt) / 2), FACE_X, M['walnut'], hole=(0.0, -0.001))
     cushion('cat_tree_den_pad', (0.5, 0.26, 0.02), (cx, (dy0 + dy1) / 2, dz0 + 0.01), M['felt'], rc=0.03, re=0.008, crown=0.002, step=0.2, seams=())
     for nm, size, c in (('cat_tree_deck0', (0.6, 0.4, 0.025), (cx, cy - 0.02, 0.62)), ('cat_tree_deck1', (0.42, 0.36, 0.025), (cx + 0.06, cy - 0.12, 1.2))):
         cushion(nm, size, c, M['walnut'], rc=0.05, re=0.008, crown=0, belly=0, step=0.2, seams=())
