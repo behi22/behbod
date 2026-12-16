@@ -23,7 +23,7 @@ export function kitId() {
   return (current = kitById(saved).id);
 }
 export function setKit(id) {
-  current = kitById(id).id;
+  current = home = kitById(id).id;
   try { localStorage.setItem(KEY, current); } catch (e) { /* kept for this visit only */ }
   return current;
 }
