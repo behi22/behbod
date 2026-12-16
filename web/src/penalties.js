@@ -98,7 +98,7 @@ export function makePenalties(scene, meta, { camera, creatures, sfx, toast, say,
     state = 'done'; ring.visible = false;
     creatures.keeperReset();
     showHud();
-    if (won) { sfx?.penWin?.(lineT); burst(); } else { sfx?.penLose?.(lineT); hops = 2; hopT = 0.2; }
+    if (won) { sfx?.penWin?.(); burst(); } else { sfx?.penLose?.(); hops = 2; hopT = 0.2; }
     creatures.keeperSay(end.says, end.mood);
     voice = { won, t: 0.6 };
     say?.(`${won ? 'You win' : 'You lose'} ${v.goals} : ${v.missed}.`);
@@ -163,7 +163,7 @@ export function makePenalties(scene, meta, { camera, creatures, sfx, toast, say,
       // BH-22 hopping about in its goal, having won.
       if (active && state === 'done' && hops > 0 && (hopT -= dt) <= 0) { creatures.keeperDive(0, 0.16); hops--; hopT = 0.6; }
       // BH-22 says it a moment after the end, unless I have left or started again by then.
-      if (active && state === 'done' && voice && (voice.t -= dt) <= 0) { sfx?.bh22Result?.(voice.won, creatures.bh22.pos); voice = null; }
+      if (active && state === 'done' && voice && (voice.t -= dt) <= 0) { sfx?.bh22Result?.(voice.won); voice = null; }
       if (!active || state !== 'flight' || !flight) {
         if (active && state === 'result' && (wait -= dt) <= 0) nextKick();
         return;
@@ -180,10 +180,10 @@ export function makePenalties(scene, meta, { camera, creatures, sfx, toast, say,
         // BH-22 is pleased with a save or a miss, and sees stars when one goes past it.
         creatures.feel(r === 'goal' ? 'dizzy' : 'happy');
         say?.(SAID[r]);
-        if (r === 'goal') { onGoal?.(); sfx?.penGoal?.(lineT); burst(); }
+        if (r === 'goal') { onGoal?.(); sfx?.penGoal?.(); burst(); }
         // A save: BH-22's happy chirp. Wide or over: the house's soft miss sound.
-        else if (r === 'saved') sfx?.bh22?.('', creatures.bh22.pos);
-        else sfx?.miss?.(lineT);
+        else if (r === 'saved') sfx?.bh22?.('');
+        else sfx?.miss?.();
         if (r === 'goal') ball.position.copy(flight.to).addScaledVector(mouth.normal, -0.25).setY(lineT.y + R);
         else if (r === 'saved') ball.position.copy(flight.from).lerp(flight.to, 0.55).setY(lineT.y + R);
         model.cast(floorY);
