@@ -355,7 +355,7 @@ export function mount(body, api, mode, loader) {
     keeper
       ? h('div', { class: 'grid' }, k('WASD'), s('move'), k('Space', 'k2'), s('save, dive'), k('J'), s('throw it out'), k('L'), s('kick it long'), k('K'), s('kick it'), k('J', 'k2'), s('call for it'), k('C'), s('camera'), k('H'), s('this card'), k('Esc'), s('leave'))
       : h('div', { class: 'grid' }, k('WASD'), s('move'), k('J'), s('pass'), k('K'), s('shoot'), k('L'), s('cross'), k('J', 'k2'), s('switch player'), k('K', 'k2'), s('tackle'), k('C'), s('camera'), k('H'), s('this card'), k('Esc'), s('leave')),
-    h('p', { text: keeper ? 'Hold a way as you dive to pick a side. Without the ball, J calls for it. C changes the view.' : 'You play whoever is nearest the ball. Hold K to shoot: the longer you hold, the harder. Without the ball, J switches player and K tackles. C changes the view.' }));
+    h('p', { text: keeper ? 'Hold a way as you dive to pick a side. Without the ball, J calls for it. C changes the view.' : 'Hold K to shoot: the longer you hold, the harder. Without the ball, J switches player and K tackles. C changes the view.' }));
   const pill = h('button', { class: 'm3-pill', type: 'button', onclick: () => showCtl(true) }, 'Controls', h('kbd', { text: 'H' }));
   const joy = h('div', { class: 'm3-joy', 'aria-label': 'Move' }, h('i'));
   const actBtn = (key, label, x, y, big = false) => {
