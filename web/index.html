@@ -22,6 +22,8 @@
   body:not([data-mode="walk"]) .ctl, body:not([data-mode="walk"]) .kpill, body:not([data-mode="walk"]) .pring { display: none; }
   /* At the firing line the range has the glass to itself, bar the sound switch. */
   body[data-mode="range"] .tag, body[data-mode="range"] #closet, body[data-mode="range"] .touch, body[data-mode="range"] .prompt, body[data-mode="range"] .pring { display: none; }
+  /* At the penalties a phone's walking buttons do nothing (and Use leaves); the penalties' line has its own Leave. */
+  body[data-mode="pens"] .touch { display: none; }
   .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   /* Messages: one lane at the top left. A line draws down the screen's edge, the words slide out of it on a soft
      shadow, and the line shrinks as the message runs out. */

@@ -1,14 +1,18 @@
 import * as THREE from 'three';
 import { b2t } from './engine.js';
-import { penaltyResult, keeperGuess, landing } from './pure/penalties.js';
+import { penaltyResult, keeperGuess, landing, verdict, ending } from './pure/penalties.js';
 import { makeConfetti } from './confetti.js';
 import { makeBallModel } from './ballmodel.js';
+import { penLine, CSS, apart, SEATS } from './penhud.js';
 
-// Penalties at the mini goal in the keeper's corner, with BH-22 in goal. Five kicks: aim with the pointer or the
-// arrows, shoot with a click, a tap or Space. BH-22 guesses a side and hops for it; the net or the droid gets the ball.
-const KICKS = 5, FLIGHT = 0.42;
+// Penalties at the mini goal in the keeper's corner, with BH-22 in goal. Aim with the pointer or the arrows, shoot with a
+// click, a tap or Space. BH-22 guesses a side and hops for it; the net or the droid gets the ball. First to three: three
+// goals win, three saved or missed lose, and it ends there, BH-22 saying how it went.
+const FLIGHT = 0.42;
+// Each kick for screen readers; the line shows it.
+const SAID = { goal: 'Goal!', saved: 'Saved by BH-22.', wide: 'Wide of the post.', over: 'Over the bar.' };
 
-export function makePenalties(scene, meta, { creatures, sfx, toast, onGoal, onDone, onExit }) {
+export function makePenalties(scene, meta, { camera, creatures, sfx, toast, say, onGoal, onExit }) {
   const P = meta.points;
   if (!P.pen_spot || !P.pen_line || !meta.penalty) return null;
   const { width: GW, height: GH } = meta.penalty;
@@ -32,39 +36,74 @@ export function makePenalties(scene, meta, { creatures, sfx, toast, onGoal, onDo
   // Drawn at zero size until the first frame, so its shader is built with the house's, not at the first goal.
   const confetti = makeConfetti(scene, { name: 'goal_confetti', colours: ['#3ee6c4', '#b49cff', '#f3f4f8', '#7d4fe0'] });
   const settle = () => lineT.y + 0.004;
+  const touch = matchMedia('(pointer: coarse)').matches;
 
-  let active = false, state = 'idle', kicks = [], aim = { y: 0, z: GH * 0.45 }, flight = null, wait = 0, hud = null;
+  let active = false, state = 'idle', kicks = [], aim = { y: 0, z: GH * 0.45 }, flight = null, wait = 0, hud = null, hops = 0, hopT = 0, voice = null;
   const keeperAt = lineT.clone().add(mouth.normal.clone().multiplyScalar(0.16));
   const toPoint = (y, z) => lineT.clone().addScaledVector(across, y).setY(lineT.y + z);
   function place() { ring.position.copy(toPoint(aim.y, aim.z)).addScaledVector(mouth.normal, 0.01); }
-  function showHud(text) {
-    if (!hud) {
-      hud = document.createElement('div');
-      hud.className = 'pen-hud';
-      Object.assign(hud.style, { position: 'fixed', left: '50%', bottom: '18px', transform: 'translateX(-50%)', zIndex: 25, padding: '10px 16px', borderRadius: '8px',
-        background: 'rgba(5,7,11,.82)', color: '#e8edf5', font: "13px 'JetBrains Mono', ui-monospace, monospace", border: '1px solid rgba(62,230,196,.35)', textAlign: 'center', maxWidth: 'calc(100vw - 32px)' });
-      document.body.append(hud);
+  // From the penalties' own view, so the line is placed right before the house's camera has finished gliding there.
+  const eye = new THREE.PerspectiveCamera(), eyeAt = new THREE.Vector3(), edge = new THREE.Vector3(), mid = new THREE.Vector3();
+  const toEye = new THREE.Vector3(), across2 = new THREE.Vector3(), up2 = new THREE.Vector3();
+  function ballBox() {
+    Object.assign(eye, { fov: camera.fov, aspect: innerWidth / innerHeight, near: camera.near, far: camera.far });
+    eye.updateProjectionMatrix();
+    api.view(eye.position, eyeAt); eye.lookAt(eyeAt); eye.updateMatrixWorld();
+    const d = eye.position.distanceTo(ball.position), r = R * Math.sqrt(1 - (R / d) ** 2);
+    toEye.subVectors(eye.position, ball.position).normalize();
+    across2.crossVectors(toEye, eye.up).normalize(); up2.crossVectors(across2, toEye);
+    mid.copy(ball.position).addScaledVector(toEye, R * R / d);
+    const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+    for (let i = 0; i < 24; i++) {
+      const a = i / 24 * Math.PI * 2;
+      edge.copy(mid).addScaledVector(across2, Math.cos(a) * r).addScaledVector(up2, Math.sin(a) * r).project(eye);
+      const x = (edge.x + 1) / 2 * innerWidth, y = (1 - edge.y) / 2 * innerHeight;
+      Object.assign(box, { left: Math.min(box.left, x), right: Math.max(box.right, x), top: Math.min(box.top, y), bottom: Math.max(box.bottom, y) });
     }
-    const dots = Array.from({ length: KICKS }, (_, i) => (kicks[i] === 'goal' ? '●' : kicks[i] ? '✕' : '○')).join(' ');
-    hud.textContent = `PENALTIES  ${dots}   ${text}`;
+    return box;
   }
-  const goals = () => kicks.filter(k => k === 'goal').length;
+  // On a short window the line would cover the ball, so it takes the first seat that clears it.
+  function seat() {
+    const box = ballBox(), line = hud.firstElementChild;
+    for (const s of SEATS) {
+      for (const c of SEATS) if (c) hud.classList.toggle(c, c === s);
+      if (line.scrollWidth <= line.clientWidth && apart(line.getBoundingClientRect(), box, 4)) return;
+    }
+  }
+  const onResize = () => { if (hud) seat(); };
+  // The line: the kicks so far, what just happened, what to press.
+  function showHud() {
+    if (!hud) {
+      if (!document.getElementById('pen-css')) { const s = document.createElement('style'); s.id = 'pen-css'; s.textContent = CSS; document.head.append(s); }
+      hud = document.createElement('div');
+      hud.className = `pen-hud${touch ? ' tap' : ''}`;
+      hud.addEventListener('click', e => { if (e.target.closest('.leave')) api.exit(); });
+      document.body.append(hud);
+      addEventListener('resize', onResize);
+    }
+    hud.innerHTML = penLine({ kicks, phase: state, touch });
+    seat();
+  }
 
   function nextKick() {
-    if (kicks.length >= KICKS) {
-      state = 'done';
-      const n = goals();
-      showHud(`${n} of ${KICKS}. Press E or tap to play again, Esc to leave.`);
-      toast(n >= 4 ? `${n} of ${KICKS} past BH-22. Clinical.` : n >= 2 ? `${n} of ${KICKS} past BH-22.` : `BH-22 saved ${KICKS - n} of ${KICKS}. It is very proud.`);
-      creatures.keeperReset();
-      onDone?.(n);
-      return;
-    }
+    const v = verdict(kicks);
+    if (v.over) return finish(v);
     state = 'aim'; rest(); ring.visible = true; place();
     creatures.keeperReset();
-    showHud(`Kick ${kicks.length + 1} of ${KICKS}: aim, then click or Space to shoot. Esc to leave.`);
+    showHud();
   }
-  // A click, tap or Space: kicks while aiming, and starts again once all five are taken (phones have no E key).
+  // Settled: the result on the line, its sound, and BH-22 saying it, dizzy when beaten and hopping about when it wins.
+  function finish(v) {
+    const won = v.over === 'win', end = ending(won);
+    state = 'done'; ring.visible = false;
+    creatures.keeperReset();
+    showHud();
+    if (won) { sfx?.penWin?.(lineT); burst(); } else { sfx?.penLose?.(lineT); hops = 2; hopT = 0.2; }
+    creatures.keeperSay(end.says, end.mood);
+    voice = { won, t: 0.6 };
+    say?.(`${won ? 'You win' : 'You lose'} ${v.goals} : ${v.missed}.`);
+  }
+  // A click, tap or Space: kicks while aiming, and starts again once it is settled (phones have no E key).
   function shoot() {
     if (state === 'done') { api.again(); return; }
     if (state !== 'aim') return;
@@ -82,26 +121,22 @@ export function makePenalties(scene, meta, { creatures, sfx, toast, onGoal, onDo
   }
   function start() {
     kicks = []; state = 'calling';
-    showHud('BH-22 is on its way to the goal...');
+    showHud();
     const ok = creatures.keeper(keeperAt, spotT, () => { if (active && state === 'calling') nextKick(); });
     if (!ok) { toast('BH-22 is busy with the tea. Try again in a moment.'); api.exit(); }
   }
 
   const api = {
-    get active() { return active; },
-    get state() { return state; },
-    get kicks() { return kicks.slice(); },
-    get bursting() { return confetti.active; },
     enter() { active = true; aim = { y: 0, z: GH * 0.45 }; start(); },
     exit() {
       if (!active) return;
-      active = false; state = 'idle'; ring.visible = false; flight = null; rest();
+      active = false; state = 'idle'; ring.visible = false; flight = null; rest(); hops = 0; voice = null;
       confetti.stop();
-      hud?.remove(); hud = null;
+      hud?.remove(); hud = null; removeEventListener('resize', onResize);
       creatures.keeperRelease();
       onExit?.();
     },
-    again() { if (active && state === 'done') { kicks = []; nextKick(); } },
+    again() { if (active && state === 'done') { kicks = []; hops = 0; voice = null; creatures.keeperHush(); nextKick(); } },
     shoot,
     // Aiming: by the pointer over the goal mouth, or nudged by the arrows (dy across, dz up, in metres a second).
     aimAt(ray) {
@@ -125,6 +160,10 @@ export function makePenalties(scene, meta, { creatures, sfx, toast, onGoal, onDo
     },
     tick(dt) {
       confetti.tick(dt);
+      // BH-22 hopping about in its goal, having won.
+      if (active && state === 'done' && hops > 0 && (hopT -= dt) <= 0) { creatures.keeperDive(0, 0.16); hops--; hopT = 0.6; }
+      // BH-22 says it a moment after the end, unless I have left or started again by then.
+      if (active && state === 'done' && voice && (voice.t -= dt) <= 0) { sfx?.bh22Result?.(voice.won, creatures.bh22.pos); voice = null; }
       if (!active || state !== 'flight' || !flight) {
         if (active && state === 'result' && (wait -= dt) <= 0) nextKick();
         return;
@@ -140,13 +179,16 @@ export function makePenalties(scene, meta, { creatures, sfx, toast, onGoal, onDo
         kicks.push(r === 'goal' ? 'goal' : r);
         // BH-22 is pleased with a save or a miss, and sees stars when one goes past it.
         creatures.feel(r === 'goal' ? 'dizzy' : 'happy');
-        if (r === 'goal') { onGoal?.(); toast('GOAL!'); sfx?.goalHorn?.(lineT); burst(); }
-        else toast(r === 'saved' ? 'Saved by BH-22!' : r === 'wide' ? 'Wide of the post.' : 'Over the bar.');
+        say?.(SAID[r]);
+        if (r === 'goal') { onGoal?.(); sfx?.penGoal?.(lineT); burst(); }
+        // A save: BH-22's happy chirp. Wide or over: the house's soft miss sound.
+        else if (r === 'saved') sfx?.bh22?.('', creatures.bh22.pos);
+        else sfx?.miss?.(lineT);
         if (r === 'goal') ball.position.copy(flight.to).addScaledVector(mouth.normal, -0.25).setY(lineT.y + R);
         else if (r === 'saved') ball.position.copy(flight.from).lerp(flight.to, 0.55).setY(lineT.y + R);
         model.cast(floorY);
         flight = null; state = 'result'; wait = 1.3;
-        showHud(r === 'goal' ? 'GOAL!' : r === 'saved' ? 'SAVED!' : 'MISSED!');
+        showHud();
       }
     },
   };

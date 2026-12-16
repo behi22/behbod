@@ -143,6 +143,29 @@ function creak(S, t, dur, lo, hi, bands, level) {
   g.gain.linearRampToValueAtTime(0, t + dur);
 }
 
+// BH-22 saying how the penalties went, in its voice box: "you win", and a gloating "you lose" in two even syllables.
+const RESULT = {
+  win: [
+    { c: 'y', d: 0.15, f0: [[0, 420], [1, 450]], v: [pt(0, V.i), pt(1, V.u)] },
+    { d: 0.42, f0: [[0, 470], [0.5, 600], [1, 560]], v: [pt(0, V.u), pt(0.22, V.i), pt(0.75, V.i), [1, 260, 1150]] },
+  ],
+  lose: [
+    { c: 'y', d: 0.15, f0: [[0, 440], [1, 470]], v: [pt(0, V.i), pt(1, V.u)] },
+    { c: 'l', d: 0.32, f0: [[0, 580], [0.45, 560], [1, 430]], v: [pt(0, V.u), pt(1, V.u)] },
+  ],
+};
+
+// The ball into the mini goal's net: a swish through the mesh, the thump at its back and the mesh rattling on its frame.
+function netSwish(S, t) {
+  const n = S.at(S.noise(), t, t + 0.45), bp = S.filt('bandpass', 2600, 1.4), g = S.gain();
+  n.connect(bp).connect(g).connect(S.out);
+  bp.frequency.setValueAtTime(2600, t); bp.frequency.exponentialRampToValueAtTime(700, t + 0.32);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.34, t + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+  const th = tone(S, 'sine', 95, 0.32, 0.003, 0.14, t + 0.06);
+  th.frequency.setValueAtTime(95, t + 0.06); th.frequency.exponentialRampToValueAtTime(55, t + 0.2);
+  for (let k = 0; k < 7; k++) noisy(S, 'bandpass', 3200 + Math.random() * 2200, 3, 0.08 - k * 0.009, 0.0008, 0.018, t + 0.1 + k * 0.045 + Math.random() * 0.015);
+}
+
 export function makeSfx(env) {
   const go = (pos, wet = 0) => {
     const e = env.ready();
@@ -459,9 +482,9 @@ export function makeSfx(env) {
       b.frequency.exponentialRampToValueAtTime(130 * f, t + 0.05);
       S.play(t, t + 0.12);
     },
-    // Two blasts in a low chord, the second held.
-    goalHorn(pos) {
-      const S = go(pos, 0.35);
+    // Two blasts in a low chord, the second held, heard the same wherever I am.
+    goalHorn() {
+      const S = go(null, 0.35);
       if (!S) return;
       const t = S.t;
       for (const [a, d] of [[0, 0.3], [0.42, 1.3]]) for (const m of [46, 50, 53, 58]) horn(S, t + a, m, d, 0.045);
@@ -475,6 +498,42 @@ export function makeSfx(env) {
       const t = S.t;
       for (let k = 0; k < 9; k++) noisy(S, 'bandpass', 2400 + Math.random() * 1800, 2, 0.12 + Math.random() * 0.1, 0.0005, 0.012 + Math.random() * 0.012, t + k * 0.06 + Math.random() * 0.03);
       S.play(t, t + 0.7);
+    },
+    // The penalties: a goal is the net and two dings, a win a run of bells up to a sparkle, a loss a bleep falling to a thud.
+    penGoal(pos) {
+      const S = go(pos, 0.25);
+      if (!S) return;
+      const t = S.t;
+      netSwish(S, t);
+      bell(S, t + 0.16, 88, 0.08, 0.9); bell(S, t + 0.27, 95, 0.07, 1.1);
+      S.play(t, t + 1.5);
+    },
+    penWin(pos) {
+      const S = go(pos, 0.3);
+      if (!S) return;
+      const t = S.t;
+      [84, 86, 88, 91, 93, 96, 98, 100, 103, 105].forEach((m, k) => bell(S, t + k * 0.04, m, 0.05, 0.6));
+      noisy(S, 'highpass', 6500, 0.7, 0.05, 0.05, 0.9, t + 0.1);
+      for (const m of [96, 100, 103, 108]) bell(S, t + 0.46, m, 0.045, 1.4);
+      S.play(t, t + 2);
+    },
+    penLose(pos) {
+      const S = go(pos, 0.3);
+      if (!S) return;
+      const t = S.t;
+      chirp(S, t, [[0, 900], [0.25, 620], [0.9, 170]], { type: 'triangle', trill: 7, trillDepth: 0.04, level: 0.15 });
+      const th = tone(S, 'sine', 80, 0.3, 0.004, 0.2, t + 0.92);
+      th.frequency.setValueAtTime(80, t + 0.92); th.frequency.exponentialRampToValueAtTime(45, t + 1.1);
+      S.play(t, t + 1.3);
+    },
+    // BH-22 saying "you win" or "you lose", the "lose" ending on its "z".
+    bh22Result(won, pos) {
+      const S = go(pos);
+      if (!S) return;
+      const t = S.t;
+      let end = speak(S, t, RESULT[won ? 'win' : 'lose'], { level: 0.32, breath: 0.04 });
+      if (!won) { noisy(S, 'highpass', 4500, 0.7, 0.05, 0.01, 0.1, end - 0.04); end += 0.12; }
+      S.play(S.t, end + 0.1);
     },
   };
 }
