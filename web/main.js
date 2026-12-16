@@ -430,6 +430,8 @@ const jar = makeTreatJar(scene, { creatures, sfx: audio.sfx });
 const lantern = makeLantern(scene, { force: params.get('holiday') }); window.__lantern = lantern;
 const hearth = makeHearth(scene, meta.fire); window.__hearth = hearth;
 const holo = makeHoloBoard(scene, renderer, { disc: world.holoDisc, light: coarse, calm: matchMedia('(prefers-reduced-motion: reduce)').matches });
+engine.onTier(name => holo.setLight(name === 'low'));
+window.__holo = holo;
 things.items.push(deskBits.spot, jar.spot); window.__desk = deskBits; window.__jar = jar;
 
 const followPose = makeFollowCam(col, meta.regions);
