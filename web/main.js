@@ -65,6 +65,7 @@ import { makeControls } from './src/controls.js';
 import { makeShellFinish } from './src/shellfinish.js';
 import { makeLantern } from './src/lantern.js';
 import { makeHearth } from './src/hearth.js';
+import { makeHoloBoard } from './src/holoboard.js';
 import { tierStep, ease, makeQualityNotice, refreshFrom } from './src/pure/tier.js';
 import { dayCard } from './src/pure/calendar.js';
 import { lastMoved, waits } from './src/pure/still.js';
@@ -428,6 +429,7 @@ const deskBits = makeDeskBits({ scene, meta, world, screens, creatures, onDeploy
 const jar = makeTreatJar(scene, { creatures, sfx: audio.sfx });
 const lantern = makeLantern(scene, { force: params.get('holiday') }); window.__lantern = lantern;
 const hearth = makeHearth(scene, meta.fire); window.__hearth = hearth;
+const holo = makeHoloBoard(scene, renderer, { disc: world.holoDisc, light: coarse, calm: matchMedia('(prefers-reduced-motion: reduce)').matches });
 things.items.push(deskBits.spot, jar.spot); window.__desk = deskBits; window.__jar = jar;
 
 const followPose = makeFollowCam(col, meta.regions);
@@ -1053,7 +1055,7 @@ function step() {
   deskView.tick(mode === 'desk' && !desk.gliding);
   deskHands.tick(dt, mode === 'desk' || mode === 'leaving', me.root.visible);
   world.tick(dt, t, mode === 'desk', camera.position, pos, creatures.positions);
-  deskBits.tick(dt, t, cctx); jar.tick(t); lantern.tick(dt); hearth.tick(dt);
+  deskBits.tick(dt, t, cctx); jar.tick(t); lantern.tick(dt); hearth.tick(dt); holo.tick(dt, camera);
   cctx.mode = mode; cctx.facing = facing; cctx.stand = seat ? seat.at : null; cctx.free = mode === 'walk' && door.inside && !panels.open && !wardrobe.open;
   // The page knows the mode, so the walking controls strip can step aside while a game or the desk has the screen.
   if (document.body.dataset.mode !== mode) document.body.dataset.mode = mode;

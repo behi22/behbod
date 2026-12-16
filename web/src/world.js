@@ -102,7 +102,7 @@ function gather(scene, meshes, pivot) {
 export function makeWorld(scene, zones, meta, screens, onDoor) {
   const emits = {}, leds = [], clockHands = {}, aria = {}, pcGlow = [], pcParts = { a: [], b: [], c: [] }, deskThings = [], lavas = [], loose = [], baked = [];
   let dayK = 0;
-  let mirrorMesh = null;
+  let mirrorMesh = null, holoDisc = null;
   for (const z of zones) {
     scene.add(z);
     z.traverse(o => {
@@ -141,6 +141,8 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
         if (name.startsWith('led_')) leds.push(o);
         if (name.startsWith('aria_eye')) (aria.eyes ||= []).push(o);
         if (name === 'aria_tip') aria.tip = o;
+        // The holochess board is drawn by holoboard.js, which takes its place and puts it away.
+        if (name === 'holo_board') holoDisc = o;
       } else if (name.startsWith('clock_')) {
         o.material = new THREE.MeshBasicMaterial({ color: 0x0a0a0c });
         clockHands[name] = o;
@@ -302,7 +304,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
   }
 
   // Static pieces that share a look are drawn together: one draw call per colour instead of one per piece.
-  const keep = new Set([...leds, ...deskThings, ...(aria.eyes || []), aria.tip, ...lavas, ...Object.values(clockHands), ...pcGlow.map(([m]) => m), ...Object.values(printParts), ...Object.values(pianoParts), mirrorMesh, deployBtn, cage]);
+  const keep = new Set([...leds, ...deskThings, ...(aria.eyes || []), aria.tip, ...lavas, ...Object.values(clockHands), ...pcGlow.map(([m]) => m), ...Object.values(printParts), ...Object.values(pianoParts), mirrorMesh, deployBtn, cage, holoDisc]);
   const pinned = o => keep.has(o) || keep.has(o.material) || o.parent?.isGroup && o.parent.parent === scene && !zones.includes(o.parent);
   const buckets = new Map();
   for (const o of loose) {
@@ -449,7 +451,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
   const P = meta.points, ownLight = P.pc_inside_lo && P.pc_inside_hi ? new THREE.Box3().setFromPoints([b2t(...P.pc_inside_lo), b2t(...P.pc_inside_hi)]) : null;
 
   return {
-    tick, setGloss, deskThings, doors, merged, printParts, pianoParts, lights, ownLight,
+    tick, setGloss, deskThings, doors, merged, printParts, pianoParts, lights, ownLight, holoDisc,
     setMirror(on) { liveMirror = on; },
     toggleDoor(id) { const d = doors[id]; if (!d) return null; d.open = !d.open; return d; },
     openWardrobe(t) { wardrobeOpen = t + 6; },
