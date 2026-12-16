@@ -2,14 +2,14 @@
 // Shahnameh on the mezzanine opening the reader, and the project frames up the stairs, at a desk and on phones; and the
 // couch backs, the floor by the arc lamp and the pit's step strips drawn clean, with nothing flickering.
 //   LOFT_URL=http://127.0.0.1:8823 node test/lounge.js [outdir] [parts]
-// Parts: covers, khatam, game, fire, shelf, reader, frames, clean, phone, and inlay and smooth (they time the page: run
+// Parts: covers, khatam, game, fire, holo, shelf, reader, frames, clean, phone, and inlay and smooth (they time the page: run
 // them alone, under `timing`).
 const fs = require('fs'), path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const OUT = process.argv[2] || 'test-output/lounge';
-const ONLY = process.argv[3] || 'covers,khatam,game,fire,shelf,reader,frames,clean,phone';
+const ONLY = process.argv[3] || 'covers,khatam,game,fire,holo,shelf,reader,frames,clean,phone';
 fs.mkdirSync(OUT, { recursive: true });
 const want = part => ONLY === 'all' || ONLY.split(',').includes(part);
 const b2t = (x, y, z) => ({ x, y: z, z: -y });
@@ -328,6 +328,36 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       check('the flames move', a.some((f, k) => Math.abs(f[1] - c[k][1]) > 0.01), a.map((f, k) => (c[k][1] - f[1]).toFixed(3)).join(' '));
       await p.screenshot({ path: path.join(OUT, 'fire.png') });
       check('fire: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
+      await p.close();
+    }
+    if (want('holo')) {
+      // The holochess table's layout tests use pure/holoboard.js's outlines, so the real pieces must fit inside them.
+      const { p, errs } = await open(b, DESK);
+      const r = await p.evaluate(async () => {
+        const { BOARD, MUZZLE, KINDS, turnOf } = await import('/src/pure/holoboard.js');
+        const m = __loft.scene.getObjectByName('holoboard_pieces');
+        if (!m) return null;
+        const g = m.geometry, sq = m.material.uniforms.uSq.value, pos = g.attributes.position, slot = g.attributes.aSlot;
+        const r = { out: 0, rim: 0, nose: 0, half: 0, back: 0, corners: pos.count, shared: !!g.index };
+        for (let i = 0; i < pos.count; i++) {
+          const s = Math.round(slot.getX(i)), t = -turnOf(s), c = Math.cos(t), n = Math.sin(t);
+          const x0 = pos.getX(i) / sq, z0 = pos.getZ(i) / sq, x = x0 * c + z0 * n, z = -x0 * n + z0 * c, d = Math.hypot(x, z);
+          const knight = Math.abs(KINDS[s]) === 2, head = knight && d > BOARD.foot + 0.002;
+          if (!knight) r.rim = Math.max(r.rim, d);
+          if (head) { r.nose = Math.max(r.nose, -x); r.half = Math.max(r.half, Math.abs(z)); r.back = Math.max(r.back, x); }
+          if (d > BOARD.foot + 0.002 && !(knight && x >= -MUZZLE.nose - 0.002 && x <= MUZZLE.back + 0.002 && Math.abs(z) <= MUZZLE.half + 0.002)) r.out++;
+        }
+        return { ...r, foot: BOARD.foot, muzzle: MUZZLE };
+      });
+      check('the holochess set is there', !!r);
+      if (r) {
+        const f = v => v.toFixed(3), tight = (v, k) => Math.abs(v - k) <= 0.005;
+        check('every corner of every piece is inside the outline the layout tests use', r.out === 0, `${r.out} outside`);
+        check('and the outlines are the real ones: bases, and a knight\'s nose, side and back', tight(r.rim, r.foot) && tight(r.nose, r.muzzle.nose) && tight(r.half, r.muzzle.half) && tight(r.back, r.muzzle.back),
+          `base ${f(r.rim)}, nose ${f(r.nose)}, side ${f(r.half)}, back ${f(r.back)}`);
+        check('the set shares its corners', r.shared && r.corners < 30000, `${r.corners} corners`);
+      }
+      check('holo: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();
     }
     if (want('shelf')) {

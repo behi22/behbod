@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as C from '../../web/src/games/pure/chess.js';
-import { GAMES, SLOTS, KINDS, TIMES, BOARD, BESIDE, homeOf, moveOf, makeHoloGame } from '../../web/src/pure/holoboard.js';
+import { GAMES, SLOTS, KINDS, TIMES, BOARD, BESIDE, MUZZLE, homeOf, moveOf, turnOf, makeHoloGame } from '../../web/src/pure/holoboard.js';
 
-// Each game as it was played, in the usual notation, to hold the move lists in the module to the real games.
+// In the usual notation, to hold the move lists to the real games.
 const SAN = {
   opera: '1.e4 e5 2.Nf3 d6 3.d4 Bg4 4.dxe5 Bxf3 5.Qxf3 dxe5 6.Bc4 Nf6 7.Qb3 Qe7 8.Nc3 c6 9.Bg5 b5 10.Nxb5 cxb5 11.Bxb5+ Nbd7 12.O-O-O Rd8 13.Rxd7 Rxd7 14.Rd1 Qe6 15.Bxd7+ Nxd7 16.Qb8+ Nxb8 17.Rd8#',
   immortal: '1.e4 e5 2.f4 exf4 3.Bc4 Qh4+ 4.Kf1 b5 5.Bxb5 Nf6 6.Nf3 Qh6 7.d3 Nh5 8.Nh4 Qg5 9.Nf5 c6 10.g4 Nf6 11.Rg1 cxb5 12.h4 Qg6 13.h5 Qg5 14.Qf3 Ng8 15.Bxf4 Qf6 16.Nc3 Bc5 17.Nd5 Qxb2 18.Bd6 Bxg1 19.e5 Qxa1+ 20.Ke2 Na6 21.Nxg7+ Kd8 22.Qf6+ Nxf6 23.Be7#',
@@ -14,7 +15,6 @@ const SAN = {
   century: '1.Nf3 Nf6 2.c4 g6 3.Nc3 Bg7 4.d4 O-O 5.Bf4 d5 6.Qb3 dxc4 7.Qxc4 c6 8.e4 Nbd7 9.Rd1 Nb6 10.Qc5 Bg4 11.Bg5 Na4 12.Qa3 Nxc3 13.bxc3 Nxe4 14.Bxe7 Qb6 15.Bc4 Nxc3 16.Bc5 Rfe8+ 17.Kf1 Be6 18.Bxb6 Bxc4+ 19.Kg1 Ne2+ 20.Kf1 Nxd4+ 21.Kg1 Ne2+ 22.Kf1 Nc3+ 23.Kg1 axb6 24.Qb4 Ra4 25.Qxb6 Nxd1 26.h3 Rxa2 27.Kh2 Nxf2 28.Re1 Rxe1 29.Qd8+ Bf8 30.Nxe1 Bd5 31.Nf3 Ne4 32.Qb8 b5 33.h4 h5 34.Ne5 Kg7 35.Kg1 Bc5+ 36.Kf1 Ng3+ 37.Ke1 Bb4+ 38.Kd1 Bb3+ 39.Kc1 Ne2+ 40.Kb1 Nc3+ 41.Kc1 Rc2#',
 };
 const WINNER = { century: -1 };
-// Runs the table's game on in small steps until `done` (or a long while).
 const run = (g, done, dt = 1 / 60, most = 200000) => { for (let i = 0; i < most && !done(); i++) g.tick(dt); assert.ok(done(), 'got there'); };
 const shown = g => Array.from({ length: SLOTS }, (_, s) => g.slots[s * 4 + 3]);
 const square = (g, s) => Math.round(g.slots[s * 4 + 2]) * 8 + Math.round(g.slots[s * 4]);
@@ -61,7 +61,6 @@ test('after every move of every game the pieces in the room stand where the game
       const u = GAMES[first].uci.split(' ')[ply - 1];
       s = C.makeMove(s, C.legalMoves(s).find(m => C.sqName(m.from) + C.sqName(m.to) === u));
       assert.equal(g.fen.split(' ')[0], C.toFEN(s).split(' ')[0]);
-      // A piece taken this move is on its way to the side; every other piece is whole and still on its square.
       const where = new Map();
       for (let k = 0; k < SLOTS; k++) if (onSquare(g, k)) where.set(square(g, k), k);
       for (let sq = 0; sq < 64; sq++) {
@@ -86,7 +85,7 @@ test('a glide lifts a little and a knight hops high, both land flat on their squ
 });
 
 test('a taken piece lifts over the others from when the one taking it is halfway, and glides to stand beside the board', () => {
-  // The Opera Game's 4.dxe5: the d-pawn (slot 11) takes the e-pawn (slot 28), the first black piece white takes.
+  // Opera Game 4.dxe5: slot 11 takes slot 28.
   const g = makeHoloGame();
   run(g, () => g.ply === 6 && g.phase === 'move');
   assert.deepEqual(place(g, 28), [4, 4]);
@@ -99,7 +98,7 @@ test('a taken piece lifts over the others from when the one taking it is halfway
 });
 
 test('castling moves the rook with the king', () => {
-  // The Opera Game's 12.O-O-O: the king (slot 4) to c1 and the a1 rook (slot 0) to d1, both on the way at once.
+  // Opera Game 12.O-O-O: the king is slot 4, the rook slot 0.
   const g = makeHoloGame();
   run(g, () => g.ply === 22 && g.phase === 'move');
   let both = 0;
@@ -120,7 +119,7 @@ test('en passant takes the pawn beside the square moved to', () => {
 });
 
 test('a check is marked on the king\'s square and goes when it is answered', () => {
-  // The Opera Game's 11.Bxb5+ checks the black king on e8; 11...Nbd7 answers it.
+  // Opera Game 11.Bxb5+, answered by 11...Nbd7.
   const g = makeHoloGame();
   run(g, () => g.ply === 21);
   assert.deepEqual(Array.from(g.check), [4, 7, 1]);
@@ -194,8 +193,48 @@ test('every game ends with each side\'s takings lined up at the taker\'s right h
   assert.ok(BESIDE[1][0][0] < 0 && BESIDE[1][0][1] > 6 && BESIDE[1][1][1] < BESIDE[1][0][1]);
 });
 
+// A slot's outline from above, in squares: its base and a knight's head, turned as it stands.
+function outline(s) {
+  const r = BOARD.foot / Math.cos(Math.PI / 48), pts = Array.from({ length: 48 }, (_, i) => [r * Math.cos(i * Math.PI / 24), r * Math.sin(i * Math.PI / 24)]);
+  if (Math.abs(KINDS[s]) === C.N) for (const x of [-MUZZLE.nose, MUZZLE.back]) for (const z of [-MUZZLE.half, MUZZLE.half]) pts.push([x, z]);
+  const c = Math.cos(turnOf(s)), n = Math.sin(turnOf(s)), turned = pts.map(([x, z]) => [x * c + z * n, -x * n + z * c]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), half = list => {
+    const h = [];
+    for (const q of list) { while (h.length > 1 && cross(h.at(-2), h.at(-1), q) <= 0) h.pop(); h.push(q); }
+    return h.slice(0, -1);
+  };
+  const sorted = turned.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  return [...half(sorted), ...half([...sorted].reverse())];
+}
+const kind = s => ' PNBRQK'[Math.abs(KINDS[s])];
+const placed = (s, [f, r]) => outline(s).map(([x, z]) => [f - 3.5 + x, 3.5 - r + z]);
+// Below zero when they overlap.
+function gap(A, B) {
+  const inside = (p, P) => P.every((a, i) => { const b = P[(i + 1) % P.length]; return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0; });
+  if (A.some(p => inside(p, B)) || B.some(p => inside(p, A))) return -1;
+  const toEdge = (p, a, b) => {
+    const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz)));
+    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dz);
+  };
+  let m = Infinity;
+  for (const [X, Y] of [[A, B], [B, A]]) for (const p of X) Y.forEach((a, i) => { m = Math.min(m, toEdge(p, a, Y[(i + 1) % Y.length])); });
+  return m;
+}
+function takings(game) {
+  let s = C.newGame();
+  const at = new Int8Array(64).fill(-1), lost = [[], []];
+  for (let k = 0; k < SLOTS; k++) at[homeOf(k)] = k;
+  for (const u of game.uci.split(' ')) {
+    const mv = moveOf(s, at, u);
+    if (mv.cap >= 0) { lost[KINDS[mv.cap] < 0 ? 0 : 1].push(mv.cap); at[mv.capSq] = -1; }
+    at[mv.from] = -1; at[mv.to] = mv.slot;
+    if (mv.rook) { at[mv.rook.from] = -1; at[mv.rook.to] = mv.rook.slot; }
+    s = C.makeMove(s, mv.m);
+  }
+  return lost;
+}
+
 test('the board sits well inside the ring round the table, and every place beside it is on the table inside the ring', () => {
-  // In shares of the disc's radius: the frame's and its brackets' corners, and each piece's base where it stands aside.
   const r = BOARD.ring, half = k => k * Math.SQRT2 * BOARD.square;
   assert.ok(half(BOARD.corner) <= r - 0.08, `brackets' corners at ${half(BOARD.corner).toFixed(3)} of the radius, the ring at ${r}`);
   assert.ok(half(BOARD.frame) < half(BOARD.corner));
@@ -210,6 +249,39 @@ test('the board sits well inside the ring round the table, and every place besid
       assert.ok(Math.hypot(line[i][0] - line[j][0], line[i][1] - line[j][1]) >= 2 * BOARD.foot + 0.04, `places ${i} and ${j} apart`);
     }
   }
+});
+
+test('in every game the pieces taken stand apart beside the board, knights\' heads included, inside the ring and clear of the brackets', () => {
+  let least = Infinity;
+  for (const game of GAMES) {
+    takings(game).forEach((lost, side) => {
+      const shapes = lost.map((s, i) => placed(s, BESIDE[side][i]));
+      for (const P of shapes) for (const [x, z] of P) {
+        assert.ok(Math.hypot(x, z) * BOARD.square <= BOARD.ring - 0.02, `${game.id}: a piece reaches ${(Math.hypot(x, z) * BOARD.square).toFixed(3)} of the radius`);
+        assert.ok(Math.abs(x) > BOARD.corner + 0.1, `${game.id}: clear of the brackets`);
+      }
+      for (let i = 0; i < shapes.length; i++) for (let j = i + 1; j < shapes.length; j++) {
+        const g = gap(shapes[i], shapes[j]);
+        least = Math.min(least, g);
+        assert.ok(g >= 0.02, `${game.id}: places ${i} and ${j} (${kind(lost[i])} and ${kind(lost[j])}) ${g.toFixed(3)} squares apart`);
+      }
+    });
+  }
+  assert.ok(least < 0.1, 'the knights stand close enough for this to matter');
+});
+
+test('the outlines this checks are the real ones: a knight overhangs its base, turned as the set has it', () => {
+  const n = outline(1), reach = Math.max(...n.map(([x, z]) => Math.hypot(x, z)));
+  assert.ok(reach > 0.49 && reach < 0.52, `${reach}`);
+  assert.equal(Math.max(...outline(0).map(([x, z]) => Math.hypot(x, z))).toFixed(3), (BOARD.foot / Math.cos(Math.PI / 48)).toFixed(3));
+  assert.deepEqual([turnOf(1), turnOf(17), turnOf(0), turnOf(16)], [-0.49, 2.65, 0, Math.PI]);
+});
+
+test('with reduced motion nothing on the board moves: every use of the clock in its shaders is held by uCalm', () => {
+  const src = readFileSync(new URL('../../web/src/holoboard.js', import.meta.url), 'utf8');
+  const uses = src.split(';').filter(st => /uTime/.test(st) && !/uniform |U\.uTime|uTime: \{/.test(st));
+  assert.ok(uses.length >= 10, `${uses.length} uses`);
+  for (const st of uses) assert.match(st, /uTime[^;]*\(1\.0 - uCalm\)/, st.trim().slice(0, 120));
 });
 
 test('the whole round of seven games takes a few minutes of watching each and about ten in all', () => {
