@@ -76,6 +76,18 @@ test('the sofa and the armchairs have no two faces lying on each other, so their
   assert.equal(shared.size, 0, [...shared].map(([k, a]) => `${k}: ${(a * 1e4).toFixed(1)} cm2`).join('; '));
 });
 
+test('the club chairs in the video corner have no two faces lying on each other, so their arms never show a black patch', () => {
+  const boxes = WORLD.colliders.filter(c => /^lounge_chair\d$/.test(c.name));
+  assert.equal(boxes.length, 2);
+  const inside = p => boxes.some(c => p[0] >= c.min[0] - 0.02 && p[0] <= c.max[0] + 0.02 && p[1] >= c.min[1] - 0.02 && p[1] <= c.max[1] + 0.02 && p[2] > 0 && p[2] < 1);
+  // The gallery is one baked mesh, so each triangle is named by where it sits.
+  const at = t => [0, 1, 2].map(i => ((t.p[0][i] + t.p[1][i] + t.p[2][i]) / 3).toFixed(2)).join(' ');
+  const seen = triangles('gallery').filter(t => t.p.every(inside)).map(t => ({ ...t, name: at(t) }));
+  assert.ok(seen.length > 4000, `${seen.length} triangles on the two`);
+  const shared = [...lyingOnEachOther(seen)].sort((a, c) => c[1] - a[1]);
+  assert.equal(shared.length, 0, `${(shared.reduce((s, [, a]) => s + a, 0) * 1e4).toFixed(1)} cm2: ` + shared.slice(0, 4).map(([k, a]) => `${k}: ${(a * 1e4).toFixed(1)} cm2`).join('; '));
+});
+
 test('the three warm strips on the pit\'s steps sit alike, each 2 mm in front of its riser and 2 cm under its step, none in the floor', () => {
   const tris = triangles('shell'), names = ['pit_edge_led', 'pit_step0_led', 'pit_step1_led'];
   const fits = names.map(name => {
