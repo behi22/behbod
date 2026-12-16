@@ -233,8 +233,11 @@ const STUDIO_FLOOR = [19.2, 1.7, 0.45];
     };
     // Every penalties sound and BH-22's word on the result, as they are asked for (its hops after a win too).
     const spyPens = p => p.evaluate(() => {
-      const s = __loft.audio.sfx, c = __loft.creatures, log = window.__pens = [];
-      for (const n of ['penGoal', 'penWin', 'penLose', 'bh22Result', 'miss', 'goalHorn']) { const f = s[n]; s[n] = (...a) => { log.push(n === 'bh22Result' ? `voice:${a[0] ? 'win' : 'lose'}` : n); return f.apply(s, a); }; }
+      const s = __loft.audio.sfx, c = __loft.creatures, log = window.__pens = [], at = window.__pensAt = [];
+      for (const n of ['penGoal', 'penWin', 'penLose', 'bh22Result', 'miss', 'goalHorn']) {
+        const f = s[n];
+        s[n] = (...a) => { log.push(n === 'bh22Result' ? `voice:${a[0] ? 'win' : 'lose'}` : n); at.push([n, a.some(v => v && typeof v === 'object')]); return f.apply(s, a); };
+      }
       const say = c.keeperSay, dive = c.keeperDive;
       c.keeperSay = (...a) => { log.push(`says:${a[0]}:${a[1]}`); return say.apply(c, a); };
       c.keeperDive = (...a) => { if (a[0] === 0 && a[1] === 0.16) log.push('hop'); return dive.apply(c, a); };
@@ -324,6 +327,8 @@ const STUDIO_FLOOR = [19.2, 1.7, 0.45];
       await gameWait(p, 1.2);
       const quick = (await pensNow(p)).log.slice(from2);
       check('E or Esc at once after the end: no voice from BH-22 once I have gone on (twice its delay waited, on the game\'s clock)', times(quick, 'penWin') === 1 && times(quick, 'penLose') === 1 && !quick.some(x => /^voice:/.test(x)), quick.join());
+      const placed = await p.evaluate(() => ({ all: __pensAt.length, far: __pensAt.filter(([, far]) => far).map(([n]) => n) }));
+      check('every result sound and BH-22\'s word play at full level, not placed at the goal 3 to 4 m off (a third as loud)', placed.all >= 6 && placed.far.length === 0, JSON.stringify(placed));
       const out = await p.evaluate(() => ({ mode: __loft.mode, line: !!document.querySelector('.pen-hud') }));
       check('Esc leaves: walking again, the line gone', out.mode === 'walk' && !out.line, JSON.stringify(out));
       check('penalties: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
