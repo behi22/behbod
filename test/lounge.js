@@ -1,6 +1,7 @@
 // The lounge's half of R4 in a real Chrome: the khatam on the backgammon boards, the fire, the game shelf and its covers, the
 // Shahnameh on the mezzanine opening the reader, and the project frames up the stairs, at a desk and on phones; and the
-// couch backs, the floor by the arc lamp and the pit's step strips drawn clean, with nothing flickering.
+// couch backs, the video corner's club chair arms, the floor by the arc lamp and the pit's step strips drawn clean, with
+// nothing flickering.
 //   LOFT_URL=http://127.0.0.1:8823 node test/lounge.js [outdir] [parts]
 // Parts: covers, khatam, game, fire, shelf, reader, frames, clean, phone, and inlay and smooth (they time the page: run
 // them alone, under `timing`).
@@ -505,6 +506,14 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       ]) {
         const f = (await sweep(p, e0, e1, a0, a1, [[x, y, LEDGE]])).map(([g]) => g);
         check(`${name}: the ledge behind its back never shows black as the eye moves`, f.every(g => g.n > 300 && g.dark <= 10), `dark px per frame ${f.map(g => g.dark).join(' ')}`);
+      }
+      // The video corner's club chairs: each outer arm where the back runs down inside it, against the arm further forward.
+      for (const [name, y, ey] of [['the south club chair', 6.72, 5.6], ['the north club chair', 8.58, 9.7]]) {
+        const face = [[y - 0.004, y + 0.004], [0.42, 0.55]];
+        const f = await sweep(p, [19.0, ey, 1.5], [20.5, ey, 1.5], [19.45, y, 0.48], [19.45, y, 0.48], [[[19.3, 19.47], ...face], [[19.6, 20.05], ...face]]);
+        const k = f.map(([back, front]) => back.mean / front.mean);
+        check(`${name}: its outer arm by the back is plain leather as the eye moves, no black patch`, f.every(([back, front]) => back.n > 300 && front.n > 300) && k.every(v => v > 0.9),
+          `against the arm further forward ${Math.min(...k).toFixed(2)} to ${Math.max(...k).toFixed(2)}`);
       }
       const FLOOR = [-0.451, -0.449];
       const POOL = 1.25, POOL_LIT = 85;

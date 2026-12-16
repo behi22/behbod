@@ -52,9 +52,10 @@ def build(M, E, G):
                 ring(f'{n}_cup{s}', 0.036, 0.044, 0.63, 0.637, (cx + 0.29, ay, 0), M['steel'], seg=20)
                 cyl(f'{n}_cupwell{s}', 0.036, 0.002, (cx + 0.29, ay, 0.631), M['black'], seg=20)
                 box(f'{n}_tray{s}', (0.38, 0.11, 0.002), (cx - 0.005, ay, 0.631), M['leather'])
-                for k, (sx, sy, tx, ty) in enumerate(((0.396, 0.008, 0, 0.059), (0.396, 0.008, 0, -0.059), (0.008, 0.126, 0.194, 0), (0.008, 0.126, -0.194, 0))):
+                for k, (sx, sy, tx, ty) in enumerate(((0.396, 0.008, 0, 0.059), (0.396, 0.008, 0, -0.059), (0.008, 0.11, 0.194, 0), (0.008, 0.11, -0.194, 0))):
                     box(f'{n}_traylip{s}{k}', (sx, sy, 0.012), (cx - 0.005 + tx, ay + ty, 0.636), M['walnut'], bevel=0.002)
-            box(f'{n}_back', (0.20, 0.86, 0.50), (cx - 0.33, cy, 0.62), leather, bevel=0.05, seg=3, tilt=(0, -0.10, 0))
+            # 2 mm inside the arms' outer faces: sharing their plane, the two baked black and flickered over each other.
+            box(f'{n}_back', (0.20, 0.856, 0.50), (cx - 0.33, cy, 0.62), leather, bevel=0.05, seg=3, tilt=(0, -0.10, 0))
             box(f'{n}_seat', (0.55, 0.555, 0.085), (cx + 0.165, cy, 0.4075), leather, bevel=0.03, seg=3)
             cyl(f'{n}_seatpipe', 0.0055, 0.54, (cx + 0.437, cy, 0.443), M['leather'], seg=10, axis='Y')
             t, bx, bz = -0.14, cx - 0.165, 0.64
