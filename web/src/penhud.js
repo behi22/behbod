@@ -1,4 +1,4 @@
-// The line at the bottom of the penalties: five balls marked as the kicks are taken, what just happened, and what to press.
+// The penalties' line: five balls marked as the kicks are taken, what just happened, and what to press.
 import { verdict, TO_WIN, KICKS } from './pure/penalties.js';
 
 const MONO = "'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace";
@@ -7,10 +7,15 @@ const ICON = { g: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.8 8.6
 
 export const CSS = `
 .pen-hud { position: fixed; inset: 0; z-index: 25; pointer-events: none; font-family: ${MONO}; color: #e8edf5; }
-/* Low in the middle, under the ball where it rests (its bottom is about 89% of the way down at any window shape). */
+/* Low in the middle, under the ball; where the window is too short for that, made compact, else low on the right, else at the top. */
 .pen-hud .line { position: absolute; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); box-sizing: border-box;
   padding: 8px 16px 9px; border-radius: 14px; display: grid; gap: 7px; justify-items: center;
   background: rgba(10,13,20,.84); border: 1px solid rgba(255,255,255,.1); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+.pen-hud.compact .line { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 16px; padding: 5px 12px 6px; }
+.pen-hud.compact .leave { padding: 3px 12px; }
+.pen-hud.side .line { left: auto; right: calc(12px + env(safe-area-inset-right, 0px)); transform: none; }
+/* Under the house's name and links at the top left. */
+.pen-hud.top .line { bottom: auto; top: calc(44px + env(safe-area-inset-top, 0px)); }
 .pen-hud .row { display: flex; align-items: center; gap: 14px; }
 .pen-hud .lab { font-size: 10px; letter-spacing: .18em; color: #8a93a6; }
 .pen-hud.tap .lab { display: none; }
@@ -38,13 +43,18 @@ export const CSS = `
 `;
 
 const k = t => `<kbd>${t}</kbd>`;
-// Phones have no Esc, so there the line has its own Leave button.
+// Phones have no Esc, so there the line has its own Leave button, in every phase.
+const leave = '<i></i><button class="leave" type="button">Leave</button>';
 function hint(s) {
-  const leave = '<i></i><button class="leave" type="button">Leave</button>';
   if (s.phase === 'calling') return `<span class="dim">BH-22 is on its way to the goal</span>${s.touch ? leave : ''}`;
   if (s.phase === 'done') return s.touch ? `Tap to play again${leave}` : `${k('E')}play again<i></i>${k('Esc')}leave`;
-  return s.touch ? `Tap where to shoot${leave}` : `<span class="dim">Aim with the mouse</span><i></i>${k('Click')}shoot<i></i>${k('Esc')}leave`;
+  return s.touch ? `Tap where to shoot${leave}` : `<span class="dim">Aim: mouse or WASD</span><i></i>${k('Click')}${k('Space')}shoot<i></i>${k('Esc')}leave`;
 }
+// Whether two boxes on the screen ({ left, top, right, bottom }) are at least `gap` apart.
+export const apart = (a, b, gap = 0) => a.left >= b.right + gap || a.right <= b.left - gap || a.top >= b.bottom + gap || a.bottom <= b.top - gap;
+// Where the line may sit, tried in turn: low in the middle, there made compact (one row where it fits), low on the right,
+// at the top.
+export const SEATS = ['', 'compact', 'side', 'top'];
 
 // `s`: { kicks: ['goal', 'saved', ...], phase: 'calling' | 'aim' | 'result' | 'done', touch }.
 export function penLine(s) {
@@ -54,7 +64,8 @@ export function penLine(s) {
     const cls = ['pip', c, !r && i === s.kicks.length && s.phase === 'aim' && 'cur', !r && s.phase === 'done' && 'off', r && i === last && s.phase === 'result' && 'new'].filter(Boolean).join(' ');
     return `<span class="${cls}">${c ? ICON[c] : ''}</span>`;
   }).join('');
-  const msg = s.phase === 'result' ? `<div class="msg ${s.kicks[last] === 'goal' ? 'good' : 'bad'}">${WORD[s.kicks[last]]}</div>`
+  const word = s.phase === 'result' && `<div class="msg ${s.kicks[last] === 'goal' ? 'good' : 'bad'}">${WORD[s.kicks[last]]}</div>`;
+  const msg = word ? (s.touch ? `<div class="hint">${word}${leave}</div>` : word)
     : s.phase === 'done' ? `<div class="msg ${v.over === 'win' ? 'good' : 'bad'}">${v.over === 'win' ? 'YOU WIN' : 'YOU LOSE'}<span>${v.goals} : ${v.missed}</span></div><div class="hint">${hint(s)}</div>`
       : `<div class="hint">${hint(s)}</div>`;
   return `<div class="line"><div class="row"><span class="lab">PENALTIES</span><span class="pips">${pips}</span><span class="lab">FIRST TO ${TO_WIN}</span></div>${msg}</div>`;

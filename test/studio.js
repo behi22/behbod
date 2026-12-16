@@ -29,15 +29,30 @@ async function open(b, opts, { ctx = null, query = '', init = null } = {}) {
   if (init) await ctx.addInitScript(init);
   const p = await ctx.newPage(), errs = [];
   watch(p, errs);
-  // The studio's own scenes whatever the date: on a Real Madrid game day the strips would turn white and gold by themselves.
-  await p.goto(`${BASE}/?auto&matchday=off&q=${opts.isMobile ? 'medium' : 'high'}${query}`);
+  // The studio's own scenes whatever the date: on a Real Madrid game day the strips would turn white and gold by themselves,
+  // and on a holiday they start in its colours.
+  await p.goto(`${BASE}/?auto&matchday=off&holiday=none&q=${opts.isMobile ? 'medium' : 'high'}${query}`);
   await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
   await p.waitForTimeout(800);
   return { ctx, p, errs };
 }
 const standAt = async (p, at, yaw) => { await p.evaluate(([v, yw]) => { __loft.pos.set(v.x, v.y + 0.05, v.z); if (yw !== undefined) __loft.yaw = yw; }, [b2t(...at), yaw]); await p.waitForTimeout(500); };
-// Which swatch each kit row shows as picked, and what its line says.
+// Which swatch each kit row (the arcade's) shows as picked, and what its line says.
 const rows = p => p.evaluate(() => [...document.querySelectorAll('.g-kit')].map(r => ({ name: r.querySelector('.g-kit-name').textContent, on: [...r.querySelectorAll('[aria-pressed="true"]')].map(s => s.dataset.kit) })));
+// The TV menu's matchup: each side's row of kits, how many, the one picked, and the name under that side's shirt.
+const matchup = p => p.evaluate(() => [...document.querySelectorAll('.tv-menu .team')].map(t => {
+  const g = t.querySelector('[role="radiogroup"]');
+  return { side: g.getAttribute('aria-label'), kits: g.children.length, on: g.querySelector('[aria-checked="true"]')?.getAttribute('aria-label') ?? null, name: t.querySelector('.tv-side span')?.textContent ?? null };
+}));
+// A dot on the TV menu: `side` 'BEHI FC' or 'BOTS', `kit` its name.
+const dot = (side, kit) => `.tv-menu [aria-label="${side} kit"] [aria-label^="${kit}"]`;
+// The 3D match opened from the TV menu, ready to play, and the shirts on its scoreboard (BEHI FC's, the bots').
+async function playMatch(p, tap = false) {
+  const go = p.locator('.tv-mode', { hasText: 'Play the match' }).locator('button');
+  if (tap) { await go.scrollIntoViewIfNeeded(); await go.tap(); } else await go.click();
+  await p.waitForFunction(() => window.__m3d?.ready, null, { timeout: 120000 });
+  return p.evaluate(() => [...document.querySelectorAll('.m3-bug .kit')].map(e => e.style.getPropertyValue('--a')));
+}
 // How many pixels of a canvas (or of the room's TV, 'tv') sit within a few steps of a colour.
 const near = (p, sel, hex) => p.evaluate(([s, h]) => {
   const c = s === 'tv' ? __loft.screens.textures.tv.image : document.querySelector(s);
@@ -69,46 +84,64 @@ const exact = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
     if (want('kits')) {
       const { ctx, p, errs } = await open(b, DESK);
       await p.evaluate(() => __loft.act('tv'));
-      await p.waitForSelector('.g-kit');
-      let r = await rows(p);
-      check('the TV menu shows the kit row on both match cards, the first kit picked', r.length === 2 && r.every(x => x.on.join() === 'home' && x.name === 'Your kit: White and purple'), JSON.stringify(r));
-      const cards = await p.evaluate(() => [...document.querySelectorAll('.g-card')].map(c => [c.querySelector('h2').textContent, !!c.querySelector('.g-kit'), c.querySelectorAll('.g-kit-sw').length]));
-      check('only the two match cards carry it, six kits each', JSON.stringify(cards) === JSON.stringify([['Join as striker', true, 6], ['Join as keeper', true, 6], ['Save of the week', false, 0]]), JSON.stringify(cards));
+      await p.waitForSelector('.tv-menu');
+      let m = await matchup(p);
+      check('the TV menu shows the matchup: eight kits a side, BEHI FC in White and purple and the bots in Night and orange',
+        JSON.stringify(m) === JSON.stringify([{ side: 'BEHI FC kit', kits: 8, on: 'White and purple', name: 'White and purple' }, { side: 'BOTS kit', kits: 8, on: 'Night and orange', name: 'Night and orange' }]), JSON.stringify(m));
+      const modes = await p.evaluate(() => [...document.querySelectorAll('.tv-mode')].map(c => [c.querySelector('h2').textContent, c.querySelectorAll('.dot').length]));
+      check('the kits are picked on the setup card only; the three ways to play under it carry none', JSON.stringify(modes) === JSON.stringify([['Play the match', 0], ['Play in goal', 0], ['Save of the week', 0]]), JSON.stringify(modes));
       const focus0 = await p.evaluate(() => document.activeElement.textContent);
       check('the menu still opens with Play in focus', focus0 === 'Play', focus0);
       await p.screenshot({ path: path.join(OUT, 'tv-menu.png') });
       // The mouse.
-      await p.click('.g-card:has-text("Join as keeper") [data-kit="sky"]');
-      r = await rows(p);
-      check('a click picks it, and both rows show it', r.every(x => x.on.join() === 'sky' && x.name === 'Your kit: Sky blue'), JSON.stringify(r));
+      await p.click(dot('BEHI FC', 'Sky blue'));
+      m = await matchup(p);
+      check('a click picks it: its dot, and the name under the shirt', m[0].on === 'Sky blue' && m[0].name === 'Sky blue', JSON.stringify(m[0]));
       check('the pick is remembered in this browser', (await p.evaluate(() => localStorage.getItem('loft.kit'))) === 'sky');
-      // The keyboard: from the first Play, back one to the last swatch of that card, and Space or Enter picks it.
-      await p.evaluate(() => document.querySelector('.g-card .g-main').focus());
-      await p.keyboard.press('Shift+Tab');
-      const onRed = await p.evaluate(() => document.activeElement.dataset.kit);
+      // The keyboard: Space picks the dot in focus and keeps the focus there; Shift+Tab steps back a dot, Enter picks that.
+      await p.focus(dot('BEHI FC', 'Red'));
       await p.keyboard.press('Space');
-      await p.waitForTimeout(100);
-      r = await rows(p);
-      check('Shift+Tab reaches the swatches and Space picks one', onRed === 'red' && r.every(x => x.on.join() === 'red'), `${onRed} ${JSON.stringify(r)}`);
-      await p.keyboard.press('Shift+Tab'); await p.keyboard.press('Enter');
-      await p.waitForTimeout(100);
-      r = await rows(p);
-      check('Enter picks too', r.every(x => x.on.join() === 'sky'), JSON.stringify(r));
-      check('the menu is still open and the room did not move', await p.evaluate(() => !!document.querySelector('.g-menu') && __loft.mode === 'walk'));
-      // The match, in the kit.
-      await p.click('.g-card:has-text("Join as striker") .g-main');
-      await p.waitForSelector('.g-stage canvas');
-      await p.waitForTimeout(1500);
-      const sky = await near(p, '.g-stage canvas', '#7cc4ff');
+      const onRed = await p.evaluate(() => document.activeElement.getAttribute('aria-label'));
+      m = await matchup(p);
+      check('Space picks the dot in focus, and the focus stays on it', onRed === 'Red' && m[0].on === 'Red', `${onRed} ${JSON.stringify(m[0])}`);
+      await p.keyboard.press('Shift+Tab');
+      const back = await p.evaluate(() => document.activeElement.getAttribute('aria-label'));
+      await p.keyboard.press('Enter');
+      m = await matchup(p);
+      check('Shift+Tab steps back along the dots and Enter picks one', back === 'Sky blue' && m[0].on === 'Sky blue', `${back} ${JSON.stringify(m[0])}`);
+      check('the menu is still open and the room did not move', await p.evaluate(() => !!document.querySelector('.tv-menu') && __loft.mode === 'walk'));
+      // The match, in the kits.
+      const worn = await playMatch(p);
       await p.screenshot({ path: path.join(OUT, 'match-sky.png') });
-      check('the match is played in the picked kit', sky > 200, `${sky} sky blue pixels`);
-      await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+      check('the match is played in the picks: BEHI FC in Sky blue against the bots in Night and orange', worn.join() === '#7cc4ff,#1f2533', worn.join());
+      await p.keyboard.press('Escape');
+      await p.waitForFunction(() => !document.querySelector('.g-overlay'));
+      // The room's own TV shows the match in the pick.
+      await standAt(p, [4.2, 10.6, 0], Math.PI / 2);
+      await p.waitForTimeout(2500);
+      const tv = await near(p, 'tv', '#7cc4ff');
+      check('the TV in the room shows BEHI FC in the pick', tv > 20, `${tv} sky blue pixels on the TV`);
+      // Black: too close to the bots' dark kit, so it is not for BEHI FC while they wear it; in their light kit it is.
+      await p.evaluate(() => __loft.act('tv'));
+      await p.waitForSelector('.tv-menu');
+      const blocked = await p.evaluate(s => { const d = document.querySelector(s); return { off: d.disabled, label: d.getAttribute('aria-label') }; }, dot('BEHI FC', 'Black and gold'));
+      await p.click(dot('BOTS', 'White and orange'));
+      const freed = await p.evaluate(s => !document.querySelector(s).disabled, dot('BEHI FC', 'Black and gold'));
+      await p.click(dot('BEHI FC', 'Black and gold'));
+      m = await matchup(p);
+      check('Black and gold is taken for BEHI FC while the bots wear Night and orange, and free once they change into White and orange',
+        blocked.off && blocked.label === 'Black and gold, taken by the bots' && freed && m[0].on === 'Black and gold' && m[1].on === 'White and orange', JSON.stringify({ blocked, freed, m }));
+      const dark = await playMatch(p);
+      await p.screenshot({ path: path.join(OUT, 'match-black.png') });
+      check('against a black kit the bots play in their light kit', dark.join() === '#141419,#e9ecf2', dark.join());
+      await p.keyboard.press('Escape');
+      await p.waitForFunction(() => !document.querySelector('.g-overlay'));
       // Striker 22 from the arcade, in another kit; opened again, it is still in the last pick.
       await p.evaluate(() => __loft.act('arcade'));
       await p.waitForSelector('.g-kit');
-      r = await rows(p);
+      let r = await rows(p);
       const arcade = await p.evaluate(() => [...document.querySelectorAll('.g-card')].map(c => [c.querySelector('h2').textContent, c.querySelectorAll('.g-kit-sw').length]));
-      check('the arcade shows the kit row on Striker 22 only, with the pick', r.length === 1 && r[0].on.join() === 'sky' && JSON.stringify(arcade) === JSON.stringify([['Skills Shooter', 0], ['Striker 22', 6]]), JSON.stringify([r, arcade]));
+      check('the arcade shows the kit row on Striker 22 only, with the pick', r.length === 1 && r[0].on.join() === 'black' && JSON.stringify(arcade) === JSON.stringify([['Skills Shooter', 0], ['Striker 22', 6]]), JSON.stringify([r, arcade]));
       await p.click('.g-card:has-text("Striker 22") [data-kit="red"]');
       await p.click('.g-card:has-text("Striker 22") .g-main');
       await p.waitForSelector('.g-stage canvas');
@@ -125,23 +158,6 @@ const exact = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
       const red2 = await near(p, '.g-stage canvas', '#d7263d');
       check('Striker 22 opened again wears the last pick', red2 > 300, `${red2} red pixels`);
       await p.keyboard.press('Escape'); await p.waitForTimeout(300);
-      // Black: the bots change into their light kit.
-      await p.evaluate(() => __loft.act('tv'));
-      await p.waitForSelector('.g-kit');
-      await p.click('.g-card:has-text("Join as striker") [data-kit="black"]');
-      await p.click('.g-card:has-text("Join as striker") .g-main');
-      await p.waitForSelector('.g-stage canvas');
-      await p.waitForTimeout(1500);
-      const light = await near(p, '.g-stage canvas', K.BOTS.light.shirt), dark = await near(p, '.g-stage canvas', K.BOTS.dark.shirt);
-      await p.screenshot({ path: path.join(OUT, 'match-black.png') });
-      check('against a black kit the bots play in their light kit', light > 1000 && dark < light / 20, `${light} light, ${dark} dark`);
-      await p.keyboard.press('Escape'); await p.waitForTimeout(300);
-      // The room's own TV shows the match in the pick.
-      await p.evaluate(async () => (await import('/src/games/kit.js')).setKit('sky'));
-      await standAt(p, [4.2, 10.6, 0], Math.PI / 2);
-      await p.waitForTimeout(2500);
-      const tv = await near(p, 'tv', '#7cc4ff');
-      check('the TV in the room shows BEHI FC in the pick', tv > 20, `${tv} sky blue pixels on the TV`);
       check('kits: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
     }
@@ -149,25 +165,23 @@ const exact = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
     if (want('phone')) {
       const { ctx, p, errs } = await open(b, UPRIGHT);
       await p.evaluate(() => __loft.act('tv'));
-      await p.waitForSelector('.g-kit');
-      await p.waitForTimeout(500);
-      const size = await p.evaluate(() => { const r = document.querySelector('.g-kit-sw').getBoundingClientRect(); return [r.width, r.height]; });
-      check('on a phone the swatches are big enough for a thumb', size[0] >= 38 && size[1] >= 38, size.join('x'));
-      const sw = p.locator('.g-card:has-text("Join as striker") [data-kit="teal"]');
+      await p.waitForSelector('.tv-menu');
+      const size = await p.evaluate(() => [...document.querySelectorAll('.tv-menu .arrow')].map(a => { const r = a.getBoundingClientRect(); return Math.min(r.width, r.height); }));
+      check('on a phone the kit arrows meet the 24 px minimum tap target (the small dots have them as their equivalent)', size.length === 4 && size.every(x => x >= 24), size.map(Math.round).join());
+      const next = p.locator('[aria-label="Next BEHI FC kit"]');
+      await next.scrollIntoViewIfNeeded();
+      await next.tap();
+      const stepped = (await matchup(p))[0];
+      const sw = p.locator(dot('BEHI FC', 'Teal'));
       await sw.scrollIntoViewIfNeeded();
       await sw.tap();
-      const r = await rows(p);
-      check('a tap picks a kit', r.every(x => x.on.join() === 'teal'), JSON.stringify(r));
-      const fit = await p.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, cards: [...document.querySelectorAll('.g-card')].every(c => { const q = c.getBoundingClientRect(); return q.left >= 0 && q.right <= innerWidth; }) }));
+      const m = await matchup(p);
+      check('a tap on the arrow steps BEHI FC\'s kit (past Black and gold, too close to the bots\'), and a tap on a dot picks one', stepped.on === 'Purple' && m[0].on === 'Teal' && m[0].name === 'Teal', JSON.stringify({ stepped, now: m[0] }));
+      const fit = await p.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, cards: [...document.querySelectorAll('.tv-card')].every(c => { const q = c.getBoundingClientRect(); return q.left >= 0 && q.right <= innerWidth; }) }));
       check('the menu fits the phone across', fit.over <= 0 && fit.cards, JSON.stringify(fit));
       await p.screenshot({ path: path.join(OUT, 'phone-tv-menu.png') });
-      const play = p.locator('.g-card:has-text("Join as striker") .g-main');
-      await play.scrollIntoViewIfNeeded();
-      await play.tap();
-      await p.waitForSelector('.g-stage canvas');
-      await p.waitForTimeout(1500);
-      const teal = await near(p, '.g-stage canvas', '#2fc9ac');
-      check('the match on a phone is in the picked kit', teal > 50, `${teal} teal pixels`);
+      const worn = await playMatch(p, true);
+      check('the match on a phone is in the picked kit', worn[0] === '#2fc9ac', worn.join());
       await p.screenshot({ path: path.join(OUT, 'phone-match-teal.png') });
       check('phone: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
@@ -182,9 +196,9 @@ const exact = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
       await p.reload();
       await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
       await p.evaluate(() => __loft.act('tv'));
-      await p.waitForSelector('.g-kit');
-      const r = await rows(p);
-      check('after a reload the pick is still there', r.every(x => x.on.join() === 'purple'), JSON.stringify(r));
+      await p.waitForSelector('.tv-menu');
+      const m = await matchup(p);
+      check('after a reload the pick from the arcade is BEHI FC\'s on the TV menu', m[0].on === 'Purple', JSON.stringify(m[0]));
       check('stored: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
       // Storage that throws (blocked site data): the games open, the first kit shows, a pick holds for the visit.
@@ -192,11 +206,11 @@ const exact = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
       const blocked = () => { if (window.top !== window) return; const no = () => { throw new DOMException('blocked', 'SecurityError'); }; Storage.prototype.getItem = no; Storage.prototype.setItem = no; };
       ({ p, errs } = await open(b, DESK, { init: blocked }));
       await p.evaluate(() => __loft.act('tv'));
-      await p.waitForSelector('.g-kit');
-      const r0 = await rows(p);
-      await p.click('.g-card:has-text("Join as striker") [data-kit="black"]');
-      const r1 = await rows(p);
-      check('with storage blocked the first kit shows and a pick still works', r0.every(x => x.on.join() === 'home') && r1.every(x => x.on.join() === 'black'), JSON.stringify([r0, r1]));
+      await p.waitForSelector('.tv-menu');
+      const m0 = await matchup(p);
+      await p.click(dot('BEHI FC', 'Teal'));
+      const m1 = await matchup(p);
+      check('with storage blocked the first kits show and a pick still works', m0[0].on === 'White and purple' && m0[1].on === 'Night and orange' && m1[0].on === 'Teal', JSON.stringify([m0, m1]));
       check('blocked storage: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.context().close();
     }
@@ -274,8 +288,8 @@ const exact = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
       await findStrip(p);
       await p.click('#snd'); await p.waitForTimeout(300);
       await p.evaluate(() => {
-        const s = __loft.audio.sfx, f = s.goalHorn, net = s.penGoal; window.__horns = []; window.__nets = 0;
-        s.goalHorn = (...a) => { __horns.push(a[0] ? 'at the goal' : 'everywhere'); return f(...a); };
+        const s = __loft.audio.sfx, f = s.goalHorn, net = s.penGoal; window.__horns = 0; window.__nets = 0;
+        s.goalHorn = (...a) => { __horns++; return f(...a); };
         s.penGoal = (...a) => { __nets++; return net(...a); };
       });
       // The first goal ever earns its achievement, which screen readers then hear; earned already, so the goal's own word stays.
@@ -293,10 +307,10 @@ const exact = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
       await p.mouse.move(at.x, at.y); await p.mouse.down(); await p.mouse.up();
       await p.evaluate(() => { Math.random = window.__rand; });
       await p.waitForSelector('.pen-hud .msg', { timeout: 5000 }).catch(() => {});
-      const g = await p.evaluate(() => ({ hud: document.querySelector('.pen-hud .msg')?.textContent, toast: document.getElementById('toast').textContent, nets: __nets, leds: __loft.world.leds, confetti: __loft.scene.getObjectByName('goal_confetti').visible, horns: __horns.slice() }));
+      const g = await p.evaluate(() => ({ hud: document.querySelector('.pen-hud .msg')?.textContent, toast: document.getElementById('toast').textContent, nets: __nets, leds: __loft.world.leds, confetti: __loft.scene.getObjectByName('goal_confetti').visible, horns: __horns }));
       await p.screenshot({ path: path.join(OUT, 'mini-goal-burst.png') });
       check('the mini goal: a goal', g.hud === 'GOAL' && g.toast === 'Goal!', `${g.hud} ${g.toast}`);
-      check('the mini goal: the net\'s sound from the goal and no horn, a burst of confetti, the strips flash', g.nets === 1 && g.horns.length === 0 && g.confetti && !conf0 && g.leds.goal, JSON.stringify(g));
+      check('the mini goal: the net\'s sound from the goal and no horn, a burst of confetti, the strips flash', g.nets === 1 && g.horns === 0 && g.confetti && !conf0 && g.leds.goal, JSON.stringify(g));
       const mid = (await strip(p)).colour;
       check('the flash is white and gold', exact(mid, [3.2, 3.2, 3.2]) || exact(mid, [3.2, 0.72 * 3.2, 0.18 * 3.2]), JSON.stringify(mid));
       await p.waitForTimeout(2300);
@@ -318,27 +332,38 @@ const exact = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
       await p.keyboard.press('Space');
       await p.waitForFunction(() => document.querySelector('.g-stage')?.dataset.phase === 'after', null, { timeout: 5000 }).catch(() => {});
       await p.evaluate(() => { Math.random = window.__rand; });
-      const sg = await p.evaluate(() => ({ score: document.querySelector('.g-score')?.textContent, leds: __loft.world.leds, horns: __horns.slice() }));
+      const sg = await p.evaluate(() => ({ score: document.querySelector('.g-score')?.textContent, leds: __loft.world.leds, horns: __horns }));
       await p.screenshot({ path: path.join(OUT, 'striker-goal.png') });
-      check('Striker 22: a goal sounds the horn and flashes the strips', sg.score.replace(/\s/g, '') === 'You1:0Bot' && sg.horns.join() === 'everywhere' && sg.leds.goal, JSON.stringify(sg));
+      check('Striker 22: a goal sounds the horn and flashes the strips', sg.score.replace(/\s/g, '') === 'You1:0Bot' && sg.horns === 1 && sg.leds.goal, JSON.stringify(sg));
       await p.keyboard.press('Escape'); await p.waitForTimeout(2500);
-      // The TV match: up the left from kickoff and a shot across the keeper; the bots never tackle while the dice are fixed.
-      let tv = null;
-      for (let go = 0; go < 3 && !(tv && /^1 scored/.test(tv.tally)); go++) {
-        await p.evaluate(() => __loft.act('tv'));
-        await p.waitForSelector('.g-card:has-text("Join as striker") .g-main');
-        await p.click('.g-card:has-text("Join as striker") .g-main');
-        await p.waitForSelector('.g-stage canvas'); await p.waitForTimeout(300);
-        await p.evaluate(() => { window.__rand = Math.random; Math.random = () => 0.999; });
-        await p.keyboard.down('ArrowRight'); await p.keyboard.down('ArrowUp'); await p.waitForTimeout(700); await p.keyboard.up('ArrowUp');
-        await p.waitForTimeout(2000); await p.keyboard.up('ArrowRight');
-        await p.keyboard.down('ArrowDown'); await p.keyboard.down('Space'); await p.waitForTimeout(120); await p.keyboard.up('Space'); await p.keyboard.up('ArrowDown');
-        await p.waitForTimeout(800);
-        await p.evaluate(() => { Math.random = window.__rand; });
-        tv = await p.evaluate(() => ({ tally: document.querySelector('.g-mt-tally')?.textContent, leds: __loft.world.leds, horns: __horns.slice() }));
-        await p.keyboard.press('Escape'); await p.waitForTimeout(300);
-      }
-      check('the TV match: a goal sounds the horn and flashes the strips', /^1 scored/.test(tv.tally) && tv.horns.join() === 'everywhere,everywhere' && tv.leds.goal, JSON.stringify(tv));
+      // The TV match (3D): a goal of ours, put in through the match itself as test/matchsound.js does it. The house counts it and
+      // the strips flash; the match's crowd is its sound, so no horn.
+      await p.waitForFunction(() => !__loft.world.leds.goal, null, { timeout: 10000 });
+      await p.evaluate(() => __loft.act('tv'));
+      await p.waitForSelector('.tv-menu');
+      await playMatch(p);
+      const ours = await p.evaluate(() => {
+        const rand = Math.random;
+        let s = 11; Math.random = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+        try {
+          const M = __m3d, m = M.m, was = m.score[0];
+          M.pause();
+          const by = m.squad.find(q => q.team === 0 && q.num === 22), mate = m.squad.find(q => q.team === 0 && q.num === 10);
+          for (let i = 0; i < 1800 && (M.goalReplay || m.phase === 'goal'); i++) M.frame(1 / 30);
+          const still = () => { for (const q of m.squad) Object.assign(q, { tx: q.x, ty: q.y, vx: 0, vy: 0, think: 1, cool: 1 }); for (const k of m.squad) if (k.role === 'keeper' && k.team !== 0) Object.assign(k, { y: 2.4 }); };
+          Object.assign(by, { x: 17.6, y: -1.4, face: 0, act: null });
+          Object.assign(m, { phase: 'play', set: null, next: null, pen: null, call: null, toShow: [], wait: 0, owner: by, hands: false, last: by, pass: null, shot: null });
+          Object.assign(m.ball, { x: 18.0, y: -1.4, z: 0.11, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 });
+          for (let i = 0; i < 156; i++) { still(); M.frame(1 / 30); }
+          Object.assign(m, { owner: null, last: by, kick: { by, x: 17.8, y: -1.3, speed: 22.5, at: m.clock }, passer: mate, shot: { team: 0, by, t: 0 } });
+          Object.assign(m.ball, { x: 18.4, y: -1.3, z: 0.4, vx: 11, vy: 0.3, vz: 0.6, wx: 0, wy: 0, wz: 0 });
+          for (let i = 0; i < 120 && m.score[0] === was; i++) M.frame(1 / 30);
+          return { in: m.score[0] === was + 1, leds: { ...__loft.world.leds }, horns: __horns };
+        } finally { Math.random = rand; }
+      });
+      check('the TV match: a goal of ours flashes the strips, with no horn (the crowd is its sound)', ours.in && ours.leds.goal && ours.horns === 1, JSON.stringify(ours));
+      await p.keyboard.press('Escape');
+      await p.waitForFunction(() => !document.querySelector('.g-overlay'));
       check('goals: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
     }

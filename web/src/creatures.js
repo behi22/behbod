@@ -175,7 +175,10 @@ function bubble(parent, y) {
   return {
     say(text, t, dur = 2.8, quiet = false) {
       g.clearRect(0, 0, 256, 112);
+      // A line too long for the bubble is set smaller to fit, never squeezed.
       g.font = '600 38px system-ui, sans-serif';
+      const full = g.measureText(text).width;
+      if (full > 222) g.font = `600 ${Math.floor(38 * 222 / full)}px system-ui, sans-serif`;
       const w = Math.min(244, g.measureText(text).width + 44), x = (256 - w) / 2;
       g.fillStyle = quiet ? 'rgba(18,22,30,.8)' : 'rgba(250,250,248,.95)';
       g.beginPath();
@@ -183,7 +186,7 @@ function bubble(parent, y) {
       g.moveTo(116, 79); g.lineTo(128, 104); g.lineTo(142, 79);
       g.fill();
       g.fillStyle = quiet ? '#cfe9ff' : '#141820'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(text, 128, 44, 222);
+      g.fillText(text, 128, 44);
       tex.needsUpdate = true; until = t + dur; sp.visible = true;
     },
     tick(t) { const left = until - t; sp.visible = left > 0; if (sp.visible) sp.material.opacity = Math.min(1, left * 2.5); },
@@ -1644,6 +1647,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     keeperReset() { if (r2.keep) Object.assign(r2.keep, { dy: 0, hop: 0, dive: 0 }); },
     // In goal, its word on how the penalties went, with the face to match ('happy' or 'dizzy').
     keeperSay(text, mood) { if (!r2.keep) return; r2.bub.say(text, now, 3.4); feel(mood, 3.4); },
+    // Its word and face taken back when another round starts.
+    keeperHush() { r2.bub.hide(); moodUntil = 0; },
     keeperRelease() {
       // Drop the walk to the goal too, or arriving after I left would put it back in goal for good.
       r2.keep = null; r2.body.rotation.z = 0;

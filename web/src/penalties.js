@@ -3,7 +3,7 @@ import { b2t } from './engine.js';
 import { penaltyResult, keeperGuess, landing, verdict, ending } from './pure/penalties.js';
 import { makeConfetti } from './confetti.js';
 import { makeBallModel } from './ballmodel.js';
-import { penLine, CSS } from './penhud.js';
+import { penLine, CSS, apart, SEATS } from './penhud.js';
 
 // Penalties at the mini goal in the keeper's corner, with BH-22 in goal. Aim with the pointer or the arrows, shoot with a
 // click, a tap or Space. BH-22 guesses a side and hops for it; the net or the droid gets the ball. First to three: three
@@ -12,7 +12,7 @@ const FLIGHT = 0.42;
 // Each kick for screen readers; the line shows it.
 const SAID = { goal: 'Goal!', saved: 'Saved by BH-22.', wide: 'Wide of the post.', over: 'Over the bar.' };
 
-export function makePenalties(scene, meta, { creatures, sfx, toast, say, onGoal, onDone, onExit }) {
+export function makePenalties(scene, meta, { camera, creatures, sfx, toast, say, onGoal, onExit }) {
   const P = meta.points;
   if (!P.pen_spot || !P.pen_line || !meta.penalty) return null;
   const { width: GW, height: GH } = meta.penalty;
@@ -42,7 +42,38 @@ export function makePenalties(scene, meta, { creatures, sfx, toast, say, onGoal,
   const keeperAt = lineT.clone().add(mouth.normal.clone().multiplyScalar(0.16));
   const toPoint = (y, z) => lineT.clone().addScaledVector(across, y).setY(lineT.y + z);
   function place() { ring.position.copy(toPoint(aim.y, aim.z)).addScaledVector(mouth.normal, 0.01); }
-  // The line at the bottom: the kicks so far, what just happened, what to press.
+  // The ball's box on the screen as the penalties' camera will see it, whether or not the house's has got there yet: the
+  // circle where the eye's lines just graze the ball, taken at 24 points.
+  const eye = new THREE.PerspectiveCamera(), eyeAt = new THREE.Vector3(), edge = new THREE.Vector3(), mid = new THREE.Vector3();
+  const toEye = new THREE.Vector3(), across2 = new THREE.Vector3(), up2 = new THREE.Vector3();
+  function ballBox() {
+    Object.assign(eye, { fov: camera.fov, aspect: innerWidth / innerHeight, near: camera.near, far: camera.far });
+    eye.updateProjectionMatrix();
+    api.view(eye.position, eyeAt); eye.lookAt(eyeAt); eye.updateMatrixWorld();
+    const d = eye.position.distanceTo(ball.position), r = R * Math.sqrt(1 - (R / d) ** 2);
+    toEye.subVectors(eye.position, ball.position).normalize();
+    across2.crossVectors(toEye, eye.up).normalize(); up2.crossVectors(across2, toEye);
+    mid.copy(ball.position).addScaledVector(toEye, R * R / d);
+    const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+    for (let i = 0; i < 24; i++) {
+      const a = i / 24 * Math.PI * 2;
+      edge.copy(mid).addScaledVector(across2, Math.cos(a) * r).addScaledVector(up2, Math.sin(a) * r).project(eye);
+      const x = (edge.x + 1) / 2 * innerWidth, y = (1 - edge.y) / 2 * innerHeight;
+      Object.assign(box, { left: Math.min(box.left, x), right: Math.max(box.right, x), top: Math.min(box.top, y), bottom: Math.max(box.bottom, y) });
+    }
+    return box;
+  }
+  // The line goes low in the middle unless the ball would be under it there; then the next seat along that clears it and
+  // has room for the whole line.
+  function seat() {
+    const box = ballBox(), line = hud.firstElementChild;
+    for (const s of SEATS) {
+      for (const c of SEATS) if (c) hud.classList.toggle(c, c === s);
+      if (line.scrollWidth <= line.clientWidth && apart(line.getBoundingClientRect(), box, 4)) return;
+    }
+  }
+  const onResize = () => { if (hud) seat(); };
+  // The line: the kicks so far, what just happened, what to press.
   function showHud() {
     if (!hud) {
       if (!document.getElementById('pen-css')) { const s = document.createElement('style'); s.id = 'pen-css'; s.textContent = CSS; document.head.append(s); }
@@ -50,8 +81,10 @@ export function makePenalties(scene, meta, { creatures, sfx, toast, say, onGoal,
       hud.className = `pen-hud${touch ? ' tap' : ''}`;
       hud.addEventListener('click', e => { if (e.target.closest('.leave')) api.exit(); });
       document.body.append(hud);
+      addEventListener('resize', onResize);
     }
-    hud.innerHTML = penLine({ kicks, phase: state === 'flight' ? 'aim' : state, touch });
+    hud.innerHTML = penLine({ kicks, phase: state, touch });
+    seat();
   }
 
   function nextKick() {
@@ -71,7 +104,6 @@ export function makePenalties(scene, meta, { creatures, sfx, toast, say, onGoal,
     creatures.keeperSay(end.says, end.mood);
     voice = { won, t: 0.6 };
     say?.(`${won ? 'You win' : 'You lose'} ${v.goals} : ${v.missed}.`);
-    onDone?.(v.goals);
   }
   // A click, tap or Space: kicks while aiming, and starts again once it is settled (phones have no E key).
   function shoot() {
@@ -82,7 +114,6 @@ export function makePenalties(scene, meta, { creatures, sfx, toast, say, onGoal,
     creatures.keeperDive(guess.dy, guess.hop);
     flight = { t: 0, from: ball.position.clone(), to: toPoint(at.y, at.z), result: penaltyResult(at, guess, GW, GH) };
     sfx?.kick?.(ball.position);
-    showHud();
   }
   function burst() {
     confetti.burst((p, v) => {
@@ -98,20 +129,16 @@ export function makePenalties(scene, meta, { creatures, sfx, toast, say, onGoal,
   }
 
   const api = {
-    get active() { return active; },
-    get state() { return state; },
-    get kicks() { return kicks.slice(); },
-    get bursting() { return confetti.active; },
     enter() { active = true; aim = { y: 0, z: GH * 0.45 }; start(); },
     exit() {
       if (!active) return;
       active = false; state = 'idle'; ring.visible = false; flight = null; rest(); hops = 0; voice = null;
       confetti.stop();
-      hud?.remove(); hud = null;
+      hud?.remove(); hud = null; removeEventListener('resize', onResize);
       creatures.keeperRelease();
       onExit?.();
     },
-    again() { if (active && state === 'done') { kicks = []; hops = 0; voice = null; nextKick(); } },
+    again() { if (active && state === 'done') { kicks = []; hops = 0; voice = null; creatures.keeperHush(); nextKick(); } },
     shoot,
     // Aiming: by the pointer over the goal mouth, or nudged by the arrows (dy across, dz up, in metres a second).
     aimAt(ray) {

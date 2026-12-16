@@ -296,7 +296,7 @@ function enterRange(bench = false) {
 // Penalties at the mini goal, BH-22 in goal.
 makeGoalNet(scene, meta);
 // Its line says each kick and the result, so they go to screen readers only, not to the lane as well.
-const pens = makePenalties(scene, meta, { creatures, sfx: audio.sfx, toast, say: text => { $('toast').textContent = text; }, onGoal: () => { earn('goal'); world.goal(performance.now() / 1000); }, onExit: () => { mode = 'walk'; me.root.visible = true; } });
+const pens = makePenalties(scene, meta, { camera, creatures, sfx: audio.sfx, toast, say: text => { $('toast').textContent = text; }, onGoal: () => { earn('goal'); world.goal(performance.now() / 1000); }, onExit: () => { mode = 'walk'; me.root.visible = true; } });
 function enterPens() {
   if (mode !== 'walk' || !pens) return;
   wardrobe.hide();

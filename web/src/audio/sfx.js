@@ -482,9 +482,9 @@ export function makeSfx(env) {
       b.frequency.exponentialRampToValueAtTime(130 * f, t + 0.05);
       S.play(t, t + 0.12);
     },
-    // Two blasts in a low chord, the second held.
-    goalHorn(pos) {
-      const S = go(pos, 0.35);
+    // Two blasts in a low chord, the second held, heard the same wherever I am.
+    goalHorn() {
+      const S = go(null, 0.35);
       if (!S) return;
       const t = S.t;
       for (const [a, d] of [[0, 0.3], [0.42, 1.3]]) for (const m of [46, 50, 53, 58]) horn(S, t + a, m, d, 0.045);

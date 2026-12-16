@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { keeperGuess, penaltyResult, landing, verdict, ending, KICKS, REACH_Y, REACH_Z } from '../../web/src/pure/penalties.js';
-import { penLine } from '../../web/src/penhud.js';
+import { penLine, apart } from '../../web/src/penhud.js';
 
 // The mini goal as built (META.penalty in web/assets/world.json).
 const W = 0.85, H = 0.575;
@@ -98,7 +98,7 @@ const pips = html => [...html.matchAll(/class="pip(?: ([^"]*))?"/g)].map(m => m[
 test('the line: five balls, the one to take ringed, what to press at a computer and on a phone', () => {
   const desk = penLine({ kicks: [], phase: 'aim', touch: false });
   assert.deepEqual(pips(desk), ['cur', '', '', '', '']);
-  assert.equal(text(desk), 'PENALTIES FIRST TO 3 Aim with the mouse Click shoot Esc leave');
+  assert.equal(text(desk), 'PENALTIES FIRST TO 3 Aim: mouse or WASD Click Space shoot Esc leave');
   const phone = penLine({ kicks: ['goal', 'saved', 'goal'], phase: 'aim', touch: true });
   assert.deepEqual(pips(phone), ['g', 'm', 'g', 'cur', '']);
   assert.equal(text(phone), 'PENALTIES FIRST TO 3 Tap where to shoot Leave');
@@ -113,6 +113,9 @@ test('the line: each kick said as it lands, the ball just taken popping in', () 
     assert.equal(text(html), `PENALTIES FIRST TO 3 ${word}`, r);
     assert.match(html, new RegExp(`class="msg ${tone}"`), r);
     assert.deepEqual(pips(html), ['g', pip, '', '', ''], r);
+    const phone = penLine({ kicks: ['goal', r], phase: 'result', touch: true });
+    assert.equal(text(phone), `PENALTIES FIRST TO 3 ${word} Leave`, `${r}: a phone can leave while the kick is said`);
+    assert.match(phone, /<button class="leave" type="button">Leave<\/button>/, r);
   }
 });
 
@@ -125,4 +128,15 @@ test('the line at the end: the result and the score, the balls not needed left f
   assert.equal(text(lost), 'PENALTIES FIRST TO 3 YOU LOSE 2 : 3 Tap to play again Leave');
   assert.match(lost, /class="msg bad"/);
   assert.deepEqual(pips(lost), ['g', 'm', 'g', 'm', 'm']);
+});
+
+test('two boxes on the screen are apart only with the whole gap between them, on any side', () => {
+  const ball = { left: 100, top: 300, right: 130, bottom: 330 };
+  assert.equal(apart({ left: 60, top: 300, right: 200, bottom: 378 }, ball), false, 'over it');
+  assert.equal(apart({ left: 60, top: 338, right: 200, bottom: 400 }, ball, 8), true, 'below by the gap');
+  assert.equal(apart({ left: 60, top: 337, right: 200, bottom: 400 }, ball, 8), false, 'below, a pixel short of the gap');
+  assert.equal(apart({ left: 138, top: 280, right: 400, bottom: 360 }, ball, 8), true, 'beside it on the right');
+  assert.equal(apart({ left: 0, top: 280, right: 92, bottom: 360 }, ball, 8), true, 'beside it on the left');
+  assert.equal(apart({ left: 60, top: 0, right: 200, bottom: 292 }, ball, 8), true, 'above it');
+  assert.equal(apart({ left: 60, top: 330, right: 200, bottom: 400 }, ball), true, 'touching edges, no gap asked');
 });
