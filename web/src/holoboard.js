@@ -285,7 +285,7 @@ const additive = (o) => glow(new THREE.ShaderMaterial({ transparent: true, depth
 const lin = v => (Array.isArray(v) ? new THREE.Vector3(...v) : new THREE.Color(v));
 
 export function makeHoloBoard(scene, renderer, { disc, light = false, calm = false }) {
-  if (!disc) return { tick() {} };
+  if (!disc) return { tick() {}, setLight() {}, light: false };
   const box = new THREE.Box3().setFromObject(disc);
   const radius = (box.max.x - box.min.x) / 2, thick = box.max.y - box.min.y, sq = radius * BOARD.square;
   const group = new THREE.Group();
@@ -307,26 +307,40 @@ export function makeHoloBoard(scene, renderer, { disc, light = false, calm = fal
   const bounds = new THREE.Sphere(new THREE.Vector3(0, 0.05, 0), radius + 0.05);
   const add = (mesh, name, order) => { mesh.name = name; mesh.renderOrder = order; mesh.geometry.boundingSphere = bounds.clone(); group.add(mesh); return mesh; };
 
-  const boardGeo = new THREE.CylinderGeometry(radius, radius, thick, light ? 64 : 96).translate(0, -thick / 2, 0);
-  add(new THREE.Mesh(boardGeo, glow(new THREE.ShaderMaterial({ uniforms: U, vertexShader: BOARD_VERT, fragmentShader: BOARD_FRAG, defines: LAYOUT, fog: true }))), 'holoboard_board', 0);
+  const discOf = seg => new THREE.CylinderGeometry(radius, radius, thick, seg).translate(0, -thick / 2, 0);
+  const board = add(new THREE.Mesh(discOf(light ? 64 : 96), glow(new THREE.ShaderMaterial({ uniforms: U, vertexShader: BOARD_VERT, fragmentShader: BOARD_FRAG, defines: LAYOUT, fog: true }))), 'holoboard_board', 0);
   const pieces = add(new THREE.Mesh(setShape(light ? 12 : 24, sq), additive({ uniforms: U, vertexShader: PIECE_VERT, fragmentShader: PIECE_FRAG, fog: true })), 'holoboard_pieces', 3);
   // The additive parts dim only when drawn straight to the screen.
   pieces.onBeforeRender = r => { U.uDirect.value = r.getRenderTarget() === null ? 1 : 0; };
   // Not on phones, to save their fill.
+  const extras = [];
   if (!light) {
     const coneGeo = new THREE.CylinderGeometry(radius * 0.9, radius * 0.86, U.uH.value, 64, 1, true).translate(0, U.uH.value / 2, 0);
-    add(new THREE.Mesh(coneGeo, additive({ uniforms: U, vertexShader: CONE_VERT, fragmentShader: CONE_FRAG })), 'holoboard_glow', 4);
+    extras.push(add(new THREE.Mesh(coneGeo, additive({ uniforms: U, vertexShader: CONE_VERT, fragmentShader: CONE_FRAG })), 'holoboard_glow', 4));
     let s = 3;
     const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647, moteGeo = new THREE.BufferGeometry();
     moteGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(48 * 3), 3));
     moteGeo.setAttribute('aSeed', new THREE.BufferAttribute(Float32Array.from({ length: 48 * 3 }, rnd), 3));
-    add(new THREE.Points(moteGeo, additive({ uniforms: U, vertexShader: MOTE_VERT, fragmentShader: MOTE_FRAG })), 'holoboard_motes', 5);
+    extras.push(add(new THREE.Points(moteGeo, additive({ uniforms: U, vertexShader: MOTE_VERT, fragmentShader: MOTE_FRAG })), 'holoboard_motes', 5));
+  }
+  // The low tier (a weak laptop) draws the phones' board: fewer sides to each piece, no glow or motes.
+  let lean = light, full = null, slim = null;
+  function setLight(on) {
+    on ||= light;
+    if (on === lean) return;
+    full ||= [board.geometry, pieces.geometry];
+    slim ||= [discOf(64), setShape(12, sq)].map(g => { g.boundingSphere = bounds.clone(); return g; });
+    [board.geometry, pieces.geometry] = on ? slim : full;
+    for (const m of extras) m.visible = !on;
+    lean = on;
   }
   let label = null, labelFor = null;
 
   const centre = group.position.clone(), seen = new THREE.Sphere(centre.clone().setY(centre.y + 0.05), radius + 0.05);
   const frustum = new THREE.Frustum(), pv = new THREE.Matrix4(), size = new THREE.Vector2();
   return {
+    setLight,
+    get light() { return lean; },
     tick(dt, camera) {
       if (camera.position.distanceToSquared(centre) > NEAR * NEAR) return;
       pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);

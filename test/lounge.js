@@ -34,7 +34,7 @@ function watch(p, errs) {
 async function open(b, opts, query = '') {
   const p = await b.newPage(opts), errs = [];
   watch(p, errs);
-  await p.goto(`${BASE}/?auto&q=${opts.isMobile ? 'medium' : 'high'}${query}`);
+  await p.goto(`${BASE}/?auto${/(^|&)q=/.test(query) ? '' : `&q=${opts.isMobile ? 'medium' : 'high'}`}${query}`);
   await p.waitForFunction(() => { if (window.__loft && __loft.renderer.info.render.calls > 0) { window.__up ||= performance.now(); return true; } return false; }, null, { timeout: 120000 });
   await p.evaluate(() => { const g = document.getElementById('gate'); if (g) g.style.display = 'none'; });
   await p.waitForTimeout(600);
@@ -358,8 +358,20 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
           `base ${f(r.rim)}, nose ${f(r.nose)}, side ${f(r.half)}, back ${f(r.back)}`);
         check('the set shares its corners', r.shared && r.corners < 30000, `${r.corners} corners`);
       }
+      const t = await p.evaluate(() => {
+        const at = () => ({ light: __holo.light, corners: __loft.scene.getObjectByName('holoboard_pieces').geometry.attributes.position.count, glow: __loft.scene.getObjectByName('holoboard_glow').visible });
+        const full = at(); __holo.setLight(true); const lean = at(); __holo.setLight(false);
+        return { full, lean, back: at() };
+      });
+      check('the low tier draws the phones\' lighter set, without the glow, and the full one comes back',
+        !t.full.light && t.full.glow && t.lean.light && !t.lean.glow && t.lean.corners < t.full.corners * 0.7 && JSON.stringify(t.back) === JSON.stringify(t.full), JSON.stringify(t));
       check('holo: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();
+      const low = await open(b, DESK, '&q=low');
+      const l = await low.p.evaluate(() => ({ light: __holo.light, glow: __loft.scene.getObjectByName('holoboard_glow').visible }));
+      check('a page on the low tier from the start has the lighter set', l.light && !l.glow, JSON.stringify(l));
+      check('holo low: no error', low.errs.length === 0, low.errs.slice(0, 3).join(' | '));
+      await low.p.close();
     }
     if (want('shelf')) {
       const { p, errs } = await open(b, DESK);
