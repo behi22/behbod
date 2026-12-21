@@ -131,8 +131,6 @@ export function makeFigures(scene, { creatures, settle = 3, coarse = false } = {
   function* building() {
     const pets = [];
     for (const [name, z] of [['pishi', PEG_Z[0]], ['jessi', PEG_Z[2]]]) {
-      // Their bodies arrive after the house is up.
-      while (!creatures[name].body) yield;
       const sat = sitting(creatures[name]);
       yield;
       const pet = {};
@@ -202,9 +200,10 @@ export function makeFigures(scene, { creatures, settle = 3, coarse = false } = {
     get tilt() { return bob.a.slice(); },
     // How long each piece of the build took, in ms.
     get times() { return times.slice(); },
-    // Starts the build once the house has been up `settle` seconds, then only works while the head bobs.
+    // Starts the build once the house has been up `settle` seconds and both pets' bodies are in, then only works while
+    // the head bobs.
     tick(dt) {
-      if (!done) { if (!asked && (since += dt) >= settle) { asked = performance.now(); later(work); } return; }
+      if (!done) { if (!asked && (since += dt) >= settle && creatures.pishi.body && creatures.jessi.body) { asked = performance.now(); later(work); } return; }
       if (!bob.on) return;
       stepBob(bob, dt);
       const tilt = head.userData.tilt;

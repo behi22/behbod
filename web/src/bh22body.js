@@ -16,7 +16,6 @@ export async function loadBH22Body(r2) {
     bh_eye: r2.eyeMat, bh_line: r2.rgb, bh_tip: r2.tipMat, bh_status: r2.statusMat,
   };
   const part = name => gltf.scene.getObjectByName(name);
-  const meshes = [];
   // A part's shapes, moved into the house's group for it; `at` is where that group sits in the robot.
   function into(name, group, at = [0, 0, 0]) {
     const node = part(name), p = node.getWorldPosition(new THREE.Vector3());
@@ -26,7 +25,6 @@ export async function loadBH22Body(r2) {
       m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.scale.set(1, 1, 1);
       m.material = mats[m.material.name];
       holder.add(m);
-      meshes.push(m);
     }
     group.add(holder);
     return holder;
@@ -79,5 +77,5 @@ export async function loadBH22Body(r2) {
       L.wheel.position.set(L.sol.end[0] + L.s * WHEEL_OUT, L.sol.end[1], L.sol.end[2]);
     }
   }
-  return { meshes, stand };
+  return { stand };
 }

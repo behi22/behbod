@@ -342,5 +342,5 @@ function makePetBody(kind, gltf) {
 
   // The lowest point of her skin as she is drawn now, in world height: for the tests.
   const lowestNow = () => { skinning(); return lowest(every, null, 0, 0, 0); };
-  return { group: lean, meshes, mouth, pose, still, clips, bones, bone, legs, lowest: lowestNow };
+  return { group: lean, meshes, mouth, pose, still, bones, bone, lowest: lowestNow };
 }

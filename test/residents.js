@@ -264,6 +264,17 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
         return { line: teal(C.bh22.rgb), eyes: teal({ color: C.bh22.eyeLit }), shine: ['jessi', 'pishi'].map(w => C[w].body.meshes.filter(m => m.material.name === 'wet').length), maps: ['jessi', 'pishi'].every(w => C[w].body.meshes.every(m => m.material.matcap)) };
       });
       check('bodies: BH-22 is lit in teal, and the pets are drawn with their eyes wet', looks.line > 4 && looks.eyes > 4 && looks.shine.every(n => n === 1) && looks.maps, JSON.stringify(looks));
+      // Their models never arrive: the house stands, and the desk shelf's figures of them wait without working (failed
+      // before: their build went round and round in every spare moment).
+      const q = await ctx.newPage(), threw = [];
+      q.on('pageerror', e => threw.push(e.message));
+      await q.route('**/assets/pets/*.glb', r => r.abort());
+      await q.goto(`${BASE}/?auto&q=low`);
+      await q.waitForFunction(() => window.__loft && window.__keeper && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
+      await q.waitForTimeout(8000);
+      const none = await q.evaluate(() => ({ body: !!__loft.creatures.pishi.body, built: __keeper.figures.built, steps: __keeper.figures.times.length }));
+      check('pets: their models not arriving breaks nothing and keeps nothing busy', !threw.length && !none.body && !none.built && none.steps === 0, JSON.stringify({ ...none, threw }));
+      await q.close();
     }
 
     // ---------- edge cases ----------
