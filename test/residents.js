@@ -6,7 +6,7 @@
 //   pishi    stretch and yawn, sun nap, the piano keys (real notes), chattering, the stolen seat, stalking the mouse
 //            droid, zoomies (BH-22 startled), the pen knocked off (BH-22 puts it back)
 //   edges    the pen errand after the knock ended holds the slot; she leaves a seat I sat in on her way
-//   jessi    the toy at my feet, howling with the piano, the spin and a nap on her back, the head tilt as I type,
+//   jessi    the toy at my feet, howling with the piano, the spin and a nap, the head tilt as I type,
 //            begging at the tea bar, the hard wag, chasing her tail
 //   bh22     dancing, vacuuming, watering, the telescope, low power at night
 //   nudge    BH-22 comes over once to point me to the about page: never during a game, a panel, a seat or its own
@@ -245,18 +245,16 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       const hAt = await C(() => [__loft.creatures.jessi.pos.x, -__loft.creatures.jessi.pos.z]);
       const hEnd = await until(p, () => __loft.creatures.jessi.state === 'happy', null, 8000);
       check('jessi: she trots over to the piano and howls', howled && hEnd && Math.hypot(hAt[0] - HOWL[0], hAt[1] - HOWL[1]) < 0.4, String(hAt));
-      // Round and round, then down; and once asleep on her back.
+      // Round and round, then down; and asleep the right way up.
       await C(() => { __put('jessi', [12.6, 12.4, 0], 'sniff', { timer: 60 }); __me([12, 10.8, 0]); __loft.creatures.force('nap'); });
       const spin = await until(p, () => __loft.creatures.jessi.state === 'nap' && __loft.creatures.jessi.spinT > 0, null, 12000);
       const f0 = await C(() => __loft.creatures.jessi.facing);
       await p.waitForTimeout(500);
       const f1 = await C(() => __loft.creatures.jessi.facing);
       check('jessi: she turns round and round before lying down', spin && Math.abs(f1 - f0) > 2, `${(f1 - f0).toFixed(2)} rad in half a second`);
-      await C(() => { __loft.creatures.jessi.back = true; });
       await p.waitForTimeout(2200);
-      const back = await C(() => { const j = __loft.creatures.jessi; return { k: +j.pose.back.toFixed(2), z: +j.body.rotation.z.toFixed(2), sleep: +j.sleepK.toFixed(2) }; });
-      await shot('jessi-back', 'jessi', 0.4, -2.0, 0);
-      check('jessi: now and then she sleeps on her back', back.k > 0.9 && back.z > 2.5, JSON.stringify(back));
+      const asleep = await C(() => { const j = __loft.creatures.jessi; return { z: +j.body.rotation.z.toFixed(2), sleep: +j.sleepK.toFixed(2) }; });
+      check('jessi: asleep in her bed she lies the right way up, never on her back', asleep.sleep > 0.9 && Math.abs(asleep.z) < 0.3, JSON.stringify(asleep));
       // The head tilt as I type.
       await C(() => { __put('jessi', [19.0, 2.4, 0.45], 'sniff', { timer: 60 }); __me([19.6, 1.2, 0.45]); __loft.useDesk(); });
       await p.waitForTimeout(2500);

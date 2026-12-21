@@ -5,7 +5,7 @@ import { b2t } from './engine.js';
 import { firesideAt, byFire } from './pure/shahnameh.js';
 import { MOODS, heart, arch, cross, holoNow, HOLO_TIME, HOLO_TEXT, NUDGE, makeNudge } from './pure/bh22.js';
 import { makeMoments, MOMENTS, pickMoment, zoomiesBoost, lowPower } from './pure/moments.js';
-import { TREE, inPocket, PIANO, SEATS, PEN, PLANTS, SCOPE, TOY, HOWL, STALK_HIT, BACK_SLEEP, SUN_SPOTS, STILL, AWAY, atTea, sunSpot, pawNotes } from './pure/residents.js';
+import { TREE, inPocket, PIANO, SEATS, PEN, PLANTS, SCOPE, TOY, HOWL, STALK_HIT, SUN_SPOTS, STILL, AWAY, atTea, sunSpot, pawNotes } from './pure/residents.js';
 import { vanTime } from './pure/calendar.js';
 
 // The loft's residents, built from simple shapes: BH-22 the droid, the mouse droid it chases, Pishi the grey tabby
@@ -95,8 +95,8 @@ function legs(parent, mat, spots, hipY, len, r, color, paw) {
 }
 
 // The poses a pet can ease into on top of walking, sitting and sleeping (see animatePet): `up` lifts the head (a yawn, a
-// howl), `back` is asleep on her back.
-const POSES = ['bow', 'paw', 'roll', 'beg', 'groom', 'lean', 'blink', 'up', 'back'];
+// howl).
+const POSES = ['bow', 'paw', 'roll', 'beg', 'groom', 'lean', 'blink', 'up'];
 
 // Eyelids in the fur's colour, shown only while the eyes close.
 function lids(head, color, x, y, z, r) {
@@ -1143,7 +1143,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   const JESSI_GO = [[11.5, 12.6, 0], [14.6, 9.4, 0], [10.4, 7.0, 0], [3.0, 13.0, 0], [16.5, 12.0, 0], meta.spots.lounge].filter(Boolean);
   function jessiWake(then, as = 'waking') {
     if (jessi.onFloor) { then(); return; }
-    jessi.state = as; jessi.back = false; jessi.spinT = 0;
+    jessi.state = as; jessi.spinT = 0;
     jessi.bub.say('*yawn*', now);
     hop(jessi, b2t(...bedFloor), () => { jessi.onFloor = true; jessi.pos.y = groundAt(jessi.pos.x, jessi.pos.z, 0.1); then(); }, 0.4, 0.15);
   }
@@ -1302,8 +1302,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   }
   // ---------- Jessi's moments ----------
   const stopJessi = () => { jessi.route = []; jessi.pending = null; jessi.epoch++; for (const k of POSES) jessi.want[k] = 0; jessi.turnHead = jessi.wiggle = 0; };
-  // Into her bed: round and round first, then down; now and then she sleeps on her back.
-  function lieDown() { Object.assign(jessi, { state: 'nap', onFloor: false, timer: rnd(40, 80), spinT: 1.4, back: Math.random() < BACK_SLEEP, zz: 2 }); }
+  // Into her bed: round and round first, then down.
+  function lieDown() { Object.assign(jessi, { state: 'nap', onFloor: false, timer: rnd(40, 80), spinT: 1.4, zz: 2 }); }
   // I stand still a while: she fetches her rope toy from by her bed and drops it at my feet, then a play bow.
   let toy = null, toySt = 'home', toyAt = 0;
   const toyHome = () => { toySt = 'home'; toy.position.copy(b2t(...TOY)).setY(TOY[2] + 0.012); toy.rotation.set(0, 0.7, 0); };
@@ -1412,7 +1412,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       if (jessi.spinT > 0) { jessi.spinT -= dt; jessi.facing += dt * 9; } else if ((jessi.zz = (jessi.zz || 0) - dt) < 0) { jessi.zz = 6; jessi.bub.say('z z z', now, 2.5, true); }
       if ((jessi.timer -= dt) < 0) jessiWake(() => jessiNext(ctx));
     }
-    jessi.want.back = st === 'nap' && jessi.back && !(jessi.spinT > 0) ? 1 : 0;
     tickToy();
     if (st === 'howl') tickHowl(dt);
     if (st === 'beg') tickBeg(dt, ctx);
@@ -1544,7 +1543,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     for (const l of a.legs) {
       const fold = l.front ? 0 : a.sitK * 1.2;
       l.hip.rotation.x = Math.sin(a.phase + l.ph) * 0.6 * walkK - fold;
-      l.hip.scale.y = 1 - a.sleepK * 0.85 * (1 - a.pose.back);
+      l.hip.scale.y = 1 - a.sleepK * 0.85;
     }
     a.body.rotation.x = -a.sitK * 0.45;
     a.body.position.set(0, -a.sleepK * size * 0.5 - a.sitK * size * 0.15, -a.sitK * size * 0.2);
@@ -1561,8 +1560,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       else l.hip.rotation.x += q.beg * 0.4;
     });
     a.body.rotation.x += q.bow * 0.35 - q.beg * 0.9;
-    a.body.rotation.z = q.roll * 1.6 + q.back * 2.9 + (a.wiggle || 0);
-    a.body.position.y += -q.bow * size * 0.25 + q.beg * size * 0.3 - q.roll * size * 0.25 + q.back * size * 2;
+    a.body.rotation.z = q.roll * 1.6 + (a.wiggle || 0);
+    a.body.position.y += -q.bow * size * 0.25 + q.beg * size * 0.3 - q.roll * size * 0.25;
     a.head.rotation.x += q.groom * (0.55 + Math.sin(now * 8) * 0.12) - q.beg * 0.35 - q.up * 0.6;
     a.head.rotation.z = q.lean * 0.35;
     if (a.lids) for (const l of a.lids) { l.visible = q.blink > 0.08; l.scale.y = Math.max(0.15, q.blink); }
