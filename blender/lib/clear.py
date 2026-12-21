@@ -22,6 +22,9 @@ PIECES = {
     "BH-22's dock": (('bh_dock',), ()),
     'tank scape': (('aqua_gravel', 'aqua_pebble', 'aqua_rock', 'aqua_wood', 'aqua_airstone', 'aqua_airline'), ()),
     'tank light': (('aqua_light',), ('aqua_lid',)),
+    'radiator': (('rad_',), ()),
+    "Jessi's bed": (('bed_',), ()),
+    'bird of paradise': (('plant_',), ()),
 }
 
 
