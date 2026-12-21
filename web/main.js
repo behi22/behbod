@@ -51,6 +51,7 @@ import { makeLights } from './src/lightswitch.js';
 import { makePishiCam } from './src/pishicam.js';
 import { lightsCommand } from './src/pure/lamps.js';
 import { makeCollision } from './src/pure/collide.js';
+import { BOT_BOX, BOT_TOUCH } from './src/pure/residents.js';
 import { turnTick } from './src/pure/steps.js';
 import { makeLegs } from './src/legs.js';
 import { makeInteract, headingToFacing } from './src/pure/interact.js';
@@ -117,6 +118,7 @@ const screens = makeCanvases(meta, { awake: key => awakeFor(key), holiday: param
 const wall = makeWallLoops({ meta, camera });
 screens.textures.video0 = wall.texture;
 const col = makeCollision(meta);
+col.addMover('bh22', BOT_BOX.hx, BOT_BOX.hz, BOT_BOX.h);
 const phys = await makePhysics(col);
 const physName = phys ? phys.name : 'boxes';
 let world = null, nav = null;
@@ -814,7 +816,10 @@ function tapMove(e) {
   const who = creatures.hit(ray);
   if (who) {
     const a = creatures[who];
-    walkTo(a.pos.clone(), () => { const it = creatures.nearest(pos); if (it && it.id === who) act(it); });
+    // BH-22 is solid, so the walk ends just short of it, on my side.
+    const stop = a.pos.clone();
+    if (who === 'bh22') stop.add(pos.clone().sub(a.pos).setY(0).setLength(BOT_TOUCH + 0.15));
+    walkTo(stop, () => { const it = creatures.nearest(pos); if (it && it.id === who) act(it); });
     return;
   }
   { const it = spots.hit(ray, walkable); if (it) { walkTo(b2t(...it.at), () => act(it)); return; } }
@@ -874,6 +879,7 @@ function walk(dt, now) {
   const wasGrounded = grounded;
   if (phys) {
     grounded = phys.move(pos, { x: vel.x * dt, y: vy * dt, z: vel.z * dt });
+    { const bx = pos.x, bz = pos.z; col.pushOut(pos, pos.y, true); if (pos.x !== bx || pos.z !== bz) phys.place(pos); }
     if (grounded && vy < 0) vy = 0;
   } else {
     pos.x += vel.x * dt; pos.z += vel.z * dt;
@@ -1059,6 +1065,7 @@ function step() {
   // The page knows the mode, so the walking controls strip can step aside while a game or the desk has the screen.
   if (document.body.dataset.mode !== mode) document.body.dataset.mode = mode;
   creatures.tick(dt, t, cctx);
+  { const b = creatures.bh22.pos; col.moveSolid('bh22', b.x, b.y, b.z); phys?.moveSolid('bh22', b.x, b.y, b.z); }
   outside.tick(dt, t);
   if (out3d) {
     out3d.tick(dt, t, camera);

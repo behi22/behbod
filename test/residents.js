@@ -8,6 +8,7 @@
 //   jessi    the toy at my feet, howling with the piano, the spin and a nap, the head tilt as I type,
 //            begging at the tea bar, the hard wag, chasing her tail
 //   bh22     dancing, vacuuming, watering, the telescope, low power at night
+//   solid    BH-22 is solid: walking into it from four sides, walking and running, stops me against it; rolled onto me I am not stuck
 //   nudge    BH-22 comes over once to point me to the about page: never during a game, a panel, a seat or its own
 //            errand, and only once
 //   set      what sets them off: the piano, standing still, the tea bar
@@ -18,7 +19,7 @@ const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const OUT = process.argv[2] || 'test-output/residents';
-const ONLY = process.argv[3] || 'tree,one,pishi,edges,jessi,bh22,nudge,set,phone';
+const ONLY = process.argv[3] || 'tree,one,pishi,edges,jessi,bh22,solid,nudge,set,phone';
 fs.mkdirSync(OUT, { recursive: true });
 const want = part => ONLY === 'all' || ONLY.split(',').includes(part);
 let fails = 0;
@@ -311,6 +312,45 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       check('bh22: docked at night it runs low on power, eyes dimmed, and wakes bright', night.k < 0.4 && night.eye < 0.5 && Math.abs(day.k - 1) < 0.01, JSON.stringify({ night, day }));
       const bad = clipped(await walksOf(p));
       check('bh22: no furniture rolled through', bad.length === 0, bad.slice(0, 3).join(' | '));
+    }
+
+    // ---------- BH-22 is solid: I cannot walk through it, from any side, standing or on the move ----------
+    if (want('solid')) {
+      await C(() => { __calm(); window.__minD = 9; });
+      await p.evaluate(() => { const L = __loft; clearInterval(window.__dT); window.__dT = setInterval(() => { const b = L.creatures.bh22.pos; window.__minD = Math.min(__minD, Math.hypot(L.pos.x - b.x, L.pos.z - b.z)); }, 16); });
+      const spot = [12.8, 11.1, 0], R = 0.27 + 0.13, near = 0.36;
+      for (const [dx, dy, run] of [[1.6, 0, false], [-1.6, 0, false], [0, 1.6, false], [0, -1.6, false], [1.6, 0, true], [0, -1.6, true]]) {
+        await C(([s, dx, dy]) => { __put('bh22', s, 'pause', { timer: 999 }); __me([s[0] + dx, s[1] + dy, 0], Math.atan2(dx, -dy)); window.__minD = 9; }, [spot, dx, dy]);
+        await p.waitForTimeout(300);
+        if (run) await p.keyboard.down('Shift');
+        await p.keyboard.down('w'); await p.waitForTimeout(1400); await p.keyboard.up('w');
+        if (run) await p.keyboard.up('Shift');
+        const r = await C(() => ({ min: +__minD.toFixed(3), d: +Math.hypot(__loft.pos.x - __loft.creatures.bh22.pos.x, __loft.pos.z - __loft.creatures.bh22.pos.z).toFixed(3) }));
+        check(`solid: walking into it from ${dx ? (dx > 0 ? 'the east' : 'the west') : (dy > 0 ? 'the north' : 'the south')}${run ? ' at a run' : ''} stops me against it, never through (${R.toFixed(2)} is the contact)`, r.min >= near, JSON.stringify(r));
+      }
+      // Standing: it rolls up to me at its own pace and on over where I stand: I am pushed ahead of it, a little each frame,
+      // never thrown, and walk clear of it after.
+      await C(([s]) => { __put('bh22', [s[0] + 2, s[1], 0], 'pause', { timer: 999 }); __me(s, 0); }, [spot]);
+      await p.waitForTimeout(700);
+      await C(([s]) => { __me(s, 0); }, [spot]);
+      await p.waitForTimeout(300);
+      const push = await p.evaluate(async spotX => {
+        const L = __loft, b = L.creatures.bh22.pos, t0 = performance.now();
+        let last = L.pos.clone(), worst = 0, prev = t0;
+        while (performance.now() - t0 < 3000) {
+          await new Promise(r => requestAnimationFrame(r));
+          const now = performance.now(), dt = (now - prev) / 1000; prev = now;
+          b.x -= 0.9 * dt;
+          worst = Math.max(worst, Math.hypot(L.pos.x - last.x, L.pos.z - last.z)); last = L.pos.clone();
+        }
+        return { y: +L.pos.y.toFixed(2), worst: +worst.toFixed(3), moved: +(spotX - L.pos.x).toFixed(2), gap: +Math.hypot(L.pos.x - b.x, L.pos.z - b.z).toFixed(2), dz: +(L.pos.z - b.z).toFixed(2) };
+      }, spot[0]);
+      check('solid: rolled up to me and on over where I stand, it pushes me ahead of it a little each frame, never throws me', Math.abs(push.y) < 0.1 && push.worst < 0.1 && push.moved > 0.5 && push.gap >= near, JSON.stringify(push));
+      await C(() => { __loft.yaw = Math.PI / 2; }); await p.keyboard.down('w'); await p.waitForTimeout(1500); await p.keyboard.up('w');
+      const free = await C(() => Math.hypot(__loft.pos.x - __loft.creatures.bh22.pos.x, __loft.pos.z - __loft.creatures.bh22.pos.z));
+      check('solid: and I walk clear of it after', free > 1, free.toFixed(2));
+      await p.evaluate(() => clearInterval(window.__dT));
+      check('solid: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
     }
 
     // ---------- BH-22's nudge to read the about page ----------

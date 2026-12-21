@@ -20,6 +20,10 @@ export const SEATS = {
 // grid) to pick it up and put it back.
 export const PEN = { home: [21.23, 1.905, 1.213], sit: [21.215, 1.83, 1.222], fall: [20.92, 2.045, 0.45], reach: [20.7, 2.4, 0.45], pick: [20.93, 2.285, 0.45] };
 
+// BH-22 is solid: a box this size (half widths and height, m) goes with it, and I am said to have walked into it inside
+// BOT_TOUCH (m, middle to middle: the box's half width plus my radius, with a little over).
+export const BOT_BOX = { hx: 0.13, hz: 0.13, h: 0.34 }, BOT_TOUCH = 0.55;
+
 // The plants BH-22 waters: each pot's middle and a spot beside it on the walk grid.
 export const PLANTS = [
   { pot: [11.85, 0.5, 0.45], stand: [11.9, 1.2, 0.45] },
