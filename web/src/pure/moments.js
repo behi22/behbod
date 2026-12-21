@@ -7,8 +7,8 @@
 export const GAP = 75, MEAN = 150;
 
 // weight: started by the house now and then (picked by weight among those that can happen). chance: started by
-// something the visitor does, one roll each time. Neither: the caller has its own rule (the keyboard trick, BH-22's
-// nudge to read the about page).
+// something the visitor does, one roll each time. Neither: the caller has its own rule (BH-22's nudge to read the
+// about page).
 export const MOMENTS = {
   keywalk: { who: 'pishi', cool: 900, weight: 2 },
   chatter: { who: 'pishi', cool: 300, weight: 3 },
@@ -16,7 +16,6 @@ export const MOMENTS = {
   stalk: { who: 'pishi', cool: 600, weight: 2 },
   zoomies: { who: 'pishi', cool: 1500, weight: 1 },
   knock: { who: 'pishi', cool: 900, weight: 2 },
-  keys: { who: 'pishi', cool: 240 },
   toy: { who: 'jessi', cool: 600, chance: 0.5 },
   howl: { who: 'jessi', cool: 300, chance: 0.5 },
   beg: { who: 'jessi', cool: 300, chance: 0.6 },

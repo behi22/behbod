@@ -201,7 +201,7 @@ const TIPS = [
   'The red book in the library is not a book.',
   'Press G to flip your hood, O for the wardrobe.',
   'Three stars on a stage at the range unlocks the gold kit.',
-  'Sit at the desk and type help. Pishi may join you.',
+  'Sit at the desk and type help.',
   'Jessi loves the ball. Press E next to her.',
   'Look through the telescope on the balcony. Something is up there.',
   'I chase the mouse droid. I have not caught it yet.',
@@ -813,8 +813,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   const climbUp = [[0.8, 14.05, 0.625], [0.88, 14.2, 1.225], [0.72, 14.05, 1.825]].map(p => b2t(...p));
   const walkUp = [...climbUp, ...meta.catwalk.slice(1).map(p => b2t(...p))];
   const WANDER = [meta.spots.lounge, [3.0, 13.0, 0], [11.5, 11.0, 0], [10.6, 11.6, 0], [6.6, 6.4, 0], [14.0, 10.5, 0]].filter(Boolean);
-  let deskT = 0, keysTip = false, deskRoll = null, lastKeys = -1e9;
-  const deskFloor = () => [P.chair[0] - 0.3, P.chair[1] - 0.8, P.chair[2]];
   // To the cat tree's foot: the walk grid takes her as far as it can, and she walks the last bit straight.
   function toTree(then) {
     goTo(pishi, TREE.reach, ok => {
@@ -874,7 +872,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   }
   // Called by the treat jar: down from wherever she is, then a trot over to `spot` (Blender axes) and a treat there.
   function pishiCome(spot) {
-    if (pishi.hop || ['keys', 'todesk', 'flee', 'down', 'totreat', 'treat', 'keywalk', 'knock', 'stretch'].includes(pishi.state)) return false;
+    if (pishi.hop || ['todesk', 'flee', 'down', 'totreat', 'treat', 'keywalk', 'knock', 'stretch'].includes(pishi.state)) return false;
     const from = pishi.state;
     stopPishi(); freshPishi();
     pishi.bub.say('!', now);
@@ -890,12 +888,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     else if (from === 'perch') hops(pishi, [...walkUp].reverse().slice(1).concat(treeFoot.clone()), land);
     else if (from === 'treesit') hops(pishi, [climbUp[0], treeFoot.clone()], land);
     else go();
-    return true;
-  }
-  function pishiShoo() {
-    if (pishi.state !== 'keys') return false;
-    pishi.bub.say('mrrow', now); blip(sfx.meow, pishi);
-    pishiDown([b2t(...deskFloor())], () => { pishi.onFloor = true; pishi.pos.y = groundAt(pishi.pos.x, pishi.pos.z, pishi.pos.y + 0.1); pishiNext(); });
     return true;
   }
   // ---------- Pishi's moments ----------
@@ -1096,28 +1088,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   }
   function tickPishi(dt, ctx) {
     const st = pishi.state;
-    deskT = ctx.mode === 'desk' ? deskT + dt : 0;
-    // Sit at the desk a while and, now and then, she comes to walk on the keyboard: about one sitting in four, and not
-    // again for a few minutes after.
-    const kb = keyboard();
-    if (!deskT) deskRoll = null;
-    else if (kb && deskT > 4 && deskRoll === null) deskRoll = Math.random() < 0.25 && now - lastKeys > 240;
-    if (kb && deskRoll && ['window', 'sit', 'wander'].includes(st) && !pishi.hop && moments.start('keys', now)) {
-      cur = { id: 'keys', a: pishi, states: ['todesk', 'keys'] };
-      deskRoll = false; lastKeys = now;
-      pishi.state = 'todesk'; pishi.speed = 1.4;
-      const go = () => goTo(pishi, deskFloor(), ok => ok && lastMode === 'desk' ? hop(pishi, kb, () => { pishi.state = 'keys'; pishi.timer = 25; pishi.keyAt = 1.5; }, 0.55, 0.35) : pishiNext());
-      if (st === 'window') hop(pishi, b2t(...windowFloor), () => { pishi.onFloor = true; go(); }); else go();
-    }
-    if (st === 'keys') {
-      if (!keysTip && ctx.mode === 'desk') { keysTip = true; toast('Pishi is walking on the keyboard. Type shoo to move her.'); }
-      if ((pishi.keyAt -= dt) < 0) {
-        pishi.keyAt = rnd(1.8, 3.2);
-        onEvent('pishi_keys', Array.from({ length: 2 + Math.floor(rnd(0, 4)) }, () => pick('asdfjkl;ghqwe')).join(''));
-        if (Math.random() < 0.3) pishi.bub.say('mrrp', now);
-      }
-      if ((pishi.timer -= dt) < 0 || ctx.mode !== 'desk') pishiShoo();
-    }
     if ((st === 'window' || st === 'sit') && (pishi.timer -= dt) < 0) {
       // The state changes as the jump starts, or the next frame would start the jump again.
       if (st === 'window') { pishi.state = 'down'; hop(pishi, b2t(...windowFloor), () => { pishi.onFloor = true; pishiNext(); }); } else pishiNext();
@@ -1150,7 +1120,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     // Her zoomies race past BH-22 and give it a fright.
     if (st === 'zoomies' && !pishi.startled && FREE.includes(r2.state) && holoT < 0 && r2.pos.distanceTo(pishi.pos) < 2.2) { pishi.startled = true; r2Startle(); }
     // She runs up the cat tree when Jessi comes too close.
-    if (pishi.onFloor && !pishi.hop && jessi.onFloor && !['flee', 'keys', 'todesk', 'treat', 'totreat'].includes(pishi.state) && pishi.pos.distanceTo(jessi.pos) < 0.9) {
+    if (pishi.onFloor && !pishi.hop && jessi.onFloor && !['flee', 'todesk', 'treat', 'totreat'].includes(pishi.state) && pishi.pos.distanceTo(jessi.pos) < 0.9) {
       pishi.state = 'flee'; pishi.speed = 2.2;
       pishi.bub.say('hss!', now); blip(sfx.hiss, pishi, ctx.player);
       toTree(ok => {
@@ -1158,7 +1128,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         if (ok) hops(pishi, climbUp.slice(0, 2), () => { pishi.state = 'treesit'; pishi.timer = 15; }); else pishiNext();
       });
     }
-    const sit = ['window', 'sit', 'keys', 'treesit', 'petted', 'treat', 'chatter', 'knock'].includes(pishi.state) && !pishi.hop && !pishi.moving;
+    const sit = ['window', 'sit', 'treesit', 'petted', 'treat', 'chatter', 'knock'].includes(pishi.state) && !pishi.hop && !pishi.moving;
     pishi.sitK += ((sit ? 1 : 0) - pishi.sitK) * Math.min(1, dt * 4);
     pishi.sleepK += ((SLEEPS.includes(pishi.state) ? 1 : 0) - pishi.sleepK) * Math.min(1, dt * 2);
   }
@@ -1715,7 +1685,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         return null;
       }
       if (id === 'pishi') {
-        if (pishiShoo()) return null;
         if (pishi.onFloor) turnAt.pishi++;
         if (what === 'treat') { pishiTreat(ctx); return { crouch: true }; }
         // A pet: she leans into it with a slow blink, and on the floor now and then rolls over for a belly rub. Up on the
@@ -1744,7 +1713,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       for (const [a, id] of [[pishi, 'pishi'], [jessi, 'jessi'], [r2, 'bh22']]) if (ray.intersectObject(a.root, true).some(h => !h.object.isSprite)) return id;
       return null;
     },
-    shoo: () => pishiShoo(),
     // For the tests: the scheduler, the moment running, starting one (`force` skips the rules), the hour, the pen, the
     // about page nudge's clock.
     moments, nudge,

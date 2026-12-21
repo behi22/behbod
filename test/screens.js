@@ -277,7 +277,7 @@ const shades = p => p.evaluate(() => {
       check('turned away, or across the house, it draws nothing', t1.shots === t0.shots && f1.shots === f0.shots, JSON.stringify({ t0: t0.shots, t1: t1.shots, f0: f0.shots, f1: f1.shots }));
       await atDesk();
       // Pishi put at each place she goes: the camera that sees her, her in the middle of its picture with nothing in between,
-      // the picture lit, and the right words. Her last place is the keyboard, with me sitting at the desk, as when she walks on it.
+      // the picture lit, and the right words.
       // Graphics programs built inside the cam's own draws are counted (the house builds others of its own as it loads).
       await p.evaluate(() => {
         const R = __loft.renderer, render = R.render;
@@ -286,20 +286,13 @@ const shades = p => p.evaluate(() => {
       });
       const places = [['window sill', 'window', [5.4, 14.7, 0.53], 'watching outside'], ['cat tree', 'treesit', [0.88, 14.2, 1.225], 'hiding up high'], ['perch by the fire', 'perch', [0.7, 10.6, 3.08], 'asleep'],
         ['lounge', 'sit', [7, 10.2, -0.45], 'sitting'], ['lounge', 'sit', [3.0, 13.0, 0], 'sitting'], ['tea bar', 'sit', [11.5, 11.0, 0], 'sitting'],
-        ['tea bar', 'sit', [10.6, 11.6, 0], 'sitting'], ['hall', 'sit', [6.6, 6.4, 0], 'sitting'], ['tea bar', 'sit', [14.0, 10.5, 0], 'sitting'],
-        ['desk', 'keys', 'keyboard', 'walking on the keyboard']];
+        ['tea bar', 'sit', [10.6, 11.6, 0], 'sitting'], ['hall', 'sit', [6.6, 6.4, 0], 'sitting'], ['tea bar', 'sit', [14.0, 10.5, 0], 'sitting']];
       for (const [where, state, at, doing] of places) {
-        if (at === 'keyboard') { await p.evaluate(() => __loft.useDesk()); await p.waitForFunction(() => document.querySelector('.dt.on'), null, { timeout: 15000 }); await p.waitForTimeout(800); }
         const r = await p.evaluate(async ([state, at]) => {
           const THREE = await import('three');
           const c = __loft.creatures.pishi;
-          if (at === 'keyboard') {
-            const box = new THREE.Box3();
-            for (const o of __loft.world.deskThings) if (/^kb_/.test(o.name)) box.expandByObject(o);
-            at = [(box.min.x + box.max.x) / 2, -(box.min.z + 0.1), box.max.y + 0.005];
-          }
           c.route = []; c.hop = null; c.then = null; c.pending = null; c.epoch++; c.moving = false; c.groomUntil = 0;
-          c.pos.set(at[0], at[2], -at[1]); c.state = state; c.timer = 999; c.keyAt = 999; c.onFloor = false;
+          c.pos.set(at[0], at[2], -at[1]); c.state = state; c.timer = 999; c.onFloor = false;
           await new Promise(r => setTimeout(r, 1300));
           // Sitting, she may start grooming in any frame: that is undone and all of it read at once, before another frame.
           c.groomUntil = 0;
