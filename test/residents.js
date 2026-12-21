@@ -3,8 +3,7 @@
 //   tree     Pishi climbs her cat tree to the perch over the fire, stretches after her nap and walks back out (failed
 //            before: the tree's foot was in a pocket the walk grid cannot enter)
 //   one      one showy moment at a time; then a calm gap
-//   pishi    stretch and yawn, sun nap, the piano keys (real notes), chattering, the stolen seat, stalking the mouse
-//            droid, zoomies (BH-22 startled), the pen knocked off (BH-22 puts it back)
+//   pishi    stretch and yawn, sun nap, the piano keys (real notes), chattering, the stolen seat, zoomies (BH-22 startled), the pen knocked off (BH-22 puts it back)
 //   edges    the pen errand after the knock ended holds the slot; she leaves a seat I sat in on her way
 //   jessi    the toy at my feet, howling with the piano, the spin and a nap, the head tilt as I type,
 //            begging at the tea bar, the hard wag, chasing her tail
@@ -180,14 +179,6 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       check('pishi: she hops off when I come to sit', off, await C(() => __loft.creatures.pishi.state));
       await C(() => __loft.leaveDesk());
       await p.waitForTimeout(1500);
-
-      // Stalking the mouse droid.
-      await C(() => { __calm(); __put('pishi', [7.0, 6.0, 0], 'sit'); __put('mouse', [9.0, 6.0, 0], 'wait', { timer: 30, flee: 0 }); __me([8, 3.2, 0]); __loft.creatures.force('stalk'); });
-      const crouch = await until(p, () => __loft.creatures.pishi.stalk?.k === 'crouch', null, 12000);
-      await p.waitForTimeout(900);
-      await shot('pishi-stalk', 'pishi', 0.6, -2.2, 0);
-      const pounced = await until(p, () => __loft.creatures.pishi.state === 'sit', null, 6000);
-      check('pishi: she creeps up on the mouse droid, crouches, wiggles and pounces', crouch && pounced);
 
       // The pen off the desk, and BH-22 putting it back.
       await C(() => { __calm(); __put('pishi', [19.6, 3.2, 0.45], 'sit'); __put('bh22', [18.6, 3.6, 0.45], 'pause', { timer: 120 }); __me([19.3, 1.6, 0.45], Math.PI / 2); __loft.creatures.force('knock'); });

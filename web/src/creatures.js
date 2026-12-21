@@ -5,7 +5,7 @@ import { b2t } from './engine.js';
 import { firesideAt, byFire } from './pure/shahnameh.js';
 import { MOODS, heart, arch, cross, holoNow, HOLO_TIME, HOLO_TEXT, NUDGE, makeNudge } from './pure/bh22.js';
 import { makeMoments, MOMENTS, pickMoment, zoomiesBoost, lowPower } from './pure/moments.js';
-import { TREE, inPocket, PIANO, SEATS, PEN, PLANTS, SCOPE, TOY, HOWL, STALK_HIT, SUN_SPOTS, STILL, AWAY, atTea, sunSpot, pawNotes } from './pure/residents.js';
+import { TREE, inPocket, PIANO, SEATS, PEN, PLANTS, SCOPE, TOY, HOWL, SUN_SPOTS, STILL, AWAY, atTea, sunSpot, pawNotes } from './pure/residents.js';
 import { vanTime } from './pure/calendar.js';
 
 // The loft's residents, built from simple shapes: BH-22 the droid, the mouse droid it chases, Pishi the grey tabby
@@ -972,43 +972,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     if (cross) { pishi.bub.say('mrrp', now); blip(sfx.meow, pishi, lastPlayer); }
     hop(pishi, floorAt(SEATS[pishi.seat].reach), () => { pishi.onFloor = true; pishiNext(); }, 0.45, 0.3);
   }
-  // Stalking the mouse droid: a slow creep, a crouch with her back end wiggling, the pounce, and a miss, mostly.
-  function stalk() {
-    stopPishi(); freshPishi();
-    Object.assign(pishi, { state: 'stalk', stalk: { k: 'creep', t: 0 }, speed: 0.35 });
-    mouse.timer = Math.max(mouse.timer, 12);
-    const to = mouse.pos.clone().add(V.copy(pishi.pos).sub(mouse.pos).setY(0).normalize().multiplyScalar(0.8));
-    goTo(pishi, tb(to), ok => {
-      if (pishi.state !== 'stalk') return;
-      pishi.speed = pishi.base;
-      if (ok) pishi.stalk = { k: 'crouch', t: 0 }; else pishiNext();
-    });
-  }
-  function stalkOff() { pishi.wiggle = 0; pishi.want.bow = 0; pishi.state = 'sit'; pishi.timer = 4; pishi.groomUntil = now + 3; }
-  function tickStalk(dt) {
-    const s = pishi.stalk;
-    s.t += dt;
-    pishi.want.bow = s.k === 'creep' ? 0.6 : s.k === 'crouch' ? 1 : 0;
-    pishi.wiggle = s.k === 'crouch' && s.t > 0.6 ? Math.sin(now * 20) * 0.1 : 0;
-    if (s.k !== 'crouch') return;
-    faceTo(pishi, mouse.pos, dt);
-    // The mouse droid got away before she was ready, or it is somewhere she cannot jump straight to.
-    if (pishi.pos.distanceTo(mouse.pos) > 1.6) { stalkOff(); return; }
-    if (s.t < 1.9) return;
-    const to = mouse.pos.clone();
-    to.y = groundAt(to.x, to.z, pishi.pos.y + 0.2);
-    if (Math.abs(to.y - pishi.pos.y) > 0.3 || !clear(tb(pishi.pos), tb(to))) { stalkOff(); return; }
-    const hit = Math.random() < STALK_HIT;
-    s.k = 'air';
-    pishi.wiggle = 0;
-    if (!hit) { mouse.flee = 4; blip(sfx.squeak, mouse, lastPlayer); }
-    pishi.bub.say('mrrp!', now);
-    hop(pishi, to, () => {
-      if (hit) { blip(sfx.squeak, mouse, lastPlayer); pishi.bub.say('got it!', now); wait(mouse, 0.7, () => { mouse.flee = 4; }); } else pishi.bub.say('...', now, 2, true);
-      // Then a wash, as if nothing happened.
-      stalkOff();
-    }, 0.35, 0.16);
-  }
   // Zoomies: a few mad dashes round the room, tail up and fluffed, then a sit as if nothing happened.
   function zoomies() {
     stopPishi(); freshPishi();
@@ -1115,7 +1078,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       if (sat(ctx, pishi.seat)) offSeat(true);
       else if ((pishi.timer -= dt) < 0) stretchThen(() => offSeat(false));
     }
-    if (st === 'stalk') tickStalk(dt);
     if (st === 'knock') tickKnock(dt, ctx);
     // Her zoomies race past BH-22 and give it a fright.
     if (st === 'zoomies' && !pishi.startled && FREE.includes(r2.state) && holoT < 0 && r2.pos.distanceTo(pishi.pos) < 2.2) { pishi.startled = true; r2Startle(); }
@@ -1450,7 +1412,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     keywalk: { a: pishi, states: ['topiano', 'keywalk'], go: keyWalk, can: ctx => pishiFree() && !house.music?.() && within(pishi, ctx.player, 14) && flatTo(ctx.player, SEATS.bench.seat) > 1.5 },
     chatter: { a: pishi, states: ['chatter'], go: chatter, can: ctx => pishi.state === 'window' && !pishi.hop && within(pishi, ctx.player, 12) },
     steal: { a: pishi, states: ['toseat', 'seat'], go: stealSeat, can: ctx => pishiFree() && !!freeSeat(ctx) },
-    stalk: { a: pishi, states: ['stalk'], go: stalk, stop: () => { pishi.wiggle = 0; pishi.speed = pishi.base; }, can: ctx => pishiFree() && mouse.state === 'wait' && within(pishi, mouse.pos, 5) && Math.abs(pishi.pos.y - mouse.pos.y) < 0.3 && r2.state !== 'chase' && within(pishi, ctx.player, 12) },
     zoomies: { a: pishi, states: ['zoomies'], go: zoomies, stop: () => { pishi.speed = pishi.base; }, can: ctx => pishiFree() && within(pishi, ctx.player, 10) },
     knock: { a: pishi, states: ['todesk', 'knock'], go: knock, can: ctx => pishiFree() && penSt.at === 'home' && !!keyboard() && (ctx.mode === 'desk' || flatTo(ctx.player, PEN.home) < 4.5) },
     toy: { a: jessi, states: ['toy'], go: bringToy, stop: () => { jessi.speed = jessi.base; }, can: ctx => jessiFree() && within(jessi, ctx.player, 12) },

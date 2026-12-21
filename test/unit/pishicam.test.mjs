@@ -83,6 +83,6 @@ test('what she is doing, from what she is up to, in plain words', () => {
 test('every state Pishi has in the code has words', () => {
   const src = readFileSync(new URL('../../web/src/creatures.js', import.meta.url), 'utf8');
   const states = new Set([...src.matchAll(/pishi\.state = '(\w+)'/g), ...src.matchAll(/pishi, \{ state: '(\w+)'/g)].map(m => m[1]));
-  assert.ok(states.size >= 24, [...states].join(' '));
+  assert.ok(states.size >= 22, [...states].join(' '));
   for (const s of states) assert.notEqual(doingOf(s), 'around', s);
 });
