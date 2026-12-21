@@ -265,7 +265,7 @@ const sheetMusic = makeSheetMusic({ scene, meta, sheet: world.pianoParts.sheet, 
 const pianoMode = makePianoMode(audio.piano, { onExit: () => stand(), onPlay: () => earn('piano'), onLearned: title => toast(`You played ${title} all the way through.`), metronome, store });
 window.__piano = { metronome, lamp: pianoLamp, sheet: sheetMusic };
 const panels = makePanels(store);
-const fleet = makeFleet(scene, meta, { sound });
+const fleet = makeFleet(scene, meta);
 const persia = makePersia(scene, { feast: persiaAt.feast, day: () => out3d?.light.dayK ?? 0 }); window.__persia = persia;
 const printer = makePrinter({ scene, meta, parts: world.printParts, store, b2t, renderer, sfx: audio.sfx, coarse });
 const rubik = meta.points.rubik ? makeRubik(scene, b2t(...meta.points.rubik)) : null;
@@ -1042,7 +1042,7 @@ function step() {
   if (mode === 'range') range.pose(dt, camLook); else if (mode === 'saber') saber.pose(dt, camLook); else camera.lookAt(camLook);
   range.tick(dt, t); scope.tick(dt); saber?.tick(dt, t, saberEye.copy(pos).setY(pos.y + 1.6));
   wall.tick();
-  fleet.tick(dt, t, camera.position);
+  fleet.tick(dt, t);
   printer?.tick(dt, camera.position);
   rubik?.tick(dt, camera.position);
   spots.tick(out3d ? out3d.light.dayK : 0, pos);
