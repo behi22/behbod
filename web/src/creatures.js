@@ -219,9 +219,9 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   const P = meta.points, agents = [], waits = [], lastPlayer = new THREE.Vector3();
   const items = Object.fromEntries(['bh22', 'pishi', 'jessi'].map(id => [id, { id, r: 1.1, label: '', x: 0, y: 0, z: 0 }]));
   // Pressing E takes turns through each one's things to do, so a visit is never the same thing twice running.
-  const TURNS = { pishi: ['pet', 'play', 'treat'], jessi: ['fetch', 'pet', 'trick'], bh22: ['talk', 'pet', 'play'] };
+  const TURNS = { pishi: ['pet', 'treat'], jessi: ['fetch', 'pet', 'trick'], bh22: ['talk', 'pet', 'play'] };
   const LABELS = {
-    pishi: { pet: 'Pet Pishi', play: 'Play with Pishi', treat: 'Give Pishi a treat' },
+    pishi: { pet: 'Pet Pishi', treat: 'Give Pishi a treat' },
     jessi: { fetch: 'Throw the ball for Jessi', pet: 'Pet Jessi', trick: 'Ask Jessi for a trick' },
     bh22: { talk: 'Talk to BH-22', pet: 'Pet BH-22', play: 'Play with BH-22' },
   };
@@ -840,47 +840,17 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     }
   }
   function pishiDown(list, then) { pishi.state = 'down'; hops(pishi, list, then); }
-  // The feather wand: a stick in my hand, a cord, and a feather she stalks, pounces on and bats at.
-  const wandLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: '#d8c6a4' }));
-  const feather = mesh([piece(sph(0.02, 8, 6), '#ff7aa8', [0, 0, 0], [0, 0, 0], [0.6, 0.6, 2.2]), piece(sph(0.016, 8, 6), '#3ee6c4', [0.012, 0.006, -0.02], [0.4, 0, 0], [0.6, 0.6, 2])], PAINT);
   const treat = mesh([piece(sph(0.014, 8, 6), '#8a5a2c', [0, 0, 0], [0, 0, 0], [1.3, 0.7, 1])], PAINT);
-  wandLine.frustumCulled = false;
-  wandLine.visible = feather.visible = treat.visible = false;
-  scene.add(wandLine, feather, treat);
-  const PLAY_T = 4.5, TREAT_T = 3.4;
+  treat.visible = false;
+  scene.add(treat);
+  const TREAT_T = 3.4;
   const stopPishi = () => { pishi.route = []; pishi.pending = null; pishi.epoch++; };
-  // Each new thing she does starts clean: no wand or treat left out, no pose held over from the last one.
+  // Each new thing she does starts clean: no treat left out, no pose held over from the last one.
   function freshPishi() {
-    wandLine.visible = feather.visible = treat.visible = false;
+    treat.visible = false;
     for (const k of POSES) pishi.want[k] = 0;
     pishi.blinkOff = pishi.leanOff = pishi.groomUntil = 0;
     pishi.wiggle = 0; pishi.after = null;
-  }
-  function pishiPlay(ctx) {
-    stopPishi(); freshPishi();
-    Object.assign(pishi, { state: 'play', timer: PLAY_T, pounced: false });
-    faceTo(pishi, ctx.player, 1);
-    wandLine.visible = feather.visible = true;
-    pishi.bub.say('!', now);
-  }
-  function tickPishiPlay(dt, ctx) {
-    const t = PLAY_T - pishi.timer, toMe = ctx.player.clone().sub(pishi.pos).setY(0).normalize();
-    const at = pishi.pos.clone().addScaledVector(toMe, pishi.pounced ? 0.12 : 0.3).setY(pishi.pos.y + 0.06 + Math.abs(Math.sin(now * 6)) * 0.12);
-    feather.position.copy(at); feather.rotation.y = now * 3;
-    const hand = ctx.player.clone().addScaledVector(toMe, -0.25).setY(ctx.player.y + 0.95), tip = hand.clone().lerp(at, 0.55).setY(hand.y + 0.12);
-    const pa = wandLine.geometry.attributes.position;
-    pa.setXYZ(0, hand.x, hand.y, hand.z); pa.setXYZ(1, tip.x, tip.y, tip.z); pa.setXYZ(2, at.x, at.y, at.z); pa.needsUpdate = true;
-    faceTo(pishi, at, dt);
-    // Crouched low and watching, then the pounce, then batting at it with a paw.
-    pishi.want.bow = t < 1.3 ? 1 : 0;
-    if (t > 1.3 && !pishi.pounced && !pishi.hop) { pishi.pounced = true; hop(pishi, pishi.pos.clone().addScaledVector(toMe, 0.18), null, 0.3, 0.15); pishi.bub.say('mrrp!', now); }
-    pishi.want.paw = t > 1.8 && t < 3.9 ? 1 : 0;
-    if ((pishi.timer -= dt) > 0) return;
-    wandLine.visible = feather.visible = false;
-    pishi.want.paw = pishi.want.bow = 0;
-    pishi.state = 'sit'; pishi.timer = 3;
-    love(pishi.pos.clone().add(new THREE.Vector3(0, 0.4, 0)));
-    onEvent('pishi');
   }
   function pishiTreat(ctx) {
     stopPishi(); freshPishi();
@@ -1162,7 +1132,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     if (st === 'sit' && !pishi.groomUntil && Math.random() < dt * 0.12) pishi.groomUntil = now + rnd(2.5, 4);
     if (pishi.groomUntil && (now > pishi.groomUntil || st !== 'sit')) pishi.groomUntil = 0;
     pishi.want.groom = pishi.groomUntil ? 1 : 0;
-    if (st === 'play') tickPishiPlay(dt, ctx);
     if (st === 'treat') tickPishiTreat(dt);
     if (st === 'treesit' && (pishi.timer -= dt) < 0) pishiDown([climbUp[0], treeFoot.clone()], () => { pishi.onFloor = true; pishiNext(); });
     if (st === 'stretch') tickStretch(dt);
@@ -1181,7 +1150,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     // Her zoomies race past BH-22 and give it a fright.
     if (st === 'zoomies' && !pishi.startled && FREE.includes(r2.state) && holoT < 0 && r2.pos.distanceTo(pishi.pos) < 2.2) { pishi.startled = true; r2Startle(); }
     // She runs up the cat tree when Jessi comes too close.
-    if (pishi.onFloor && !pishi.hop && jessi.onFloor && !['flee', 'keys', 'todesk', 'play', 'treat', 'totreat'].includes(pishi.state) && pishi.pos.distanceTo(jessi.pos) < 0.9) {
+    if (pishi.onFloor && !pishi.hop && jessi.onFloor && !['flee', 'keys', 'todesk', 'treat', 'totreat'].includes(pishi.state) && pishi.pos.distanceTo(jessi.pos) < 0.9) {
       pishi.state = 'flee'; pishi.speed = 2.2;
       pishi.bub.say('hss!', now); blip(sfx.hiss, pishi, ctx.player);
       toTree(ok => {
@@ -1748,7 +1717,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       if (id === 'pishi') {
         if (pishiShoo()) return null;
         if (pishi.onFloor) turnAt.pishi++;
-        if (what === 'play') { pishiPlay(ctx); return null; }
         if (what === 'treat') { pishiTreat(ctx); return { crouch: true }; }
         // A pet: she leans into it with a slow blink, and on the floor now and then rolls over for a belly rub. Up on the
         // window sill, a seat, the keys or the desk she stays put and just enjoys it.

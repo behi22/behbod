@@ -46,7 +46,7 @@ export function placeOf([x, y, z], state) {
 const DOING = {
   window: 'watching outside', towindow: 'off to the window', climb: 'climbing', perch: 'asleep', treesit: 'hiding up high',
   flee: 'running off', wander: 'walking', down: 'jumping down', todesk: 'off to the desk', keys: 'walking on the keyboard',
-  play: 'playing', treat: 'eating a treat', petted: 'being petted', totreat: 'off for a treat',
+  treat: 'eating a treat', petted: 'being petted', totreat: 'off for a treat',
   stretch: 'stretching', tosun: 'off to a sunny spot', sunnap: 'asleep in the sun', topiano: 'off to the piano',
   keywalk: 'walking on the piano keys', chatter: 'chattering at the birds', toseat: 'off to steal a seat',
   seat: 'asleep on your seat', stalk: 'stalking the mouse droid', zoomies: 'racing around', knock: 'knocking a pen off the desk',
