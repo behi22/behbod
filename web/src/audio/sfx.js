@@ -285,19 +285,6 @@ export function makeSfx(env) {
       if (!S) return;
       S.play(S.t, speak(S, S.t, syls, { level: 0.32, breath: 0.04 }) + 0.1);
     },
-    mouse(pos) {
-      const S = go(pos);
-      if (!S) return;
-      const t = S.t;
-      for (let k = 0; k < 4; k++) {
-        const a = t + k * 0.17 + Math.random() * 0.05, f = 3600 + Math.random() * 800;
-        chirp(S, a, [[0, f], [0.03, f * 1.4], [0.07, f * 1.15]], { level: 0.06, trill: 40, trillDepth: 0.03 });
-      }
-      const n = S.noise(), hp = S.filt('highpass', 4000), g = S.gain();
-      n.connect(hp).connect(g).connect(S.out);
-      for (let x = 0.0; x < 0.75; x += 0.03 + Math.random() * 0.03) perc(g.gain, t + x, 0.05 + Math.random() * 0.06, 0.0005, 0.006);
-      S.play(t, t + 0.85);
-    },
     meow(pos) {
       const S = go(pos);
       if (!S) return;

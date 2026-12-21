@@ -61,7 +61,7 @@ async function open(b, opts) {
     // The others out of the way: Jessi asleep in her bed, BH-22 in its dock, so nothing else starts.
     window.__calm = () => {
       __put('jessi', L.meta.points.jessi_bed, 'nap', { onFloor: false });
-      __put('bh22', L.meta.points.bh22_dock, 'dock', { chaseCool: 999 });
+      __put('bh22', L.meta.points.bh22_dock, 'dock');
       __put('pishi', [3.0, 13.0, 0], 'sit');
     };
     // The scheduler's calm gap, and these moments' own cooldowns, as if they last ran a long while ago.

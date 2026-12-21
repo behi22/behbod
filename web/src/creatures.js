@@ -8,7 +8,7 @@ import { makeMoments, MOMENTS, pickMoment, zoomiesBoost, lowPower } from './pure
 import { TREE, inPocket, PIANO, SEATS, PEN, PLANTS, SCOPE, TOY, HOWL, SUN_SPOTS, STILL, AWAY, atTea, sunSpot, pawNotes } from './pure/residents.js';
 import { vanTime } from './pure/calendar.js';
 
-// The loft's residents, built from simple shapes: BH-22 the droid, the mouse droid it chases, Pishi the grey tabby
+// The loft's residents, built from simple shapes: BH-22 the droid, Pishi the grey tabby
 // and Jessi the white Shih Tzu. They walk the same path grid I do and run small daily routines.
 const tb = v => [v.x, -v.z, v.y];
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -59,30 +59,6 @@ function buildBH22() {
   const cup = mesh([piece(cyl(0.025, 0.02, 0.06, 14), '#c7902f', [0, 0.034, 0]), piece(cyl(0.038, 0.038, 0.005, 16), '#cdb77d')], PAINT, dome);
   cup.position.set(-0.03, 0.142, 0); cup.visible = false;
   return { root, body, dome, eye: eyes, round: [...eyes.children], eyeMat, eyeLit: eyeMat.color.clone(), tip, cup, wheels, rgb: rgbMat };
-}
-
-// The mouse droid: a low black box on hidden wheels with a slanted nose, panelled sides, a ridged top deck, a small
-// arm tucked under the nose and a blinking light, zipping about the floor.
-function buildMouse() {
-  const root = new THREE.Group();
-  const K = '#1c1e22', P = '#3d424a', L = '#5c636e';
-  mesh([
-    piece(rbox(0.15, 0.06, 0.25, 0.012), K, [0, 0.05, -0.01]),
-    // The nose slopes down to the front.
-    piece(rbox(0.15, 0.045, 0.08, 0.01), K, [0, 0.07, 0.1], [0.42, 0, 0]),
-    piece(rbox(0.12, 0.022, 0.16, 0.008), P, [0, 0.087, -0.03]),
-    ...[-0.08, -0.04, 0, 0.04].map(z => piece(box(0.1, 0.006, 0.012), L, [0, 0.1, z - 0.03])),
-    ...[-1, 1].flatMap(s => [
-      piece(box(0.004, 0.034, 0.18), P, [s * 0.076, 0.05, -0.02]),
-      piece(box(0.005, 0.01, 0.12), L, [s * 0.078, 0.06, -0.02]),
-    ]),
-    piece(box(0.04, 0.012, 0.03), L, [0, 0.03, 0.14]),
-    piece(cyl(0.006, 0.006, 0.05, 8), L, [0, 0.03, 0.17], [Math.PI / 2, 0, 0]),
-    ...[[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([sx, sz]) => piece(cyl(0.018, 0.018, 0.014, 12), '#0b0c0e', [sx * 0.066, 0.018, sz * 0.08], [0, 0, Math.PI / 2])),
-  ], PAINT, root);
-  const light = new THREE.Mesh(box(0.016, 0.008, 0.008), glow(3, 0.4, 0.2));
-  light.position.set(0.045, 0.1, 0.06); root.add(light);
-  return { root, light };
 }
 
 // Four legs on hip pivots, so a walk is just swinging them.
@@ -204,7 +180,6 @@ const TIPS = [
   'Sit at the desk and type help.',
   'Jessi loves the ball. Press E next to her.',
   'Look through the telescope on the balcony. Something is up there.',
-  'I chase the mouse droid. I have not caught it yet.',
 ];
 const WORDS = ['beep', 'boop', 'bwee!', 'brrt', 'dweet', 'bip bip'];
 
@@ -252,7 +227,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     purr: p => { if (fx) { fx.purr(true, p); purring = now + 2.6; return; } for (let i = 0; i < 6; i++) sound.burst(90, 3, 0.22, 0.12, i * 0.26); },
     bark: p => { if (fx) { fx.woof(p); return; } sound.tone(640, 380, 0.09, 0.07, 0, 'sawtooth'); sound.tone(720, 420, 0.08, 0.05, 0.17, 'sawtooth'); },
     meow: p => { if (fx) { fx.meow(p); return; } sound.tone(620, 900, 0.22, 0.035, 0, 'triangle'); sound.tone(900, 560, 0.3, 0.035, 0.2, 'triangle'); },
-    squeak: p => (fx ? fx.mouse(p) : sound.tone(3200, 4400, 0.05, 0.02, 0, 'square')),
     hiss: () => sound.burst(5200, 0.6, 0.45, 0.07),
   };
 
@@ -339,7 +313,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   // ---------- BH-22 ----------
   const r2 = agent(buildBH22(), 0.9, 0.5, 0.15);
   const dock = b2t(...P.bh22_dock);
-  place(r2, dock); r2.facing = Math.PI / 2; r2.state = 'dock'; r2.timer = rnd(12, 22); r2.chaseCool = 20; r2.stops = 0;
+  place(r2, dock); r2.facing = Math.PI / 2; r2.state = 'dock'; r2.timer = rnd(12, 22); r2.stops = 0;
   let tipAt = 0;
   const nudge = makeNudge();
 
@@ -716,7 +690,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   }
   function tickR2(dt, ctx) {
     if (storyEarn && r2.state !== 'story') { storyEarn = false; onEvent('bh22'); }
-    r2.chaseCool -= dt;
     const look = r2.moving || r2.state === 'fanOn' || r2.atScope ? 0 : r2.state === 'talk' ? null : Math.sin(now * (r2.state === 'dock' ? 0.4 : 1.3)) * 0.9;
     if (look !== null) r2.dome.rotation.y += (look - r2.dome.rotation.y) * Math.min(1, dt * 3);
     r2.body.rotation.x += ((r2.moving ? 0.07 : 0) - r2.body.rotation.x) * Math.min(1, dt * 5);
@@ -763,14 +736,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     } else if (r2.state === 'talk') {
       faceTo(r2, ctx.player, dt);
       if ((r2.timer -= dt) < 0) { r2.state = 'pause'; r2.timer = 1; }
-    } else if (r2.state === 'chase') {
-      if ((r2.timer -= dt) < 0) { r2.state = 'pause'; r2.timer = 2; r2.speed = r2.base; r2.bub.say('next time', now); feel('dizzy'); }
-      else if ((r2.repath -= dt) < 0) { r2.repath = 0.9; goTo(r2, tb(mouse.pos), null); }
-    }
-    // It goes after the mouse droid whenever it gets close.
-    if ((r2.state === 'pause' || r2.state === 'patrol') && r2.chaseCool < 0 && r2.pos.distanceTo(mouse.pos) < 2.5 && Math.abs(r2.pos.y - mouse.pos.y) < 0.3) {
-      r2.state = 'chase'; r2.timer = 6; r2.repath = 0; r2.speed = 1.5; r2.chaseCool = 60; mouse.flee = 6;
-      r2.bub.say('!!', now); blip(sfx.alert, r2, ctx.player);
     }
     if (fan && ctx.fanCall && FREE.includes(r2.state) && now - fanMiss > 20) toFan();
     // Walked into, it says so, x x; only if I am still moving a moment after the touch, so walking up to say hello is none.
@@ -778,7 +743,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     if (!touchAt && moving && now - bumpAt > 4 && Math.hypot(ctx.player.x - r2.pos.x, ctx.player.z - r2.pos.z) < 0.3 && Math.abs(ctx.player.y - r2.pos.y) < 0.6) touchAt = now;
     if (touchAt && now - touchAt > 0.25) {
       touchAt = 0;
-      if (moving && [...FREE, 'talk', 'fan', 'chase'].includes(r2.state)) { bumpAt = now; feel('dizzy'); r2.bub.say('oof!', now); blip(p => (fx ? fx.bh22('sad', p) : sfx.chirp(p)), r2, ctx.player); }
+      if (moving && [...FREE, 'talk', 'fan'].includes(r2.state)) { bumpAt = now; feel('dizzy'); r2.bub.say('oof!', now); blip(p => (fx ? fx.bh22('sad', p) : sfx.chirp(p)), r2, ctx.player); }
     }
     // Resting, it is glad of Pishi or Jessi coming by.
     if ((r2.state === 'dock' || r2.state === 'pause') && now - fondAt > 40) {
@@ -787,23 +752,9 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     }
   }
 
-  // ---------- the mouse droid ----------
-  const mouse = agent(buildMouse(), 1.1, 0.3, 0.12);
-  place(mouse, b2t(2.2, 6.4, 0)); mouse.state = 'wait'; mouse.timer = 4; mouse.flee = 0;
+  // ---------- the floor grid Pishi's zoomies pick from ----------
   const FLOOR = [];
   for (let x = 1.5; x < 21; x += 1.6) for (let y = 1.5; y < 14.4; y += 1.6) FLOOR.push([x, y, 0]);
-  function tickMouse(dt, ctx) {
-    mouse.flee -= dt;
-    const scared = mouse.flee > 0 || mouse.pos.distanceTo(ctx.player) < 1.1;
-    mouse.speed = scared ? 2.1 : 1.1;
-    if (mouse.state === 'wait' && ((mouse.timer -= dt) < 0 || scared)) {
-      mouse.state = 'zip';
-      blip(sfx.squeak, mouse, ctx.player);
-      goTo(mouse, pick(FLOOR), () => { mouse.state = 'wait'; mouse.timer = rnd(1.5, 5); });
-    }
-    mouse.light.visible = (now * 3) % 1 > 0.4;
-  }
-
   // ---------- Pishi ----------
   const pishi = agent(buildPishi(), 0.75, 0.48, 0.16);
   const catWindow = b2t(...P.cat_window), windowFloor = [5.4, 13.9, 0];
@@ -1529,7 +1480,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   }
 
   return {
-    pishi, jessi, bh22: r2, mouse,
+    pishi, jessi, bh22: r2,
     // BH-22 in goal for penalties at the mini goal: it rolls to `at` (three.js), faces `face`, and stays until released.
     // Returns false when it is busy (out with a glass of tea).
     keeper(at, face, onReady) {
@@ -1556,7 +1507,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     },
     // The DEPLOY dance, wherever it is, unless it is out on an errand or playing its message.
     celebrate() {
-      if (holoT >= 0 || ![...FREE, 'talk', 'chase'].includes(r2.state)) return false;
+      if (holoT >= 0 || ![...FREE, 'talk'].includes(r2.state)) return false;
       r2Fun('play'); r2.bub.say('shipped!', now);
       return true;
     },
@@ -1573,7 +1524,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     },
     // Whether either of them is still on the way to the jar.
     get coming() { return pishi.state === 'totreat' || jessi.state === 'totreat'; },
-    // BH-22 and Jessi go through the balcony door, so it opens for them too (the mouse droid would keep it busy).
+    // BH-22 and Jessi go through the balcony door, so it opens for them too.
     positions: [r2.pos, jessi.pos],
     tick(dt, t, ctx) {
       now = t; lastCtx = ctx;
@@ -1583,7 +1534,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       for (let i = waits.length - 1; i >= 0; i--) { const w = waits[i]; if (w.at > t) continue; waits.splice(i, 1); if (w.a.epoch === w.epoch) w.fn(); }
       if (ctx.mode === 'sit' && lastMode !== 'sit' && ctx.stand) { if (Math.random() < 0.6) bringTea(ctx.stand); else if (byFire(...ctx.stand)) comeTell(ctx.stand); }
       lastMode = ctx.mode;
-      tickR2(dt, ctx); tickMood(); tickHolo(dt); tickMouse(dt, ctx); tickPishi(dt, ctx); tickJessi(dt, ctx); tickMoments(dt, ctx);
+      tickR2(dt, ctx); tickMood(); tickHolo(dt); tickPishi(dt, ctx); tickJessi(dt, ctx); tickMoments(dt, ctx);
       for (const a of agents) {
         move(a, dt);
         a.root.position.copy(a.pos);

@@ -154,7 +154,6 @@ const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { m
       const { makeNav } = await import('../web/src/pure/nav.js');
       const node = makeNav(W, { off: n => n === 'slider_slide' }).path([12.1, 9.4, 0], [12.1, 9.4, 0])[0];
       await r2At(p, node);
-      await p.evaluate(() => { __loft.creatures.bh22.chaseCool = 999; });
       await standAt(p, [12.1, 6.4, 0], yawTo([12.1, 6.4], node));
       await p.waitForTimeout(900);
       const at = await onScreen(p, b2t(node[0], node[1], node[2] + 0.2));
