@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { makeNav } from '../../web/src/pure/nav.js';
 import { midsummer } from '../../web/src/pure/sunbeams.js';
-import { TREE, inPocket, PIANO, SEATS, PEN, PLANTS, SCOPE, TOY, HOWL, TEA, atTea, SUN_SPOTS, sunSpot, WHITES, keyUnder, pawNotes, STALK_HIT, BACK_SLEEP } from '../../web/src/pure/residents.js';
+import { TREE, inPocket, PIANO, SEATS, PEN, PLANTS, SCOPE, TOY, HOWL, TEA, atTea, SUN_SPOTS, sunSpot, WHITES, keyUnder, pawNotes, STALK_HIT } from '../../web/src/pure/residents.js';
 
 const W = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8'));
 const nav = makeNav(W, { off: n => n === 'slider_slide' });
@@ -86,8 +86,7 @@ test('the keys under her paws: white keys from A0 to C8, left to right, now and 
   assert.equal(WHITES.indexOf(two[1]) - WHITES.indexOf(two[0]), 1);
 });
 
-test('her pounce mostly misses; Jessi sometimes sleeps on her back; the tea bar has a size', () => {
+test('her pounce mostly misses; the tea bar has a size', () => {
   assert.ok(STALK_HIT > 0 && STALK_HIT < 0.5);
-  assert.ok(BACK_SLEEP > 0 && BACK_SLEEP < 0.5);
   assert.ok(atTea(TEA.at) && atTea([13.9, 10.5, 0]) && !atTea([19.6, 1.2, 0.45]) && !atTea([7, 10.2, 0]));
 });

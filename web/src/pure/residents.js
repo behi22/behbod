@@ -21,8 +21,6 @@ export const SEATS = {
 export const PEN = { home: [21.23, 1.905, 1.213], sit: [21.215, 1.83, 1.222], fall: [20.92, 2.045, 0.45], reach: [20.7, 2.4, 0.45], pick: [20.93, 2.285, 0.45] };
 // Her pounce on the mouse droid mostly misses.
 export const STALK_HIT = 0.2;
-// One nap in three Jessi sleeps on her back.
-export const BACK_SLEEP = 0.3;
 
 // The plants BH-22 waters: each pot's middle and a spot beside it on the walk grid.
 export const PLANTS = [

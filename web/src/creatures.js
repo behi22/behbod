@@ -5,60 +5,37 @@ import { b2t } from './engine.js';
 import { firesideAt, byFire } from './pure/shahnameh.js';
 import { MOODS, heart, arch, cross, holoNow, HOLO_TIME, HOLO_TEXT, NUDGE, makeNudge } from './pure/bh22.js';
 import { makeMoments, MOMENTS, pickMoment, zoomiesBoost, lowPower } from './pure/moments.js';
-import { TREE, inPocket, PIANO, SEATS, PEN, PLANTS, SCOPE, TOY, HOWL, STALK_HIT, BACK_SLEEP, SUN_SPOTS, STILL, AWAY, atTea, sunSpot, pawNotes } from './pure/residents.js';
+import { TREE, inPocket, PIANO, SEATS, PEN, PLANTS, SCOPE, TOY, HOWL, STALK_HIT, SUN_SPOTS, STILL, AWAY, atTea, sunSpot, pawNotes } from './pure/residents.js';
 import { vanTime } from './pure/calendar.js';
+import { whenIdle } from './pure/slices.js';
+import { prepare } from './range/room.js';
 
-// The loft's residents, built from simple shapes: BH-22 the droid, the mouse droid it chases, Pishi the grey tabby
-// and Jessi the white Shih Tzu. They walk the same path grid I do and run small daily routines.
+// The loft's residents: BH-22 the droid, the mouse droid it chases, Pishi the tabby and white cat and Jessi the white
+// Shih Tzu. They walk the same path grid I do and run small daily routines. BH-22's and the pets' bodies are models
+// (bh22body.js, petbody.js) that load once the house is drawn; until then each is an empty frame.
 const tb = v => [v.x, -v.z, v.y];
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[Math.floor(Math.random() * a.length)];
-const V = new THREE.Vector3();
-const FUR = PAINT;
+const V = new THREE.Vector3(), V2 = new THREE.Vector3();
 
-// BH-22, the Hopper (picked in Room Lab round 4): a matte black rounded body with a face screen and LED dot eyes, an
-// antenna, edges lit in the room's RGB, and two legs that end in wheels. About 40 cm tall. `dome` is the upper body,
-// which turns to look around; `rgb` are the lit edges, recoloured with the room's light scene.
+// BH-22, the Hopper (his pick for step 5: B, in the near-black of the loading screen's robot): a rounded body with a
+// glass face and dot-matrix eyes, an antenna, a thin teal light line, and two legs that end in wheels. About 40 cm tall.
+// Its body arrives after the house is up (bh22body.js); until then these parts hold nothing but the glass of tea.
+// `dome` is the upper body, which turns to look around; `eye` holds the eyes (squashed to blink); `rgb` is the
+// light line's material; the wheels sit on the robot itself, so the body can tip while they stay on the floor.
+const light = (r, g, b) => { const m = glow(r, g, b); m.userData.lamp = 'glow'; return m; };
 function buildBH22() {
-  const root = new THREE.Group(), body = new THREE.Group(), dome = new THREE.Group();
-  root.add(body); body.add(dome); dome.position.y = 0.17;
-  const K = '#1b1e23', K2 = '#2a2e35', RUB = '#101114';
-  // Legs: hip, knee and wheel on each side, angled out a little.
-  const wheels = [];
-  mesh([...[-1, 1].flatMap(s => [
-    piece(rbox(0.026, 0.07, 0.034, 0.01), K2, [s * 0.066, 0.135, -0.004], [0.25, 0, s * -0.32]),
-    piece(sph(0.017, 12, 8), K, [s * 0.081, 0.1, -0.012]),
-    piece(rbox(0.022, 0.06, 0.03, 0.009), K2, [s * 0.081, 0.068, 0.0], [-0.2, 0, s * 0.08]),
-  ])], PAINT, body);
-  for (const s of [-1, 1]) {
-    const w = mesh([piece(cyl(0.045, 0.045, 0.026, 24), RUB, [0, 0, 0], [0, 0, Math.PI / 2]), piece(cyl(0.028, 0.028, 0.03, 16), K2, [0, 0, 0], [0, 0, Math.PI / 2])], PAINT, body);
-    w.position.set(s * 0.083, 0.045, 0.004);
-    wheels.push(w);
-  }
-  // The body: a rounded block with a recessed face screen.
-  mesh([
-    piece(rbox(0.2, 0.14, 0.16, 0.04, 4), K, [0, 0.07, 0]),
-    piece(rbox(0.152, 0.092, 0.012, 0.018, 3), '#050607', [0, 0.072, 0.077], [0, 0, 0], [1, 1, 1], 0.2),
-    piece(cyl(0.0045, 0.0045, 0.075, 8), K2, [0.058, 0.17, -0.01], [0, 0, -0.22]),
-    piece(cyl(0.014, 0.018, 0.012, 16), K2, [0.05, 0.141, -0.01]),
-  ], PAINT, dome);
-  // Lit parts: the antenna tip, the frame round the face, the waist and top edges (in the room's RGB), the eyes.
-  const tip = new THREE.Mesh(sph(0.009, 12, 8), glow(3, 0.7, 0.45));
-  tip.position.set(0.066, 0.205, -0.01); dome.add(tip);
-  const rgbMat = glow(0.15, 1.6, 1.4);
-  const rgb = mesh([
-    piece(rbox(0.16, 0.1, 0.004, 0.02, 3), '#ffffff', [0, 0.072, 0.0705], [0, 0, 0], [1, 1, 1], 0),
-    piece(rbox(0.203, 0.006, 0.163, 0.003, 2), '#ffffff', [0, 0.012, 0], [0, 0, 0], [1, 1, 1], 0),
-  ], rgbMat, dome);
-  const eyes = new THREE.Group();
-  eyes.position.set(0, 0.075, 0.0845);
-  const eyeMat = glow(0.5, 2.6, 2.2);
-  for (const s of [-1, 1]) { const e = new THREE.Mesh(rbox(0.017, 0.026, 0.004, 0.006, 2), eyeMat); e.position.x = s * 0.03; eyes.add(e); }
-  dome.add(eyes);
+  const root = new THREE.Group(), body = new THREE.Group(), dome = new THREE.Group(), eye = new THREE.Group(), tip = new THREE.Group();
+  root.add(body); body.add(dome); dome.add(eye, tip);
+  dome.position.y = 0.17;
+  eye.position.set(0, 0.075, 0.0725);
+  tip.position.set(0.066, 0.206, -0.01);
+  const wheels = [1, -1].map(s => { const w = new THREE.Group(); w.position.set(s * 0.083, 0.045, 0.004); root.add(w); return w; });
+  const eyeMat = light(0.2, 1.03, 0.94);
   // The glass of tea it carries on its head.
   const cup = mesh([piece(cyl(0.025, 0.02, 0.06, 14), '#c7902f', [0, 0.034, 0]), piece(cyl(0.038, 0.038, 0.005, 16), '#cdb77d')], PAINT, dome);
   cup.position.set(-0.03, 0.142, 0); cup.visible = false;
-  return { root, body, dome, eye: eyes, round: [...eyes.children], eyeMat, eyeLit: eyeMat.color.clone(), tip, cup, wheels, rgb: rgbMat };
+  return { root, body, dome, eye, round: [], eyeMat, eyeLit: eyeMat.color.clone(), tip, cup, wheels, rgb: light(0.24, 1.09, 1.0), tipMat: light(2.0, 1.65, 1.35), statusMat: light(2.2, 1.1, 0.12), legs: null };
 }
 
 // The mouse droid: a low black box on hidden wheels with a slanted nose, panelled sides, a ridged top deck, a small
@@ -85,68 +62,17 @@ function buildMouse() {
   return { root, light };
 }
 
-// Four legs on hip pivots, so a walk is just swinging them.
-function legs(parent, mat, spots, hipY, len, r, color, paw) {
-  return spots.map(([x, z], i) => {
-    const hip = new THREE.Group(); hip.position.set(x, hipY, z); parent.add(hip);
-    mesh([piece(cyl(r, r * 0.85, len, 8), color, [0, -len / 2, 0]), piece(sph(r * 1.1, 8, 6), paw, [0, -len, r * 0.3], [0, 0, 0], [1, 0.6, 1.3])], mat, hip);
-    return { hip, ph: i === 0 || i === 3 ? 0 : Math.PI, front: z > 0 };
-  });
-}
+// The poses a pet can ease into on top of walking, sitting and sleeping (see pure/petpose.js): `up` lifts the head
+// (a yawn, a howl).
+const POSES = ['bow', 'paw', 'roll', 'beg', 'groom', 'lean', 'blink', 'up'];
 
-// The poses a pet can ease into on top of walking, sitting and sleeping (see animatePet): `up` lifts the head (a yawn, a
-// howl), `back` is asleep on her back.
-const POSES = ['bow', 'paw', 'roll', 'beg', 'groom', 'lean', 'blink', 'up', 'back'];
-
-// Eyelids in the fur's colour, shown only while the eyes close.
-function lids(head, color, x, y, z, r) {
-  const mat = new THREE.MeshBasicMaterial({ color, fog: true });
-  return [-1, 1].map(s => { const l = new THREE.Mesh(sph(r, 10, 8), mat); l.position.set(s * x, y, z); l.visible = false; head.add(l); return l; });
-}
-
-function buildPishi() {
-  const root = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group(), tail = new THREE.Group();
-  root.add(body); body.add(head, tail);
-  const W = '#f1efe9', G = '#8b9098', K = '#4b4f57';
-  // Tabby stripes ring the body; the chest and belly are white.
-  const coat = (x, y, z) => (z > 0.07 && y < 0.2 ? W : y < 0.13 ? '#d9dbde' : Math.sin(z * 70 + Math.sin(x * 40) * 1.4) > 0.3 ? K : G);
-  mesh([piece(sph(0.1, 22, 16), coat, [0, 0.19, 0], [0, 0, 0], [0.85, 0.78, 2.0])], FUR, body);
-  head.position.set(0, 0.29, 0.19);
-  mesh([
-    piece(sph(0.075, 18, 14), (x, y, z) => (y < -0.012 && z > 0.02 ? W : Math.sin(x * 95) > 0.55 && y > 0.03 ? K : G), [0, 0, 0], [0, 0, 0], [1.05, 0.92, 0.95]),
-    piece(sph(0.034, 12, 10), W, [0, -0.026, 0.055], [0, 0, 0], [1.35, 0.85, 0.9]),
-    piece(sph(0.009, 8, 6), '#d98c8c', [0, -0.012, 0.086]),
-    ...[-1, 1].flatMap(s => [
-      piece(new THREE.ConeGeometry(0.03, 0.06, 4), '#7f848c', [s * 0.042, 0.075, -0.005], [-0.15, 0, s * -0.3]),
-      piece(sph(0.013, 10, 8), '#a6d36a', [s * 0.03, 0.013, 0.064]),
-      piece(sph(0.006, 6, 5), '#101010', [s * 0.03, 0.013, 0.076]),
-    ]),
-  ], FUR, head);
-  tail.position.set(0, 0.23, -0.19);
-  mesh(Array.from({ length: 8 }, (_, i) => { const a = 0.25 + i * 0.16; return piece(sph(0.019, 8, 6), i % 2 ? K : G, [0, Math.sin(a) * i * 0.028, -Math.cos(a) * i * 0.028]); }), FUR, tail);
-  return { root, body, head, tail, lids: lids(head, '#767b83', 0.03, 0.013, 0.064, 0.0145), legs: legs(body, FUR, [[-0.045, 0.12], [0.045, 0.12], [-0.045, -0.12], [0.045, -0.12]], 0.16, 0.15, 0.019, '#80858d', W) };
-}
-
-function buildJessi() {
-  const root = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group(), tail = new THREE.Group();
-  root.add(body); body.add(head, tail);
-  const W = '#f6f3ee', CR = '#eadfca', K = '#1a1515';
-  mesh([piece(sph(0.12, 18, 14), W, [0, 0.2, 0], [0, 0, 0], [0.95, 0.85, 1.45]), piece(sph(0.07, 12, 10), W, [0, 0.16, 0.11])], FUR, body);
-  head.position.set(0, 0.31, 0.17);
-  mesh([
-    piece(sph(0.095, 18, 14), W),
-    piece(sph(0.052, 14, 10), '#f3ede2', [0, -0.035, 0.075], [0, 0, 0], [1.15, 0.85, 0.8]),
-    piece(sph(0.016, 8, 6), K, [0, -0.012, 0.119]),
-    ...[-1, 1].flatMap(s => [
-      piece(sph(0.013, 8, 6), K, [s * 0.036, 0.018, 0.086]),
-      piece(sph(0.05, 12, 10), CR, [s * 0.085, -0.03, -0.005], [0, 0, s * 0.2], [0.55, 1.35, 0.85]),
-    ]),
-    piece(sph(0.022, 8, 6), W, [0, 0.096, -0.01]),
-    piece(box(0.052, 0.022, 0.012), '#ff7aa8', [0, 0.1, 0.014]),
-  ], FUR, head);
-  tail.position.set(0, 0.28, -0.15);
-  mesh([piece(sph(0.055, 12, 10), W, [0, 0.04, -0.02], [-0.9, 0, 0], [0.7, 0.9, 1.5])], FUR, tail);
-  return { root, body, head, tail, lids: lids(head, '#d9d5cf', 0.036, 0.018, 0.086, 0.0145), legs: legs(body, FUR, [[-0.06, 0.1], [0.06, 0.1], [-0.06, -0.1], [0.06, -0.1]], 0.13, 0.12, 0.03, W, CR) };
+// Pishi the tabby and white cat and Jessi the Shih Tzu in her puppy cut: their bodies (petbody.js) arrive after the
+// house is up; until then `root` holds nothing. `mouth` is where she carries the ball and the toy.
+function petShell() {
+  const root = new THREE.Group(), mouth = new THREE.Object3D();
+  mouth.position.set(0, 0.25, 0.25);
+  root.add(mouth);
+  return { root, mouth, body: null };
 }
 
 let shadowTex = null;
@@ -215,7 +141,7 @@ const WORDS = ['beep', 'boop', 'bwee!', 'brrt', 'dweet', 'bip bip'];
 // hologram on the first chat (?holo). `house`: the piano (its notes), and what is going on: music(), 'piano' or 'record'
 // or null; sun(), the sun's direction while its beams shine in, or null; dark() and clear(), the sky outside; about(),
 // whether the about page has been read. Each frame's `ctx.free`: I am out in the house with nothing open.
-export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, fx, keyboard, onEvent = () => {}, toast = () => {}, fan = null, holo = false, house = {} }) {
+export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, fx, keyboard, onEvent = () => {}, toast = () => {}, fan = null, holo = false, house = {}, renderer = null, camera = null, adopt = () => {} }) {
   const P = meta.points, agents = [], waits = [], lastPlayer = new THREE.Vector3();
   const items = Object.fromEntries(['bh22', 'pishi', 'jessi'].map(id => [id, { id, r: 1.1, label: '', x: 0, y: 0, z: 0 }]));
   // Pressing E takes turns through each one's things to do, so a visit is never the same thing twice running.
@@ -805,7 +731,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   }
 
   // ---------- Pishi ----------
-  const pishi = agent(buildPishi(), 0.75, 0.48, 0.16);
+  const pishi = agent(petShell(), 0.75, 0.48, 0.16);
   const catWindow = b2t(...P.cat_window), windowFloor = [5.4, 13.9, 0];
   place(pishi, catWindow); pishi.facing = Math.PI; pishi.state = 'window'; pishi.timer = rnd(40, 70); pishi.onFloor = false; pishi.puffK = 0;
   // Up the cat tree's three decks, along the wall shelves, to the perch over the fire.
@@ -1195,7 +1121,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   }
 
   // ---------- Jessi ----------
-  const jessi = agent(buildJessi(), 0.85, 0.52, 0.2);
+  const jessi = agent(petShell(), 0.85, 0.52, 0.2);
   const bed = b2t(...P.jessi_bed), bedFloor = [13.6, 13.5, 0];
   place(jessi, bed); jessi.state = 'nap'; jessi.timer = rnd(25, 50); jessi.onFloor = false;
   const ball = new THREE.Mesh(sph(0.032, 14, 10), new THREE.MeshStandardMaterial({ color: '#cde23c', roughness: 0.8 }));
@@ -1204,7 +1130,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   const JESSI_GO = [[11.5, 12.6, 0], [14.6, 9.4, 0], [10.4, 7.0, 0], [3.0, 13.0, 0], [16.5, 12.0, 0], meta.spots.lounge].filter(Boolean);
   function jessiWake(then, as = 'waking') {
     if (jessi.onFloor) { then(); return; }
-    jessi.state = as; jessi.back = false; jessi.spinT = 0;
+    jessi.state = as; jessi.spinT = 0;
     jessi.bub.say('*yawn*', now);
     hop(jessi, b2t(...bedFloor), () => { jessi.onFloor = true; jessi.pos.y = groundAt(jessi.pos.x, jessi.pos.z, 0.1); then(); }, 0.4, 0.15);
   }
@@ -1363,8 +1289,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   }
   // ---------- Jessi's moments ----------
   const stopJessi = () => { jessi.route = []; jessi.pending = null; jessi.epoch++; for (const k of POSES) jessi.want[k] = 0; jessi.turnHead = jessi.wiggle = 0; };
-  // Into her bed: round and round first, then down; now and then she sleeps on her back.
-  function lieDown() { Object.assign(jessi, { state: 'nap', onFloor: false, timer: rnd(40, 80), spinT: 1.4, back: Math.random() < BACK_SLEEP, zz: 2 }); }
+  // Into her bed: round and round first, then down, curled up.
+  function lieDown() { Object.assign(jessi, { state: 'nap', onFloor: false, timer: rnd(40, 80), spinT: 1.4, zz: 2 }); }
   // I stand still a while: she fetches her rope toy from by her bed and drops it at my feet, then a play bow.
   let toy = null, toySt = 'home', toyAt = 0;
   const toyHome = () => { toySt = 'home'; toy.position.copy(b2t(...TOY)).setY(TOY[2] + 0.012); toy.rotation.set(0, 0.7, 0); };
@@ -1401,7 +1327,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     if (!toy) return;
     if (toySt === 'carry') {
       // Held across her mouth.
-      toy.position.copy(jessi.head.getWorldPosition(V)).add(V.set(Math.sin(jessi.facing) * 0.1, -0.05, Math.cos(jessi.facing) * 0.1));
+      toy.position.copy(jessi.mouth.getWorldPosition(V)).add(V.set(Math.sin(jessi.facing) * 0.02, -0.01, Math.cos(jessi.facing) * 0.02));
       toy.rotation.set(0, jessi.facing, 0);
       if (jessi.state !== 'toy') dropToy();
     } else if (toySt === 'down' && (now - toyAt > 60 || toy.position.distanceTo(lastPlayer) > 6)) toyHome();
@@ -1465,7 +1391,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     if (['sniff', 'wander', 'happy'].includes(jessi.state)) { stopJessi(); Object.assign(jessi, { state: 'follow', timer: rnd(10, 16), repath: 0 }); }
   }
   function tickJessi(dt, ctx) {
-    if (jessi.carry) ball.position.copy(jessi.head.getWorldPosition(V)).add(new THREE.Vector3(Math.sin(jessi.facing) * 0.11, -0.05, Math.cos(jessi.facing) * 0.11));
+    if (jessi.carry) ball.position.copy(jessi.mouth.getWorldPosition(V)).add(V2.set(Math.sin(jessi.facing) * 0.02, -0.01, Math.cos(jessi.facing) * 0.02));
     else stepBall(dt);
     if (ballGone && now > ballGone && jessi.state !== 'fetch') { ball.visible = false; ballGone = 0; roll = null; }
     const st = jessi.state;
@@ -1473,7 +1399,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       if (jessi.spinT > 0) { jessi.spinT -= dt; jessi.facing += dt * 9; } else if ((jessi.zz = (jessi.zz || 0) - dt) < 0) { jessi.zz = 6; jessi.bub.say('z z z', now, 2.5, true); }
       if ((jessi.timer -= dt) < 0) jessiWake(() => jessiNext(ctx));
     }
-    jessi.want.back = st === 'nap' && jessi.back && !(jessi.spinT > 0) ? 1 : 0;
     tickToy();
     if (st === 'howl') tickHowl(dt);
     if (st === 'beg') tickBeg(dt, ctx);
@@ -1599,34 +1524,48 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   };
 
   // ---------- poses ----------
-  function animatePet(a, dt, size) {
-    a.phase += dt * (a.moving ? a.speed * 15 : 0);
-    const walkK = a.moving ? 1 : 0;
-    for (const l of a.legs) {
-      const fold = l.front ? 0 : a.sitK * 1.2;
-      l.hip.rotation.x = Math.sin(a.phase + l.ph) * 0.6 * walkK - fold;
-      l.hip.scale.y = 1 - a.sleepK * 0.85 * (1 - a.pose.back);
-    }
-    a.body.rotation.x = -a.sitK * 0.45;
-    a.body.position.set(0, -a.sleepK * size * 0.5 - a.sitK * size * 0.15, -a.sitK * size * 0.2);
-    a.head.rotation.x = a.sleepK * 0.55 + Math.sin(now * 0.7) * 0.05 + a.sitK * 0.35;
-    a.head.rotation.y = (a.moving ? 0 : Math.sin(now * 0.33 + size * 9) * 0.4 * (1 - a.sleepK)) + (a.turnHead || 0);
-    // The extra poses, each eased in and out: a play bow, a raised paw, over on her side, sitting up to beg, washing a
-    // paw, leaning into a hand. Eyes blink now and then, close when asleep, and close slowly when she is happy.
+  // Eyes blink now and then, close when asleep, and close slowly when she is happy; every pose eases in and out. The
+  // body (petbody.js) turns these into a pose and puts her paws on the floor.
+  function animatePet(a, dt) {
     const q = a.pose, w = a.want;
     if (now > (a.blinkAt || 0)) { a.blinkUntil = now + 0.13; a.blinkAt = now + rnd(2.5, 6); }
     const blink = Math.max(a.sleepK > 0.5 ? 1 : 0, now < (a.blinkUntil || 0) ? 1 : 0, w.blink || 0);
     for (const k of POSES) q[k] += ((k === 'blink' ? blink : w[k] || 0) - q[k]) * Math.min(1, dt * (k === 'blink' ? 12 : 5));
-    a.legs.forEach((l, i) => {
-      if (l.front) l.hip.rotation.x += -q.bow * 0.9 + q.beg * 0.9 - (i === 0 ? q.groom * 1.0 : 0) - (i === 1 ? q.paw * (1.5 + Math.sin(now * 9) * 0.25) : 0);
-      else l.hip.rotation.x += q.beg * 0.4;
-    });
-    a.body.rotation.x += q.bow * 0.35 - q.beg * 0.9;
-    a.body.rotation.z = q.roll * 1.6 + q.back * 2.9 + (a.wiggle || 0);
-    a.body.position.y += -q.bow * size * 0.25 + q.beg * size * 0.3 - q.roll * size * 0.25 + q.back * size * 2;
-    a.head.rotation.x += q.groom * (0.55 + Math.sin(now * 8) * 0.12) - q.beg * 0.35 - q.up * 0.6;
-    a.head.rotation.z = q.lean * 0.35;
-    if (a.lids) for (const l of a.lids) { l.visible = q.blink > 0.08; l.scale.y = Math.max(0.15, q.blink); }
+    a.body?.pose(a, dt, now, groundAt);
+  }
+
+  // The bodies are fetched once the house is drawing, one at a time in its quiet moments, and made ready to draw
+  // (their shaders built, their pictures sent to the graphics card a piece at a time) before they show.
+  let bodies = null;
+  async function ready(group) {
+    adopt(group);
+    if (!renderer) return;
+    await prepare(renderer, group, camera, { into: scene, rest: whenIdle });
+    const pics = new Set();
+    group.traverse(o => { for (const k of ['map', 'normalMap', 'matcap']) if (o.material?.[k]) pics.add(o.material[k]); });
+    for (const t of pics) { await whenIdle(); renderer.initTexture(t); }
+  }
+  async function loadBodies() {
+    try {
+      await whenIdle();
+      const { loadBH22Body } = await import('./bh22body.js');
+      const body = await loadBH22Body(r2);
+      await ready(r2.root);
+      r2.legs = body;
+    } catch (e) { console.warn('[loft] BH-22\'s body could not be loaded', e); }
+    try {
+      const { loadPetBody } = await import('./petbody.js');
+      for (const a of [pishi, jessi]) {
+        await whenIdle();
+        const body = await loadPetBody(a === pishi ? 'pishi' : 'jessi');
+        await whenIdle();
+        await ready(body.group);
+        a.mouth.position.set(0, 0, 0);
+        body.mouth.add(a.mouth);
+        a.root.add(body.group);
+        a.body = body;
+      }
+    } catch (e) { console.warn('[loft] the pets could not be loaded', e); }
   }
 
   return {
@@ -1678,6 +1617,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     positions: [r2.pos, jessi.pos],
     tick(dt, t, ctx) {
       now = t; lastCtx = ctx;
+      bodies ||= loadBodies();
       if (purring && now > purring) { fx?.purr(false); purring = 0; }
       playerSpeed = dt > 0 ? ctx.player.distanceTo(lastPlayer) / dt : 0;
       lastPlayer.copy(ctx.player);
@@ -1690,20 +1630,18 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         a.root.position.copy(a.pos);
         a.root.rotation.y = a.facing;
         a.bub.tick(t);
-        const gy = groundAt(a.pos.x, a.pos.z, a.pos.y + 0.05);
+        // Resting on something (her bed, a shelf), her shadow lies on it under her; curled up, it is as wide as she is.
+        const gy = a.onFloor || a.hop ? groundAt(a.pos.x, a.pos.z, a.pos.y + 0.05) : a.pos.y;
         a.shadow.visible = a.pos.y - gy < 0.6;
         a.shadow.position.set(a.pos.x, gy + 0.012, a.pos.z);
+        a.shadow.scale.setScalar(1 + 0.4 * a.sleepK);
       }
       tickPen(dt);
-      animatePet(pishi, dt, 0.2);
-      // Her tail twitches as she chatters at the window, and goes up and fluffs out for the zoomies.
+      r2.legs?.stand();
+      // Her tail goes up and fluffs out for the zoomies.
       pishi.puffK += ((pishi.state === 'zoomies' ? 1 : 0) - pishi.puffK) * Math.min(1, dt * 5);
-      pishi.tail.rotation.y = pishi.state === 'chatter' ? Math.sin(t * 17) * 0.3 : Math.sin(t * (pishi.sleepK > 0.5 ? 0.6 : 2.2)) * 0.35;
-      pishi.tail.rotation.x = pishi.sitK * 0.9 - pishi.sleepK * 0.6 - pishi.puffK * 0.7;
-      pishi.tail.scale.setScalar(1 + pishi.puffK * 0.45);
-      if (pishi.state === 'chatter') pishi.head.rotation.x += Math.sin(t * 34) * 0.04 - 0.15;
-      animatePet(jessi, dt, 0.22);
-      jessi.tail.rotation.z = Math.sin(t * (jessi.wag > 1 ? 24 : 14)) * 0.5 * Math.min(jessi.wag, 1.7);
+      animatePet(pishi, dt);
+      animatePet(jessi, dt);
       for (const h of hearts) {
         const k = (t - h.t0) / 1.6;
         h.s.visible = k >= 0 && k < 1;

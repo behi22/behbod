@@ -19,7 +19,7 @@ const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const OUT = process.argv[2] || 'test-output/residents';
-const ONLY = process.argv[3] || 'tree,one,pishi,edges,jessi,bh22,nudge,set,phone';
+const ONLY = process.argv[3] || 'tree,one,pishi,bodies,edges,jessi,bh22,nudge,set,phone';
 fs.mkdirSync(OUT, { recursive: true });
 const want = part => ONLY === 'all' || ONLY.split(',').includes(part);
 let fails = 0;
@@ -43,6 +43,8 @@ async function open(b, opts) {
   watch(p, errs);
   await p.goto(`${BASE}/?auto&q=${opts.isMobile ? 'medium' : 'high'}`);
   await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
+  // Their bodies arrive after the house is up.
+  await p.waitForFunction(() => { const C = __loft.creatures; return C.pishi.body && C.jessi.body && C.bh22.legs; }, null, { timeout: 60000 });
   await p.waitForTimeout(800);
   // Helpers in the page: put a resident somewhere (Blender axes) in a state, out of whatever it was doing; me too; and
   // a record of where they walk, to check against the furniture.
@@ -165,9 +167,14 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       await C(() => { __calm(); __put('pishi', __loft.meta.points.cat_window, 'window', { onFloor: false, timer: 30 }); __me([5.4, 11.8, 0]); __loft.creatures.force('chatter'); });
       const ch = await C(() => ({ s: __loft.creatures.pishi.state }));
       await p.waitForTimeout(800);
-      const tw = await C(() => __loft.creatures.pishi.tail.rotation.y);
+      // How far her tail's end moves in a fifth of a second, in millimetres.
+      const tw = await C(async () => {
+        const b = __loft.creatures.pishi.body, end = b.bones.filter(x => /^tail\d+$/.test(x.name)).pop(), a = end.getWorldPosition(end.position.clone());
+        await new Promise(r => setTimeout(r, 200));
+        return +(end.getWorldPosition(end.position.clone()).distanceTo(a) * 1000).toFixed(1);
+      });
       const back = await until(p, () => __loft.creatures.pishi.state === 'window', null, 7000);
-      check('pishi: she chatters at the window, tail twitching, then goes back to watching', ch.s === 'chatter' && back, `tail ${tw.toFixed(2)}`);
+      check('pishi: she chatters at the window, tail twitching, then goes back to watching', ch.s === 'chatter' && back && tw > 3, `tail end moved ${tw} mm`);
 
       // The stolen seat: the desk chair, and off it when I sit down.
       await C(() => { __calm(); __put('pishi', [19.4, 3.0, 0.45], 'sit'); __me([16.5, 4.5, 0.45]); const r = Math.random; Math.random = () => 0; __loft.creatures.force('steal'); Math.random = r; });
@@ -204,6 +211,59 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       check('pishi: the knock and the pen are one moment', still === 'knock' && await until(p, () => __loft.creatures.moment === null, null, 5000));
       const bad = clipped(await walksOf(p));
       check('pishi: no furniture walked through', bad.length === 0, bad.slice(0, 3).join(' | '));
+    }
+
+    // ---------- their bodies ----------
+    if (want('bodies')) {
+      // Petted (sitting and leaning into the hand, or over on her side for a belly rub) and asleep: no part of either
+      // goes under the floor, and she rests on it rather than hovering over it.
+      const seen = {};
+      for (const [who, at, sleep] of [['jessi', [4.0, 4.0, 0], 'nap'], ['pishi', [4.0, 6.0, 0], 'sunnap']]) {
+        for (const [name, wants, state] of [['leaning', { lean: 1, blink: 0.7 }, 'petted'], ['belly rub', { roll: 1, blink: 0.7 }, 'petted'], ['asleep', {}, sleep]]) {
+          await C(([w, at, wants, state]) => { __calm(); __put(w, at, state, { timer: 999 }); Object.assign(__loft.creatures[w].want, wants); }, [who, at, wants, state]);
+          await p.waitForTimeout(2600);
+          seen[`${who} ${name}`] = await C(w => { const a = __loft.creatures[w]; return +((a.body.lowest() - a.pos.y) * 1000).toFixed(1); }, who);
+        }
+        await C(w => { for (const k of ['lean', 'roll', 'blink']) __loft.creatures[w].want[k] = 0; }, who);
+      }
+      check('pets: petted, on their side and asleep, never under the floor and never above it', Object.values(seen).every(v => v > -2 && v < 5), JSON.stringify(seen));
+      // Up from her nap and off, two metres over the flat floor, every frame: nothing of her under it, and a paw always
+      // on it (failed before: rising out of the curl, a folded leg went 9 mm under).
+      const walk = {};
+      for (const [who, y] of [['jessi', 1.0], ['pishi', 1.75]]) {
+        walk[who] = await C(async ([w, y]) => {
+          __calm();
+          const a = __loft.creatures[w];
+          __put(w, [6.0, y, 0], 'wander', { timer: 999, speed: a.base });
+          a.route = [a.pos.clone().set(8.0, 0, -y)];
+          const lows = [];
+          await new Promise(done => { const t0 = performance.now(); (function frame() { if (a.moving) lows.push((a.body.lowest() - a.pos.y) * 1000); if (performance.now() - t0 < 1800) requestAnimationFrame(frame); else done(); })(); });
+          const at = lows.indexOf(Math.min(...lows));
+          lows.sort((m, n) => m - n);
+          return { n: lows.length, min: +lows[0].toFixed(1), at, p90: +lows[Math.floor(lows.length * 0.9)].toFixed(1) };
+        }, [who, y]);
+      }
+      check('pets: walking, nothing under the floor and a paw always on it', Object.values(walk).every(v => v.n > 20 && v.min > -2 && v.p90 < 5), JSON.stringify(walk));
+      // A ball drawn from its inside shows the far half of the eye and no glint: every face of the eyes, and of what
+      // shines on them, looks out.
+      const out = await C(() => ['jessi', 'pishi'].map(w => ['eye', 'wet'].map(part => {
+        const g = __loft.creatures[w].body.meshes.find(m => m.material.name.endsWith(part)).geometry, P = g.attributes.position, I = g.index, ball = __loft.creatures[w].body.meshes.find(m => m.material.name.endsWith('eye')).geometry.attributes.position;
+        const at = i => __loft.pos.clone().fromBufferAttribute(P, i), mid = [-1, 1].map(s => { const b = [1, 2, 3].map(() => [Infinity, -Infinity]); for (let i = 0; i < ball.count; i++) if (ball.getX(i) * s > 0) [ball.getX(i), ball.getY(i), ball.getZ(i)].forEach((v, k) => { b[k][0] = Math.min(b[k][0], v); b[k][1] = Math.max(b[k][1], v); }); return { c: __loft.pos.clone().set(...b.map(r => (r[0] + r[1]) / 2)), r: (b[0][1] - b[0][0]) / 2 }; });
+        let right = 0, n = 0;
+        for (let i = 0; i < I.count; i += 3) {
+          const [a, b, c] = [0, 1, 2].map(k => at(I.getX(i + k))), m = a.clone().add(b).add(c).divideScalar(3), e = mid.find(e => e.c.distanceTo(m) < e.r * 1.1);
+          if (!e) continue;
+          n++; right += b.sub(a).cross(c.sub(a)).dot(m.sub(e.c)) > 0;
+        }
+        return n > 100 ? +(right / n).toFixed(3) : 0;
+      })));
+      check('pets: their eyes are seen from outside, and so is the shine on them', out.flat().every(k => k > 0.99), JSON.stringify(out));
+      // The looks he picked: BH-22 lit in the house's teal, and nothing of theirs left in a plain grey.
+      const looks = await C(() => {
+        const C = __loft.creatures, teal = m => +(Math.min(m.color.g, m.color.b) / m.color.r).toFixed(1);
+        return { line: teal(C.bh22.rgb), eyes: teal({ color: C.bh22.eyeLit }), shine: ['jessi', 'pishi'].map(w => C[w].body.meshes.filter(m => m.material.name === 'wet').length), maps: ['jessi', 'pishi'].every(w => C[w].body.meshes.every(m => m.material.matcap)) };
+      });
+      check('bodies: BH-22 is lit in teal, and the pets are drawn with their eyes wet', looks.line > 4 && looks.eyes > 4 && looks.shine.every(n => n === 1) && looks.maps, JSON.stringify(looks));
     }
 
     // ---------- edge cases ----------
@@ -245,18 +305,24 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       const hAt = await C(() => [__loft.creatures.jessi.pos.x, -__loft.creatures.jessi.pos.z]);
       const hEnd = await until(p, () => __loft.creatures.jessi.state === 'happy', null, 8000);
       check('jessi: she trots over to the piano and howls', howled && hEnd && Math.hypot(hAt[0] - HOWL[0], hAt[1] - HOWL[1]) < 0.4, String(hAt));
-      // Round and round, then down; and once asleep on her back.
+      // Round and round, then down, curled up.
       await C(() => { __put('jessi', [12.6, 12.4, 0], 'sniff', { timer: 60 }); __me([12, 10.8, 0]); __loft.creatures.force('nap'); });
       const spin = await until(p, () => __loft.creatures.jessi.state === 'nap' && __loft.creatures.jessi.spinT > 0, null, 12000);
       const f0 = await C(() => __loft.creatures.jessi.facing);
       await p.waitForTimeout(500);
       const f1 = await C(() => __loft.creatures.jessi.facing);
       check('jessi: she turns round and round before lying down', spin && Math.abs(f1 - f0) > 2, `${(f1 - f0).toFixed(2)} rad in half a second`);
-      await C(() => { __loft.creatures.jessi.back = true; });
-      await p.waitForTimeout(2200);
-      const back = await C(() => { const j = __loft.creatures.jessi; return { k: +j.pose.back.toFixed(2), z: +j.body.rotation.z.toFixed(2), sleep: +j.sleepK.toFixed(2) }; });
-      await shot('jessi-back', 'jessi', 0.4, -2.0, 0);
-      check('jessi: now and then she sleeps on her back', back.k > 0.9 && back.z > 2.5, JSON.stringify(back));
+      await until(p, () => __loft.creatures.jessi.sleepK > 0.98, null, 9000);
+      const curl = await C(() => {
+        const j = __loft.creatures.jessi, h = j.body.bone('head').getWorldPosition(j.pos.clone());
+        const at = b => j.body.bone(b).getWorldPosition(j.pos.clone()), flat = (a, b) => +Math.hypot(a.x - b.x, a.z - b.z).toFixed(3);
+        const mid = at('hips').lerp(at('neck1'), 0.5);
+        return { low: +((j.body.lowest() - j.pos.y) * 1000).toFixed(1), head: +(h.y - j.pos.y).toFixed(3), sleep: +j.sleepK.toFixed(2), nose: flat(at('mouth'), at('foot.R')), tail: flat(at('mouth'), at('tail5')), off: flat(mid, j.pos), shadow: +(j.shadow.position.y - j.pos.y).toFixed(3) };
+      });
+      await shot('jessi-curl', 'jessi', 0.4, -2.0, 0);
+      check('jessi: she sleeps curled up, head down, on her bed and not sunk into it', curl.head < 0.12 && curl.low > -2 && curl.low < 5, JSON.stringify(curl));
+      // Failed before: bent like a bean 7 cm off the middle, with her shadow on the floor under the bed.
+      check('jessi: curled nose to tail in the middle of her bed, her shadow on it under her', curl.nose < 0.14 && curl.tail < 0.1 && curl.off < 0.08 && curl.shadow > 0 && curl.shadow < 0.02, JSON.stringify(curl));
       // The head tilt as I type.
       await C(() => { __put('jessi', [19.0, 2.4, 0.45], 'sniff', { timer: 60 }); __me([19.6, 1.2, 0.45]); __loft.useDesk(); });
       await p.waitForTimeout(2500);
