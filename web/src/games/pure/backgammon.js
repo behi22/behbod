@@ -211,6 +211,6 @@ export function moveWords(side, moves) {
   }
   return [...said].map(([w, n]) => w + TIMES[n]).join(', ');
 }
-// A whole turn: "You rolled 6 and 3: 13 to 7, 13 to 10", "Bot rolled double 5: no move".
+// A whole turn, the higher die first: "You rolled 6 and 3: 13 to 7, 13 to 10", "Bot rolled double 5: no move".
 export const turnWords = (side, d1, d2, moves) =>
-  `${side === 0 ? 'You' : 'Bot'} rolled ${d1 === d2 ? `double ${d1}` : `${d1} and ${d2}`}: ${moves.length ? moveWords(side, moves) : 'no move'}`;
+  `${side === 0 ? 'You' : 'Bot'} rolled ${d1 === d2 ? `double ${d1}` : `${Math.max(d1, d2)} and ${Math.min(d1, d2)}`}: ${moves.length ? moveWords(side, moves) : 'no move'}`;

@@ -117,6 +117,7 @@ test('the moves in plain words, never notation', () => {
   // Backgammon notation would write 13/7 or 13/10*; the words never use a slash or a star.
   for (const side of [0, 1]) for (const [a, b] of [[6, 3], [5, 5], [2, 1]]) for (const seq of B.legalSequences(B.newGame(), side, a, b)) assert.ok(!/[/*]/.test(B.turnWords(side, a, b, seq)));
   assert.equal(B.turnWords(0, 6, 3, [m(12, 6, 6), m(12, 9, 3)]), 'You rolled 6 and 3: 13 to 7, 13 to 10');
+  assert.equal(B.turnWords(0, 3, 6, [m(12, 9, 3), m(12, 6, 6)]), 'You rolled 6 and 3: 13 to 10, 13 to 7');
   assert.equal(B.turnWords(0, 6, 5, [m(23, 17, 6), m(17, 12, 5)]), 'You rolled 6 and 5: 24 to 13');
   assert.equal(B.turnWords(0, 4, 4, [m(12, 8, 4), m(12, 8, 4), m(5, 1, 4), m(5, 1, 4)]), 'You rolled double 4: 13 to 9 twice, 6 to 2 twice');
   assert.equal(B.turnWords(0, 5, 1, [m(B.BAR, 19, 5, true), m(0, B.OFF, 1)]), 'You rolled 5 and 1: bar to 20 (hit), 1 off');
