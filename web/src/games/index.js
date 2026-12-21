@@ -25,9 +25,10 @@ export const isGameOpen = () => !!(current && current.open);
 // The match's modes play a stadium; every other game, and the TV's menu, keeps the house's sound.
 export const hasOwnSound = name => !!GAMES[name]?.sound;
 
-// `sound` and `toggleSound`: the house's Sound, for a game with a sound of its own, and its switch.
+// `sound` and `toggleSound`: the house's Sound, for a game with a sound of its own, and its switch. `room`: the house
+// drawn behind a game played on one of its tables (see main.js gameRoom).
 export function openGame(name, opts = {}) {
-  const { onClose, onEvent, sound, toggleSound } = opts, def = GAMES[name], own = hasOwnSound(name);
+  const { onClose, onEvent, sound, toggleSound, room } = opts, def = GAMES[name], own = hasOwnSound(name);
   if (!def) throw new Error(`Unknown game "${name}". Use ${Object.keys(GAMES).join(', ')}.`);
   if (current) current.close();
   injectStyles();
@@ -50,7 +51,7 @@ export function openGame(name, opts = {}) {
     try { onEvent(type, { game: name, ...data }); } catch (err) { console.error(err); }
   };
   const api = {
-    emit, sound: own ? sound : null,
+    emit, sound: own ? sound : null, room: room || null,
     score(you, them) {
       if (shown === `${you}:${them}`) return;
       shown = `${you}:${them}`;

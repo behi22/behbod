@@ -447,10 +447,26 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       const { p, errs } = await open(b, DESK);
       await standAt(p, [15, 15.65, 0]);
       await p.keyboard.press('KeyE');
-      await p.waitForSelector('.g-bg-board canvas', { timeout: 20000 });
+      await p.waitForSelector('.g-bgx-veil.g-off', { timeout: 30000 });
       await p.waitForTimeout(700);
-      const m = await materials(p, '.g-bg-board canvas');
-      check('the game board is inlaid with khatam (bone, brass and green pieces)', m && m.green > 300 && m.brass > 300, JSON.stringify(m));
+      // The game's own 3D board, built as the game builds it: the bands inlaid on its rail tops are khatam.
+      const m = await p.evaluate(async mats => {
+        const { buildBoard } = await import('/src/games/bgboard.js');
+        const it = buildBoard();
+        let r = it.next();
+        while (!r.done) r = it.next();
+        const seen = new Set(), n = { bands: 0, bone: 0, brass: 0, green: 0 };
+        r.value.group.traverse(o => {
+          const t = o.material?.alphaTest && o.material.map;
+          if (!t || seen.has(t)) return;
+          seen.add(t); n.bands++;
+          const c = t.image, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+          for (let i = 0; i < d.length; i += 4) for (const [k, v] of Object.entries(mats)) if (d[i + 3] > 200 && Math.abs(d[i] - v[0]) + Math.abs(d[i + 1] - v[1]) + Math.abs(d[i + 2] - v[2]) < 40) n[k]++;
+        });
+        r.value.dispose();
+        return n;
+      }, MATS);
+      check('the game board is inlaid with khatam round both halves (bone, brass and green pieces)', m.bands >= 2 && m.green > 300 && m.brass > 300 && m.bone > 300, JSON.stringify(m));
       await p.screenshot({ path: path.join(OUT, 'game-desk.png') });
       check('game: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();

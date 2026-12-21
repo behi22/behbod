@@ -569,12 +569,35 @@ const SAY = {
 // The arcade, the mini goal and the console all play the shootout; the boards play their own games.
 const GAME_AT = { arcade: 'arcade', holochess: 'holochess', backgammon: 'backgammon' };
 const GAME_WIN = { striker: 'striker', holochess: 'chess', backgammon: 'backgammon' };
+// A game played on a table in the room (backgammon on the balcony) shows the house around it: drawn once from the game's
+// own camera and held behind it, with me out of the picture; the camera goes back where it was when the game closes.
+const gameRoom = (() => {
+  let was = null;
+  return {
+    day: () => out3d?.light.dayK ?? 1,
+    show({ position, quaternion, fov, offset }) {
+      was ||= { p: camera.position.clone(), q: camera.quaternion.clone(), fov: camera.fov, seen: me.root.visible };
+      me.root.visible = false;
+      camera.position.fromArray(position); camera.quaternion.fromArray(quaternion);
+      camera.fov = fov; camera.aspect = innerWidth / innerHeight;
+      camera.setViewOffset(innerWidth, innerHeight, offset[0], offset[1], innerWidth, innerHeight);
+      camera.updateMatrixWorld();
+      out3d?.follow(camera); me.tickMosaic(performance.now(), camera, engine.mosaicU); engine.render(0);
+    },
+    free() {
+      if (!was) return;
+      camera.position.copy(was.p); camera.quaternion.copy(was.q); camera.fov = was.fov;
+      camera.clearViewOffset(); camera.updateMatrixWorld();
+      me.root.visible = was.seen; was = null;
+    },
+  };
+})();
 function playGame(name) {
   wardrobe.hide();
   keys.clear(); route = null;
   restJudge();
   openGame(name, {
-    onClose: restJudge, sound, toggleSound: () => soundShown(sound.toggle()),
+    onClose: restJudge, sound, toggleSound: () => soundShown(sound.toggle()), room: gameRoom,
     onEvent: (type, d) => {
       if (type === 'win' && GAME_WIN[d.game]) { earn(GAME_WIN[d.game]); creatures.feel('happy'); }
       if (type === 'goal' && d.by === 'you') { earn('goal'); world.goal(performance.now() / 1000); if (!hasOwnSound(d.game)) audio.sfx.goalHorn(); creatures.feel('happy'); }
