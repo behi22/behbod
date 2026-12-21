@@ -190,7 +190,7 @@ const WORDS = ['beep', 'boop', 'bwee!', 'brrt', 'dweet', 'bip bip'];
 // hologram on the first chat (?holo). `house`: the piano (its notes), and what is going on: music(), 'piano' or 'record'
 // or null; sun(), the sun's direction while its beams shine in, or null; dark() and clear(), the sky outside; about(),
 // whether the about page has been read. Each frame's `ctx.free`: I am out in the house with nothing open.
-export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, fx, keyboard, onEvent = () => {}, toast = () => {}, fan = null, holo = false, house = {} }) {
+export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, fx, onEvent = () => {}, toast = () => {}, fan = null, holo = false, house = {} }) {
   const P = meta.points, agents = [], waits = [], lastPlayer = new THREE.Vector3();
   const items = Object.fromEntries(['bh22', 'pishi', 'jessi'].map(id => [id, { id, r: 1.1, label: '', x: 0, y: 0, z: 0 }]));
   // Pressing E takes turns through each one's things to do, so a visit is never the same thing twice running.
@@ -799,7 +799,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     treat.visible = false;
     for (const k of POSES) pishi.want[k] = 0;
     pishi.blinkOff = pishi.leanOff = pishi.groomUntil = 0;
-    pishi.wiggle = 0; pishi.after = null;
+    pishi.after = null;
   }
   function pishiTreat(ctx) {
     stopPishi(); freshPishi();
@@ -983,8 +983,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     pishi.state = 'todesk';
     goTo(pishi, SEATS.chair.reach, ok => {
       if (pishi.state !== 'todesk') return;
-      const kb = keyboard();
-      if (!ok || !kb || penSt.at !== 'home') { pishiNext(); return; }
+      if (!ok || penSt.at !== 'home') { pishiNext(); return; }
       hop(pishi, b2t(...PEN.sit), () => Object.assign(pishi, { state: 'knock', knockT: 0, pushed: false, said: false }), 0.55, 0.4);
     });
   }
@@ -1364,7 +1363,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     chatter: { a: pishi, states: ['chatter'], go: chatter, can: ctx => pishi.state === 'window' && !pishi.hop && within(pishi, ctx.player, 12) },
     steal: { a: pishi, states: ['toseat', 'seat'], go: stealSeat, can: ctx => pishiFree() && !!freeSeat(ctx) },
     zoomies: { a: pishi, states: ['zoomies'], go: zoomies, stop: () => { pishi.speed = pishi.base; }, can: ctx => pishiFree() && within(pishi, ctx.player, 10) },
-    knock: { a: pishi, states: ['todesk', 'knock'], go: knock, can: ctx => pishiFree() && penSt.at === 'home' && !!keyboard() && (ctx.mode === 'desk' || flatTo(ctx.player, PEN.home) < 4.5) },
+    knock: { a: pishi, states: ['todesk', 'knock'], go: knock, can: ctx => pishiFree() && penSt.at === 'home' && (ctx.mode === 'desk' || flatTo(ctx.player, PEN.home) < 4.5) },
     toy: { a: jessi, states: ['toy'], go: bringToy, stop: () => { jessi.speed = jessi.base; }, can: ctx => jessiFree() && within(jessi, ctx.player, 12) },
     howl: { a: jessi, states: ['howl'], go: howl, stop: () => { jessi.want.up = 0; jessi.upOff = 0; }, can: () => jessiFree() && within(jessi, PIANO_AT, 14) },
     beg: { a: jessi, states: ['beg'], go: beg, stop: () => { jessi.want.beg = 0; }, can: ctx => jessiFree() && within(jessi, ctx.player, 14) },
@@ -1599,7 +1598,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         if (pishi.onFloor) turnAt.pishi++;
         if (what === 'treat') { pishiTreat(ctx); return { crouch: true }; }
         // A pet: she leans into it with a slow blink, and on the floor now and then rolls over for a belly rub. Up on the
-        // window sill, a seat, the keys or the desk she stays put and just enjoys it.
+        // window sill, a seat or the desk she stays put and just enjoys it.
         const belly = pishi.onFloor && Math.random() < 0.3;
         if (pishi.onFloor) { freshPishi(); stopPishi(); pishi.state = 'petted'; pishi.timer = 4; faceTo(pishi, ctx.player, 1); }
         else if (pishi.state === 'window' || pishi.state === 'seat') pishi.timer = Math.max(pishi.timer, 8);
