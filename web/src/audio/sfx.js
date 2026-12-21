@@ -335,18 +335,6 @@ export function makeSfx(env) {
       noisy(S, 'bandpass', 1200, 0.6, 0.2, 0.002, 0.09, S.t);
       S.play(S.t, end + 0.1);
     },
-    pant(pos) {
-      const S = go(pos);
-      if (!S) return;
-      const t = S.t, n = S.noise(), bp = S.filt('bandpass', 1500, 2), g = S.gain();
-      n.connect(bp).connect(g).connect(S.out);
-      for (let k = 0; k < 7; k++) {
-        const a = t + k * 0.15;
-        bp.frequency.setValueAtTime(1400, a); perc(g.gain, a, 0.6, 0.01, 0.07);
-        bp.frequency.setValueAtTime(2000, a + 0.085); perc(g.gain, a + 0.085, 0.28, 0.01, 0.05);
-      }
-      S.play(t, t + 1.1);
-    },
     door(kind, pos) {
       const S = go(pos);
       if (!S) return;
