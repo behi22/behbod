@@ -11,7 +11,7 @@ const KNOT = [[-3.95, 0, 0], [-3.09, -0.09, 0.02], [-2.25, -0.27, -0.08], [-1.6,
 export const PURPLE = [0.27, 0.075, 0.52], WHITE = [0.86, 0.83, 0.77];
 const STRANDS = [PURPLE, WHITE, WHITE];
 // Rope radius; from the middle to where each knot starts and from its end to the fray, in radii; one turn of the lay.
-const R = 0.0112, MIDDLE = 3.2, TAIL = 0.8, LAY = 6.8, YARNS = 7;
+const R = 0.0106, MIDDLE = 5, TAIL = 0.8, LAY = 4.6, YARNS = 7;
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], along = (a, d, k) => [a[0] + d[0] * k, a[1] + d[1] * k, a[2] + d[2] * k];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];

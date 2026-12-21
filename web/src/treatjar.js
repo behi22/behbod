@@ -6,7 +6,7 @@ import { rng } from './pure/outside.js';
 
 const lathe = (pts, seg, dy = 0) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y - dy)), seg);
 const ico = (r, d = 1) => new THREE.IcosahedronGeometry(r, d);
-const TREAT = ['#c08a50', '#94602f', '#d6ab70'];
+const TREAT = ['#b48c5e', '#8a6239', '#cdac7d'];
 
 // What clear glass adds to what is seen through it, by which way it faces: nothing head on, a cool light along its
 // edges, and a soft streak each from the windows and the lamps.
@@ -55,9 +55,9 @@ export function makeTreatJar(scene, { creatures, sfx }) {
   const lid = new THREE.Group();
   lid.position.y = LID;
   mesh([
-    piece(lathe([[0, 0.1727], [0.0488, 0.1727], [0.0488, 0.1557], [0.053, 0.1557], [0.0535, 0.186], [0.051, 0.1905], [0.03, 0.1925], [0, 0.1925]], 48, LID), '#bf9d78'),
+    piece(lathe([[0, 0.1727], [0.0488, 0.1727], [0.0488, 0.1557], [0.053, 0.1557], [0.0535, 0.186], [0.051, 0.1905], [0.03, 0.1925], [0, 0.1925]], 48, LID), '#b8a086'),
     piece(lathe([[0.0496, 0.1521], [0.0534, 0.1521], [0.0534, 0.1555], [0.0496, 0.1555], [0.0496, 0.1521]], 48, LID), '#2c2d30'),
-    piece(lathe([[0, 0.1922], [0.009, 0.1922], [0.0072, 0.199], [0.0125, 0.204], [0.0142, 0.209], [0.012, 0.2135], [0.006, 0.2155], [0, 0.2158]], 32, LID), '#9a7752'),
+    piece(lathe([[0, 0.1922], [0.009, 0.1922], [0.0072, 0.199], [0.0125, 0.204], [0.0142, 0.209], [0.012, 0.2135], [0.006, 0.2155], [0, 0.2158]], 32, LID), '#947a5e'),
   ], PAINT, lid);
   const glass = new THREE.Mesh(lathe([[0, INNER_FLOOR], [INNER_R, INNER_FLOOR], ...GLASS.slice(1)], 48), new THREE.MeshMatcapMaterial({ matcap: glassShine(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }));
   glass.material.userData.lamp = 'room';
