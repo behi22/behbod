@@ -56,6 +56,18 @@ def world_uv(me, name='UVMap'):
     me.uv_layers.new(name=name).data.foreach_set('uv', uv.astype(np.float32).ravel())
 
 
+def own_charts(me):
+    # Which corners bring their own light map chart (lib/shapes.py), and every corner's place in it.
+    if 'Chart' not in me.uv_layers:
+        return None
+    mark, total = np.empty(len(me.polygons), np.int32), np.empty(len(me.polygons), np.int32)
+    me.attributes['charted'].data.foreach_get('value', mark)
+    me.polygons.foreach_get('loop_total', total)
+    uv = np.empty(len(me.loops) * 2, np.float32)
+    me.uv_layers['Chart'].data.foreach_get('uv', uv)
+    return np.repeat(mark, total) == 1, uv
+
+
 def join(zid):
     objs = GROUPS[zid]['baked']
     for o in objs:
@@ -67,12 +79,14 @@ def join(zid):
     for o in objs:
         o.select_set(True)
     bpy.context.view_layer.objects.active = objs[0]
-    bpy.ops.object.join()
+    if len(objs) > 1:
+        bpy.ops.object.join()
     o = bpy.context.view_layer.objects.active
     o.name = f'{zid}_baked'
     if zid in RUG_SPACE:
         o.data.use_auto_texspace = False
         o.data.texspace_location, o.data.texspace_size = RUG_SPACE[zid]
+    own = own_charts(o.data)
     for uvl in list(o.data.uv_layers):
         o.data.uv_layers.remove(uvl)
     if GROUPS[zid].get('lit'):
@@ -82,7 +96,20 @@ def join(zid):
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
     bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.003, area_weight=0.0, scale_to_bounds=False)
-    bpy.ops.uv.pack_islands(margin=0.002, rotate=True)
+    if own:
+        bpy.ops.object.mode_set(mode='OBJECT')
+        uv = np.empty(len(o.data.loops) * 2, np.float32)
+        lm = o.data.uv_layers['Lightmap']
+        lm.data.foreach_get('uv', uv)
+        lm.data.foreach_set('uv', np.where(np.repeat(own[0], 2), own[1], uv))
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_all(action='SELECT')
+        bpy.ops.uv.select_all(action='SELECT')
+        bpy.ops.uv.average_islands_scale()
+    if GROUPS[zid]['gap']:
+        bpy.ops.uv.pack_islands(margin_method='FRACTION', margin=GROUPS[zid]['gap'] / GROUPS[zid]['px'], rotate=True)
+    else:
+        bpy.ops.uv.pack_islands(margin=0.002, rotate=True)
     bpy.ops.object.mode_set(mode='OBJECT')
     GROUPS[zid]['object'] = o
     return o
@@ -389,7 +416,7 @@ def build_all(root, draft, exposure=1.3, reuse=False, only=None, cpu=0, mid=Fals
             print(f'  {zid} left as it is: {why} (only={zid} bakes it)', flush=True)
             keep.append(zid)
             continue
-        px = 1024 if draft else min(2048, GROUPS[zid]['px']) if mid else GROUPS[zid]['px']
+        px = min(1024 if draft else 2048 if mid else 4096, GROUPS[zid]['px'])
         t0 = time.time()
         samples = full_samples(zid) * (40 if draft else 64 if mid else 128) // 128
         bake(zid, px, samples, raw_dir)
