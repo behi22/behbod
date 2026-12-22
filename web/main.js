@@ -390,11 +390,13 @@ const aboutAt = (() => { const a = meta.interact.find(t => t.id === 'about'); re
 function awakeFor(key) { return key === 'about' && !!aboutAt && pos.distanceTo(aboutAt) < 8; }
 const vel = new THREE.Vector3();
 const physAt = pos.clone(), lastSafe = pos.clone();
-const deskUse = b2t(...meta.points.desk_use), chair = b2t(...meta.points.chair);
+// A spot from the house's data, on what is underfoot there (a rug's top).
+const standAt = at => { const p = b2t(...at); return p.setY(col.groundAt(p.x, p.z, p.y)); };
+const deskUse = standAt(meta.points.desk_use), chair = b2t(...meta.points.chair);
 const camLook = new THREE.Vector3();
 const keys = new Set();
 const LOOKS = meta.looks.map(p => b2t(...p));
-const SPOTS = Object.fromEntries(Object.entries(meta.spots).map(([k, p]) => [k, b2t(...p)]));
+const SPOTS = Object.fromEntries(Object.entries(meta.spots).map(([k, p]) => [k, standAt(p)]));
 let vy = 0, grounded = true, facing = meta.spawn?.facing ?? Math.PI / 2, mode = 'walk', near = null, seat = null, airT = 0, idleT = 0, lean = 0, prevFacing = facing;
 let crouchHeld = false, lastCrouchTap = 0, rollT = 0, showStats = params.has('stats');
 const LAND_ON_THE_RUN = 0.3;
@@ -420,7 +422,7 @@ me.root.rotation.set(0, facing, 0);
 phys?.place(pos);
 // The DEPLOY button and the desk fan; the pets' treat jar.
 await settle();
-const deskBits = makeDeskBits({ scene, meta, world, screens, creatures, onDeploy: () => { audio.sfx.deploy(); earn('deploy'); } });
+const deskBits = makeDeskBits({ scene, meta, world, screens, creatures, groundAt: col.groundAt, onDeploy: () => { audio.sfx.deploy(); earn('deploy'); } });
 const jar = makeTreatJar(scene, { creatures, sfx: audio.sfx });
 const lantern = makeLantern(scene, { force: params.get('holiday') }); window.__lantern = lantern;
 const hearth = makeHearth(scene, meta.fire); window.__hearth = hearth;
@@ -520,7 +522,7 @@ function stand() {
   pianoMode.exit();
   mode = 'rising';
   // Up first, then a step back out to where I stood, clear of the seat.
-  sitMove = { clip: seat.clips[2], from: pos.clone(), to: b2t(...seat.at), f0: facing, f1: facing, t: 0, wait: 0.6, then: () => {
+  sitMove = { clip: seat.clips[2], from: pos.clone(), to: standAt(seat.at), f0: facing, f1: facing, t: 0, wait: 0.6, then: () => {
     mode = 'walk'; seat = null; makeRoom(); me.endOneShot(); phys?.place(pos); physAt.copy(pos); $('use').textContent = 'Use';
   } };
 }
@@ -1022,7 +1024,6 @@ function step() {
   renderer.info.reset();
   const hs = mode === 'walk' ? walk(dt, now) : 0;
   if (mode === 'sit' || mode === 'rising') tickSit(dt);
-  me.placeBlob(col.groundAt);
   // Petting crouches me down for a moment; walking off ends it.
   if (hs > 0.3) petCrouch = 0;
   me.animate(dt, hs, mode === 'walk' && (crouchHeld || petCrouch > performance.now() / 1000));
@@ -1034,6 +1035,7 @@ function step() {
   legsAsk.on = mode === 'walk' && onFloor && rollT <= 0 && me.root.visible; legsAsk.stand = !me.oneShot || me.oneShot === me.acts.Interact;
   legsAsk.vx = vel.x; legsAsk.vz = vel.z; legsAsk.spin = spin;
   legs.tick(dt, legsAsk);
+  me.placeShadow(col.groundAt);
   me.lookAround(dt, idleT, facing, mode === 'walk', LOOKS);
   if (dressCam && mode !== 'walk' && mode !== 'sit' && mode !== 'rising') dressCam = null;
   if (!desk.tick(dt, camLook, () => mode === 'desk')) {

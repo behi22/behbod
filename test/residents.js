@@ -11,6 +11,7 @@
 //   solid    BH-22 is solid: walked and run into it stops me, then rolls out of my way; it never rolls into me or pushes me,
 //            whatever is at my back; jumped onto it I slip off
 //   way      it makes way: at seats and the desk, on walks by click; a click on it always walks me up to it
+//   rugs     on every rug and mat my feet, the pets and BH-22 stand on its top and their shadows lie clear over it
 //   nudge    BH-22 comes over once to point me to the about page: never during a game, a panel, a seat or its own
 //            errand, and only once
 //   set      what sets them off: the piano, standing still, the tea bar
@@ -21,7 +22,7 @@ const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const OUT = process.argv[2] || 'test-output/residents';
-const ONLY = process.argv[3] || 'tree,one,pishi,edges,jessi,bh22,solid,way,nudge,set,phone';
+const ONLY = process.argv[3] || 'tree,one,pishi,edges,jessi,bh22,solid,way,rugs,nudge,set,phone';
 fs.mkdirSync(OUT, { recursive: true });
 const want = part => ONLY === 'all' || ONLY.split(',').includes(part);
 let fails = 0;
@@ -245,7 +246,8 @@ const solid = async (p, how) => {
       await shot('pishi-knock', 'pishi', -1.9, 0.4, 0.45);
       const fell = await until(p, () => ['floor', 'carry'].includes(__loft.creatures.pen), null, 6000);
       const going = await until(p, () => __loft.creatures.bh22.state === 'pen', null, 3000);
-      check('pishi: up by the keyboard she paws the pen off the desk; it lands on the floor', upDesk && fell, await C(() => __loft.creatures.pen));
+      const lies = await C(() => __loft.scene.getObjectByName('desk_pen').position.y);
+      check('pishi: up by the keyboard she paws the pen off the desk; it lands on the floor', upDesk && fell && lies > PEN.fall[2] + 0.015, `${await C(() => __loft.creatures.pen)}, ${lies.toFixed(4)}`);
       const still = await C(() => __loft.creatures.moments.active);
       const home = await until(p, () => __loft.creatures.pen === 'home', null, 25000);
       const pen = await C(() => { const o = __loft.scene.getObjectByName('desk_pen'); return [o.position.x, -o.position.z, o.position.y]; });
@@ -469,6 +471,52 @@ const solid = async (p, how) => {
         await C(() => __calm());
       }
       check('way: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
+    }
+
+    // ---------- on a rug ----------
+    if (want('rugs')) {
+      // The pets and BH-22 walk the last hand's breadth to where they are looked at, as they always come to a place.
+      await C(() => { __calm(); __me([8, 6.4, 0]); });
+      await C(async () => {
+        const THREE = await import('three'), L = __loft, blobs = [];
+        L.scene.traverse(o => { if (o.geometry?.type === 'CircleGeometry' && o.renderOrder === 1 && Math.abs(o.rotation.x + Math.PI / 2) < 1e-6) blobs.push(o); });
+        // The highest thing of the house itself within a hand's breadth of the floor at (x, y).
+        const house = L.scene.children.filter(o => o.name === 'Scene' && o !== L.me.root), ray = new THREE.Raycaster();
+        const topAt = (x, y, z) => { ray.set(new THREE.Vector3(x, z + 0.1, -y), new THREE.Vector3(0, -1, 0)); ray.far = 0.2; return Math.max(-9, ...house.flatMap(o => ray.intersectObject(o, true)).map(h => h.point.y)); };
+        window.__stood = (who, [x, y, z]) => {
+          const root = who === 'me' ? L.me.root : L.creatures[who].root, v = new THREE.Vector3();
+          // How far each of their shadows is over what lies under its middle and all round it.
+          const clear = blobs.filter(b => b.visible && Math.hypot(b.position.x - x, b.position.z + y) < 0.5).map(b => {
+            let under = -9; for (let k = 0; k < 17; k++) { const r = k ? b.geometry.parameters.radius * 0.9 : 0, a = k * Math.PI / 8; under = Math.max(under, topAt(b.position.x + Math.cos(a) * r, -b.position.z + Math.sin(a) * r, z)); }
+            return b.position.y - under;
+          });
+          const foot = who === 'me' ? Math.min(...['foot_l', 'foot_r'].map(n => L.me.bones[n].getWorldPosition(v).y)) : root.position.y;
+          return { top: topAt(x, y, z), foot, shadow: Math.min(...clear) };
+        };
+        window.__shadesAt = p => blobs.filter(b => b.visible && b.material.opacity > 0 && Math.hypot(b.position.x - p.x, b.position.z - p.z) < 0.6).length;
+      });
+      const flat = {}, off = { me: [6.4, 6.0, 0], pishi: [6.4, 6.0, 0], jessi: [6.4, 6.0, 0], bh22: [6.4, 6.0, 0] };
+      const stand = async (who, at) => { await C(([who, at]) => { __calm(); __me([8, 6.4, 0]); if (who === 'me') { __me(at); return; } __put(who, [at[0] - 0.25, at[1], at[2]], who === 'bh22' ? 'pause' : 'sit'); __loft.creatures[who].route = [__loft.pos.clone().set(at[0], at[2], -at[1])]; }, [who, at]); await p.waitForTimeout(700); return C(([who, at]) => __stood(who, at), [who, at]); };
+      // On the bare floor: how high my ankle is over what I stand on, and that everyone's shadow is clear of it.
+      for (const who of Object.keys(off)) { const r = await stand(who, off[who]); flat[who] = r.foot - r.top; }
+      for (const [rug, at, edge] of [['the studio rug', [19.45, 2.35, 0.45], [18.8, 2.35, 0.45]], ['the lounge rug', [3.7, 9.0, -0.45], [7.2, 9.4, -0.45]], ['the mezzanine rug', [3.7, 2.1, 3], [4.7, 1.75, 3]], ['the welcome mat', [2.55, 0.5, 0], [2.0, 0.95, 0]]]) for (const who of Object.keys(off)) {
+        const r = await stand(who, at), e = await stand(who, edge);
+        check(`rugs: ${who === 'me' ? 'I stand' : who + ' stands'} on ${rug}, not in it, the shadow clear of it there and at its edge`, Math.abs(r.foot - r.top - flat[who]) < 0.004 && Math.min(r.shadow, e.shadow) > 0.008, JSON.stringify({ sunk: +(flat[who] - (r.foot - r.top)).toFixed(4), shadow: +r.shadow.toFixed(4), edge: +e.shadow.toFixed(4) }));
+      }
+      // Over its edge at a walk: up it as up a slope, never in one jump.
+      await C(() => { __calm(); __me([2.75, 8.7, -0.45], -Math.PI / 2); });
+      await p.waitForTimeout(500);
+      await C(() => { const L = __loft, at = L.pos.clone(); window.__rise = { jump: 0, up: 0, x: at.x }; (function f() { const e = window.__rise; if (!e) return; e.jump = Math.max(e.jump, Math.abs(L.pos.y - at.y) - 0.15 * Math.hypot(L.pos.x - at.x, L.pos.z - at.z)); at.copy(L.pos); e.x = at.x; e.up = at.y + 0.45; requestAnimationFrame(f); })(); });
+      await p.keyboard.down('w'); const on = await p.waitForFunction(() => window.__rise.x > 3.7, null, { timeout: 8000 }).catch(() => null); await p.keyboard.up('w');
+      const rise = await C(() => { const e = window.__rise; window.__rise = null; return e; });
+      check('rugs: walking onto the lounge rug I go up onto it without a jump', !!on && rise.jump < 0.003 && Math.abs(rise.up - 0.012) < 0.003, JSON.stringify(rise));
+      // At the desk my body is not drawn, so no shadow of it may lie on the rug under the chair.
+      await C(() => { __calm(); __loft.useDesk(); });
+      const sat = await until(p, () => __loft.mode === 'desk' && !__loft.headVisible, null, 15000);
+      await p.waitForTimeout(300);
+      const left = await C(() => __shadesAt(__loft.me.root.position));
+      check('rugs: sat at the desk, my body out of sight, my shadow is gone with it', sat && left === 0, `${left} left`);
+      check('rugs: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
     }
 
     // ---------- BH-22's nudge to read the about page ----------

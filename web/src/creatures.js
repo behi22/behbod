@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { piece, mesh, glow, sph, cyl, box, rbox, torus, PAINT } from './shapes.js';
 import { b2t } from './engine.js';
+import { softShadow } from './softshadow.js';
 import { firesideAt, byFire } from './pure/shahnameh.js';
 import { MOODS, heart, arch, cross, holoNow, HOLO_TIME, HOLO_TEXT, NUDGE, makeNudge } from './pure/bh22.js';
 import { makeMoments, MOMENTS, pickMoment, zoomiesBoost, lowPower } from './pure/moments.js';
@@ -126,17 +127,10 @@ function buildJessi() {
   return { root, body, head, tail, lids: lids(head, '#d9d5cf', 0.036, 0.018, 0.086, 0.0145), legs: legs(body, FUR, [[-0.06, 0.1], [0.06, 0.1], [-0.06, -0.1], [0.06, -0.1]], 0.13, 0.12, 0.03, W, CR) };
 }
 
-let shadowTex = null;
+// `r`: how wide the body over it is; the shadow fades out half as far again.
 function blob(scene, r) {
-  if (!shadowTex) {
-    const c = document.createElement('canvas'); c.width = c.height = 64;
-    const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    gr.addColorStop(0, 'rgba(0,0,0,.5)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-    shadowTex = new THREE.CanvasTexture(c);
-  }
-  const m = new THREE.Mesh(new THREE.CircleGeometry(r, 20), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }));
-  m.rotation.x = -Math.PI / 2; m.renderOrder = 1; scene.add(m);
+  const m = softShadow(r * 1.5, 0.75);
+  scene.add(m);
   return m;
 }
 
@@ -1024,7 +1018,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   penHome();
   const tickSound = p => blip(() => sound.tone(2600, 1900, 0.03, 0.012, 0, 'triangle'), { pos: p }, lastPlayer);
   function penFall() {
-    const b = b2t(...PEN.fall).setY(PEN.fall[2] + 0.0045);
+    const b = b2t(...PEN.fall); b.y = groundAt(b.x, b.z, b.y) + 0.0045;
     penSt = { at: 'fall', k: 0, a: pen.position.clone(), b };
   }
   function penThrow() {
@@ -1612,7 +1606,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         a.root.position.copy(a.pos);
         a.root.rotation.y = a.facing;
         a.bub.tick(t);
-        const gy = groundAt(a.pos.x, a.pos.z, a.pos.y + 0.05);
+        const gy = groundAt(a.pos.x, a.pos.z, a.pos.y + 0.05, a.shadow.geometry.parameters.radius);
         a.shadow.visible = a.pos.y - gy < 0.6;
         a.shadow.position.set(a.pos.x, gy + 0.012, a.pos.z);
       }

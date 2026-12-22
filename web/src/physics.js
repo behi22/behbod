@@ -1,4 +1,4 @@
-import { R } from './pure/collide.js';
+import { R, LIP } from './pure/collide.js';
 import { BOT } from './pure/giveway.js';
 
 // Rapier's character controller: a capsule that slides along walls and climbs steps. Returns null if it cannot
@@ -10,6 +10,12 @@ export async function makePhysics(col) {
     const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     const cub = (x0, x1, y0, y1, z0, z1) => world.createCollider(RAPIER.ColliderDesc.cuboid((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2).setTranslation((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
     for (const f of col.floors) cub(f.x0, f.x1, f.y - 0.5, f.y, f.z0, f.z1);
+    // A rug or a mat: its top, and its edge as a slope.
+    for (const g of col.rugs) {
+      const rim = g.r ? Array.from({ length: 64 }, (_, i) => [Math.cos(i * Math.PI / 32), Math.sin(i * Math.PI / 32)]) : [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+      const pts = [[LIP, -0.05], [LIP, 0], [0, g.up]].flatMap(([out, y]) => rim.flatMap(([x, z]) => [g.x + x * ((g.r || g.hx) + out), g.y + y, g.z + z * ((g.r || g.hz) + out)]));
+      world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(pts)));
+    }
     const named = new Map();
     for (const b of col.boxes) {
       if (!named.has(b.name)) named.set(b.name, []);
