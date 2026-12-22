@@ -490,8 +490,13 @@ def rug(name, loc, mat, r=None, size=None):
     else:
         box(name, (size[0], size[1], 0.012), (x, y, z + 0.006), mat)
         lo, hi = (x - size[0] / 2, y - size[1] / 2), (x + size[0] / 2, y + size[1] / 2)
+    laid(name, lo, hi, z, 0.012, r)
+
+
+def laid(name, lo, hi, z, thick, r=None):
+    # Something flat on a floor (a rug, a mat; `r` when it is round): on the page its top is the ground there.
     a, b = P((*lo, z)), P((*hi, z))
-    META['rugs'].append({'name': name, 'min': [round(a.x, 4), round(a.y, 4)], 'max': [round(b.x, 4), round(b.y, 4)], 'z': round(a.z, 4)})
+    META['rugs'].append({'name': name, 'min': [round(a.x, 4), round(a.y, 4)], 'max': [round(b.x, 4), round(b.y, 4)], 'z': round(a.z, 4), 'thick': thick, **({'r': r} if r else {})})
 
 
 def wallspot(name, wall, u0, u1, z0, z1):

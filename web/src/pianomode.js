@@ -31,7 +31,7 @@ const NAMES = ['C', 'C\u266f', 'D', 'D\u266f', 'E', 'F', 'F\u266f', 'G', 'G\u266
 // The Cs carry their octave (C4 is middle C), so the names also say where you are on the keyboard.
 export const noteName = m => NAMES[m % 12] + (m % 12 === 0 ? Math.floor(m / 12) - 1 : '');
 
-export function makePianoMode(piano, { onExit, onPlay, onLearned, store = null }) {
+export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, store = null }) {
   if (!document.getElementById('pm-css')) { const s = document.createElement('style'); s.id = 'pm-css'; s.textContent = CSS; document.head.append(s); }
   let el = null, keys = {}, duet = true, active = false, lesson = null, hint = null, board = null, struck = -1e9, lessons = 0;
   let names = store?.get('loft.notenames') === '1', namesBtn = null;
@@ -56,7 +56,7 @@ export function makePianoMode(piano, { onExit, onPlay, onLearned, store = null }
     for (const s of piano.songs) {
       const g = document.createElement('span'); g.className = 'pm-song';
       const name = document.createElement('b'); name.textContent = s.title.replace(/ No\. 1$/, '');
-      g.append(name, button('Learn', () => learn(s)), button('Play for me', () => { endLesson(); piano.playSong(s.id, { duet, onNote: n => light(n.midi, n.on, n.who) }); onPlay(); }));
+      g.append(name, button('Learn', () => learn(s)), button('Play for me', () => playFor(s)));
       songs.append(g);
     }
     const d = document.createElement('button'); d.type = 'button'; d.textContent = 'BH-22 duet'; d.setAttribute('aria-pressed', String(duet));
@@ -96,6 +96,11 @@ export function makePianoMode(piano, { onExit, onPlay, onLearned, store = null }
     labels();
     showNames();
     if (lesson) showStep();
+  }
+  // Nothing plays for a visitor who keeps the sound off: they are told, and it does not count as played.
+  function playFor(s) {
+    endLesson();
+    if (piano.playSong(s.id, { duet, onNote: n => light(n.midi, n.on, n.who) })) onPlay(); else onSilent();
   }
   // Learn: the melody, a step at a time (notes struck together are one step), moved by octaves onto the keys on
   // screen; the keyboard's octave follows so the letter keys reach it.

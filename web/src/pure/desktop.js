@@ -158,14 +158,14 @@ export function rows(app, ctx = {}) {
     const recs = ctx.records || [];
     if (!recs.length) return [{ text: [['no records on the shelf yet', 'dim']] }];
     const out = recs.map(r => ({ stack: true, text: [[r.title, r.id === ctx.playing ? 'accent' : 'ink', 700], [r.mood || '', 'dim']], pills: [pill(r.id === ctx.playing ? 'Playing' : 'Play', 'music:' + r.id, r.id === ctx.playing)] }));
-    out.push({ inline: true, text: [[ctx.sound ? (ctx.playing ? 'playing on the speakers' : 'pick a record') : 'sound is off', 'dim']], pills: [pill(ctx.sound ? 'Sound on' : 'Sound off', 'sound', !!ctx.sound), ...(ctx.playing ? [pill('Stop', 'music:off')] : [])] });
+    out.push({ inline: true, text: [[ctx.sound ? (ctx.playing ? 'playing on the speakers' : 'pick a record') : 'sound is off', 'dim']], pills: [pill(ctx.sound ? 'Sound on' : 'Sound off', ctx.sound ? 'sound:off' : 'sound:on', !!ctx.sound), ...(ctx.playing ? [pill('Stop', 'music:off')] : [])] });
     return out;
   }
   if (app === 'settings') {
     const opts = (label, list, cur, kind) => ({ inline: true, text: [[label, 'dim']], pills: list.map(v => pill(v, `${kind}:${v}`, v === cur)) });
     const out = [
       opts('quality', ['auto', 'low', 'medium', 'high', 'ultra'], ctx.quality, 'quality'),
-      { inline: true, text: [['sound', 'dim']], pills: [pill(ctx.sound ? 'on' : 'off', 'sound', !!ctx.sound)] },
+      { inline: true, text: [['sound', 'dim']], pills: [pill(ctx.sound ? 'on' : 'off', ctx.sound ? 'sound:off' : 'sound:on', !!ctx.sound)] },
       { inline: true, text: [['hood', 'dim']], pills: [pill('up', 'hood:up', ctx.hood === true), pill('down', 'hood:down', ctx.hood === false)] },
     ];
     if (ctx.scenes?.length) out.push(opts('lights', ctx.scenes, ctx.scene, 'scene'));
