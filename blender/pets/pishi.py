@@ -52,8 +52,8 @@ def ear_fields(s):
     return ear_at(s, EAR_OUTER), ear_at(s, EAR_INNER)
 
 
-def lid(c, look, r=EYE_R):
-    return sdf.torus(c + look * r * 0.4, r * 0.94, 0.0017, frame_from(look, (0, 0, 1)))
+def lid(c, look):
+    return sdf.torus(c + look * EYE_R * 0.4, EYE_R * 0.94, 0.0017, frame_from(look, (0, 0, 1)))
 
 
 def shape():
@@ -278,13 +278,13 @@ def whiskers():
     return out
 
 
-def _tail_bones(n=8):
-    # The tail's polyline cut into n equal bones.
+def _tail_bones():
+    # The tail's polyline cut into eight equal bones.
     P = np.asarray(TAIL, float)
     seg = np.linalg.norm(np.diff(P, axis=0), axis=1)
     cum = np.concatenate([[0], np.cumsum(seg)])
     pts = []
-    for t in np.linspace(0, cum[-1], n + 1):
+    for t in np.linspace(0, cum[-1], 9):
         i = min(np.searchsorted(cum, t, side='right') - 1, len(seg) - 1)
         u = (t - cum[i]) / seg[i]
         pts.append(tuple(P[i] + (P[i + 1] - P[i]) * u))

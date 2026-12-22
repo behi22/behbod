@@ -135,14 +135,14 @@ def bake_target(ob, img):
         N.active = n
 
 
-def bake(kind, high, low, img, extrude=0.004, reach=0.01, samples=1, margin=12):
+def bake(kind, high, low, img, samples=1, margin=12):
     sc = bpy.context.scene
     sc.cycles.samples = samples
     bake_target(low, img)
     bpy.ops.object.select_all(action='DESELECT')
     high.select_set(True); low.select_set(True)
     bpy.context.view_layer.objects.active = low
-    bpy.ops.object.bake(type=kind, use_selected_to_active=True, cage_extrusion=extrude, max_ray_distance=reach,
+    bpy.ops.object.bake(type=kind, use_selected_to_active=True, cage_extrusion=0.004, max_ray_distance=0.01,
                         margin=margin, margin_type='EXTEND', normal_space='TANGENT', use_clear=True)
 
 

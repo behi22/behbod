@@ -4,6 +4,7 @@
 #   rig     the skeleton, its weights, the eyes, lids and trimmings, and the skin table the clips are posed with
 #   export  the clips (pets/clips.py) keyed on the skeleton, and the glTF the page loads (web/assets/pets)
 #   blender -b --factory-startup --python blender/build_pets.py -- <jessi|pishi> <model|rig|export|all> <scratch dir>
+# Built with Blender 5.2; an older one stops at the export, whose small-file option it does not have.
 import sys, os, math, json
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace(os.sep, '/')
 sys.path.insert(0, ROOT + '/blender/pets')
@@ -207,9 +208,9 @@ def armature():
     return arm
 
 
-def eye_picture(size=256):
+def eye_picture():
     # The front of the eyeball seen straight on: the iris with a darker rim and faint fibres, the pupil, the white.
-    e = MOD.EYE
+    e, size = MOD.EYE, 256
     v, u = (np.mgrid[0:size, 0:size] + 0.5) / size * 2 - 1
     rad, a = np.sqrt(u * u + v * v), np.arctan2(v, u)
     iris_r = 0.9
@@ -224,10 +225,10 @@ def eye_picture(size=256):
     return np.dstack([np.clip(srgb(c), 0, 1), np.ones((size, size))])
 
 
-def ball(r, rows, nu=24, nv=16):
-    # The front of a ball whose axis is local -y (it looks forward): `rows` of its `nv` rows from the pole back, as
-    # quads and pole triangles.
-    V = [(0, -r, 0)]
+def ball(r, rows):
+    # The front of a ball whose axis is local -y (it looks forward): `rows` of its 16 rows from the pole back, 24 round,
+    # as quads and pole triangles.
+    nu, nv, V = 24, 16, [(0, -r, 0)]
     for j in range(1, rows + 1):
         t = math.pi * j / nv
         for i in range(nu):

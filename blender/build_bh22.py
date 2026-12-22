@@ -5,6 +5,7 @@
 # (web/src/matcap.js); the colours here only shade one piece against another and darken what the light cannot reach.
 # Facing -Y, wheels on z = 0; the page's axes come from the export.
 #   blender -b --factory-startup --python blender/build_bh22.py -- <scratch dir>
+# Built with Blender 5.2; an older one stops at the export, whose small-file option it does not have.
 import sys, os, math
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace(os.sep, '/')
 sys.path.insert(0, ROOT + '/blender/pets')
@@ -40,8 +41,8 @@ def mats():
     return M
 
 
-def wheel(M, name, x, z, r=0.045, w=0.026):
-    s = 1 if x > 0 else -1
+def wheel(M, name, x, z):
+    s, r, w = 1 if x > 0 else -1, 0.045, 0.026
     tyre = hs.cyl(name + '_tyre', r, w, (x, -0.004, z), M['rubber'], axis='X', verts=40, bevel=0.006, segs=2)
     # Tread: shallow grooves across the tyre, 20 round.
     cutters = []
