@@ -198,16 +198,17 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   // Paths are planned off the main thread; the answer arrives a frame or two later and is dropped if the resident has
   // been given something else to do in the meantime. From the cat tree's pocket, which the walk grid cannot plan from,
   // Pishi first walks straight out through the gap.
-  function goTo(a, target, then) {
+  // `on`: more points to walk straight on to from there, in the same go.
+  function goTo(a, target, then, on = []) {
     if (a === pishi && a.onFloor && !a.hop && inPocket(tb(a.pos))) {
       const epoch = ++a.epoch;
       a.pending = null; a.route = [b2t(...TREE.gap), b2t(...TREE.reach)];
-      a.then = () => { if (a.epoch === epoch) plan(a, target, then); };
+      a.then = () => { if (a.epoch === epoch) plan(a, target, then, on); };
       return;
     }
-    plan(a, target, then);
+    plan(a, target, then, on);
   }
-  function plan(a, target, then) {
+  function plan(a, target, then, on = []) {
     a.route = []; a.hop = null; a.then = null;
     const epoch = ++a.epoch;
     a.pending = true;
@@ -215,16 +216,16 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       if (a.epoch !== epoch) return;
       a.pending = null;
       if (!p) { then?.(false); return; }
-      a.route = p.slice(1).map(q => b2t(...q)); a.then = then; a.onFloor = true;
+      a.route = [...p.slice(1).map(q => b2t(...q)), ...on]; a.then = then; a.onFloor = true;
       if (!a.route.length) { a.then = null; then?.(true); }
     });
   }
-  function hop(a, to, then, dur = 0.45, h = 0.22) {
+  function hop(a, to, then, dur = 0.45, h = 0.22, next = []) {
     a.epoch++;
-    if (a.m) { moves.jump(a, to, then); return; }
+    if (a.m) { moves.jump(a, to, then, next); return; }
     a.route = []; a.pending = null; a.hop = { a: a.pos.clone(), b: to.clone(), k: 0, dur, h, then }; a.onFloor = false;
   }
-  function hops(a, list, then) { if (!list.length) { then?.(); return; } hop(a, list[0], () => hops(a, list.slice(1), then)); }
+  const hops = (a, [to, ...next], then) => hop(a, to, then, 0.45, 0.22, next);
   function wait(a, sec, fn) { waits.push({ a, epoch: a.epoch, at: now + sec, fn }); }
   function turn(a, dx, dz, dt, k = 10) {
     if (Math.abs(dx) + Math.abs(dz) < 1e-5) return;
@@ -752,12 +753,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   let deskT = 0, keysTip = false, deskRoll = null, lastKeys = -1e9;
   const deskFloor = () => [P.chair[0] - 0.3, P.chair[1] - 0.8, P.chair[2]];
   // To the cat tree's foot: the walk grid takes her as far as it can, and she walks the last bit straight.
-  function toTree(then) {
-    goTo(pishi, TREE.reach, ok => {
-      if (!ok) { then(false); return; }
-      pishi.route = [b2t(...TREE.gap), treeFoot.clone()]; pishi.then = () => then(true);
-    });
-  }
+  const toTree = then => goTo(pishi, TREE.reach, then, [b2t(...TREE.gap), treeFoot.clone()]);
   function pishiNext() {
     pishi.speed = pishi.base;
     // On a clear morning she may pick a patch of sun by the glass for her nap instead.

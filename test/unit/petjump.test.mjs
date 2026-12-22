@@ -38,6 +38,49 @@ test('asked to jump, she gets up, squares to it, and stands where she was sent, 
   assert.ok(Math.hypot(a.pos.x - 0.5, a.pos.z + 0.3) < 1e-6 && Math.abs(a.pos.y - 0.45) < 1e-6);
 });
 
+for (const kind of ['pishi', 'jessi']) test(`${kind}: however hard she lands, she never sinks further than her legs fold, and her head is up before her paws touch`, () => {
+  const b = BUILD[kind], o = {};
+  for (const far of [0.4, 0.68, 0.95]) for (const rise of [-1.24, -0.9, -0.5, -0.2, 0, 0.6]) {
+    const p = planJump(b, far, rise), name = `${far} along, ${rise} up`;
+    for (let t = p.on; t <= p.end; t += DT) { p.at(t, o); assert.ok(o.y >= rise - b.crouch - 1e-6 && o.y + b.chest * Math.sin(o.pitch) >= rise - b.crouch - 0.025, `${name}: ${rise - o.y} m down at ${t}`); }
+    const moves = makeMoves({ groundAt: (x, z) => (z < far / 2 ? -rise : 0) }), a = pet(0, -rise, 0); moves.join(a, kind); moves.jump(a, { x: 0, y: 0, z: far });
+    for (let i = 0; i < 400 && !(a.m.jump?.t >= a.m.jump?.plan.on); i++) { moves.tick(a, 1 / 60); if (a.m.jump && a.m.jump.t < a.m.jump.plan.set) assert.ok(a.m.nod + a.m.pitch > -0.3, `${name}: her chin in the floor as she crouches`); }
+    assert.ok(a.m.nod + a.m.pitch > -0.15, `${name}: nose down by ${a.m.nod + a.m.pitch} as she lands`);
+  }
+});
+
+const cat = (from, to = from) => {
+  const moves = makeMoves({ groundAt: () => 0 }), a = pet(from[0], from[2], -from[1], Math.atan2(to[0] - from[0], from[1] - to[1]));
+  moves.join(a, 'pishi'); return [moves, a];
+};
+const at3 = ([x, y, z]) => ({ x, y: z, z: -y });
+const TREE_WAY = [TREE.foot, TREE.deck, ...world.catwalk.slice(1).map((p, i) => [...(TREE.shelves[i] || p).slice(0, 2), p[2]])];
+
+test('up the cat tree and down it she goes in one flow: gathered as she lands, on her feet only on the deck, no paw dragged', () => {
+  for (const [way, most] of [[TREE_WAY, 8], [[...TREE_WAY].reverse(), 9]]) {
+    const [moves, a] = cat(way[0], way[1]), [to, ...next] = way.slice(1).map(at3), end = way.at(-1);
+    let told = 0, t = 0, stood = 0, was = null, on = null; moves.jump(a, to, () => { told++; }, next);
+    for (; !told && t < 30; t += 1 / 60) {
+      moves.tick(a, 1 / 60);
+      const j = a.m.jump, paws = a.m.paws.paws.map(p => ({ ...p }));
+      if (!j && on) stood++;
+      if (j && was) paws.forEach((p, i) => { if (p.down && was[i].down) assert.ok(Math.hypot(p.x - was[i].x, p.z - was[i].z) < 0.001, `paw ${i} dragged`); });
+      on = j; was = paws;
+    }
+    assert.equal(told, 1); assert.equal(stood, 2, 'she stood about on a shelf'); assert.ok(t < most, `${t} s`);
+    assert.ok(Math.hypot(a.pos.x - end[0], a.pos.z + end[1], a.pos.y - end[2]) < 1e-6); assert.equal(a.hop, null);
+  }
+});
+
+test('sent somewhere else in the middle of a flow, she lands first and goes there, and the old way is forgotten', () => {
+  const [moves, a] = cat(TREE_WAY[1], TREE_WAY[2]), [to, ...next] = TREE_WAY.slice(2).map(at3); let old = 0, told = 0;
+  moves.jump(a, to, () => { old++; }, next);
+  for (let i = 0; i < 300 && !(a.m.jump?.t > a.m.jump?.plan.off + 0.05); i++) moves.tick(a, 1 / 60);
+  moves.jump(a, at3(TREE_WAY[1]), () => { told++; });
+  for (let i = 0; i < 600 && !told; i++) { const y = a.pos.y; moves.tick(a, 1 / 60); assert.ok(Math.abs(a.pos.y - y) < 0.12, 'she fell or flew'); }
+  assert.equal(told, 1); assert.equal(old, 0); assert.ok(Math.abs(a.pos.y - TREE_WAY[1][2]) < 1e-6);
+});
+
 // The house's own jumps, both ways: each has a way through the air that meets nothing.
 test('no jump in the house goes through a shelf, a wall or a deck', () => {
   const shelves = world.catwalk.slice(1).map((p, i) => [...(TREE.shelves[i] || p).slice(0, 2), p[2]]), up = [TREE.foot, TREE.deck, ...shelves];

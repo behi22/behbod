@@ -49,7 +49,8 @@ export function makePaws() {
 
   // One moment. `g`: { rate (strides a second), beta (the share a paw is down), lands (LEGS order), lift, reach (how
   // far behind its place a paw may be left), eps (how far out of place one may stay when she is stopping),
-  // floor(x, z, from) }; `home(i, ahead, out)`: where paw i belongs `ahead` seconds from now. Returns whether any paw is
+  // floor(x, z, from), short(i, paw, back): whether its leg no longer reaches it, that far behind and as far below as it
+  // is }; `home(i, ahead, out)`: where paw i belongs `ahead` seconds from now. Returns whether any paw is
   // still on its way.
   function step(dt, g, home) {
     const swing = 1 - g.beta;
@@ -64,7 +65,7 @@ export function makePaws() {
       const w = round(phase - p.land);
       home(i, 0, H); const x = H.x, z = H.z;
       home(i, 0.05, H); const v = Math.hypot(H.x - x, H.z - z) / 0.05, back = Math.hypot(p.x - x, p.z - z) * Math.sign((x - p.x) * (H.x - x) + (z - p.z) * (H.z - z));
-      p.lift = back > g.reach + 0.01;
+      p.lift = back > g.reach + 0.01 || (back > 0 && !!g.short?.(i, p, back));
       if (w < g.beta) hurry = Math.max(hurry, Math.min(2.2, (g.beta - w) * v / Math.max(0.01, g.reach - back) / g.rate));
     });
     const rate = g.rate * hurry, on = dt * rate;

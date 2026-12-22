@@ -178,3 +178,20 @@ test('a clip waits for her to stop and settle, runs on its own clock, passes its
   a.route = [{ x: 0, z: 2 }]; const before = a.pos.z; for (let i = 0; i < 240; i++) moves.tick(a, DT);
   assert.equal(log.length, 2); assert.ok(a.pos.z > before + 0.3 && a.m.clip === null);
 });
+
+for (const [kind, speed] of [['pishi', 2.8], ['jessi', 1.4], ['jessi', 2.6]]) for (const tread of [0.3, 9]) test(`${kind} at ${speed} m/s: up ${tread > 1 ? 'one step' : 'three steps'}, no paw is left on the step below once its leg has run out`, () => {
+  const steps = (x, z) => (z < 1.5 ? 0 : Math.min(3, 1 + Math.floor((z - 1.5) / tread)) * 0.15), b = BUILD[kind]; let most = 0;
+  for (let k = 0; k < 10; k++) {
+    const moves = makeMoves({ groundAt: steps }), a = pet(0, 0.05 * k); moves.join(a, kind); a.speed = speed; a.route = [{ x: 0, z: 3.4 }];
+    for (let i = 0; a.route.length && i < 900; i++) {
+      moves.tick(a, 1 / 60);
+      const m = a.m; if (m.mode !== 'walk' || !m.steep) continue;
+      m.paws.paws.forEach((p, j) => {
+        const back = a.pos.z - p.z + b.stance[j][1], high = b.high + (j < 2 ? m.chestY : m.hipsY) - p.y;
+        if (p.down && back > 0) most = Math.max(most, Math.hypot(back, high) - b.legs[j < 2 ? 0 : 1]);
+      });
+    }
+    assert.equal(a.route.length, 0);
+  }
+  assert.ok(most < 0.09, `a leg ${most} m longer than it is`);
+});

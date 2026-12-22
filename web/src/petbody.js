@@ -238,7 +238,8 @@ function makePetBody(kind, gltf) {
       add.tailYaw.forEach((t, i) => spin(t, sway * (free * (i < 3 ? 0.4 : 0.25) + (1 - free) * (i >= n - 2 ? end : 0))));
     }
     const puff = a.puffK || 0;
-    spin(add.tailUp, -puff * 0.7);
+    // Up a little as her back rounds, or its end would go into the floor.
+    spin(add.tailUp, Math.max(0, g.flex) * 0.6 - puff * 0.7);
     tail0.scale.set(1 + puff * 0.35, 1, 1 + puff * 0.35);
 
     ground(a, dt, groundAt);
