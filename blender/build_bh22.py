@@ -125,7 +125,7 @@ def build():
     for sx in (-1, 1):
         hs.cut(shell, [hs.rbox('_v', (0.01, 0.034, 0.0028), (sx * 0.1, 0.012, 0.226 + k * 0.0075), 0.0012, segs=1) for k in range(4)])
         for dy in (-0.05, 0.05):
-            for z in (0.21, 0.262):
+            for z in (0.2215, 0.262):
                 hs.cyl('screw', 0.0021, 0.001, (sx * 0.1003, dy, z), M['chrome'], axis='X', verts=8)
     hatch = hs.prism('_hatch', hs.rrect(0.11, 0.056, 0.008, 4), 0.0016, loc=(0, 0.0805, 0.232))
     hatch.rotation_euler = (0, 0, math.pi)
@@ -150,11 +150,11 @@ def build():
     tip = PIVOT['tip']
     hs.sphere('tip', 0.0078, tip, M['tip'], seg=20, ring=12)
     hs.torus('cage', 0.0079, 0.0007, tip, M['joint'], axis='Z', n=24, m=6)
-    # A speaker grille on the top cover, and a status light beside the face.
+    # A speaker grille on the top cover, and a status light behind the glass, in the corner of the face.
     for k in range(-3, 4):
         for j in range(-1, 2):
             hs.cyl('grille', 0.0016, 0.0006, (-0.035 + k * 0.006, 0.02 + j * 0.006, 0.3168), M['dark'], verts=8)
-    hs.cyl('status', 0.0022, 0.0008, (0.075, -0.0785, 0.204), M['status'], axis='Y', verts=12)
+    hs.cyl('status', 0.0022, 0.0008, (0.067, -0.0775, 0.2055), M['status'], axis='Y', verts=12)
     for s, n in ((1, 'L'), (-1, 'R')):
         leg(M, s, PIVOT['thigh_' + n], PIVOT['shin_' + n], (s * 0.064, -0.004, 0.045))
         wheel(M, 'wheel', s * 0.083, 0.045)
