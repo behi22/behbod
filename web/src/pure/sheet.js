@@ -1,28 +1,12 @@
 // The sheet music on the piano's desk: each song written out in bars, laid out on pages two at a time (an open book),
 // and when each page turn starts, in seconds into the song. Pure, so the layout and the timing can be checked.
-import { SONGS } from '../audio/pure/songs.js';
-import { noteToMidi } from '../audio/pure/notes.js';
+import { SONGS, parsePart, barStarts } from '../audio/pure/songs.js';
 
 // How long a page takes to turn; it lands as the first bar of the next pages starts.
 export const TURN = 0.9;
 // The note values a page shows, longest first (whole, dotted half, half, dotted quarter, quarter, eighth).
 export const VALUES = [4, 3, 2, 1.5, 1, 0.5];
 const EPS = 1e-6;
-
-// The song's own tokens: NOTE:beats, NOTE+NOTE:beats for a chord, r:beats for a rest, '|' on a bar line.
-export function events(str) {
-  const out = [];
-  let at = 0;
-  for (const tok of str.trim().split(/\s+/)) {
-    if (tok === '|') continue;
-    const m = /^([^:]+):([\d.]+)$/.exec(tok);
-    if (!m) throw new Error(`bad token "${tok}"`);
-    const dur = +m[2];
-    out.push({ at, dur, midis: m[1] === 'r' ? [] : m[1].split('+').map(noteToMidi).sort((a, b) => a - b) });
-    at += dur;
-  }
-  return out;
-}
 
 // A length inside one bar as the values a page can show. A rest keeps to the beats (an off-beat eighth first) and a
 // rest filling the bar is the one whole-bar rest; a note takes the longest values that fit.
@@ -42,15 +26,18 @@ export function pieces(beat, dur, rest, bpb) {
   return out;
 }
 
-// A part cut into bars: [{ beat, dur, midis, tie }] per bar, where `tie` holds the note on into the next piece.
+// A part cut into bars: [{ beat, dur, midis, tie }] per bar, where `tie` holds the note on into the next piece. A note of
+// a triplet or a quick run stays whole, with its `run`; a rolled chord is marked `roll` where it is struck; a silence
+// that is not written is one `silent` piece a bar.
 export function measures(str, bpb) {
   const bars = [];
-  for (const ev of events(str)) {
+  for (const ev of parsePart(str).events) {
     let at = ev.at, left = ev.dur;
     while (left > EPS) {
       const bar = Math.floor(at / bpb + EPS), beat = at - bar * bpb, here = Math.min(left, bpb - beat);
-      const ps = pieces(beat, here, !ev.midis.length, bpb);
-      (bars[bar] ||= []).push(...ps.map(([b, d]) => ({ beat: b, dur: d, midis: ev.midis, tie: !!ev.midis.length })));
+      const ps = ev.run || ev.silent ? [[beat, here]] : pieces(beat, here, !ev.midis.length, bpb);
+      (bars[bar] ||= []).push(...ps.map(([b, d]) => ({ beat: b, dur: d, midis: ev.midis, tie: !!ev.midis.length, ...(ev.run && { run: ev.run }), ...(ev.silent && { silent: true }) })));
+      if (ev.roll && at === ev.at) bars[bar].at(-ps.length).roll = true;
       at += here; left -= here;
     }
     const last = bars[bars.length - 1].at(-1);
@@ -78,12 +65,16 @@ export function accidentals(pieceList, sharps) {
   }));
 }
 
-// Eighths are beamed in pairs within a beat; a lone eighth keeps its flag.
-export function beams(voice) {
-  const groups = [];
-  for (let i = 0; i < voice.length; i++) {
-    const a = voice[i], b = voice[i + 1];
-    if (a.midis.length && b?.midis.length && Math.abs(a.dur - 0.5) < EPS && Math.abs(b.dur - 0.5) < EPS && Math.abs(a.beat - Math.floor(a.beat + EPS)) < EPS && Math.abs(b.beat - a.beat - 0.5) < EPS) { groups.push([i, i + 1]); i++; }
+// Eighths next to each other are beamed within a beat, or within `span` beats; a lone eighth keeps its flag. A triplet or
+// a quick run has a beam of its own.
+export function beams(voice, span = 1) {
+  const groups = [], eighth = p => p?.midis.length && !p.run && Math.abs(p.dur - 0.5) < EPS, within = p => Math.floor(p.beat / span + EPS);
+  for (let i = 0; i < voice.length;) {
+    const a = voice[i], joins = p => (a.run ? p.run === a.run : eighth(p) && within(p) === within(a));
+    let end = i + 1;
+    if (a.run || eighth(a)) while (end < voice.length && joins(voice[end])) end++;
+    if (end - i > 1) groups.push(Array.from({ length: end - i }, (_, k) => i + k));
+    i = end;
   }
   return groups;
 }
@@ -96,33 +87,30 @@ export function score(id) {
   if (cache.has(id)) return cache.get(id);
   const s = SONGS.find(x => x.id === id);
   if (!s) return null;
-  const bpb = s.beatsPerBar, barDur = (bpb * 60) / s.bpm;
+  const bpb = s.beatsPerBar, starts = barStarts(s);
+  const mean = list => { const all = list.flatMap(p => p.midis); return all.reduce((a, b) => a + b, 0) / Math.max(1, all.length); };
   const parts = Object.entries(s.parts).map(([name, str]) => {
-    const bars = measures(str, bpb), all = bars.flat().flatMap(p => p.midis);
-    return { name, bars, mean: all.reduce((a, b) => a + b, 0) / Math.max(1, all.length) };
+    const bars = measures(str, bpb), all = bars.flat();
+    // A note tied over, in its bar or from the bar before, carries its sign with it.
+    all.forEach((p, i) => { if (all[i - 1]?.tie) p.held = true; });
+    return { name, bars, mean: mean(all) };
   });
   const nBars = Math.max(...parts.map(p => p.bars.length));
-  // The tune on the upper staff; the rest below, the higher part with its stems up.
-  const lower = parts.filter(p => p.name !== 'lead').sort((a, b) => b.mean - a.mean);
-  const lead = parts.find(p => p.name === 'lead');
-  const bars = Array.from({ length: nBars }, (_, i) => ({ treble: [lead.bars[i] || []], bass: lower.map(p => p.bars[i] || []) }));
-  // A note tied over a bar line carries its sign with it.
-  for (const staff of ['treble', 'bass']) {
-    bars.forEach((bar, i) => bar[staff].forEach((voice, v) => {
-      const prev = bars[i - 1]?.[staff][v]?.at(-1);
-      if (voice[0] && prev?.tie) voice[0].held = true;
-      for (let k = 1; k < voice.length; k++) if (voice[k - 1].tie) voice[k].held = true;
-    }));
-  }
+  // The tune and what goes on around it on the upper staff, the rest below, the higher voice first (its stems go up). A
+  // voice with nothing written in a bar is left out of it.
+  const upper = parts.filter(p => p.name === 'lead' || p.name === 'fill'), lower = parts.filter(p => !upper.includes(p)).sort((a, b) => b.mean - a.mean);
+  const voices = (list, i) => list.map(p => p.bars[i] || []).filter(v => !v.length || v.some(p => !p.silent));
+  const bars = Array.from({ length: nBars }, (_, i) => ({ treble: voices(upper, i).sort((a, b) => mean(b) - mean(a)), bass: voices(lower, i) }));
   const pages = [];
   let at = 0;
   for (const n of s.pages) { pages.push({ from: at, to: at + n, systems: systemsOf(n) }); at += n; }
   if (at !== nBars) throw new Error(`${id}: pages hold ${at} bars, the song has ${nBars}`);
   const spreads = [];
   for (let i = 0; i < pages.length; i += 2) spreads.push({ left: i, right: i + 1 < pages.length ? i + 1 : null, from: pages[i].from });
-  const out = { id, title: s.title, heading: s.heading || s.title, composer: s.composer, marking: s.marking || '', bpm: s.bpm, bpb, barDur, sharps: s.sharps || 0, bars, pages, spreads,
+  const out = { id, title: s.title, heading: s.heading || s.title, native: s.native || '', composer: s.composer, marking: s.marking || '', bpb, starts,
+    sharps: s.sharps || 0, beam: s.beam || 1, gap: s.gap || 6, high: s.high || [], bars, pages, spreads,
     // When the turn into each set of pages starts, in seconds into the song (none for the first).
-    turns: spreads.map(sp => (sp.from ? sp.from * barDur - TURN : -Infinity)) };
+    turns: spreads.map(sp => (sp.from ? starts[sp.from] - TURN : -Infinity)) };
   cache.set(id, out);
   return out;
 }
@@ -139,7 +127,11 @@ export function spreadOfBar(sc, bar) {
   while (i + 1 < sc.spreads.length && bar >= sc.spreads[i + 1].from) i++;
   return i;
 }
-export const barAt = (sc, t) => Math.floor(t / sc.barDur + EPS);
+export function barAt(sc, t) {
+  let i = 0;
+  while (i + 1 < sc.bars.length && t >= sc.starts[i + 1] - EPS) i++;
+  return i;
+}
 
 // The music desk leans back (blender/zones/piano.py: 12 degrees, its centre 1.5 cm behind and 2 cm below the sheet's,
 // 2 cm thick), but the sheet was modelled upright in front of it, so the desk hid its lower half. This lays the sheet

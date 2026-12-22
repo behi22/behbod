@@ -6,7 +6,7 @@ export const PAGE = { w: 420, h: 560 };
 const S = 7;                                // one staff space, in canvas pixels
 const INK = '#16140f', PAPER = '#f4f1e8', SERIF = "Georgia, 'Times New Roman', serif";
 const STAFF = { treble: { top: 38, mid: 34 }, bass: { top: 26, mid: 22 } };
-const GAP = 6 * S;                          // between the two staves of a system
+const SMALL = 0.68;                         // a quick run's notes beside the others
 
 // A smooth curve through the points (Catmull-Rom as Bezier segments), in staff spaces about (x, y).
 function smooth(g, x, y, pts) {
@@ -44,9 +44,9 @@ function natural(g, x, y) {
   stroke(g, 0.12, () => { g.moveTo(x - 0.22 * S, y - 1.3 * S); g.lineTo(x - 0.22 * S, y + 0.5 * S); g.moveTo(x + 0.22 * S, y - 0.5 * S); g.lineTo(x + 0.22 * S, y + 1.3 * S); });
   stroke(g, 0.28, () => { for (const k of [-0.35, 0.45]) { g.moveTo(x - 0.22 * S, y + (k + 0.1) * S); g.lineTo(x + 0.22 * S, y + (k - 0.1) * S); } });
 }
-function head(g, x, y, open) {
+function head(g, x, y, open, k = 1) {
   g.save(); g.translate(x, y); g.rotate(-0.38);
-  g.beginPath(); g.ellipse(0, 0, 0.62 * S, 0.43 * S, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(0, 0, 0.62 * S * k, 0.43 * S * k, 0, 0, Math.PI * 2); g.fill();
   if (open) { g.fillStyle = PAPER; g.beginPath(); g.ellipse(0, 0, 0.42 * S, 0.2 * S, -0.25, 0, Math.PI * 2); g.fill(); }
   g.restore();
 }
@@ -64,9 +64,22 @@ function rest(g, x, top, dur, whole) {
   stroke(g, 0.13, () => { g.moveTo(x - 0.25 * S, y - 0.3 * S); g.quadraticCurveTo(x + 0.15 * S, y - 0.25 * S, x + 0.45 * S, y - 0.75 * S); g.lineTo(x - 0.05 * S, y + 1.0 * S); });
 }
 
+// A rolled chord's wavy line, from its top note to its bottom one.
+function roll(g, x, y0, y1) {
+  const n = Math.max(2, Math.round((y1 - y0) / (0.9 * S))), d = (y1 - y0) / n;
+  stroke(g, 0.2, () => { g.moveTo(x, y0); for (let i = 0; i < n; i++) g.quadraticCurveTo(x + (i % 2 ? 0.55 : -0.55) * S, y0 + (i + 0.5) * d, x, y0 + (i + 1) * d); });
+}
+// Bars written an octave down: 8va, a dashed line over them and a hook down where it ends.
+function octaveLine(g, x0, x1, y, ends) {
+  g.font = `italic 700 ${1.7 * S}px ${SERIF}`; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  g.fillText('8va', x0, y + 0.5 * S);
+  for (let x = x0 + 3.4 * S; x < x1; x += 1.6 * S) g.fillRect(x, y - 0.5, Math.min(0.9 * S, x1 - x), 1);
+  if (ends) g.fillRect(x1 - 1, y - 0.5, 1, 1.2 * S);
+}
+
 // One system: the two staves joined by a brace and bar lines, the bars spread across the width.
 function system(g, sc, x0, x1, y, from, to, first) {
-  const tops = { treble: y, bass: y + 4 * S + GAP }, bottom = tops.bass + 4 * S;
+  const tops = { treble: y, bass: y + (4 + sc.gap) * S }, bottom = tops.bass + 4 * S;
   g.fillStyle = INK; g.strokeStyle = INK;
   for (const t of Object.values(tops)) for (let l = 0; l < 5; l++) g.fillRect(x0, t + l * S - 0.6, x1 - x0, 1.2);
   g.fillRect(x0 - 0.6, y, 1.4, bottom - y);
@@ -98,12 +111,23 @@ function system(g, sc, x0, x1, y, from, to, first) {
     g.font = `italic ${1.6 * S}px ${SERIF}`; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
     g.fillText(String(from + 1), x0 + 0.2 * S, y - 1.4 * S);
   }
-  const w = (x1 - x) / (to - from), ties = [];
+  // Bars share the width evenly, one with a quick run taking more.
+  const quick = b => Object.values(sc.bars[b]).some(vs => vs.some(v => v.some(p => p.run && !p.run.triplet))), wide = b => (quick(b) ? 1.6 : 1);
+  const all = Array.from({ length: to - from }, (_, i) => wide(from + i)), w = (x1 - x) / all.reduce((a, b) => a + b, 0), ties = [];
+  const xOf = b => x + all.slice(0, b - from).reduce((a, k) => a + k, 0) * w;
   for (let b = from; b < to; b++) {
-    const bx0 = x + (b - from) * w, bx1 = bx0 + w;
+    const bx0 = xOf(b), bx1 = bx0 + wide(b) * w;
+    // A sign or a rolled chord's line on the first beat needs room after the bar line.
+    const firsts = Object.values(sc.bars[b]).flat().filter(v => v.length);
+    const room = (firsts.some(v => accidentals(v, sc.sharps)[0].some(Boolean)) ? 0.8 * S : 0) + (firsts.some(v => v[0].roll) ? 1.8 * S : 0);
+    const high = sc.high.find(([a, z]) => b >= a && b < z);
     for (const staff of ['treble', 'bass']) {
-      const voices = sc.bars[b][staff];
-      voices.forEach((voice, v) => drawVoice(g, sc, voice, staff, tops[staff], bx0 + 1.6 * S, bx1 - 1.2 * S, voices.length > 1 ? (v ? 1 : -1) : 0, ties, x1));
+      const voices = sc.bars[b][staff], down = high && staff === 'treble' ? 12 : 0;
+      voices.forEach((voice, v) => drawVoice(g, sc, voice, staff, tops[staff], bx0 + 1.6 * S + room, bx1 - 1.2 * S, voices.length > 1 ? (v ? 1 : -1) : 0, ties, x1, down));
+    }
+    if (high && (b === from || b === high[0])) {
+      const z = Math.min(to, high[1]);
+      octaveLine(g, bx0 + 0.6 * S, xOf(z) - 0.8 * S, tops.treble - 5.4 * S, z === high[1]);
     }
     const last = b === sc.bars.length - 1;
     g.fillRect(bx1 - (last ? 4 : 0.6), y, last ? 3 : 1.2, bottom - y);
@@ -114,62 +138,61 @@ function system(g, sc, x0, x1, y, from, to, first) {
 
 const staffY = (top, staff, step) => top + ((STAFF[staff].top - step) * S) / 2;
 
-// One voice of one bar: `dir` is the stem direction (-1 up, 1 down, 0 by pitch).
-function drawVoice(g, sc, voice, staff, top, xa, xb, dir, ties, sysEnd) {
-  const xAt = beat => xa + (beat / sc.bpb) * (xb - xa);
-  const signs = accidentals(voice, sc.sharps), groups = beams(voice), inBeam = new Map();
+// One voice of one bar: `dir` is the stem direction (-1 up, 1 down, 0 by pitch), `down` how far under an 8va it is written.
+function drawVoice(g, sc, voice, staff, top, xa, xb, dir, ties, sysEnd, down) {
+  const xAt = beat => xa + (beat / sc.bpb) * (xb - xa), stepOf = m => spell(m - down).step;
+  const signs = accidentals(voice, sc.sharps), groups = beams(voice, sc.beam), inBeam = new Map();
   groups.forEach(gr => gr.forEach(i => inBeam.set(i, gr)));
   const stems = [];
   voice.forEach((p, i) => {
-    const x = xAt(p.beat);
+    if (p.silent) return;
+    const x = xAt(p.beat), k0 = p.run && !p.run.triplet ? SMALL : 1;
     if (!p.midis.length) {
       const whole = voice.length === 1 && Math.abs(p.dur - sc.bpb) < 1e-6;
       rest(g, whole ? (xa + xb) / 2 : x + 0.3 * S, top + dir * 2 * S, p.dur, whole);
       return;
     }
-    const steps = p.midis.map(m => spell(m).step), ys = steps.map(st => staffY(top, staff, st));
+    const steps = p.midis.map(stepOf), ys = steps.map(st => staffY(top, staff, st));
     const lo = Math.min(...steps), hi = Math.max(...steps), mid = STAFF[staff].mid;
     const gr = inBeam.get(i);
-    const around = gr ? gr.flatMap(k => voice[k].midis.map(m => spell(m).step)) : [lo, hi];
+    const around = gr ? gr.flatMap(k => voice[k].midis.map(stepOf)) : [lo, hi];
     const sDir = dir || (around.reduce((a, b) => a + b, 0) / around.length >= mid ? 1 : -1);
     // Ledger lines above and below the staff.
     const bottomStep = STAFF[staff].top - 8;
     for (let k = bottomStep - 2; k >= lo; k -= 2) g.fillRect(x - 1.0 * S, staffY(top, staff, k) - 0.6, 2.0 * S, 1.2);
     for (let k = STAFF[staff].top + 2; k <= hi; k += 2) g.fillRect(x - 1.0 * S, staffY(top, staff, k) - 0.6, 2.0 * S, 1.2);
     steps.forEach((st, k) => {
-      head(g, x, ys[k], p.dur >= 2);
+      head(g, x, ys[k], p.dur >= 2, k0);
       if (signs[i][k] === '#') sharp(g, x - 1.5 * S, ys[k]); else if (signs[i][k] === 'n') natural(g, x - 1.4 * S, ys[k]);
       if (p.dur === 3 || p.dur === 1.5) dot(g, x + 1.05 * S, ys[k] - ((st - bottomStep) % 2 === 0 ? 0.5 * S : 0), 0.15);
       // The tie coming in is taken before this note's own is added, or a note held over a system break finds its own.
       if (p.held) {
-        const from = ties.findIndex(t => t.midi === p.midis[k] && t.voice === top + ':' + dir);
+        const from = ties.findIndex(t => t.midi === p.midis[k] && t.top === top);
         const t = from >= 0 ? ties.splice(from, 1)[0] : { x: x - 3.2 * S, y: ys[k], dir: sDir };
         tie(g, t.x, x, ys[k], t.dir);
       }
-      if (p.tie) ties.push({ x, y: ys[k], dir: sDir, midi: p.midis[k], end: sysEnd, voice: top + ':' + dir });
+      if (p.tie) ties.push({ x, y: ys[k], dir: sDir, midi: p.midis[k], end: sysEnd, top });
     });
+    if (p.roll) roll(g, x - (signs[i].some(Boolean) ? 2.5 : 1.3) * S, Math.min(...ys) - 0.5 * S, Math.max(...ys) + 0.5 * S);
     if (p.dur >= 4) return;
-    const sx = x + (sDir < 0 ? 0.56 * S : -0.56 * S), yFar = sDir < 0 ? Math.min(...ys) : Math.max(...ys), yNear = sDir < 0 ? Math.max(...ys) : Math.min(...ys);
-    const end = yFar + sDir * 3.4 * S;
+    const sx = x + (sDir < 0 ? 0.56 * S : -0.56 * S) * k0, yFar = sDir < 0 ? Math.min(...ys) : Math.max(...ys), yNear = sDir < 0 ? Math.max(...ys) : Math.min(...ys);
+    const end = yFar + sDir * 3.4 * S * k0;
     stems.push({ i, sx, yNear, end, dir: sDir });
     if (!gr) {
       g.fillRect(sx - 0.6, Math.min(yNear, end), 1.2, Math.abs(end - yNear));
       if (p.dur === 0.5) { g.beginPath(); g.moveTo(sx, end); g.bezierCurveTo(sx + 0.2 * S, end - sDir * 1.2 * S, sx + 1.3 * S, end - sDir * 1.4 * S, sx + 0.8 * S, end - sDir * 2.6 * S); g.lineWidth = 0.22 * S; g.stroke(); }
     }
   });
-  // A beamed pair shares one beam, sloped at most a space, with neither stem shorter than it would be alone.
+  // Notes under one beam share it, sloped at most a space, with no stem shorter than it would be alone.
   for (const gr of groups) {
-    const a = stems.find(s => s.i === gr[0]), b = stems.find(s => s.i === gr[1]);
-    if (!a || !b) continue;
-    const d = a.dir;
-    let ya = a.end, yb = ya + Math.max(-S, Math.min(S, b.end - a.end));
-    const k = d < 0 ? Math.min(0, a.end - ya, b.end - yb) : Math.max(0, a.end - ya, b.end - yb);
-    ya += k; yb += k;
-    g.fillRect(a.sx - 0.6, Math.min(a.yNear, ya), 1.2, Math.abs(ya - a.yNear));
-    g.fillRect(b.sx - 0.6, Math.min(b.yNear, yb), 1.2, Math.abs(yb - b.yNear));
+    const on = gr.map(i => stems.find(s => s.i === i)), a = on[0], b = on.at(-1), d = a.dir, run = voice[gr[0]].run;
+    const slope = Math.max(-S, Math.min(S, b.end - a.end)), line = s => a.end + (slope * (s.sx - a.sx)) / (b.sx - a.sx);
+    const k = (d < 0 ? Math.min : Math.max)(...on.map(s => s.end - line(s))), ya = a.end + k, yb = ya + slope, thick = 0.5 * S * (run && !run.triplet ? SMALL : 1);
+    for (const s of on) { const y = line(s) + k; g.fillRect(s.sx - 0.6, Math.min(s.yNear, y), 1.2, Math.abs(y - s.yNear)); }
     g.beginPath();
-    g.moveTo(a.sx - 0.6, ya); g.lineTo(b.sx + 0.6, yb); g.lineTo(b.sx + 0.6, yb - d * 0.5 * S); g.lineTo(a.sx - 0.6, ya - d * 0.5 * S);
+    g.moveTo(a.sx - 0.6, ya); g.lineTo(b.sx + 0.6, yb); g.lineTo(b.sx + 0.6, yb - d * thick); g.lineTo(a.sx - 0.6, ya - d * thick);
     g.fill();
+    if (run?.triplet) { g.font = `italic 700 ${1.6 * S}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('3', (a.sx + b.sx) / 2, (ya + yb) / 2 + d * 1.2 * S); }
   }
 }
 
@@ -198,7 +221,8 @@ function drawPage(g, sc, n, ox, side) {
     if (n === 0) {
       g.textAlign = 'center'; g.textBaseline = 'alphabetic';
       g.font = `700 ${3.3 * S}px ${SERIF}`; g.fillText(sc.heading, w / 2, 52);
-      g.textAlign = 'right'; g.font = `italic ${1.75 * S}px ${SERIF}`; g.fillText(sc.composer, w - 22, 80);
+      if (sc.native) { g.font = `${2.6 * S}px ${SERIF}`; g.fillText(sc.native, w / 2, 76); }
+      g.textAlign = 'right'; g.font = `italic ${1.75 * S}px ${SERIF}`; g.fillText(sc.composer, w - 22, sc.native ? 98 : 80);
       if (sc.marking) { g.textAlign = 'left'; g.font = `700 italic ${1.75 * S}px ${SERIF}`; g.fillText(sc.marking, 30, 110); }
       y = 150;
     }

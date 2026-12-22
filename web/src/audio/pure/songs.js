@@ -1,4 +1,5 @@
 import { noteToMidi } from './notes.js';
+import { GOLDEN_DREAMS } from './goldendreams.js';
 
 const alt = (n, a, b) => Array.from({ length: n }, (_, i) => (i % 2 ? b : a));
 const bars = (...xs) => xs.flat().join(' | ');
@@ -15,8 +16,12 @@ const FE_LB = ['C3:.5 G3:.5 C4:.5 r:1.5', 'G2:.5 G3:.5 B3:.5 r:1.5', LA, LE];
 const ODE_1 = ['E5:1 E5:1 F5:1 G5:1', 'G5:1 F5:1 E5:1 D5:1', 'C5:1 C5:1 D5:1 E5:1'];
 const ODE_L1 = ['C3+G3:4', 'G2+D3:4', 'C3+G3:4'];
 
+// `parts` is the written music: the tune (`lead`), what goes on around it on the same staff (`fill`) and the left hand
+// (any other name). A song has a tempo (`bpm`) and is played from its parts, or a `take`: every note with its own time and strength.
 // For the sheet music on the piano: `pages`, the bars on each page, every break on a phrase end; `sharps`, the key
-// signature; `heading` and `marking`, the title and the tempo word as printed.
+// signature; `heading`, `native` and `marking`, the title, the title in its own language and the tempo word as printed;
+// `beam`, the beats one beam may join (1 if not given); `gap`, the staff spaces between the two staves (6 if not given);
+// `high`, the bars [from, to) written an octave down under an 8va.
 export const SONGS = [
   {
     id: 'gymnopedie', title: 'Gymnopedie No. 1', composer: 'Erik Satie, 1888', bpm: 72, beatsPerBar: 3, pedal: true, sharps: 2, pages: [4, 4, 4, 4, 5],
@@ -52,40 +57,88 @@ export const SONGS = [
     vel: { lead: 0.58, left: 0.38 },
     duet: { part: 'lead', fromBar: 8, transpose: 12, vel: 0.4 },
   },
+  {
+    id: 'golden-dreams', title: 'Golden Dreams', composer: 'Javad Maroufi, arranged by Behbod', beatsPerBar: 3, sharps: 1,
+    pages: [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 4, 4, 5, 4, 4, 5, 4, 4, 4, 3, 5],
+    native: 'خواب\u200cهای طلایی', marking: 'Freely, then flowing', beam: 3, gap: 8.5, high: [[4, 8], [9, 11], [108, 111]],
+    ...GOLDEN_DREAMS,
+  },
 ];
 
-// Tokens are NOTE:beats, NOTE+NOTE:beats for a chord, r:beats for a rest; '|' marks a bar line and must land on one.
+// Tokens are NOTE:beats, NOTE+NOTE:beats for a chord (with a ~ after it, rolled), NOTE/NOTE/NOTE:beats for a triplet,
+// NOTE>NOTE:beats for a quick run spread over those beats, r:beats for a rest, s:beats for a silence that is not
+// written; '|' marks a bar line and must land on one. Out come the events in order and where the bar lines are.
 export function parsePart(str) {
-  const notes = [], marks = [];
-  let beat = 0;
+  const events = [], marks = [];
+  let at = 0;
   for (const tok of str.trim().split(/\s+/)) {
-    if (tok === '|') { marks.push(beat); continue; }
-    const m = /^([^:]+):([\d.]+)$/.exec(tok);
+    if (tok === '|') { marks.push(at); continue; }
+    const m = /^([^:]+):([\d.]+)(~?)$/.exec(tok);
     if (!m) throw new Error(`bad token "${tok}"`);
     const dur = +m[2];
     if (!(dur > 0)) throw new Error(`bad length "${tok}"`);
-    if (m[1] !== 'r') for (const n of m[1].split('+')) notes.push({ beat, midi: noteToMidi(n), dur });
-    beat += dur;
+    const quick = m[1].split(/[/>]/), n = quick.length;
+    if (n > 1) {
+      const run = { triplet: m[1].includes('/') };
+      quick.forEach((note, i) => events.push({ at: at + (i * dur) / n, dur: dur / n, midis: [noteToMidi(note)], run }));
+    } else {
+      const e = { at, dur, midis: m[1] === 'r' || m[1] === 's' ? [] : m[1].split('+').map(noteToMidi).sort((a, b) => a - b) };
+      if (m[1] === 's') e.silent = true;
+      if (m[3]) e.roll = true;
+      events.push(e);
+    }
+    at += dur;
   }
-  return { notes, marks, length: beat };
+  return { events, marks, length: at };
+}
+
+// When each bar starts, in seconds, and after the last one when it ends: steady at a song's tempo, as played in a take.
+export function barStarts(s) {
+  if (s.take) return s.take.map(([at]) => at / 1e4);
+  const bar = (s.beatsPerBar * 60) / s.bpm;
+  return Array.from({ length: Math.round(parsePart(s.parts.lead).length / s.beatsPerBar) + 1 }, (_, i) => i * bar);
+}
+
+// The tune, to learn: its notes in order (the top one where it is a chord) and when each comes in the song.
+export function tuneOf(id) {
+  const s = SONGS.find(x => x.id === id);
+  if (!s) return [];
+  const starts = barStarts(s);
+  return parsePart(s.parts.lead).events.filter(e => e.midis.length).map(e => {
+    const at = e.at / s.beatsPerBar, bar = Math.floor(at + 1e-9);
+    return { t: starts[bar] + (at - bar) * (starts[bar + 1] - starts[bar]), midi: e.midis.at(-1) };
+  });
+}
+
+// A take is a row for each bar: when it starts, then four numbers a note (goldendreams.js says which).
+function played(take) {
+  return take.flatMap(([, ...v]) => Array.from({ length: v.length / 4 }, (_, i) => {
+    const [t, dur, midi, vel] = v.slice(i * 4, i * 4 + 4);
+    return { t: t / 1e4, midi, dur: dur / 1e4, vel: vel / 1e3, part: 'take', who: 'piano' };
+  })).sort((a, b) => a.t - b.t || a.midi - b.midi);
 }
 
 export function buildSong(id, { duet = false } = {}) {
   const s = SONGS.find(x => x.id === id);
   if (!s) return null;
+  if (s.take) {
+    const notes = played(s.take);
+    return { id: s.id, title: s.title, composer: s.composer, duration: Math.max(...notes.map(n => n.t + n.dur)), notes };
+  }
   const beatDur = 60 / s.bpm, bpb = s.beatsPerBar, out = [];
   let length = 0;
   for (const [part, str] of Object.entries(s.parts)) {
     const p = parsePart(str);
     length = Math.max(length, p.length);
-    for (const n of p.notes) {
-      const barEnd = (Math.floor(n.beat / bpb + 1e-9) + 1) * bpb;
-      const dur = s.pedal ? Math.max(n.dur, barEnd - n.beat) : n.dur * 0.92;
-      const vel = Math.min(1, s.vel[part] + (Math.abs(n.beat % bpb) < 1e-9 ? 0.06 : 0));
-      out.push({ t: n.beat * beatDur, midi: n.midi, dur: dur * beatDur, vel, part, who: 'piano' });
-      const D = s.duet;
-      if (duet && D.part === part && n.beat >= D.fromBar * bpb && n.midi >= (D.minMidi || 0) && n.midi + D.transpose <= 108) {
-        out.push({ t: n.beat * beatDur, midi: n.midi + D.transpose, dur: dur * beatDur, vel: D.vel, part: 'duet', who: 'bh22' });
+    for (const e of p.events) {
+      const barEnd = (Math.floor(e.at / bpb + 1e-9) + 1) * bpb;
+      const dur = s.pedal ? Math.max(e.dur, barEnd - e.at) : e.dur * 0.92;
+      const vel = Math.min(1, s.vel[part] + (Math.abs(e.at % bpb) < 1e-9 ? 0.06 : 0)), D = s.duet;
+      for (const midi of e.midis) {
+        out.push({ t: e.at * beatDur, midi, dur: dur * beatDur, vel, part, who: 'piano' });
+        if (duet && D.part === part && e.at >= D.fromBar * bpb && midi >= (D.minMidi || 0) && midi + D.transpose <= 108) {
+          out.push({ t: e.at * beatDur, midi: midi + D.transpose, dur: dur * beatDur, vel: D.vel, part: 'duet', who: 'bh22' });
+        }
       }
     }
   }

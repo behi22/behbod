@@ -310,7 +310,7 @@ const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]];
       const turning = log.filter(r => r.p !== null);
       const startAt = turning[0]?.at, endAt = log.find(r => r.spread === 1)?.at;
       check('the first page turn starts just before bar 10, when the theme comes back', Math.abs(startAt - sc.turns[1]) < 0.08, `starts at ${startAt?.toFixed(2)} s, due ${sc.turns[1].toFixed(2)} s`);
-      check('and lands as bar 10 begins', Math.abs(endAt - 9 * sc.barDur) < 0.08, `lands at ${endAt?.toFixed(2)} s, bar 10 at ${(9 * sc.barDur).toFixed(2)} s`);
+      check('and lands as bar 10 begins', Math.abs(endAt - sc.starts[9]) < 0.08, `lands at ${endAt?.toFixed(2)} s, bar 10 at ${sc.starts[9].toFixed(2)} s`);
       check('it moves with the song\'s clock', turning.every(r => Math.abs(r.p - (r.at - sc.turns[1]) / SH.TURN) < 0.08 || r.p === 1), JSON.stringify(turning.slice(0, 4).map(r => [+r.at.toFixed(2), +r.p.toFixed(2)])));
       const W = 0.21;
       check('the page lifts off the desk and lands on the left, staying within the open book', turning.every(r => r.leaf && r.xs[0] >= -W - 1e-3 && r.xs[1] <= W + 1e-3 && r.zMin >= 0.001) && turning.some(r => r.xs[0] < -W * 0.5),

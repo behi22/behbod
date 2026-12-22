@@ -1,6 +1,6 @@
 import { pianoVoice, sampleVoice } from './synths.js';
 import { makeKeyMap } from './pure/notes.js';
-import { SONGS, buildSong } from './pure/songs.js';
+import { SONGS, buildSong, tuneOf } from './pure/songs.js';
 import { stats, ahead, heard } from './core.js';
 
 const MAX_VOICES = 40;
@@ -131,8 +131,8 @@ export function makePiano(env) {
     get sampled() { return !!bank; },
     preload() { const e = env.eng(); if (e) load(e); },
     setOctave: o => keymap.setOctave(o),
-    // A song's melody notes, for learning it.
-    lead: id => (buildSong(id, { duet: false })?.notes || []).filter(n => n.part === 'lead').sort((a, b) => a.t - b.t),
+    // A song's tune, for learning it.
+    lead: tuneOf,
     // Where the piano stands (three's axes), so its sound comes from there.
     setPosition(p) {
       const e = env.eng();

@@ -168,6 +168,7 @@ test('the songs open with the right notes', () => {
 test('a duet adds BH-22 an octave up and leaves the piano part alone', () => {
   for (const s of SONGS) {
     const solo = buildSong(s.id), duo = buildSong(s.id, { duet: true });
+    if (!s.duet) { assert.deepEqual(duo, solo, `${s.id} is his alone`); continue; }
     assert.ok(solo.notes.every(n => n.who === 'piano'));
     const piano = duo.notes.filter(n => n.who === 'piano'), bh = duo.notes.filter(n => n.who === 'bh22');
     assert.deepEqual(piano, solo.notes);

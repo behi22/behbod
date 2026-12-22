@@ -43,13 +43,19 @@ export function voiceChord(root, intervals, center) {
 
 const PIANO_KEYS = ['KeyA', 'KeyW', 'KeyS', 'KeyE', 'KeyD', 'KeyF', 'KeyT', 'KeyG', 'KeyY', 'KeyH', 'KeyU', 'KeyJ', 'KeyK', 'KeyO', 'KeyL', 'KeyP', 'Semicolon'];
 
+// The octave the letter keys need to reach a note: the one they are in, if it does.
+export function octaveFor(midi, octave) {
+  const i = midi - 60 - 12 * octave;
+  return i >= 0 && i < PIANO_KEYS.length ? octave : Math.floor((midi - 60) / 12);
+}
+
 // Pass the KeyboardEvent itself on keydown and keyup: a key releases the note it started even after an octave shift.
 export function makeKeyMap(base = 60) {
   let octave = 0;
   const held = new Map();
   return {
     get octave() { return octave; },
-    setOctave(o) { octave = Math.max(-3, Math.min(3, Math.round(+o) || 0)); held.clear(); },
+    setOctave(o) { octave = Math.max(-3, Math.min(3, Math.round(+o) || 0)); },
     keyToMidi(code, type = 'keydown', repeat = false) {
       if (code && typeof code === 'object') { type = code.type || type; repeat = !!code.repeat; code = code.code; }
       const up = type === 'keyup';

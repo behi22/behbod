@@ -42,3 +42,25 @@ test('a note held over a system break is tied on to the next bar, not cut short'
     assert.ok(second[0][1] - second[0][0] <= 40 && second[1][1] - second[1][0] > 40 && second[0][1] < second[1][1]);
   }
 });
+
+test('a note tied into a bar where a second voice joins in keeps its tie', () => {
+  // Golden Dreams, page 4: bar 15's G is held into bar 16, where the fill comes in under it. One tie, bar to bar.
+  const { g, calls } = recorder();
+  drawSide(g, score('golden-dreams'), 3, 'right');
+  const all = ties(calls);
+  assert.equal(all.length, 1, JSON.stringify(all));
+  assert.ok(all[0][1] - all[0][0] > 100 && all[0][1] < 420, JSON.stringify(all));
+});
+
+test('bars written under an 8va are drawn an octave down, and only those', () => {
+  const sc = score('golden-dreams'), heads = page => {
+    const { g, calls } = recorder();
+    drawSide(g, sc, page, page % 2 ? 'right' : 'left', 0);
+    return { ys: calls.filter(([k, a]) => k === 'translate' && a[1] > 0).map(([, a]) => a[1]), signs: calls.filter(([k, a]) => k === 'fillText' && a[0] === '8va').length };
+  };
+  // Page 2 opens on F sharp 5 and 6, written F sharp 4 and 5: the bottom space and the top line of a staff that starts at 104.
+  const two = heads(1);
+  assert.equal(two.signs, 2, 'marked again on the second line');
+  assert.deepEqual(two.ys.slice(0, 2), [104 + 24.5, 104]);
+  assert.equal(heads(3).signs, 0);
+});

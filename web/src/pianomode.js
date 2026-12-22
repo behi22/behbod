@@ -2,6 +2,8 @@
 // keys on screen light up and can be tapped. Each song has two ways: Learn (the next keys glow gold and wait for you)
 // and Play for me (it plays on, with BH-22 on the duet, even after you stand up and walk off). N shows the note names
 // on the keys, M starts the metronome, - and = set its tempo.
+import { octaveFor } from './audio/pure/notes.js';
+
 const CSS = `
 .pm { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 30; width: min(760px, calc(100vw - 32px));
   box-sizing: border-box; padding: 12px; border-radius: 14px; background: rgba(10, 12, 18, .86); border: 1px solid rgba(255,255,255,.14);
@@ -114,49 +116,41 @@ export function makePianoMode(piano, { onExit, onPlay, onLearned, metronome = nu
     showMetronome();
     if (lesson) showStep();
   }
-  // Learn: the melody, a step at a time (notes struck together are one step), moved by octaves onto the keys on
-  // screen; the keyboard's octave follows so the letter keys reach it.
+  // Learn: the tune, a note at a time, moved by octaves onto the keys on screen.
   function learn(s) {
     piano.stopSong();
-    const notes = piano.lead(s.id);
-    if (!notes.length) return;
-    const steps = [];
-    for (const n of notes) { const last = steps[steps.length - 1]; if (last && Math.abs(last.t - n.t) < 0.02) last.midis.push(n.midi); else steps.push({ t: n.t, midis: [n.midi] }); }
-    const all = steps.flatMap(st => st.midis), lo = Math.min(...all), hi = Math.max(...all);
+    const tune = piano.lead(s.id);
+    if (!tune.length) return;
+    const lo = Math.min(...tune.map(n => n.midi)), hi = Math.max(...tune.map(n => n.midi));
     let shift = 0;
     while (lo + shift < LO) shift += 12;
     while (hi + shift > HI && lo + shift - 12 >= LO) shift -= 12;
-    for (const st of steps) st.midis = st.midis.map(m => m + shift);
-    piano.setOctave(Math.round((Math.min(...steps.flatMap(st => st.midis)) - 60) / 12));
+    const steps = tune.map(n => ({ t: n.t, midi: n.midi + shift }));
+    piano.setOctave(Math.round((lo + shift - 60) / 12));
     labels();
-    lesson = { id: s.id, run: `lesson ${++lessons}`, title: s.title.replace(/ No\. 1$/, ''), steps, i: 0, hit: new Set() };
+    lesson = { id: s.id, run: `lesson ${++lessons}`, title: s.title.replace(/ No\. 1$/, ''), steps, i: 0 };
     showStep();
   }
   function endLesson() { lesson = null; for (const k of Object.values(keys)) k.classList.remove('next'); if (hint) { hint.textContent = 'Play with the keys shown, Z and X for the octave'; hint.classList.remove('pm-msg'); } }
   function showStep() {
     for (const k of Object.values(keys)) k.classList.remove('next');
     if (!lesson) return;
-    const st = lesson.steps[lesson.i];
-    for (const m of st.midis) if (!lesson.hit.has(m)) keys[m]?.classList.add('next');
+    const { midi } = lesson.steps[lesson.i];
+    keys[midi]?.classList.add('next');
+    // A tune can be wider than the letter keys: they move by an octave when the next note is out of their reach.
+    const octave = octaveFor(midi, piano.octave);
+    if (octave !== piano.octave) { piano.setOctave(octave); labels(); }
     hint.textContent = `${lesson.title}: ${lesson.i + 1} of ${lesson.steps.length}. Play the gold keys.`;
     hint.classList.add('pm-msg');
   }
   function pressed(m) {
-    if (!lesson) return;
-    const st = lesson.steps[lesson.i];
-    if (!st.midis.includes(m)) return;
-    lesson.hit.add(m);
-    if (st.midis.every(x => lesson.hit.has(x))) {
-      lesson.i++; lesson.hit.clear();
-      if (lesson.i >= lesson.steps.length) {
-        const title = lesson.title;
-        endLesson();
-        hint.textContent = `You played ${title}!`; hint.classList.add('pm-msg');
-        onLearned?.(title);
-        return;
-      }
-    }
-    showStep();
+    if (!lesson || m !== lesson.steps[lesson.i].midi) return;
+    lesson.i++;
+    if (lesson.i < lesson.steps.length) { showStep(); return; }
+    const title = lesson.title;
+    endLesson();
+    hint.textContent = `You played ${title}!`; hint.classList.add('pm-msg');
+    onLearned?.(title);
   }
   return {
     get active() { return active; },
