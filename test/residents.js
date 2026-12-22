@@ -264,6 +264,27 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
         return { line: teal(C.bh22.rgb), eyes: teal({ color: C.bh22.eyeLit }), shine: ['jessi', 'pishi'].map(w => C[w].body.meshes.filter(m => m.material.name === 'wet').length), maps: ['jessi', 'pishi'].every(w => C[w].body.meshes.every(m => m.material.matcap)) };
       });
       check('bodies: BH-22 is lit in teal, and the pets are drawn with their eyes wet', looks.line > 4 && looks.eyes > 4 && looks.shine.every(n => n === 1) && looks.maps, JSON.stringify(looks));
+      // Shut, an eye is fur with the dark line of its lids across it, seen from in front with fur over and under it (failed
+      // before: a blank disc, and on Pishi the line there but hidden under the eye's rim).
+      const shut = await C(async () => {
+        const T = await import('three'), res = {}, pets = [['jessi', 1.0], ['pishi', 1.75]];
+        for (const [w, y] of pets) { __put(w, [6.0, y, 0], 'petted', { timer: 999 }); __loft.creatures[w].want.blink = 0.65; }
+        await new Promise(r => setTimeout(r, 1500));
+        for (const [w] of pets) {
+          const b = __loft.creatures[w].body, m = b.meshes.find(x => x.material.name.endsWith('coat')), g = m.geometry, img = m.material.map.image, at = n => b.bone(n).getWorldPosition(new T.Vector3());
+          const pic = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }).getContext('2d'); pic.drawImage(img, 0, 0);
+          const lid = b.bones.indexOf(b.bone('lid.L')), eye = at('lid.L'), ahead = at('mouth').sub(at('head')).setY(0).normalize(), seen = [];
+          for (let k = 12; k >= -12; k--) {
+            const hit = new T.Raycaster(eye.clone().addScaledVector(ahead, 0.1).add(new T.Vector3(0, k * 0.0009, 0)), ahead.clone().negate()).intersectObjects(b.meshes, false)[0];
+            if (hit?.object === m && g.attributes.skinIndex.getX(hit.face.a) === lid) seen.push([...pic.getImageData(hit.uv.x * img.width, hit.uv.y * img.height, 1, 1).data].slice(0, 3).reduce((x, y) => x + y));
+          }
+          const line = seen.map(x => x < Math.max(...seen) * 0.4), from = line.indexOf(true), to = line.lastIndexOf(true);
+          res[w] = { lid: seen.length, line: line.filter(Boolean).length, over: from, under: from < 0 ? 0 : seen.length - 1 - to };
+          __loft.creatures[w].want.blink = 0;
+        }
+        return res;
+      });
+      check('pets: a shut eye shows the line where its lids meet, fur over and under it', Object.values(shut).every(k => k.line > 0 && k.line < 7 && k.over > 2 && k.under > 0), JSON.stringify(shut));
       // Their models never arrive: the house stands, and the desk shelf's figures of them wait without working (failed
       // before: their build went round and round in every spare moment).
       const q = await ctx.newPage(), threw = [];
@@ -345,7 +366,8 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       // Begging at the tea bar.
       await C(at => { __put('jessi', [12.0, 11.0, 0], 'sniff', { timer: 60 }); __me(at); __loft.creatures.force('beg'); }, TEA.at);
       const begs = await until(p, () => __loft.creatures.jessi.atMe && __loft.creatures.jessi.pose.beg > 0.5, null, 10000);
-      check('jessi: she comes and sits up begging beside me at the tea bar', begs);
+      const beside = await C(() => { const j = __loft.creatures.jessi, me = __loft.pos; return { state: j.state, atMe: j.atMe, beg: +j.pose.beg.toFixed(2), away: +Math.hypot(j.pos.x - me.x, j.pos.z - me.z).toFixed(2), me: [me.x, -me.z].map(v => +v.toFixed(2)) }; });
+      check('jessi: she comes and sits up begging beside me at the tea bar', begs, JSON.stringify(beside));
       // The hard wag, and the tail chase.
       await C(() => { __put('jessi', [12.0, 11.0, 0], 'sniff', { timer: 60 }); __loft.creatures.force('wag'); });
       const wag = await C(() => ({ w: __loft.creatures.jessi.wag, s: __loft.creatures.jessi.state }));

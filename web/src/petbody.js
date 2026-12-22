@@ -210,7 +210,8 @@ function makePetBody(kind, gltf) {
     }
     S.hopK += ((hopping ? 1 : 0) - S.hopK) * Math.min(1, dt * 14);
     if (S.hopK > 0.01) layer(clips.jump, a.hop ? a.hop.k * (clips.jump.frames - 1) / FPS : (clips.jump.frames - 1) / FPS, S.hopK);
-    layer(clips.blink, 0, a.pose.blink, false);
+    // A happy blink (0.65 and up) shuts them too: a lid stopped halfway shows its line across the eye.
+    layer(clips.blink, 0, Math.min(1, a.pose.blink / 0.65), false);
 
     for (let b = 0; b < nb; b++) bones[b].quaternion.fromArray(Q, b * 4);
     bones[at.hips].position.fromArray(H);
