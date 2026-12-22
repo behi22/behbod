@@ -5,8 +5,9 @@ import { b2t } from './engine.js';
 import { firesideAt, byFire } from './pure/shahnameh.js';
 import { MOODS, heart, arch, cross, holoNow, HOLO_TIME, HOLO_TEXT, NUDGE, makeNudge } from './pure/bh22.js';
 import { makeMoments, MOMENTS, pickMoment, zoomiesBoost, lowPower } from './pure/moments.js';
-import { TREE, inPocket, PIANO, SEATS, PEN, PLANTS, SCOPE, TOY, HOWL, BOT_TOUCH, SUN_SPOTS, STILL, AWAY, atTea, sunSpot, pawNotes } from './pure/residents.js';
+import { TREE, inPocket, PIANO, SEATS, PEN, PLANTS, SCOPE, TOY, HOWL, SUN_SPOTS, STILL, AWAY, atTea, sunSpot, pawNotes } from './pure/residents.js';
 import { vanTime } from './pure/calendar.js';
+import { BUMP, TOUCH, KEEP, gap, rollOn, ahead, discs } from './pure/giveway.js';
 
 // The loft's residents, built from simple shapes: BH-22 the droid, Pishi the grey tabby
 // and Jessi the white Shih Tzu. They walk the same path grid I do and run small daily routines.
@@ -189,7 +190,8 @@ const WORDS = ['beep', 'boop', 'bwee!', 'brrt', 'dweet', 'bip bip'];
 // `fan`: where BH-22 stands to switch the desk fan on (Blender axes) and the fan itself (three's); `holo` shows its rare
 // hologram on the first chat (?holo). `house`: the piano (its notes), and what is going on: music(), 'piano' or 'record'
 // or null; sun(), the sun's direction while its beams shine in, or null; dark() and clear(), the sky outside; about(),
-// whether the about page has been read. Each frame's `ctx.free`: I am out in the house with nothing open.
+// whether the about page has been read. Each frame's `ctx.free`: I am out in the house with nothing open; `ctx.room`: where
+// I am and am about to be moved to, which BH-22 keeps out of; `ctx.going`: which way I mean to walk.
 export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, fx, onEvent = () => {}, toast = () => {}, fan = null, holo = false, house = {} }) {
   const P = meta.points, agents = [], waits = [], lastPlayer = new THREE.Vector3();
   const items = Object.fromEntries(['bh22', 'pishi', 'jessi'].map(id => [id, { id, r: 1.1, label: '', x: 0, y: 0, z: 0 }]));
@@ -203,7 +205,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   const turnAt = { pishi: 0, jessi: 0, bh22: 0 };
   // Up on the sill or the tree, Pishi can only be petted.
   const actionFor = id => (id === 'pishi' && !pishi.onFloor ? 'pet' : TURNS[id][turnAt[id] % TURNS[id].length]);
-  let now = 0, lastMode = 'walk', lastCtx = null, playerSpeed = 0;
+  let now = 0, lastMode = 'walk', lastCtx = null, playerSpeed = 0, room = [];
   // One showy moment at a time across all three (see pure/moments.js): `cur` is the one running, its resident and the
   // states that belong to it; it ends as soon as that resident is doing something else.
   const moments = makeMoments();
@@ -241,20 +243,22 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   // Paths are planned off the main thread; the answer arrives a frame or two later and is dropped if the resident has
   // been given something else to do in the meantime. From the cat tree's pocket, which the walk grid cannot plan from,
   // Pishi first walks straight out through the gap.
-  function goTo(a, target, then) {
+  function goTo(a, target, then, reach = 0) {
     if (a === pishi && a.onFloor && !a.hop && inPocket(tb(a.pos))) {
       const epoch = ++a.epoch;
       a.pending = null; a.route = [b2t(...TREE.gap), b2t(...TREE.reach)];
       a.then = () => { if (a.epoch === epoch) plan(a, target, then); };
       return;
     }
-    plan(a, target, then);
+    plan(a, target, then, reach);
   }
-  function plan(a, target, then) {
+  // BH-22's paths go round my room, and end beside it when that is where they lead.
+  function plan(a, target, then, reach = 0) {
     a.route = []; a.hop = null; a.then = null;
     const epoch = ++a.epoch;
     a.pending = true;
-    findPath(tb(a.pos), target).then(p => {
+    if (a === r2) Object.assign(r2, { goal: target, reach, aside: false, detour: false });
+    findPath(tb(a.pos), target, a === r2 ? { avoid: discs(room), reach } : undefined).then(p => {
       if (a.epoch !== epoch) return;
       a.pending = null;
       if (!p) { then?.(false); return; }
@@ -282,11 +286,18 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     }
     const next = a.route[0];
     if (!next) { a.moving = false; return; }
-    const dx = next.x - a.pos.x, dz = next.z - a.pos.z, len = Math.hypot(dx, dz), s = a.speed * dt;
-    if (len <= s) {
+    const dx = next.x - a.pos.x, dz = next.z - a.pos.z, len = Math.hypot(dx, dz), s = (a.aside ? ASIDE : a.speed) * dt;
+    let there = len <= s;
+    if (a === r2) {
+      const on = rollOn(room, r2.pos, next, s, r2.aside ? 'aside' : r2.detour ? 'round' : 'errand', STEP);
+      if (!on) { heldUp(dt); return; }
+      there = on === 2;
+      r2.held = Math.max(0, r2.held - dt);
+    }
+    if (there) {
       a.pos.x = next.x; a.pos.z = next.z; a.route.shift();
       if (!a.route.length) { a.pos.y = groundAt(a.pos.x, a.pos.z, a.pos.y); a.moving = false; const t = a.then; a.then = null; t?.(true); return; }
-    } else { a.pos.x += dx / len * s; a.pos.z += dz / len * s; }
+    } else if (a === r2) { r2.pos.x = STEP.x; r2.pos.z = STEP.z; } else { a.pos.x += dx / len * s; a.pos.z += dz / len * s; }
     turn(a, dx, dz, dt);
     a.pos.y = groundAt(a.pos.x, a.pos.z, a.pos.y);
     a.moving = true;
@@ -316,6 +327,62 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   place(r2, dock); r2.facing = Math.PI / 2; r2.state = 'dock'; r2.timer = rnd(12, 22); r2.stops = 0;
   let tipAt = 0;
   const nudge = makeNudge();
+
+  // ---------- BH-22 and I give each other room ----------
+  // Held up by me: it waits a moment, then finds a way round, and when there is none gives the errand up. In my room, or
+  // walked into for a while: it rolls aside, then goes on with what it was doing.
+  const ASIDE = 1.6, WAIT = 0.6, GIVE_UP = 8, STEP = new THREE.Vector3();
+  // Standing at something that only works from there.
+  const POSED = ['dock', 'fanOn', 'dance', 'pen', 'water', 'scope', 'petted', 'play', 'startle'];
+  Object.assign(r2, { goal: null, reach: 0, aside: false, detour: false, held: 0, pushed: 0, asking: false, askAt: 0 });
+  // The last bit of an errand, straight on where the walk grid does not go. `then(false)`: I never made way.
+  function lastLeg(points, then) { r2.goal = null; r2.aside = r2.detour = false; r2.route = points; r2.then = then; }
+  function ask(to, opts, then) {
+    if (r2.asking || now < r2.askAt) return;
+    r2.asking = true; r2.askAt = now + 0.5;
+    const epoch = r2.epoch;
+    findPath(tb(r2.pos), to, opts).then(p => {
+      r2.asking = false;
+      if (p && r2.epoch === epoch && !r2.pending) then(p.slice(1).map(q => b2t(...q)));
+    });
+  }
+  function heldUp(dt) {
+    r2.moving = false;
+    r2.held += dt;
+    if (r2.held > GIVE_UP) {
+      const then = r2.then;
+      r2.held = 0; r2.route = []; r2.then = null;
+      then?.(false);
+    } else if (r2.held > WAIT && r2.goal) {
+      ask(r2.goal, { avoid: discs(room), reach: r2.reach }, way => { if (r2.route.length && way.length) { r2.route = way; r2.detour = true; } });
+    }
+  }
+  function stepAside(lane) {
+    if (r2.aside && r2.route.length) return;
+    ask(null, { avoid: discs([...room, ...lane], undefined, true) }, way => {
+      if (!way.length) return;
+      const { route, then, goal, reach } = r2;
+      r2.aside = true; r2.route = way;
+      r2.then = () => {
+        r2.aside = false;
+        if (!route.length) return;
+        r2.route = route; r2.then = then;
+        if (goal) { r2.askAt = 0; ask(goal, { avoid: discs(room), reach }, w => { if (r2.route === route && w.length) { r2.route = w; r2.detour = true; } }); }
+      };
+    });
+  }
+  function tickRoom(dt, ctx) {
+    if (r2.hop || r2.state.startsWith('keeper')) return;
+    if (gap(room, r2.pos) < TOUCH - 0.005) {
+      if (POSED.includes(r2.state)) { r2Fresh(); r2.state = 'pause'; r2.timer = 2; }
+      stepAside([]);
+      return;
+    }
+    const bx = r2.pos.x - ctx.player.x, bz = r2.pos.z - ctx.player.z;
+    const into = gap(room, r2.pos, true) < BUMP && ctx.going.x * bx + ctx.going.z * bz > 0.5 * Math.hypot(bx, bz) && !POSED.includes(r2.state);
+    r2.pushed = into ? r2.pushed + dt : 0;
+    if (r2.pushed > WAIT) stepAside(ahead(ctx.player, ctx.going));
+  }
 
   // Its moods show in its eyes. Each mood's eyes are made the first time they are needed: flat shapes in the eyes' own
   // glow, where the round eyes were.
@@ -411,9 +478,10 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     endR2Fun();
     r2.state = 'fan'; r2.cup.visible = false; r2.speed = 1.2;
     goTo(r2, fan.spot, ok => {
-      if (!ok) { r2.state = 'pause'; r2.timer = 1; r2.speed = r2.base; fanMiss = now; return; }
+      const miss = () => { r2.state = 'pause'; r2.timer = 1; r2.speed = r2.base; fanMiss = now; };
+      if (!ok) { miss(); return; }
       // The walk grid keeps clear of the desk, so it rolls the last bit straight on.
-      r2.route = [b2t(...fan.spot)]; r2.then = () => { Object.assign(r2, { state: 'fanOn', timer: 1.8, funT: 0, switched: false, speed: r2.base }); };
+      lastLeg([b2t(...fan.spot)], there => (there ? Object.assign(r2, { state: 'fanOn', timer: 1.8, funT: 0, switched: false, speed: r2.base }) : miss()));
     });
   }
   function tickFanOn(dt, ctx) {
@@ -434,8 +502,9 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   function r2Next() {
     if (r2.stops-- <= 0) {
       r2.state = 'home';
+      const again = () => { r2.state = 'pause'; r2.timer = 3; };
       // The walk grid keeps clear of the dock's post, so it rolls the last bit straight on.
-      goTo(r2, P.bh22_dock, () => { r2.route = [dock.clone()]; r2.then = () => { r2.state = 'dock'; r2.timer = rnd(30, 50); }; });
+      goTo(r2, P.bh22_dock, ok => (ok ? lastLeg([dock.clone()], there => { if (!there) again(); else { r2.state = 'dock'; r2.timer = rnd(30, 50); } }) : again()));
       return;
     }
     r2.state = 'patrol';
@@ -448,6 +517,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       if (visit && jessi.state !== 'nap') wait(jessi, 0.7, () => { jessi.bub.say('woof!', now); blip(sfx.bark, jessi, lastPlayer); });
     });
   }
+  const BESIDE = 0.8;
   function bringTea(stand) {
     if (!['dock', 'pause', 'patrol'].includes(r2.state)) return;
     r2.state = 'tea';
@@ -455,14 +525,15 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     goTo(r2, [14.6, 9.4, 0], ok => {
       if (!ok) { giveUp(); return; }
       r2.cup.visible = true; r2.bub.say('pouring', now);
-      // Only a glass that reaches me counts: if I have stood up or it cannot get there, it takes the tea back.
+      // Only a glass that reaches me counts: if I have stood up or it cannot get there, it takes the tea back. It stops
+      // beside where I stand up, never on it.
       wait(r2, 2, () => goTo(r2, stand, ok2 => {
         if (!ok2 || lastMode !== 'sit' || r2.pos.distanceTo(lastPlayer) > 2.5) { r2.bub.say('oh', now); giveUp(); return; }
         r2.bub.say('tea!', now); blip(sfx.chirp, r2);
         toast('BH-22 brought you a glass of tea.'); onEvent('tea');
         // By the fire, the tea comes with a story.
         wait(r2, 2.5, () => (nearFire(lastPlayer) ? tellStory() : giveUp()));
-      }));
+      }, BESIDE));
     });
   }
   // Visits are counted in the browser so each one starts with a different story.
@@ -487,7 +558,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     goTo(r2, stand, ok => {
       if (!ok || lastMode !== 'sit' || r2.pos.distanceTo(lastPlayer) > 2.5) { r2.state = 'pause'; r2.timer = 1; return; }
       tellStory();
-    });
+    }, BESIDE);
   }
   // The about page never opened: it rolls over to me, stops short, says psst, and the lane says where to read it.
   function comeNudge() {
@@ -566,7 +637,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     r2.bub.say('!?', now); blip(sfx.alert, r2, lastPlayer);
     const away = r2.pos.clone().sub(pishi.pos).setY(0).normalize().multiplyScalar(0.25).add(r2.pos);
     away.y = groundAt(away.x, away.z, r2.pos.y + 0.1);
-    if (Math.abs(away.y - r2.pos.y) < 0.05 && clear(tb(r2.pos), tb(away))) hop(r2, away, null, 0.3, 0.1);
+    if (Math.abs(away.y - r2.pos.y) < 0.05 && clear(tb(r2.pos), tb(away)) && gap(room, away) > KEEP) hop(r2, away, null, 0.3, 0.1);
   }
   // Vacuuming: a slow zig-zag over the floor nearby, a brush spinning under it and a soft hum.
   let brush = null;
@@ -590,8 +661,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     if (!pts) { r2.state = 'pause'; r2.timer = 1; return; }
     brush ||= mesh([piece(cyl(0.07, 0.07, 0.01, 18), '#2a2e35'), ...[0, 1, 2].map(i => piece(box(0.13, 0.006, 0.012), '#8a919c', [0, 0.006, 0], [0, i * Math.PI / 3, 0]))], PAINT, r2.body);
     brush.position.set(0, 0.008, 0.07); brush.visible = true;
-    Object.assign(r2, { state: 'vacuum', speed: 0.45, route: pts, humAt: 0 });
-    r2.then = () => { stopVacuum(); r2.state = 'pause'; r2.timer = 2; r2.bub.say('all clean', now); };
+    Object.assign(r2, { state: 'vacuum', speed: 0.45, humAt: 0 });
+    lastLeg(pts, () => { stopVacuum(); r2.state = 'pause'; r2.timer = 2; r2.bub.say('all clean', now); });
     r2.bub.say('tidy time', now);
   }
   function tickVacuum(dt) {
@@ -613,8 +684,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       if (!ok) { r2.state = 'pause'; r2.timer = 1; return; }
       // The walk grid keeps clear of the pot, so it rolls the last bit straight up to it.
       const pot = r2.potAt, d = r2.pos.clone().sub(pot).setY(0).normalize();
-      r2.route = [pot.clone().addScaledVector(d, 0.4).setY(r2.pos.y)];
-      r2.then = () => {
+      lastLeg([pot.clone().addScaledVector(d, 0.4).setY(r2.pos.y)], there => {
+        if (!there) { r2.state = 'pause'; r2.timer = 1; return; }
         can ||= mesh([piece(cyl(0.03, 0.034, 0.05, 14), '#3f8f7a', [0, 0.025, 0]), piece(cyl(0.005, 0.007, 0.07, 8), '#3f8f7a', [0, 0.04, 0.045], [1.0, 0, 0]), piece(torus(0.018, 0.004, 6, 14), '#2f6f5e', [0, 0.04, -0.03], [0, Math.PI / 2, 0])], PAINT, r2.dome);
         can.position.set(0, 0.15, 0); can.rotation.x = 0; can.visible = true;
         if (!stream) {
@@ -624,7 +695,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         stream.visible = false;
         r2.waterT = 0; r2.bub.say('glug glug', now);
         fx?.pour?.(r2.pos);
-      };
+      });
     });
   }
   function tickWater(dt) {
@@ -672,9 +743,9 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     r2.bub.say('!', now); blip(sfx.chirp, r2, lastPlayer);
     goTo(r2, PEN.reach, ok => {
       if (r2.state !== 'pen') return;
-      if (!ok) { penHome(); r2.state = 'pause'; r2.timer = 1; return; }
-      r2.route = [b2t(...PEN.pick)];
-      r2.then = () => { penSt.at = 'carry'; r2.penT = 0; r2.bub.say('got it', now); };
+      const miss = () => { penHome(); r2.state = 'pause'; r2.timer = 1; };
+      if (!ok) { miss(); return; }
+      lastLeg([b2t(...PEN.pick)], there => { if (!there) miss(); else { penSt.at = 'carry'; r2.penT = 0; r2.bub.say('got it', now); } });
     });
   }
   function tickR2Pen(dt) {
@@ -739,7 +810,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     }
     if (fan && ctx.fanCall && FREE.includes(r2.state) && now - fanMiss > 20) toFan();
     // Walked into, it says so, x x; only if I am still up against it a moment after the touch, so walking up to say hello is none.
-    const moving = playerSpeed > 1.3 && playerSpeed < 12, against = Math.hypot(ctx.player.x - r2.pos.x, ctx.player.z - r2.pos.z) < BOT_TOUCH && Math.abs(ctx.player.y - r2.pos.y) < 0.6;
+    const moving = playerSpeed > 1.3 && playerSpeed < 12, against = Math.hypot(ctx.player.x - r2.pos.x, ctx.player.z - r2.pos.z) < BUMP && Math.abs(ctx.player.y - r2.pos.y) < 0.6;
     if (!touchAt && moving && now - bumpAt > 4 && against) touchAt = now;
     if (touchAt && now - touchAt > 0.25) {
       touchAt = 0;
@@ -1488,7 +1559,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       r2.speed = r2.base;
       r2.state = 'keeperGo'; r2.route = []; r2.bub.say('my goal!', now);
       const go = () => { r2.state = 'keeper'; r2.keep = { at: at.clone(), face: face.clone(), dy: 0, dive: 0, hop: 0 }; onReady?.(); };
-      goTo(r2, tb(at), ok => { if (!ok) { r2.route = [at.clone()]; r2.then = go; } else go(); });
+      goTo(r2, tb(at), ok => { if (!ok) lastLeg([at.clone()], go); else go(); });
       return true;
     },
     // A dive: `dy` metres across the goal mouth (room y), with a hop of `hop` metres.
@@ -1510,6 +1581,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       r2Fun('play'); r2.bub.say('shipped!', now);
       return true;
     },
+    // BH-22 stands where I am, or where I am about to be moved to (it is on its way out of there).
+    get inMyWay() { return gap(room, r2.pos) < TOUCH; },
     // How BH-22 feels about something that just happened elsewhere: 'love', 'happy' or 'dizzy'.
     feel: name => feel(name),
     get mood() { return mood; },
@@ -1526,14 +1599,14 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     // BH-22 and Jessi go through the balcony door, so it opens for them too.
     positions: [r2.pos, jessi.pos],
     tick(dt, t, ctx) {
-      now = t; lastCtx = ctx;
+      now = t; lastCtx = ctx; room = ctx.room;
       if (purring && now > purring) { fx?.purr(false); purring = 0; }
       playerSpeed = dt > 0 ? ctx.player.distanceTo(lastPlayer) / dt : 0;
       lastPlayer.copy(ctx.player);
       for (let i = waits.length - 1; i >= 0; i--) { const w = waits[i]; if (w.at > t) continue; waits.splice(i, 1); if (w.a.epoch === w.epoch) w.fn(); }
       if (ctx.mode === 'sit' && lastMode !== 'sit' && ctx.stand) { if (Math.random() < 0.6) bringTea(ctx.stand); else if (byFire(...ctx.stand)) comeTell(ctx.stand); }
       lastMode = ctx.mode;
-      tickR2(dt, ctx); tickMood(); tickHolo(dt); tickPishi(dt, ctx); tickJessi(dt, ctx); tickMoments(dt, ctx);
+      tickR2(dt, ctx); tickRoom(dt, ctx); tickMood(); tickHolo(dt); tickPishi(dt, ctx); tickJessi(dt, ctx); tickMoments(dt, ctx);
       for (const a of agents) {
         move(a, dt);
         a.root.position.copy(a.pos);
@@ -1559,11 +1632,11 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         if (h.s.visible) { h.s.position.copy(h.base).add(V.set(h.dx * k, 0.1 + 0.45 * k, 0)); h.s.material.opacity = 1 - k; }
       }
     },
-    // The closest resident in reach, shaped like the room's interact spots.
-    nearest(p) {
+    // The closest resident in reach (or this one, if it is), shaped like the room's interact spots.
+    nearest(p, only = null) {
       let best = null, bd = Infinity;
       for (const [a, id] of [[r2, 'bh22'], [pishi, 'pishi'], [jessi, 'jessi']]) {
-        if (a.hop || Math.abs(p.y - a.pos.y) > 1.0 || (id === 'jessi' && a.state === 'fetch')) continue;
+        if ((only && id !== only) || a.hop || Math.abs(p.y - a.pos.y) > 1.0 || (id === 'jessi' && a.state === 'fetch')) continue;
         // In goal, or while its message plays (the prompt would cover it), it is not offered.
         if (id === 'bh22' && (r2.state.startsWith('keeper') || holoT >= 0)) continue;
         const label = id === 'jessi' && jessi.state === 'nap' ? 'Wake Jessi' : id === 'bh22' && actionFor(id) === 'talk' && nearFire(p) ? 'Ask BH-22 for a story' : LABELS[id][actionFor(id)];

@@ -1,4 +1,5 @@
 import { R } from './pure/collide.js';
+import { BOT } from './pure/giveway.js';
 
 // Rapier's character controller: a capsule that slides along walls and climbs steps. Returns null if it cannot
 // load, and the box collision keeps working on its own.
@@ -9,13 +10,12 @@ export async function makePhysics(col) {
     const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     const cub = (x0, x1, y0, y1, z0, z1) => world.createCollider(RAPIER.ColliderDesc.cuboid((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2).setTranslation((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
     for (const f of col.floors) cub(f.x0, f.x1, f.y - 0.5, f.y, f.z0, f.z1);
-    const named = new Map(), movers = new Map();
+    const named = new Map();
     for (const b of col.boxes) {
       if (!named.has(b.name)) named.set(b.name, []);
-      const c = b.mover ? world.createCollider(RAPIER.ColliderDesc.cuboid(b.mover.hx, b.mover.h / 2, b.mover.hz).setTranslation(0, b.y0, 0)) : cub(b.x0, b.x1, Math.max(b.y0, -1.5), b.y1, b.z0, b.z1);
-      named.get(b.name).push(c);
-      if (b.mover) movers.set(b.name, { c, h: b.mover.h });
+      named.get(b.name).push(cub(b.x0, b.x1, Math.max(b.y0, -1.5), b.y1, b.z0, b.z1));
     }
+    const bot = world.createCollider(RAPIER.ColliderDesc.cylinder(BOT.h / 2, BOT.r).setTranslation(0, -100, 0));
     const HH = 0.5;
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
     const capsule = world.createCollider(RAPIER.ColliderDesc.capsule(HH, R).setTranslation(0, HH + R + 0.02, 0), body);
@@ -27,7 +27,8 @@ export async function makePhysics(col) {
     return {
       name: 'rapier',
       setSolid(name, on) { for (const c of named.get(name) || []) c.setEnabled(on); },
-      moveSolid(name, x, y, z) { const m = movers.get(name); if (m) m.c.setTranslation({ x, y: y + m.h / 2, z }); },
+      // BH-22, solid where it stands.
+      moveBot(p, on) { bot.setTranslation({ x: p.x, y: p.y + BOT.h / 2, z: p.z }); bot.setEnabled(on); },
       place(p) { body.setTranslation({ x: p.x, y: p.y, z: p.z }, true); world.step(); },
       move(p, d) {
         ctl.computeColliderMovement(capsule, d);
