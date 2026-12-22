@@ -44,14 +44,15 @@ export const HELP = [
 ];
 const KEYS = [['Space', 'roll, done'], ['U', 'undo'], ['H', 'hint'], ['Arrows, Enter', 'pick and move']];
 
-// A picture of the board: the space for it, and `draw`, called once it is on the page.
+// A picture of the board: the space for it, and `draw`, called once it is on the page. In a space wider than `area` more
+// of the board shows at both ends, the marks staying where they are.
 function figure({ st, area, faces, over }) {
   const [x0, x1, z0, z1] = area, cv = h('canvas'), el = h('span', { class: 'g-bgx-fig', style: `--a: ${((x1 - x0) / (z1 - z0)).toFixed(4)}`, 'aria-hidden': 'true' }, cv);
   if (over) el.insertAdjacentHTML('beforeend', `<svg viewBox="${mm(x0)} ${mm(z0)} ${mm(x1 - x0)} ${mm(z1 - z0)}"><defs><marker id="g-bgx-tip" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto"><path d="M1 0.6L9.4 5L1 9.4z" fill="${ACCENT}"/></marker></defs>${over}</svg>`);
   return { el, draw(view) {
-    const box = cv.getBoundingClientRect(), k = Math.min(2, devicePixelRatio || 1);
-    cv.width = Math.round(box.width * k); cv.height = Math.round(box.height * k);
-    view.picture(cv, st, area, faces);
+    const { width, height } = cv.getBoundingClientRect(), k = Math.min(2, devicePixelRatio || 1), more = Math.max(0, (z1 - z0) * width / height - (x1 - x0)) / 2;
+    cv.width = Math.round(width * k); cv.height = Math.round(height * k);
+    view.picture(cv, st, [x0 - more, x1 + more, z0, z1], faces);
   } };
 }
 // One picture a frame, so a card never holds the page.
@@ -85,7 +86,7 @@ export function helpCard({ coarse, close, view }) {
 
 export const CARDS = `
 .g-bgx-fig { position: relative; display: block; width: 100%; aspect-ratio: var(--a); border-radius: 8px; overflow: hidden; background: #2c1d14; box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
-.g-bgx-fig canvas, .g-bgx-fig svg { position: absolute; left: 0; top: 0; width: 100%; height: auto; aspect-ratio: var(--a); display: block; opacity: 0; transition: opacity .25s; }
+.g-bgx-fig canvas, .g-bgx-fig svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .25s; }
 .g-bgx-fig.g-in canvas, .g-bgx-fig.g-in svg { opacity: 1; }
 .g-bgx-fig text { font-family: inherit; }
 .g-bgx-start { background: transparent; place-items: end center; padding: 0 16px 14px; animation: none; }
@@ -103,16 +104,18 @@ export const CARDS = `
 .g-card-wrap:has(+ .g-card-wrap .g-bgx-help) { visibility: hidden; }
 .g-bgx-help { width: min(980px, 100%); max-height: 100%; overflow-y: auto; padding: 20px 24px; }
 .g-bgx-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px 20px; margin: 18px 0 20px; text-align: left; }
+/* Lower pictures in a lower window, so all six and the button stay in sight. */
+.g-bgx-tiles .g-bgx-fig { max-height: max(100px, calc(50vh - 226px)); }
 .g-bgx-tiles h3 { margin: 12px 0 4px; font-size: 13px; color: ${ACCENT}; }
 .g-bgx-tiles p { margin: 0; font-size: 12px; line-height: 1.55; color: rgba(232,237,245,.86); }
 .g-bgx-help .g-keys { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 20px; margin: 0 0 18px; font-size: 11px; color: ${DIM}; }
 .g-bgx-help kbd { font-family: inherit; font-weight: 700; font-size: 10px; padding: 2px 6px; margin-right: 6px; border-radius: 5px; border: 1px solid rgba(62,230,196,.5); background: rgba(62,230,196,.06); color: ${ACCENT}; }
-/* A low window: the pictures beside their words, two and two. */
-@media (max-height: 860px) and (min-width: 641px) {
-  .g-bgx-help { width: min(900px, 100%); padding: 18px 22px; }
+/* A phone on its side: the pictures beside their words, two and two. */
+@media (max-height: 560px) and (min-width: 641px) {
+  .g-bgx-help { padding: 18px 22px; }
   .g-bgx-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 26px; margin: 14px 0 16px; }
-  .g-bgx-tiles section { display: grid; grid-template-columns: 172px 1fr; grid-template-rows: 1fr auto auto 1fr; column-gap: 14px; }
-  .g-bgx-tiles .g-bgx-fig { grid-row: 1 / -1; align-self: center; } .g-bgx-tiles h3 { grid-area: 2 / 2; margin: 0 0 3px; } .g-bgx-tiles p { grid-area: 3 / 2; }
+  .g-bgx-tiles section { display: grid; grid-template-columns: 128px 1fr; grid-template-rows: 1fr auto auto 1fr; column-gap: 14px; }
+  .g-bgx-tiles .g-bgx-fig { grid-row: 1 / -1; align-self: center; } .g-bgx-tiles h3 { grid-area: 2 / 2; margin: 0 0 3px; } .g-bgx-tiles p { grid-area: 3 / 2; font-size: 11px; line-height: 1.45; }
   .g-bgx-help .g-keys { margin-bottom: 14px; }
 }
 @media (max-width: 640px) {
@@ -123,7 +126,4 @@ export const CARDS = `
   .g-bgx-tiles section { display: grid; grid-template-columns: 132px 1fr; grid-template-rows: 1fr auto auto 1fr; column-gap: 12px; }
   .g-bgx-tiles .g-bgx-fig { grid-row: 1 / -1; align-self: center; } .g-bgx-tiles h3 { grid-area: 2 / 2; margin: 0 0 3px; } .g-bgx-tiles p { grid-area: 3 / 2; font-size: 11px; line-height: 1.45; }
 }
-@media (max-width: 880px) and (min-width: 641px) { .g-bgx-pick { grid-template-columns: auto minmax(0, 1fr) 120px 120px; } .g-bgx-levels label { padding: 9px 13px; } }
-@media (max-height: 520px) and (min-width: 641px) {
-  .g-bgx-tiles section { grid-template-columns: 128px 1fr; } .g-bgx-tiles p { font-size: 11px; line-height: 1.45; }
-}`;
+@media (max-width: 880px) and (min-width: 641px) { .g-bgx-pick { grid-template-columns: auto minmax(0, 1fr) 120px 120px; } .g-bgx-levels label { padding: 9px 13px; } }`;

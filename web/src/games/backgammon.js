@@ -228,7 +228,7 @@ export function mount(body, api, cover) {
   }
 
   // ---------- the game's state ----------
-  let level = savedLevel(), phase = 'pick', st = B.newGame(), view = null, card = null, alive = true;
+  let level = savedLevel(), phase = 'pick', st = B.newGame(), view = null, card = null, help = null, alive = true;
   // The roll in play ({ side, d: [d1, d2] }), the ways to play it, the moves made so far this turn and where it began;
   // the checker picked, the landing picked with the keys, the hint's moves.
   let roll = null, seqs = [], played = [], startSt = st, sel = null, aim = null, hintMoves = [], hinted = false;
@@ -304,7 +304,7 @@ export function mount(body, api, cover) {
     sp.labels.forEach(([x, y], i) => { const s = nums.children[i].style; s.left = x + 'px'; s.top = y + 'px'; });
     wrap.dataset.spots = JSON.stringify({ points: sp.points, bar: sp.bar, off: sp.off, frame: sp.frame, badges: sp.badges });
   }
-  const onResize = () => layout();
+  const onResize = () => { layout(); help?.draw(); };
   addEventListener('resize', onResize);
 
   // ---------- turns ----------
@@ -544,7 +544,7 @@ export function mount(body, api, cover) {
     refresh();
   }
   function showHelp() {
-    const help = helpCard({ coarse, view: () => view, close() { help.el.remove(); refresh(); } });
+    help = helpCard({ coarse, view: () => view, close() { help.el.remove(); help = null; refresh(); } });
     wrap.append(help.el);
     help.el.querySelector('.g-main').focus({ preventScroll: true });
     refresh();
@@ -552,7 +552,6 @@ export function mount(body, api, cover) {
   }
   // One line of the game so far, in plain words.
   const words = l => (l.open ? `Opening roll: you ${l.a}, bot ${l.b}` : l.shut ? `${l.side ? 'Bot' : 'You'} could not come in: no roll` : B.turnWords(l.side, ...l.d, l.moves));
-  const helpOpen = () => !!wrap.querySelector('.g-bgx-help');
 
   // ---------- what the panel and the board show ----------
   function instruction() {
@@ -661,7 +660,7 @@ export function mount(body, api, cover) {
     else if (phase === 'move') done();
   }
   const pickAt = (x, y) => { const id = view?.pick(x, y); return id === 'bar' ? B.BAR : id === 'off' ? B.OFF : id ?? null; };
-  const busy = () => phase !== 'move' || !!card || helpOpen();
+  const busy = () => phase !== 'move' || !!card || !!help;
   canvas.addEventListener('pointerdown', e => {
     if (!view || busy()) return;
     const i = pickAt(e.clientX, e.clientY), was = sel;
@@ -703,7 +702,7 @@ export function mount(body, api, cover) {
 
   function key(e) {
     const k = e.key;
-    if (card || helpOpen()) return;
+    if (card || help) return;
     // A focused button takes Space and Enter itself.
     if (k === ' ' || k === 'Enter') {
       if (e.target.closest?.('button, input')) return;

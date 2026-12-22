@@ -561,7 +561,7 @@ export async function makeView({ canvas, soft, phone, calm, room }) {
   const over = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 3);
   over.up.set(0, 0, -1);
   function picture(cv, st, [x0, x1, z0, z1], faces = []) {
-    const things = [...all, ...dice], was = things.map(o => [o, o.parent, o.position.clone(), o.quaternion.clone(), o.visible, o.scale.clone()]), pics = dice.map(d => [d.userData.mesh, d.userData.mesh.quaternion.clone(), d.userData.mesh.material]);
+    const things = [...all, ...dice, cup, built.table], was = things.map(o => [o, o.parent, o.position.clone(), o.quaternion.clone(), o.visible, o.scale.clone()]), pics = dice.map(d => [d.userData.mesh, d.userData.mesh.quaternion.clone(), d.userData.mesh.material]);
     const n = [0, 15];
     for (const side of [0, 1]) for (let i = 0; i <= BAR; i++) for (let k = 0; k < st.b[side][i]; k++) { const c = all[n[side]++]; c.position.copy(at(side, i, k)); c.rotation.set(0, i + k, 0); }
     for (const side of [0, 1]) for (let k = 0; n[side] < (side + 1) * 15; k++) { const c = all[n[side]++]; c.position.copy(at(side, OFF, k)); c.rotation.copy(OFF_ROT[side]); }
@@ -572,6 +572,8 @@ export async function makeView({ canvas, soft, phone, calm, room }) {
       d.position.set(f[0], S.FIELD + S.DS / 2, f[1]); d.rotation.set(0, f[3], 0);
       d.userData.mesh.material = built.dieMat; d.userData.mesh.quaternion.fromArray(faceTurn(d.quaternion.toArray(), f[2]));
     });
+    // A wider table, so its round edge never shows in a corner.
+    cup.visible = false; built.table.scale.set(2, 1, 2);
     const w = cv.width, h = cv.height, ratio = renderer.getPixelRatio(), marked = marksGroup.visible, shine = scene.environmentIntensity;
     // From straight above, the full reflections would wash the wood and leather out.
     marksGroup.visible = false; scene.environmentIntensity = shine * 0.35;

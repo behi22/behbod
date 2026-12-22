@@ -189,6 +189,13 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     const help = await p.evaluate(() => [...document.querySelectorAll('.g-bgx-help h3')].map(e => e.textContent));
     check('How to play: bringing them home, rolling, landing, hitting, taking them off, winning, each with its picture', help.join('|') === 'Bring them home|Roll and move|Where you can land|Hit a lone checker|Take them off|Win', help.join('|'));
     await p.screenshot({ path: `${OUT}/help.png` });
+    for (const [width, height] of [[1920, 855], [1536, 730]]) {
+      await p.setViewportSize({ width, height });
+      await p.waitForTimeout(500);
+      const laid = await p.evaluate(() => { const c = document.querySelector('.g-bgx-help'), t = [...c.querySelectorAll('section')].map(e => e.getBoundingClientRect()), at = k => new Set(t.map(r => Math.round(r[k]))).size; return { across: at('left'), down: at('top'), below: c.scrollHeight - c.clientHeight }; });
+      check(`How to play in a window of ${width} by ${height}: three across, two down, nothing to scroll for`, laid.across === 3 && laid.down === 2 && laid.below <= 0, JSON.stringify(laid));
+    }
+    await p.setViewportSize(DESK.viewport);
     await p.getByText('Back to the game').click();
 
     // ---------- the opening roll: the higher number goes first, and rolls again ----------
