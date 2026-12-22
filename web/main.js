@@ -18,6 +18,7 @@ import { makeWardrobe } from './src/wardrobe.js';
 import { makeCreatures } from './src/creatures.js';
 import { openGame, isGameOpen, hasOwnSound } from './src/games/index.js';
 import { makeAudio } from './src/audio/index.js';
+import { heardAt } from './src/audio/pure/background.js';
 import { makeOutside3d } from './src/outside3d.js';
 import { makeRange } from './src/range/index.js';
 import { makeTelescope } from './src/telescope.js';
@@ -936,10 +937,15 @@ function walk(dt, now) {
   return hs;
 }
 
-// ---------- sound of the room: the city through the glass, the sea and wind outside, rain, the fire ----------
-let ambT = 0;
+// ---------- sound of the house: the fire, the city through the glass, the sea and wind outside, rain, its hum ----------
+let ambT = 0, hearT = 0;
 let pianoPlaced = false, musicDucked = false;
 function ambience(dt) {
+  if ((hearT -= dt) <= 0) {
+    hearT = 0.1;
+    const north = -pos.z, rainy = outside.weather === 'rain';
+    audio.background.hear(heardAt(pos.x, north, pos.y, rainy), north, rainy);
+  }
   if ((ambT -= dt) > 0) return;
   ambT = 0.5;
   // The piano's sound comes from the piano; its recordings load once the sound is on.
@@ -947,12 +953,6 @@ function ambience(dt) {
   // The records fade out while the piano is in use or playing, and come back a few seconds after it stops.
   const pianoBusy = pianoMode.active || audio.piano.playing || audio.piano.idle < 3;
   if (pianoBusy !== musicDucked) { musicDucked = pianoBusy; audio.duckMusic(pianoBusy ? 0 : 1, pianoBusy ? 0.9 : 3); }
-  const north = -pos.z, out = north > 15.1, rainy = outside.weather === 'rain';
-  audio.ambience.set('city', out ? 0.9 : Math.max(0.15, 0.6 - Math.max(0, 15 - north) * 0.05));
-  audio.ambience.set('waves', out ? 0.6 : 0);
-  audio.ambience.set('wind', out ? 0.5 : 0);
-  audio.ambience.set('rain', rainy ? (out ? 1 : 0.45) : 0);
-  audio.ambience.set('fire', Math.max(0, 1 - Math.hypot(pos.x - 4.35, north - 10.6) / 5));
 }
 
 // ---------- frame loop ----------

@@ -64,7 +64,7 @@
 </section>
 
 <section>
-  <h2>Ambience</h2>
+  <h2>Background</h2>
   <div class="row" id="amb"></div>
 </section>
 
@@ -80,7 +80,7 @@ import { makeEngine, makeClock, stats } from './src/audio/core.js';
 import { offlineRecord, sequence } from './src/audio/music.js';
 import { pianoVoice } from './src/audio/synths.js';
 import { makeSfx } from './src/audio/sfx.js';
-import { makeAmbience } from './src/audio/ambience.js';
+import { SOUNDS as BACKGROUND } from './src/audio/pure/background.js';
 import { RECORDS } from './src/audio/pure/records.js';
 
 const $ = id => document.getElementById(id);
@@ -175,10 +175,11 @@ for (const [who, moments] of Object.entries(PETS)) {
   for (const [t, f] of moments) btn(row, t, () => f(audio.sfx));
 }
 
-for (const name of ['rain', 'fire', 'city', 'waves', 'wind']) {
+const heard = {};
+for (const name of Object.keys(BACKGROUND)) {
   const l = document.createElement('label'), r = document.createElement('input');
   r.type = 'range'; r.min = 0; r.max = 1; r.step = 0.01; r.value = 0;
-  r.oninput = () => { sound.start(); audio.ambience.set(name, +r.value); };
+  r.oninput = () => { sound.start(); heard[name] = +r.value; };
   l.append(name + ' ', r); $('amb').append(l);
 }
 
@@ -186,6 +187,7 @@ audio.setListener([0, 1, 0], [0, 0, -1]);
 let last = performance.now();
 (function frame(t) {
   audio.tick((t - last) / 1000); last = t;
+  audio.background.hear(heard, 0, false);
   $('lvl').style.width = (audio.music.level() * 100).toFixed(1) + '%';
   $('now').textContent = audio.music.current ? 'Playing ' + audio.music.current + ', beats ' + beats : '';
   $('made').textContent = sound.on ? audio.sfx.residentsMade().length + ' recordings in' : '';
@@ -269,14 +271,6 @@ window.audioCheck = {
     const out = [];
     for (const [name, f] of calls) {
       const buf = await offline(3.2, e => { e.ctx.listener.positionX && (e.ctx.listener.positionX.value = 0); f(makeSfx(fakeEnv(e))); });
-      out.push({ name, ...measure(buf) });
-    }
-    return out;
-  },
-  async ambience() {
-    const out = [];
-    for (const name of ['rain', 'fire', 'city', 'waves', 'wind']) {
-      const buf = await offline(4, e => makeAmbience(fakeEnv(e)).set(name, 1));
       out.push({ name, ...measure(buf) });
     }
     return out;

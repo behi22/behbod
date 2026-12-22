@@ -2,7 +2,7 @@ import { makeEngine, makeClock, vec } from './core.js';
 import { makeMusic } from './music.js';
 import { makePiano } from './piano.js';
 import { makeSfx } from './sfx.js';
-import { makeAmbience } from './ambience.js';
+import { makeBackground } from './background.js';
 import { makeSaberAudio } from './saber.js';
 import { makeRunMusic } from './runmusic.js';
 
@@ -27,11 +27,10 @@ export function makeAudio(sound) {
     },
   };
   const ducks = { house: 1, run: 1 };
-  const music = makeMusic(env), piano = makePiano(env), sfx = makeSfx(env), amb = makeAmbience(env), saber = makeSaberAudio(env), runMusic = makeRunMusic(env);
+  const music = makeMusic(env), piano = makePiano(env), sfx = makeSfx(env), background = makeBackground(env), saber = makeSaberAudio(env), runMusic = makeRunMusic(env);
 
   return {
-    music, piano, sfx, saber, runMusic,
-    ambience: { set: amb.set },
+    music, piano, sfx, saber, runMusic, background,
     setListener(pos, forward) {
       const e = env.eng(), p = vec(pos);
       if (!e || !p) return;
@@ -55,7 +54,6 @@ export function makeAudio(sound) {
     tick() {
       if (!env.eng()) return;
       sfx.loadResidents();
-      amb.sync();
       env.clock.run();
     },
   };

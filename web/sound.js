@@ -1,4 +1,4 @@
-// Every sound is synthesised here, so the slice ships no audio files.
+// The sound's own clock, its switch, and the small knocks made here; the recordings and the instruments are in src/audio.
 export class Sound {
   constructor() { this.ctx = null; this.on = false; this.lastPhase = null; this.holding = false; }
   start() {
@@ -19,15 +19,6 @@ export class Sound {
     let b = 0;
     for (let i = 0; i < len; i++) { b = (b + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = b * 3.5; }
     this.noise = buf;
-    const tone = ctx.createBufferSource();
-    tone.buffer = buf; tone.loop = true;
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380;
-    const g = ctx.createGain(); g.gain.value = 0.05;
-    tone.connect(lp).connect(g).connect(this.master);
-    tone.start();
-    const fan = ctx.createOscillator(); fan.frequency.value = 118;
-    const fg = ctx.createGain(); fg.gain.value = 0.006;
-    fan.connect(fg).connect(this.master); fan.start();
     this.on = true;
     // Started a moment after the key or the tap that asked for it (my story comes first), a browser set to hold sound
     // holds it till the next.

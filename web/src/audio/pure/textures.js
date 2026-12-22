@@ -62,88 +62,6 @@ function crackle(sr, seed = 'crackle') {
   return [seamLoop(s, L, F)];
 }
 
-export function rain(sr, seed = 'rain') {
-  const { L, F, N } = frame(sr, 6, 0.1), chans = [];
-  for (let c = 0; c < 2; c++) {
-    const r = makeRng(seed + c), s = new Float32Array(N);
-    const lp = biquad('lp', sr).set(5200, 0.6), hp = biquad('hp', sr).set(350, 0.6);
-    for (let i = 0; i < N; i++) s[i] = hp.run(lp.run(r.next() * 2 - 1)) * 0.09;
-    for (let i = 0; ;) {
-      i += Math.floor(sr * r.range(0.002, 0.03));
-      if (i >= N) break;
-      const big = r.chance(0.04);
-      ring(s, i, sr, big ? r.range(1800, 4200) : r.range(3000, 8000), big ? r.range(0.12, 0.25) : r.range(0.01, 0.06),
-        sr * (big ? r.range(0.008, 0.02) : r.range(0.0008, 0.003)), r.next() * 6.28);
-    }
-    chans.push(normalize(seamLoop(s, L, F), 0.7));
-  }
-  return chans;
-}
-
-function fire(sr, seed = 'fire') {
-  const r = makeRng(seed), { L, F, N } = frame(sr, 6, 0.08), s = new Float32Array(N);
-  const lp = biquad('lp', sr).set(180, 0.7), hp = biquad('hp', sr).set(3000, 0.7);
-  let brown = 0;
-  for (let i = 0; i < N; i++) {
-    const t = i / sr, flick = 0.7 + 0.2 * Math.sin(t * 2.1) + 0.1 * Math.sin(t * 5.3 + 1);
-    brown = (brown + 0.02 * (r.next() * 2 - 1)) / 1.02;
-    s[i] = lp.run(brown * 3) * 0.5 * flick + hp.run(r.next() * 2 - 1) * 0.012 * flick;
-  }
-  for (let i = 0; ;) {
-    i += Math.floor(sr * (r.chance(0.3) ? r.range(0.004, 0.03) : r.range(0.05, 0.25)));
-    if (i >= N) break;
-    const amp = 0.04 + 0.6 * Math.pow(r.next(), 4), len = Math.floor(sr * r.range(0.001, 0.006));
-    for (let k = 0; k < len && i + k < N; k++) s[i + k] += amp * (r.next() * 2 - 1) * Math.exp(-k / (len * 0.25));
-    if (amp > 0.25) ring(s, i, sr, r.range(900, 2600), amp * 0.3, sr * 0.003);
-  }
-  return [normalize(seamLoop(s, L, F), 0.8)];
-}
-
-function city(sr, seed = 'city') {
-  const r = makeRng(seed), secs = 8, { L, F, N } = frame(sr, secs, 0.2), s = new Float32Array(N);
-  const lp = biquad('lp', sr).set(220, 0.7), bp = biquad('bp', sr).set(600, 0.7), hp = biquad('hp', sr).set(2000, 0.7);
-  let brown = 0;
-  for (let i = 0; i < N; i++) {
-    const t = i / sr, w = 2 * Math.PI * t / secs;
-    const swell = 0.5 + 0.3 * Math.sin(2 * w) + 0.2 * Math.sin(5 * w + 1.3);
-    brown = (brown + 0.02 * (r.next() * 2 - 1)) / 1.02;
-    s[i] = lp.run(brown * 3) * 0.6 + bp.run(r.next() * 2 - 1) * 0.25 * swell + hp.run(r.next() * 2 - 1) * 0.01;
-  }
-  return [normalize(seamLoop(s, L, F), 0.6)];
-}
-
-export function waves(sr, seed = 'waves') {
-  const r = makeRng(seed), period = 7, { L, F, N } = frame(sr, period * 2, 0.2), s = new Float32Array(N);
-  const lp = biquad('lp', sr), hp = biquad('hp', sr).set(60, 0.7), foam = biquad('hp', sr).set(2500, 0.7);
-  const tail = Math.exp(-3.24);
-  const env = ph => (ph < 0.46 ? 0.15 + 0.85 * Math.pow(ph / 0.46, 2.2) : 0.15 + 0.85 * (Math.exp(-(ph - 0.46) * 6) - tail) / (1 - tail));
-  let e = 0;
-  for (let i = 0; i < N; i++) {
-    const t = (i % L) / sr, n = Math.floor(t / period);
-    if (i % 64 === 0) { e = env((t % period) / period) * (n ? 0.8 : 1); lp.set(300 + 2600 * Math.pow(e, 1.5), 0.6); }
-    const x = r.next() * 2 - 1;
-    s[i] = hp.run(lp.run(x)) * e + foam.run(x) * Math.max(0, e - 0.6) * 0.5;
-  }
-  return [normalize(seamLoop(s, L, F), 0.7)];
-}
-
-function wind(sr, seed = 'wind') {
-  const r = makeRng(seed), secs = 10, { L, F, N } = frame(sr, secs, 0.2), s = new Float32Array(N);
-  const bp = biquad('bp', sr), wh = biquad('bp', sr), lp = biquad('lp', sr).set(400, 0.7);
-  let g = 0;
-  for (let i = 0; i < N; i++) {
-    const t = i / sr, w = 2 * Math.PI * t / secs;
-    if (i % 64 === 0) {
-      const c = 450 + 250 * Math.sin(2 * w) + 120 * Math.sin(5 * w + 1);
-      bp.set(c, 3.5); wh.set(c * 2.1, 9);
-      g = 0.55 + 0.3 * Math.sin(3 * w + 0.5) + 0.15 * Math.sin(7 * w);
-    }
-    const x = r.next() * 2 - 1;
-    s[i] = (bp.run(x) * 0.8 + wh.run(x) * 0.25 * g + lp.run(x) * 0.3) * g;
-  }
-  return [normalize(seamLoop(s, L, F), 0.6)];
-}
-
 // The printer's fan: soft air, a little brighter than the room's own hum, with the blades' faint low note.
 function printerFan(sr, seed = 'printer-fan') {
   const r = makeRng(seed), { L, F, N } = frame(sr, 4, 0.1), s = new Float32Array(N);
@@ -171,4 +89,4 @@ export function reverbIR(sr, secs = 2.2, seed = 'room') {
   return chans;
 }
 
-export const TEXTURES = { crackle, rain, fire, city, waves, wind, printerFan };
+export const TEXTURES = { crackle, printerFan };

@@ -4,6 +4,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { SOUNDS, PISHI, JESSI, PEN, PURR, HOWL_SECS, howlTimes, vary } from '../../web/src/audio/pure/residentsound.js';
 import { residentSounds } from '../../web/src/audio/residents.js';
 import { stats } from '../../web/src/audio/core.js';
+import { mp3 } from './mp3.mjs';
 
 const WEB = new URL('../../web/', import.meta.url), read = p => readFileSync(new URL(p, WEB), 'utf8');
 // His picks (2026-12-21): the moment, the recording it plays and that recording's number on Freesound. `soon`: no moment in the house yet.
@@ -32,18 +33,11 @@ test('each moment in the house asks for a sound by a name that exists, and every
   assert.deepEqual(src.match(/\b(?:s?fx\.(?:meow|bark|hiss|woof|chatter)|sfx\.purr|sound\.(?:tone|burst))\b|\bpurr\((?:true|false)\b/g), null);
 });
 
-// An MP3's length from its Info header: frames of 1152 samples, less the encoder's own padding.
-function mp3Secs(b) {
-  const rate = [44100, 48000, 32000][(b[2] >> 2) & 3], tag = Math.max(b.indexOf('Info'), b.indexOf('Xing'));
-  assert.ok(tag > 0 && tag < 64 && b.readUInt32BE(tag + 4) === 15, 'its Info header');
-  const pad = b.readUIntBE(tag + 141, 3);
-  return (b.readUInt32BE(tag + 8) * 1152 - (pad >> 12) - (pad & 4095)) / rate;
-}
 test('the recordings are the ones named, small, as long as the code says, and each credited to its page', () => {
   const dir = new URL('assets/residents/', WEB), credits = read('assets/residents/CREDITS.txt').split(/\r?\n/);
   assert.deepEqual(readdirSync(dir).sort(), [...Object.keys(SOUNDS).map(n => `${n}.mp3`), 'CREDITS.txt'].sort());
   assert.ok(Object.keys(SOUNDS).reduce((sum, n) => sum + statSync(new URL(`${n}.mp3`, dir)).size, 0) < 300e3);
-  const secs = n => mp3Secs(readFileSync(new URL(`${n}.mp3`, dir)));
+  const secs = n => mp3(readFileSync(new URL(`${n}.mp3`, dir))).secs;
   assert.ok(Math.abs(secs('purr') - (PURR.loop + 2 * PURR.wrap)) < 0.002, `purr ${secs('purr')} s`);
   assert.ok(Math.abs(secs('howl') - HOWL_SECS) < 0.02, `howl ${secs('howl')} s`);
   for (const [name, id] of [...PICKS.map(p => [p[2], p[3]]), ...OWN]) {
