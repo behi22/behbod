@@ -13,6 +13,7 @@
 //            whatever is at my back; jumped onto it I slip off
 //   pass     in the narrow place beside the glass case it makes way and goes on, never through the case
 //   way      it makes way: at seats and the desk, on walks by click; a click on it always walks me up to it
+//   story    it comes with its story wherever round a seat by the fire I sat down from
 //   rugs     on every rug and mat my feet, the pets and BH-22 stand on its top and their shadows lie clear over it;
 //            my shadow as light on the low setting as on high
 //   nudge    BH-22 comes over once to point me to the about page: never during a game, a panel, a seat or its own
@@ -25,7 +26,7 @@ const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const OUT = process.argv[2] || 'test-output/residents';
-const ONLY = process.argv[3] || 'tree,one,pishi,edges,jessi,bh22,greet,solid,pass,way,rugs,nudge,set,phone';
+const ONLY = process.argv[3] || 'tree,one,pishi,edges,jessi,bh22,greet,solid,pass,way,story,rugs,nudge,set,phone';
 fs.mkdirSync(OUT, { recursive: true });
 const want = part => ONLY === 'all' || ONLY.split(',').includes(part);
 let fails = 0;
@@ -149,6 +150,9 @@ const solid = async (p, how) => {
   const { GAP } = await import('../web/src/pure/moments.js');
   const { TREE, PEN, HOWL, TEA, SUN_SPOTS, PLANTS } = await import('../web/src/pure/residents.js');
   const { NUDGE } = await import('../web/src/pure/bh22.js');
+  const { byFire } = await import('../web/src/pure/shahnameh.js');
+  const { makeCollision } = await import('../web/src/pure/collide.js');
+  const { makeInteract } = await import('../web/src/pure/interact.js');
   const LINE = 'BH-22: ' + NUDGE.line;
   // Every line the lane is given, and the nudge's clock wound on by a minute's walk about the house.
   const lanes = p => p.evaluate(() => { const n = __loft.notes, push = n.push; window.__lines = []; n.push = c => { __lines.push(typeof c === 'string' ? c : c.text); return push(c); }; });
@@ -375,7 +379,6 @@ const solid = async (p, how) => {
       check('bh22: no furniture rolled through', bad.length === 0, bad.slice(0, 3).join(' | '));
     }
 
-    // ---------- BH-22 is solid, and gives way: nobody is ever inside anybody, and nobody is pushed ----------
     // ---------- greeted where they are ----------
     if (want('greet')) {
       const near = async at => { await C(at => __me(at), at); await p.waitForTimeout(500); return C(() => ({ id: __loft.near, says: document.getElementById('prompt').classList.contains('on') ? document.getElementById('prompt').lastChild.nodeValue : null })); };
@@ -399,6 +402,7 @@ const solid = async (p, how) => {
       await C(() => __calm());
     }
     if (want('solid') || want('pass') || want('way')) await follow(p);
+    // ---------- BH-22 is solid, and gives way: nobody is ever inside anybody, and nobody is pushed ----------
     if (want('solid')) {
       await solid(p, '');
       // With a rail, a wall or a step at my back, right across its way: I am not moved, and it goes round me.
@@ -511,7 +515,8 @@ const solid = async (p, how) => {
           const at = await C(() => { const L = __loft, v = L.creatures.bh22.pos.clone(); v.y += 0.24; v.project(L.camera); return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight, z: v.z }; });
           if (at.z > 1 || at.x < 40 || at.x > 1240 || at.y < 40 || at.y > 760) continue;
           await C(() => __see());
-          if (state === 'roll') await C(() => { __roll([16.0, 12.0, 0]); });
+          // It rolls off as the click lands, not before: on a busy machine it was gone from under the mouse by then.
+          if (state === 'roll') await C(() => addEventListener('pointerup', () => __roll([16.0, 12.0, 0]), { capture: true, once: true }));
           await p.mouse.click(at.x, at.y);
           clicked = await until(p, () => __loft.route > 0, null, 700);
         }
@@ -524,6 +529,46 @@ const solid = async (p, how) => {
       const bad = clipped(await walksOf(p));
       check('way: no furniture rolled through', bad.length === 0, bad.slice(0, 3).join(' | '));
       check('way: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
+    }
+
+    // ---------- its story by the fire ----------
+    if (want('story')) {
+      await C(() => __calm());
+      // Sat down by the fire from every place its seat is offered at (a hand's breadth apart), the story comes: BH-22 finds
+      // its way over each time, and at the last of each seat it is told.
+      const things = makeInteract(W.interact), walls = makeCollision(W);
+      for (const it of W.interact.filter(i => i.seat && byFire(...i.at))) {
+        const from = [], none = [];
+        for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
+          const at = [it.at[0] + i * 0.2, it.at[1] + j * 0.2, it.at[2]], me = b2t(...at), put = { ...me };
+          walls.pushOut(put, put.y);
+          if (Math.hypot(put.x - me.x, put.z - me.z) < 1e-3 && things.nearest(me)?.id === it.id) from.push(at);
+        }
+        for (const at of from) {
+          await C(at => { __put('bh22', [7.6, 10.2, -0.45], 'pause'); __me(at); }, at);
+          await p.waitForTimeout(150);
+          const got = await C(id => new Promise(done => {
+            const b = __loft.creatures.bh22, rand = Math.random, t0 = performance.now();
+            let asked = false;
+            Math.random = () => 0.99;
+            __loft.act(id);
+            (function look() {
+              asked ||= b.state === 'toStory';
+              if (!(asked && (b.state !== 'toStory' || (!b.pending && b.route.length))) && performance.now() - t0 < 5000) return requestAnimationFrame(look);
+              Math.random = rand;
+              done(['toStory', 'story'].includes(b.state) ? null : asked ? 'no way' : 'never asked');
+            })();
+          }), it.id);
+          if (got) none.push(`${got} from ${at.map(v => +v.toFixed(2)).join()}`);
+          const last = at === from.at(-1), told = !last || await until(p, () => __loft.creatures.bh22.state === 'story', null, 20000);
+          if (!told) none.push('not told');
+          await C(() => __loft.stand());
+          await until(p, () => __loft.mode === 'walk', null, 5000);
+        }
+        check(`story: BH-22 comes with a story to the ${it.id} wherever I sat down on it from`, from.length > 5 && !none.length, none.length ? `${none.length} of ${from.length}: ${none.slice(0, 4).join(' | ')}` : `${from.length} places`);
+      }
+      const bad = clipped(await walksOf(p));
+      check('story: no furniture rolled through', bad.length === 0, bad.slice(0, 3).join(' | '));
     }
 
     // ---------- on a rug ----------

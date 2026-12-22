@@ -5,12 +5,15 @@ export class Sound {
   // `store` keeps the switch from one visit to the next: on, until a visitor turns it off. `onShown(on)`: what the
   // switch should say has changed.
   constructor(store = null, onShown = null) {
-    Object.assign(this, { ctx: null, on: false, lastPhase: null, holding: false, waiting: false, store, onShown });
+    Object.assign(this, { ctx: null, on: false, lastPhase: null, holding: false, waiting: false, store, switches: new Set(onShown ? [onShown] : []) });
     this.wanted = store?.get(KEEP) !== 'off';
     this.press = e => this.pressed(e);
   }
   // The switch never says on while the browser still holds the sound back.
   get shownOn() { return this.on && !this.waiting; }
+  tell() { for (const f of this.switches) f(this.shownOn); }
+  // Another switch, told the same for as long as it is up (a match's own); returns what takes it away again.
+  watch(f) { this.switches.add(f); return () => this.switches.delete(f); }
   // Sound where the visitor wants it: a visitor who turned it off gets none until they turn it on again.
   start() {
     if (this.ctx || !this.wanted) return;
@@ -51,7 +54,7 @@ export class Sound {
     if (!this.ctx) { this.start(); return this.on; }
     if (this.waiting) this.ctx.resume().catch(() => {});
     this.on = this.wanted;
-    this.onShown?.(this.shownOn);
+    this.tell();
     this.master.gain.setTargetAtTime(this.on ? 0.9 : 0, this.ctx.currentTime, 0.05);
     this.bus?.gain.setTargetAtTime(this.on ? 1 : 0, this.ctx.currentTime, 0.05);
     return this.on;
@@ -86,22 +89,22 @@ export class Sound {
     }
   }
   // Browsers play sound only after a click, a touch or a key, and some take only the end of a touch for one, so every
-  // press tries until it plays. One on the switch itself is the switch's own to answer.
+  // press tries until it plays. One on a switch itself (the match has its own) is the switch's to answer.
   startOnInput() {
     if (this.waiting || !(this.ctx || this.wanted)) return;
     this.waiting = true;
     for (const type of PRESSES) addEventListener(type, this.press, true);
-    this.onShown?.(this.shownOn);
+    this.tell();
   }
   pressed(e) {
-    if (document.hidden || e?.target?.closest?.('#snd')) return;
+    if (document.hidden || e?.target?.closest?.('#snd, .g-snd')) return;
     if (!this.ctx) this.start(); else this.ctx.resume().catch(() => {});
     this.settle();
   }
   settle() {
     if (this.ctx?.state !== 'running') return;
     if (this.waiting) { this.waiting = false; for (const type of PRESSES) removeEventListener(type, this.press, true); }
-    this.onShown?.(this.shownOn);
+    this.tell();
   }
   burst(freq, q, dur, gain, delay = 0) {
     if (!this.ctx || !this.on) return;

@@ -6,12 +6,14 @@
 //   back     muted, then back: still muted, my story too; turned on, then back: on
 //   held     a browser that plays sound only from inside a press (Safari's rule, played by a stand-in here): a tap's start
 //            does not count, its end does; the switch says off until it is heard
+//   again    back to the page, the browser holding the sound: the match's own button and the desk's say off too, and a press
+//            on them brings the sound back, never a mute nobody chose
 // Playwright's WebKit on Windows is built without web audio: there it is only checked that nothing breaks without it.
 //   LOFT_URL=http://127.0.0.1:8866 node test/sound.js [parts] [browsers: chrome,firefox,webkit]
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
-const PARTS = (process.argv[2] || 'first,enter,straight,back,held').split(','), BROWSERS = (process.argv[3] || 'chrome').split(',');
+const PARTS = (process.argv[2] || 'first,enter,straight,back,held,again').split(','), BROWSERS = (process.argv[3] || 'chrome').split(',');
 let fails = 0;
 const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name}${detail ? ': ' + detail : ''} ${ok ? 'PASS' : 'FAIL'}`); };
 const START = { chrome: () => launch(pw.chromium, { heard: true, channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] }), firefox: () => launch(pw.firefox, { heard: true }), webkit: () => launch(pw.webkit, { heard: true }) };
@@ -25,6 +27,13 @@ const heard = p => p.evaluate(() => {
 const on = r => r.heard && r.says && r.pressed === 'true' && r.words === 'Sound on';
 const off = r => !r.heard && !r.says && r.pressed === 'false' && r.words === 'Sound off';
 const becomes = (p, want) => p.waitForFunction(w => { const s = __loft.sound; return (s.ctx?.state === 'running' && s.on && s.master.gain.value > 0.5) === w && document.getElementById('snd').classList.contains('on') === w; }, want, { timeout: 6000 }).then(() => true, () => false);
+// The page left and come back to, the browser holding the sound from then on (with the stand-in below).
+const holdAgain = async p => {
+  const hidden = v => p.evaluate(v => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }, v);
+  await p.evaluate(() => { __loft.sound.ctx.let = false; });
+  await hidden(true); await p.waitForTimeout(400); await hidden(false);
+  await p.waitForFunction(() => __loft.sound.waiting, null, { timeout: 5000 });
+};
 // Safari's rule: a new sound clock is held, and only a resume from inside a click, a key or a tap's end lets it go.
 const HELD = () => {
   const Real = window.AudioContext, may = () => ['click', 'keydown', 'pointerup', 'touchend'].includes(window.event?.type);
@@ -146,6 +155,43 @@ const HELD = () => {
           check(`${name}: on a phone the start of a touch starts nothing and uses nothing up; the tap does`, off(start) && await becomes(two.p, true) && on(await heard(two.p)), JSON.stringify([start, await heard(two.p)]));
           await two.ctx.close();
         }
+      }
+      if (PARTS.includes('again')) {
+        const { ctx, p, errs, go } = await open(phone ? PHONE : DESK, '&auto', HELD), tap = q => (phone ? p.tap(q) : p.click(q));
+        // The match itself never arrives: its loading screen carries the same button.
+        await p.route(/games\/match3d\.js/, () => {});
+        await go(); await inside(p);
+        await p.keyboard.press('w'); await becomes(p, true);
+        await p.evaluate(() => __loft.act('tv'));
+        await p.locator('.tv-mode', { hasText: 'Play the match' }).locator('button').click();
+        const says = () => p.evaluate(() => { const b = document.querySelector('.g-snd'); return [b.getAttribute('aria-pressed'), b.getAttribute('aria-label')].join(' '); });
+        await p.waitForSelector('.g-snd');
+        const first = await says();
+        await holdAgain(p);
+        const held = await says();
+        await tap('.g-snd');
+        const back = await becomes(p, true), r = await heard(p);
+        check(`${name}: back at an open match, the sound held: its button says off, and a press on it brings the sound back`, first === 'true Sound on' && held === 'false Sound off' && back && r.heard && r.kept === 'on' && await says() === 'true Sound on', JSON.stringify([first, held, await says(), r]));
+        await holdAgain(p);
+        await tap('.g-title');
+        const woke = await becomes(p, true), lit = await says();
+        await tap('.g-snd');
+        check(`${name}: a press anywhere else brings it back too and the button says so; then the button turns it off, and that is kept`, woke && lit === 'true Sound on' && await becomes(p, false) && await says() === 'false Sound off' && (await heard(p)).kept === 'off', JSON.stringify([lit, await says(), await heard(p)]));
+        await tap('.g-snd'); await becomes(p, true);
+        await p.keyboard.press('Escape');
+        await p.waitForFunction(() => !document.querySelector('.g-overlay'));
+        await p.evaluate(async () => { const m = await import('/src/pure/desktop.js'), D = __loft.screens.desktop; m.open(D.st, 'settings'); D.changed(); __loft.useDesk(); });
+        const pill = p.locator('.dt-win[data-app="settings"] .dt-pill').nth(5);
+        await p.waitForFunction(() => __loft.mode === 'desk' && document.querySelector('.dt-win[data-app="settings"]'), null, { timeout: 15000 });
+        await p.waitForTimeout(2500);
+        const was = await pill.textContent();
+        await holdAgain(p);
+        await p.waitForTimeout(1500);
+        const mute = await pill.textContent();
+        if (phone) await pill.tap(); else await pill.click();
+        check(`${name}: at the desk the same: its sound button says off while held, and a press on it brings the sound back`, was === 'on' && mute === 'off' && await becomes(p, true) && (await heard(p)).kept === 'on', JSON.stringify([was, mute, await heard(p)]));
+        check(`${name}: no error on the way`, !errs.length, errs.slice(0, 2).join(' | '));
+        await ctx.close();
       }
     } finally { await b.close(); }
   }

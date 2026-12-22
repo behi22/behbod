@@ -199,7 +199,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   const turnAt = { pishi: 0, jessi: 0, bh22: 0 };
   // Up on the sill or the tree, Pishi can only be petted.
   const actionFor = id => (id === 'pishi' && !pishi.onFloor ? 'pet' : TURNS[id][turnAt[id] % TURNS[id].length]);
-  let now = 0, lastMode = 'walk', lastCtx = null, playerSpeed = 0, room = [];
+  let now = 0, lastMode = 'walk', wasSeated = false, lastCtx = null, playerSpeed = 0, room = [];
   // One showy moment at a time across all three (see pure/moments.js): `cur` is the one running, its resident and the
   // states that belong to it; it ends as soon as that resident is doing something else.
   const moments = makeMoments();
@@ -1601,8 +1601,9 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       playerSpeed = dt > 0 ? ctx.player.distanceTo(lastPlayer) / dt : 0;
       lastPlayer.copy(ctx.player);
       for (let i = waits.length - 1; i >= 0; i--) { const w = waits[i]; if (w.at > t) continue; waits.splice(i, 1); if (w.a.epoch === w.epoch) w.fn(); }
-      if (ctx.mode === 'sit' && lastMode !== 'sit' && ctx.stand) { if (Math.random() < 0.6) bringTea(ctx.stand); else if (byFire(...ctx.stand)) comeTell(ctx.stand); }
-      lastMode = ctx.mode;
+      // Asked for once I have sat down: until then my room holds the whole way in to the seat, and BH-22 may find none to me.
+      if (ctx.seated && !wasSeated && ctx.stand) { if (Math.random() < 0.6) bringTea(ctx.stand); else if (byFire(...ctx.stand)) comeTell(ctx.stand); }
+      lastMode = ctx.mode; wasSeated = ctx.seated;
       tickR2(dt, ctx); tickRoom(dt, ctx); tickMood(); tickHolo(dt); tickPishi(dt, ctx); tickJessi(dt, ctx); tickMoments(dt, ctx);
       for (const a of agents) {
         move(a, dt);

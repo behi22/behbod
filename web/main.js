@@ -255,7 +255,7 @@ const scope = makeTelescope(scene, camera, meta, {
 const metronome = makeMetronome({ scene, arm: world.pianoParts.arm, sound, audio, store });
 const pianoLamp = makePianoLamp({ scene, bulb: world.pianoParts.lamp });
 const sheetMusic = makeSheetMusic({ scene, meta, sheet: world.pianoParts.sheet, texture: screens.textures.sheet, leaf: screens.textures.sheet_leaf });
-const pianoMode = makePianoMode(audio.piano, { onExit: () => stand(), onPlay: () => earn('piano'), onLearned: title => toast(`You played ${title} all the way through.`), metronome, store });
+const pianoMode = makePianoMode(audio.piano, { onExit: () => stand(), onPlay: () => earn('piano'), onSilent: () => toast('Turn the sound on (top right) to hear a song.'), onLearned: title => toast(`You played ${title} all the way through.`), metronome, store });
 window.__piano = { metronome, lamp: pianoLamp, sheet: sheetMusic };
 const panels = makePanels(store);
 const fleet = makeFleet(scene, meta);
@@ -417,7 +417,7 @@ const aquarium = makeAquarium(scene); window.__aquarium = aquarium;
 // out of all of it (see giveway.js).
 const room = [pos], going = new THREE.Vector3(), bot = creatures.bh22.pos;
 const makeRoom = (...ways) => { room.length = 1; room.push(...ways.flat()); };
-const cctx = { player: pos, mode: 'walk', facing, stand: null, free: false, room, going };
+const cctx = { player: pos, mode: 'walk', facing, stand: null, seated: false, free: false, room, going };
 me.root.position.copy(pos);
 me.root.rotation.set(0, facing, 0);
 phys?.place(pos);
@@ -440,7 +440,7 @@ const deskHands = makeDeskHands({ scene, world, me, renderer, camera, lamp: () =
 window.__deskMouse = makeDeskMouse({ scene, world });
 // The computer's desktop, laid over the monitor while I sit at it.
 const deskView = makeDesktopView({ camera, meta, screens, act: deskAct, coarse, sfx: audio.sfx, tapTerminal: () => { if (coarse) $('cmd').focus(); } });
-const deskCtx = () => ({ records: audio.music.records, playing: audio.music.current, sound: sound.on, quality: autoTier ? 'auto' : tierName, hood: me.hoodUp,
+const deskCtx = () => ({ records: audio.music.records, playing: audio.music.current, sound: sound.shownOn, quality: autoTier ? 'auto' : tierName, hood: me.hoodUp,
   scenes: world.scenes, scene: world.sceneName, coolant: world.coolantName, projects: meta.projects });
 let deskCtxKey = '', deskCtxAt = 0;
 function refreshDeskCtx() {
@@ -453,7 +453,7 @@ function deskAct({ kind, arg }) {
     if (arg === 'off') { audio.music.stop(); world.setRecord(false); }
     else if (!sound.on) toast('Turn the sound on to play a record.');
     else if (audio.music.play(arg)) { world.setRecord(true); earn('record'); }
-  } else if (kind === 'sound') $('snd').click();
+  } else if (kind === 'sound') { if (sound.shownOn !== (arg === 'on')) $('snd').click(); }
   else if (kind === 'quality') setQuality(arg);
   else if (kind === 'hood') { if (me.hoodUp !== (arg === 'up')) me.toggleHood(); }
   else if (kind === 'scene') world.scene(arg);
@@ -1099,7 +1099,7 @@ function step() {
   world.tick(dt, t, mode === 'desk', camera.position, pos, creatures.positions);
   deskBits.tick(dt, t, cctx); jar.tick(t); lantern.tick(dt); hearth.tick(dt); holo.tick(dt, camera);
   if (mode !== 'walk') going.set(0, 0, 0);
-  cctx.mode = mode; cctx.facing = facing; cctx.stand = seat ? seat.at : null; cctx.free = mode === 'walk' && door.inside && !panels.open && !wardrobe.open;
+  cctx.mode = mode; cctx.facing = facing; cctx.stand = seat ? seat.at : null; cctx.seated = mode === 'sit' && !sitMove; cctx.free = mode === 'walk' && door.inside && !panels.open && !wardrobe.open;
   // The page knows the mode, so the walking controls strip can step aside while a game or the desk has the screen.
   if (document.body.dataset.mode !== mode) document.body.dataset.mode = mode;
   creatures.tick(dt, t, cctx);

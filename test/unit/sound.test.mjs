@@ -110,10 +110,10 @@ function startWith(state, { saved = null, begin = s => s.start(), counts = () =>
   const done = () => Object.assign(globalThis, { window: was.window, document: was.document, addEventListener: was.add, removeEventListener: was.remove });
   const store = { get: k => kept[k] ?? null, set: (k, v) => { kept[k] = v; } };
   const s = new Sound(store, v => shown.push(v));
-  // A press reaches whoever listens for it, then the switch if it was on the switch.
-  const press = (types, onSwitch = false) => {
-    for (const type of types) { now = type; on[type]?.({ type, target: { closest: q => (onSwitch && q === '#snd' ? {} : null) } }); }
-    if (onSwitch) s.toggle();
+  // A press reaches whoever listens for it, then the switch if it was on one ('#snd', or the match's own '.g-snd').
+  const press = (types, spot = null) => {
+    for (const type of types) { now = type; on[type]?.({ type, target: { closest: q => (q.split(', ').includes(spot) ? {} : null) } }); }
+    if (spot) s.toggle();
     now = null;
   };
   try { begin(s); } catch (e) { done(); throw e; }
@@ -173,10 +173,10 @@ test('that first press on the switch itself turns the sound on, not on and off a
     const { s, done, kept, press } = startWith(state, { begin: s => (state === 'running' ? s.startOnInput() : s.start()) });
     try {
       assert.equal(s.shownOn, false);
-      press(MOUSE, true);
+      press(MOUSE, '#snd');
       assert.ok(s.on && s.shownOn, state);
       assert.equal(kept['home.sound'], 'on');
-      press(MOUSE, true);
+      press(MOUSE, '#snd');
       assert.ok(!s.on && !s.shownOn, state);
       assert.equal(s.master.gain.value, 0);
       assert.equal(kept['home.sound'], 'off');
@@ -191,7 +191,7 @@ test('a visitor who turned the sound off gets none, whatever they press, until t
     assert.equal(clocks.length, 0, 'nothing is even made');
     assert.deepEqual(Object.keys(on), []);
     assert.equal(s.shownOn, false);
-    press(MOUSE, true);
+    press(MOUSE, '#snd');
     assert.ok(s.on && s.shownOn);
     assert.equal(kept['home.sound'], 'on');
   } finally { done(); }
@@ -213,5 +213,25 @@ test('a touch whose start does not count is not used up: the sound starts at its
     press(['click']);
     assert.equal(s.ctx.state, 'running');
     assert.equal(s.shownOn, true);
+  } finally { done(); }
+});
+
+// Regression: a match open while the browser held the sound showed it on, and a press on its button woke the sound and
+// switched it off again, for good.
+test("the match's own switch is told what is heard, and a press on it while the sound is held turns it on, never off", () => {
+  const { s, done, kept, press } = startWith('suspended'), told = [];
+  try {
+    const away = s.watch(v => told.push(v));
+    press(MOUSE, '.g-snd');
+    assert.ok(s.on && s.shownOn);
+    assert.equal(kept['home.sound'], 'on');
+    assert.equal(told.at(-1), true);
+    press(MOUSE, '.g-snd');
+    assert.equal(told.at(-1), false);
+    assert.equal(kept['home.sound'], 'off');
+    away();
+    const n = told.length;
+    press(MOUSE, '#snd');
+    assert.equal(told.length, n, 'and once the match is closed, no longer');
   } finally { done(); }
 });

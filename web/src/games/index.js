@@ -35,9 +35,10 @@ export function openGame(name, opts = {}) {
   const before = document.activeElement;
   const score = h('div', { class: 'g-score', 'aria-live': 'polite' });
   // The house's switch is under the overlay, so a game with its own sound carries a copy of it in its head.
-  const mute = own && toggleSound ? h('button', { class: 'g-btn g-snd', type: 'button', onclick: () => { toggleSound(); showMute(); } }, [...document.querySelectorAll('#snd svg')].map(s => s.cloneNode(true))) : null;
-  const showMute = () => { const on = !!sound?.on; mute.setAttribute('aria-pressed', String(on)); mute.setAttribute('aria-label', on ? 'Sound on' : 'Sound off'); };
-  if (mute) showMute();
+  const mute = own && toggleSound ? h('button', { class: 'g-btn g-snd', type: 'button', onclick: () => toggleSound() }, [...document.querySelectorAll('#snd svg')].map(s => s.cloneNode(true))) : null;
+  const showMute = on => { mute.setAttribute('aria-pressed', String(on)); mute.setAttribute('aria-label', on ? 'Sound on' : 'Sound off'); };
+  const unwatch = mute && sound?.watch(showMute);
+  if (mute) showMute(!!sound?.shownOn);
   const cover = def.cover?.();
   const body = h('div', { class: 'g-body' }, cover ? cover.el : h('div', { class: 'g-stage' }, h('p', { class: 'g-dim', style: 'text-align:center;margin-top:30vh', text: 'Loading' })));
   const root = h('div', { class: 'g-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': def.title, tabindex: '-1', oncontextmenu: e => e.preventDefault() },
@@ -76,6 +77,7 @@ export function openGame(name, opts = {}) {
       open = false;
       removeEventListener('keydown', onKeyDown, true);
       removeEventListener('keyup', onKeyUp, true);
+      unwatch?.();
       try { game && game.destroy(); } catch (err) { console.error(err); }
       root.remove();
       if (current === handle) current = null;
