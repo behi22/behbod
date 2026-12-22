@@ -4,13 +4,13 @@
 // and which side, rendered offline; the purr's loop without a seam; the Sound switch; and the house without its
 // recordings. The browser stays silent (test/quiet.js).
 //   LOFT_URL=http://127.0.0.1:8895 node test/residentsound.js [parts]      BROWSER=firefox (the test WebKit has no Web Audio)
-// Parts: load, moments, howl, levels (Chrome only), seam, mute, blocked.
+// Parts: load, moments, purr, howl, levels (Chrome only), seam, mute, blocked.
 const fs = require('fs'), path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const WHICH = process.env.BROWSER || 'chromium';
-const ONLY = process.argv[2] || 'load,moments,howl,levels,seam,mute,blocked';
+const ONLY = process.argv[2] || 'load,moments,purr,howl,levels,seam,mute,blocked';
 const want = part => ONLY.split(',').includes(part);
 let fails = 0;
 const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name}${detail ? ': ' + detail : ''} ${ok ? 'PASS' : 'FAIL'}`); };
@@ -78,6 +78,27 @@ async function open(b, { block = false, sound = true } = {}) {
 }
 const until = (p, fn, arg, ms = 20000) => p.waitForFunction(fn, arg, { timeout: ms }).then(() => true, () => false);
 
+// Everything the moments need on one page: stage(), then go(), then exactly the sounds it should make.
+function stager(p) {
+  const C = (f, a) => p.evaluate(f, a);
+  // Everyone put in place, then the moment set going and its recordings waited for, as they are heard: [name, whose
+  // place it comes from] each.
+  const moment = async (what, stage, go, arg, sounds, ms) => {
+    await C(() => { __calm(); __plays.length = 0; });
+    await C(stage, arg);
+    await p.waitForTimeout(200);
+    await C(go, arg);
+    const names = sounds.map(s => s[0]), in_ = await until(p, names => { __plays.sort((a, b) => a.at - b.at); return names.every((n, i) => __plays[i]?.name === n); }, names, ms);
+    // A moment more, so a sound that starts twice, or one that has no business there, is caught too.
+    await p.waitForTimeout(800);
+    const got = await C(() => __plays.slice());
+    const placed = got.every((g, i) => !sounds[i] || (sounds[i][1] ? g.off[sounds[i][1]] < 0.35 : g.pan));
+    check(what, in_ && got.length === names.length && placed && got.every(g => Math.abs(g.rate - 1) <= 0.05), got.map(g => `${g.name}${Object.entries(g.off).filter(o => o[1] !== null && o[1] < 0.35).map(o => ' at ' + o[0]).join('')}`).join(', '));
+  };
+  const none = () => {}, byPishi = () => { __put('pishi', [6, 10, 0], 'sit'); __me([6.7, 10, 0]); }, byJessi = () => { __put('jessi', [8.7, 11, 0], 'sniff', { timer: 60 }); __me([8, 11, 0]); };
+  return { C, moment, none, byPishi, byJessi };
+}
+
 (async () => {
   const { PEN, TEA, SEATS } = await import('../web/src/pure/residents.js');
   const b = await launch(pw[WHICH], WHICH === 'chromium' ? { channel: 'chrome' } : {});
@@ -110,19 +131,7 @@ const until = (p, fn, arg, ms = 20000) => p.waitForFunction(fn, arg, { timeout: 
 
     if (want('moments')) {
       const { ctx, p, errs } = await open(b);
-      const C = (f, a) => p.evaluate(f, a);
-      // Everyone put in place, then the moment set going and its recordings waited for, as they are heard: [name, whose
-      // place it comes from] each.
-      const moment = async (what, stage, go, arg, sounds, ms) => {
-        await C(() => { __calm(); __plays.length = 0; });
-        await C(stage, arg);
-        await p.waitForTimeout(200);
-        await C(go, arg);
-        const names = sounds.map(s => s[0]), in_ = await until(p, names => { __plays.sort((a, b) => a.at - b.at); return names.every((n, i) => __plays[i]?.name === n); }, names, ms), got = await C(() => __plays.slice());
-        const placed = got.every((g, i) => !sounds[i] || (sounds[i][1] ? g.off[sounds[i][1]] < 0.35 : g.pan));
-        check(what, in_ && placed && got.every(g => Math.abs(g.rate - 1) <= 0.05), got.map(g => `${g.name}${Object.entries(g.off).filter(o => o[1] !== null && o[1] < 0.35).map(o => ' at ' + o[0]).join('')}`).join(', '));
-      };
-      const none = () => {}, byPishi = () => { __put('pishi', [6, 10, 0], 'sit'); __me([6.7, 10, 0]); }, byJessi = () => { __put('jessi', [8.7, 11, 0], 'sniff', { timer: 60 }); __me([8, 11, 0]); };
+      const { C, moment, none, byPishi, byJessi } = stager(p);
       await moment('Pishi petted: her purr, from where she is', byPishi, () => __act('pishi'), null, [['purr', 'pishi']]);
       const purr = await until(p, () => __plays[0].ended !== null, null, 12000), ran = await C(() => __plays[0].ended - __plays[0].at);
       check('the purr ends by itself', purr && ran > 2.5 && ran < 5, `${ran.toFixed(1)} s`);
@@ -152,6 +161,18 @@ const until = (p, fn, arg, ms = 20000) => p.waitForFunction(fn, arg, { timeout: 
       check('the sounds for moments to come are ready', await C(() => __plays.map(q => q.name).join()) === 'woof-twice,woof-soft,woof,purr');
       check('and nothing is left playing', await until(p, () => __plays.every(q => q.ended !== null), null, 15000));
       check('moments: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
+      await ctx.close();
+    }
+
+    // A pet cut short: her purr goes with her.
+    if (want('purr')) {
+      const { ctx, p, errs } = await open(b), { C, moment, byPishi } = stager(p);
+      const letGo = () => { const [purr, next] = __plays; return purr.ended !== null && purr.ended - (next ? next.at : __up) < 0.7; };
+      await moment('petted with Jessi close behind me: the hiss takes over from the purr', byPishi, () => { __act('pishi'); setTimeout(() => __put('jessi', [6.5, 10, 0], 'sniff'), 700); }, null, [['purr', 'pishi'], ['hiss', 'pishi']]);
+      check('the purr stops as she hisses', await until(p, letGo, null, 4000));
+      await moment('petted, then off she runs', byPishi, () => { __act('pishi'); __act('pishi'); setTimeout(() => { window.__up = __loft.sound.ctx.currentTime; __loft.creatures.force('zoomies'); }, 700); }, null, [['purr', 'pishi']]);
+      check('the purr does not stay where she was', await until(p, letGo, null, 4000));
+      check('purr: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
     }
 

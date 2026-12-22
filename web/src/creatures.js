@@ -811,7 +811,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, keyb
   }
   function tickPishiTreat(dt) {
     const t = TREAT_T - pishi.timer;
-    // A sniff, then head down to eat it, then a happy meow and a slow blink.
+    // A sniff, then head down to eat it, then a happy maow and a slow blink.
     pishi.want.bow = t > 0.6 && t < 2.6 ? 0.55 : 0;
     if (t > 2.3) treat.visible = false;
     if ((pishi.timer -= dt) > 0) return;
@@ -1542,6 +1542,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, keyb
         a.shadow.visible = a.pos.y - gy < 0.6;
         a.shadow.position.set(a.pos.x, gy + 0.012, a.pos.z);
       }
+      // Up and off, she is no longer purring.
+      if (pishi.moving || pishi.hop) fx.purrOff();
       tickPen(dt);
       animatePet(pishi, dt, 0.2);
       // Her tail twitches as she chatters at the window, and goes up and fluffs out for the zoomies.

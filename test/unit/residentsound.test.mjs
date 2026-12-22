@@ -28,6 +28,8 @@ test('each moment in the house asks for a sound by a name that exists, and every
   const src = read('src/creatures.js'), asked = fn => [...src.matchAll(new RegExp(`\\b${fn}\\('(\\w+)'`, 'g'))].map(m => m[1]).sort();
   assert.deepEqual(asked('maow'), Object.keys(PISHI).sort());
   assert.deepEqual(asked('bark'), PICKS.filter(p => p[0] === 'jessi' && !p[4]).map(p => p[1]).sort());
+  // A call left over from the made-up voices would throw in the frame loop and stop the picture for good.
+  assert.deepEqual(src.match(/\b(?:s?fx\.(?:meow|bark|hiss|woof|chatter)|sfx\.purr|sound\.(?:tone|burst))\b|\bpurr\((?:true|false)\b/g), null);
 });
 
 // An MP3's length from its Info header: frames of 1152 samples, less the encoder's own padding.
@@ -70,7 +72,7 @@ test('the next howl waits for this one to end and a breath after it, her head up
 
 // The sound engine's few nodes these use: each remembers what it is connected to and what it was told.
 function engine() {
-  const param = value => ({ value, told: [], setTargetAtTime(v, t) { this.told.push([v, t]); }, cancelScheduledValues(t) { this.told = this.told.filter(x => x[1] < t); } });
+  const param = value => ({ value, told: [], setTargetAtTime(v, t, fade) { this.told.push([v, t]); this.fade = fade; }, cancelScheduledValues(t) { this.told = this.told.filter(x => x[1] < t); } });
   const node = extra => ({ outs: [], connect(n) { this.outs.push(n); return n; }, disconnect() { this.cut = true; }, ...extra });
   const sources = [], sfxIn = node();
   const ctx = {
@@ -144,6 +146,21 @@ test('a file missing, unreachable or that will not decode is silence for its mom
   assert.equal(sources.length, 1);
 });
 
+test('a recording that did not come is asked for once more, a while later, and never again', async () => {
+  const lost = ['howl', 'purr'], { fx, env, ctx, asked } = await made({ down: lost, bad: ['hiss'] });
+  env.on = true;
+  await fx.loadResidents();
+  const n = Object.keys(SOUNDS).length;
+  ctx.currentTime = 25; await fx.loadResidents();
+  assert.equal(asked.length, n, 'not yet');
+  lost.length = 0;
+  ctx.currentTime = 35; await Promise.all([fx.loadResidents(), fx.loadResidents()]);
+  assert.deepEqual(asked.slice(n).sort(), ['hiss', 'howl', 'purr']);
+  assert.ok(fx.howl({ x: 0, y: 0, z: 0 }), 'back');
+  ctx.currentTime = 900; await fx.loadResidents();
+  assert.equal(asked.length, n + 3);
+});
+
 test('an animal has one voice: a new sound from it cuts the last one, the other\'s goes on', async () => {
   const { fx, env, ctx, sources } = await made(), at = { x: 0, y: 0, z: 0 };
   env.on = true;
@@ -155,6 +172,31 @@ test('an animal has one voice: a new sound from it cuts the last one, the other\
   assert.ok(bark.started[0] > 1.2, 'the jar is heard before her answer');
   assert.ok(howl.stopped > bark.started[0] && howl.stopped < bark.started[0] + 0.3, 'the howl gives way as she barks');
   assert.equal(maow.stopped, undefined);
+});
+
+test('her purr gives way at once to any other sound of hers, and to her getting up; never to Jessi', async () => {
+  const at = { x: 0, y: 0, z: 0 }, stops = [fx => fx.purrOff(), ...Object.keys(PISHI).map(what => fx => fx.pishi(what, at))];
+  for (const stop of stops) {
+    const { fx, env, ctx, sources } = await made();
+    env.on = true;
+    await fx.loadResidents();
+    fx.purrOff();
+    fx.purr(at);
+    const [purr] = sources, gain = purr.outs[0].gain;
+    ctx.currentTime = 0.4;
+    fx.jessi('drop', at);
+    assert.ok(purr.stopped > PURR.secs);
+    ctx.currentTime = 0.5;
+    stop(fx);
+    assert.deepEqual(gain.told.filter(x => x[1] >= 0.5), [[0, 0.5]], 'nothing brings it back');
+    assert.ok(gain.fade <= 0.06 && purr.stopped > 0.7 && purr.stopped < 0.9, `gone within 0.3 s, let go at ${purr.stopped}`);
+    // Petted again straight away: a new purr, which the end of the old one leaves alone.
+    fx.purr(at);
+    purr.onended();
+    const n = sources.length;
+    fx.purr(at, 5);
+    assert.equal(sources.length, n);
+  }
 });
 
 test('the purr loops its seamless middle from where she is, carries on while asked, and ends by itself', async () => {
