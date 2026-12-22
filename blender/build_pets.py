@@ -304,10 +304,10 @@ def eyes_and_lids():
     return out
 
 
-def nose_ball(k):
+def nose_ball(k, over=0):
     # The nose leather as a true round shape, k times its size: the game mesh has too few faces there to look wet.
     V, faces = ball(1.0, 11)
-    return MOD.NOSE + V * np.array(MOD.NOSE_R) * k, faces
+    return MOD.NOSE + V * (np.array(MOD.NOSE_R) * k + over), faces
 
 
 def trimmings():
@@ -354,16 +354,21 @@ def trimmings():
     return out
 
 
+# How far the shine's layer stands over what it covers: the model file rounds every point to a quarter of a millimetre, so
+# a thinner layer sinks in places and leaves dark slivers.
+SHINE = 0.0005
+
+
 def wet(bow):
     # What shines on her, a hair's breadth over the rest, for the page to draw the light's glint on: the fronts of the
     # eyes, the nose leather and the bow.
-    parts = [ball(MOD.EYE_R * 1.006, 8) for _ in MOD.EYES] + [nose_ball(0.985 if PET == 'jessi' else 1.04)]
+    parts = [ball(MOD.EYE_R + SHINE, 8) for _ in MOD.EYES] + [nose_ball(0.97 if PET == 'jessi' else 1, SHINE)]
     for k, c in enumerate(MOD.EYES):
         parts[k] = (parts[k][0] @ aimed(MOD.look_of(1 if c[0] > 0 else -1)).T + c, parts[k][1])
     if bow:
         n = np.array([v.normal[:] for v in bow.data.vertices])
         bow.data.calc_loop_triangles()
-        parts.append((kit.verts(bow) + n * 0.00015, [np.array([t.vertices[:] for t in bow.data.loop_triangles])]))
+        parts.append((kit.verts(bow) + n * SHINE, [np.array([t.vertices[:] for t in bow.data.loop_triangles])]))
     V, faces, at = [], [], 0
     for P, F in parts:
         V.append(P)

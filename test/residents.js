@@ -264,6 +264,21 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
         return { line: teal(C.bh22.rgb), eyes: teal({ color: C.bh22.eyeLit }), shine: ['jessi', 'pishi'].map(w => C[w].body.meshes.filter(m => m.material.name === 'wet').length), maps: ['jessi', 'pishi'].every(w => C[w].body.meshes.every(m => m.material.matcap)) };
       });
       check('bodies: BH-22 is lit in teal, and the pets are drawn with their eyes wet', looks.line > 4 && looks.eyes > 4 && looks.shine.every(n => n === 1) && looks.maps, JSON.stringify(looks));
+      // The shine is a layer over the eyes: nowhere may it sink into them (failed before: dark slivers in the shine).
+      const over = await C(async () => {
+        const T = await import('three'), res = {};
+        for (const w of ['jessi', 'pishi']) {
+          const b = __loft.creatures[w].body, part = n => b.meshes.find(x => x.material.name.endsWith(n)), v = new T.Vector3();
+          for (const e of ['lid.L', 'lid.R']) {
+            const eye = part('eye'), mid = new T.Vector3().setFromMatrixPosition(eye.skeleton.boneInverses[b.bones.indexOf(b.bone(e))].clone().invert());
+            const far = (m, max) => { const p = m.geometry.attributes.position, out = []; for (let i = 0; i < p.count; i++) { const d = v.fromBufferAttribute(p, i).distanceTo(mid) * 1000; if (d < max) out.push(d); } return out; };
+            const ball = Math.max(...far(eye, 15)), layer = Math.min(...far(part('wet'), 15));
+            res[`${w} ${e}`] = [+ball.toFixed(2), +layer.toFixed(2)];
+          }
+        }
+        return res;
+      });
+      check('pets: the shine lies over the whole eye, sunk into it nowhere (mm: the eye, the shine)', Object.values(over).every(([ball, layer]) => ball > 9 && ball < 13 && layer > ball), JSON.stringify(over));
       // Shut, an eye is fur with the dark line of its lids across it, seen from in front with fur over and under it (failed
       // before: a blank disc, and on Pishi the line there but hidden under the eye's rim).
       const shut = await C(async () => {
