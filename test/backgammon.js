@@ -85,15 +85,15 @@ async function drawn(p, n, card) {
   const full = ok && await p.evaluate(card => [...document.querySelectorAll(`${card} .g-bgx-fig canvas`)].every(c => { const px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let lo = 255, hi = 0; for (let i = 0; i < px.length; i += 404) { lo = Math.min(lo, px[i]); hi = Math.max(hi, px[i]); if (px[i + 3] < 255) return false; } return hi - lo > 60; }), card);
   check(`the ${n} pictures of the board are drawn`, full);
 }
-// Every line of the start screen, and those of them that can be read behind it as well.
-const said2 = p => p.evaluate(() => {
-  const card = document.querySelector('.g-bgx-pick'), lines = { in: new Set(), out: new Set() }, all = document.createTreeWalker(document.querySelector('.g-overlay'), NodeFilter.SHOW_TEXT);
+// Every line of a card, and those of them that can be read behind it as well. A number on its own is not one.
+const said2 = (p, q) => p.evaluate(q => {
+  const card = document.querySelector(q), lines = { in: new Set(), out: new Set() }, all = document.createTreeWalker(document.querySelector('.g-overlay'), NodeFilter.SHOW_TEXT);
   while (all.nextNode()) {
     const n = all.currentNode, text = n.data.trim().toLowerCase();
-    if (text && n.parentElement.checkVisibility({ visibilityProperty: true, opacityProperty: true })) lines[card.contains(n) ? 'in' : 'out'].add(text);
+    if (/[a-z]/.test(text) && n.parentElement.checkVisibility({ visibilityProperty: true, opacityProperty: true })) lines[card.contains(n) ? 'in' : 'out'].add(text);
   }
   return { card: [...lines.in], both: [...lines.in].filter(t => lines.out.has(t)) };
-});
+}, q);
 // The hint's numbered badges once they show: how many, and the closest two's distance over a badge's width.
 async function hintApart(p) {
   await p.waitForFunction(() => /^Hint: /.test(document.querySelector('.g-bgx-chip').textContent), null, { timeout: 8000 }).catch(() => {});
@@ -196,7 +196,7 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     const start0 = await p.evaluate(() => { const c = document.querySelector('.g-bgx-pick'), [a, z] = [...c.querySelectorAll('.g-btn')].map(e => e.getBoundingClientRect()); return { levels: [...c.querySelectorAll('label')].map(l => l.querySelector('b').textContent + (l.querySelector('input').checked ? '*' : '')).join('|'), words: c.innerText.split(/\s+/).length, says: /achievement|hint/i.test(c.innerText), even: a.width === z.width && a.height === z.height && a.top === z.top }; });
     check('three levels, Normal picked at first, in few words and none about the achievement; Play and How to play one size', start0.levels === 'Easy|Normal*|Hard' && start0.words < 36 && !start0.says && start0.even, JSON.stringify(start0));
     await drawn(p, 3, '.g-bgx-pick');
-    const twice = await said2(p);
+    const twice = await said2(p, '.g-bgx-pick');
     check('nothing the start screen says is on the board behind it as well', twice.card.length > 8 && !twice.both.length, JSON.stringify(twice));
     const shown = () => p.evaluate(() => ['.g-bgx-turn', '.g-bgx-dock'].map(q => getComputedStyle(document.querySelector(q)).visibility).join());
     check('and neither what is going on nor the buttons of the game show yet', await shown() === 'hidden,hidden', await shown());
@@ -243,6 +243,10 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     const dock = await p.evaluate(() => [[...document.querySelectorAll('.g-bgx-die')].map(d => d.dataset.v).join(','), document.querySelector('.g-bgx-dl').textContent]);
     check('the dock shows the dice and the moves left', dock[0] === '5,3' && /Two moves left/.test(dock[1]), dock.join(' | '));
     check('the instruction says what to do', /Pick a glowing checker/.test(await text(p, '.g-bgx-chip')), await text(p, '.g-bgx-chip'));
+    await p.click('.g-bgx-dock .g-btn:text("How to play")');
+    const twice1 = await said2(p, '.g-bgx-help'), away1 = await shown();
+    await p.getByText('Back to the game').click();
+    check('How to play in the middle of a game: nothing it says is behind it as well, and the game goes on where it was', twice1.card.length > 12 && !twice1.both.length && away1 === 'hidden,hidden' && await shown() === 'visible,visible' && (await ds(p)).phase === 'move', JSON.stringify(twice1.both));
 
     // ---------- moving: a click, a drag, undo, the keys ----------
     const fit = await space(p);
@@ -336,9 +340,12 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     let end = await endCard(p);
     check('the last checker off wins a gammon: 2 points', end.title === 'YOU WIN' && end.kind === 'GAMMON, 2 POINTS' && /2 : 0/.test(end.score), JSON.stringify(end));
     check('a win after a hint does not count', !(await won(p)), end.text);
+    const twice2 = await said2(p, '.g-bgx-end'), away2 = await shown();
+    check('nothing the end of the game says is on the board behind it as well; only Close, always in the heading, is there too', twice2.card.length > 8 && twice2.both.join() === 'close' && away2 === 'hidden,hidden', JSON.stringify(twice2));
     await p.screenshot({ path: `${OUT}/win.png` });
     await p.click('.g-bgx-end .g-main');
     await phaseIs(p, 'open');
+    check('what is going on and the buttons are back with the next opening roll', await shown() === 'visible,visible' && await text(p, '.g-bgx-turn') === 'Opening roll');
     await setRoll(p, { 1: 1 }, { 6: 12 }, [6, 5]);
     await move(p, 0, -1);
     end = await endCard(p);

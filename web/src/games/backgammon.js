@@ -29,8 +29,8 @@ const STYLE = { id: 'backgammon', css: `${CARDS}
   padding: 7px 16px 7px 30px; position: relative; border-radius: 12px; border: 1px solid rgba(62,230,196,.35); background: rgba(8,16,18,.86);
   color: ${ACCENT}; font-weight: 700; font-size: 13px; text-align: left; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
 .g-bgx-turn::before { content: ''; position: absolute; left: 12px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
-/* Nothing behind the start screen repeats it: these two come in with the opening roll, in the space kept for them. */
-.g-bgx-turn, .g-bgx-dock { transition: opacity .25s; } .g-bgx-turn:empty, .g-bgx[data-phase="pick"] .g-bgx-dock { visibility: hidden; opacity: 0; }
+/* Nothing behind a card repeats it: these two are back when it goes, in the space kept for them. */
+.g-bgx-turn, .g-bgx-dock { transition: opacity .25s; } .g-covered :is(.g-bgx-turn, .g-bgx-dock) { visibility: hidden; opacity: 0; }
 .g-bgx-turn.g-bot { border-color: rgba(180,156,255,.4); background: rgba(16,12,26,.86); color: ${PURPLE}; }
 .g-bgx-turn.g-bot::before { animation: g-bgx-blink .7s infinite alternate; }
 .g-bgx-turn small { display: block; font-weight: 400; color: ${DIM}; font-size: 11px; margin-top: 2px; }
@@ -572,7 +572,9 @@ export function mount(body, api, cover) {
   function refresh() {
     if (!alive) return;
     // A card covers the rest, for the keys as for the pointer.
-    for (const e of [top, bottom, tab, drawer]) e.inert = !!(card || help);
+    const covered = !!(card || help);
+    wrap.classList.toggle('g-covered', covered);
+    for (const e of [top, bottom, tab, drawer]) e.inert = covered;
     const botNow = phase === 'bot' || phase === 'botmove';
     turn.classList.toggle('g-bot', botNow);
     let head = '', sub = '';
@@ -635,7 +637,7 @@ export function mount(body, api, cover) {
     const sureNow = !over && performance.now() - sure < 3000;
     resignBtn.textContent = sureNow ? 'Really resign?' : 'Resign';
     resignBtn.classList.toggle('g-sure', sureNow);
-    chip.textContent = card ? '' : instruction();
+    chip.textContent = covered ? '' : instruction();
     chip.classList.toggle('g-hint', saidHint && !!said);
 
     // The moves so far, in plain words.
