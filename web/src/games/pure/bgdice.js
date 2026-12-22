@@ -208,7 +208,7 @@ export function simulate(bodies, world, { from = 0, until = from + 3.2, cup = nu
       cup.now = { x: a.slice(0, 3), q, v: [0, 1, 2].map(i => (z[i] - a[i]) / dt), w: [turn[0] * k, turn[1] * k, turn[2] * k],
         axis: qrot(q, [0, 1, 0]), back: qconj(q), shape: cup.shape, lid: t < cup.lid };
     }
-    for (const b of bodies) if (!b.done) b.v[1] -= 9.81 * dt;
+    for (const b of bodies) if (!b.done) { b.v[1] -= 9.81 * dt; if (b.touch && !b.cup) b.v[2] -= world.dish * b.x[2] * dt; }
     for (let it = 0; it < 4; it++) for (const b of bodies) {
       if (b.done) continue;
       contacts(b, bodies.filter(o => o !== b), world, corner, cs, cup);

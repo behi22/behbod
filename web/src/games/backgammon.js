@@ -204,7 +204,7 @@ ${[[1, [5]], [2, [3, 7]], [3, [3, 5, 7]], [4, [1, 3, 7, 9]], [5, [1, 3, 5, 7, 9]
   .g-bgx-levels { margin: 8px 0; } .g-bgx-levels label { padding: 9px 10px; gap: 5px; } .g-bgx-levels span { line-height: 1.35; }
 }
 @media (max-width: 640px), (max-height: 520px) {
-  .g-bgx-who { flex-direction: column; min-height: 38px; justify-content: center; } .g-bgx-tag span { display: none; }
+  .g-bgx-who { flex-direction: column; min-height: 38px; justify-content: center; } .g-bgx-tag span { display: none; } .g-bgx-tag:not(:empty) { padding: 1px 4px; }
   .g-bgx-pb { grid-template-columns: 32px minmax(0, 1fr) auto 10px; padding: 7px 9px; column-gap: 8px; row-gap: 5px; }
   .g-bgx-ck { width: 32px; height: 32px; }
   .g-bgx-pb em { font-size: 13px; } .g-bgx-pb em i { display: none; }
@@ -435,8 +435,8 @@ export function mount(body, api) {
       played.push(m);
       st = B.applyMove(st, 0, m);
       if (m.hit) stats.hits[0]++;
-      view.move(0, m);
     }
+    view.play(0, path);
     sel = null; aim = null; hintMoves = hintMoves.length && hintMoves[0].from === path[0].from && hintMoves[0].to === path[0].to ? hintMoves.slice(path.length) : [];
     saidHint = hintMoves.length > 0; said = saidHint ? `Hint: ${B.moveWords(0, hintMoves)}` : '';
     usedDice();
@@ -486,14 +486,10 @@ export function mount(body, api) {
     if (mine !== gen) return;
     phase = 'botmove';
     refresh();
-    let last = null;
-    seq.forEach((m, k) => {
-      st = B.applyMove(st, 1, m);
-      if (m.hit) stats.hits[1]++;
-      last = view.move(1, m, k ? (calm ? 0.05 : 0.12) : (calm ? 0.1 : 0.35));
-    });
+    for (const m of seq) { st = B.applyMove(st, 1, m); if (m.hit) stats.hits[1]++; }
+    const there = view.play(1, seq, calm ? 0.1 : 0.35);
     refresh();
-    if (seq.length) await last; else await new Promise(r => later(r, 1400));
+    if (seq.length) await there; else await new Promise(r => later(r, 1400));
     if (mine !== gen) return;
     log.push({ side: 1, d: roll.d, moves: seq });
     const w = B.winner(st);

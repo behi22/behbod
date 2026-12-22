@@ -22,13 +22,16 @@ export function column(i) {
   return [FX0 + (i - 18 + 0.5) * PW, -1];
 }
 // Where the k-th checker of a side's pile sits ([x, y, z]), at the side's own index (BAR, OFF, or 0 to 23). A point
-// holds five in a row; the next five lie on top, each across two below, and so on. Borne off, they stand on their
-// edges in a row in the tray, yours in the near half.
+// holds five in a row, four more lie on those, each across two of them, then three, so no pile reaches further in than
+// its first row. Borne off, they stand on their edges in a row in the tray, yours in the near half.
 export function slot(side, idx, k) {
   const { CR, CT, FIELD, FY, TOP } = S;
   if (idx === BAR) return [0, TOP + 0.0003 + Math.floor(k / 4) * CT, (side === 0 ? -1 : 1) * (0.045 + (k % 4) * (2 * CR + 0.001))];
   if (idx === OFF) return [S.TRAY_X, FIELD + 0.0001 + CR, (side === 0 ? 1 : -1) * (FY - CT / 2 - 0.0015 - k * (CT + 0.0006))];
-  const [x, e] = column(side === 0 ? idx : 23 - idx), layer = Math.floor(k / 5), row = (k % 5) + layer * 0.5;
+  const [x, e] = column(side === 0 ? idx : 23 - idx);
+  let layer = 0, row = k;
+  while (row >= 5 - layer) row -= 5 - layer++;
+  row += layer * 0.5;
   return [x, FIELD + 0.0003 + layer * CT, e * (FY - CR - 0.0004 - row * (2 * CR + 0.0003))];
 }
 
@@ -41,15 +44,16 @@ export function landing(st, to, { hit = false, before = 0 } = {}) {
 }
 // The numbered badges: how far each landing place is (`targets`: [{ to, hit, text }]) or, while a hint shows, its moves
 // in order (`hint`: [{ to, hit }]) and nothing else. `at`: its landing place; `over`: where the badge stands. Never two
-// in one place, so a badge up to BADGE wide never covers another; on one point they stand a little further apart than the
-// checkers will, as the far side is seen at a slant.
+// in one place, so a badge up to BADGE wide never covers another: those on one point stand in an even row in from its
+// first landing place, a little further apart than the checkers will, as the far side is seen at a slant.
 export const BADGE = 0.034;
 export function badges(st, targets, hint) {
-  const badge = (to, text, at, before = 0) => ({ to, text, at, over: [at[0], at[1] + 0.026, at[2] - Math.sign(at[2]) * before * 0.007] });
+  const badge = (to, text, at, z = at[2]) => ({ to, text, at, over: [at[0], at[1] + 0.026, z] });
   if (!hint.length) return targets.filter(t => t.text).map(t => badge(t.to, t.text, landing(st, t.to, t)));
   return hint.map((h, i) => {
-    const before = hint.slice(0, i).filter(m => m.to === h.to).length;
-    return badge(h.to, String(i + 1), landing(st, h.to, { hit: h.hit, before }), before);
+    const here = hint.filter(m => m.to === h.to), before = hint.slice(0, i).filter(m => m.to === h.to).length, apart = 2 * S.CR + 0.007;
+    const at = landing(st, h.to, { hit: h.hit, before }), first = Math.abs(landing(st, h.to, here[0])[2]);
+    return badge(h.to, String(i + 1), at, Math.sign(at[2]) * (Math.max(first, 0.06 + (here.length - 1) * apart) - before * apart));
   });
 }
 
@@ -74,10 +78,12 @@ export function stacks(st) {
   }
   return out;
 }
-export const diceWorld = st => ({ ds: S.DS, cr: S.CR, field: S.FIELD, solids: solids(), stacks: stacks(st) });
-// Where a side's dice may come to rest: the open field of the half on the roller's right (yours is your right half).
+// `dish`: the field draws a rolling die gently toward the board's middle line.
+export const diceWorld = st => ({ ds: S.DS, cr: S.CR, field: S.FIELD, dish: 60, solids: solids(), stacks: stacks(st) });
+// Where a side's dice may come to rest: along the middle of the half on the roller's right (yours is your right half),
+// between the ends of the points, so no checker ever has to land on one.
 export const diceArea = side => {
-  const m = 0.002, z = S.FY - 0.012;
+  const m = 0.002, z = S.DS / 2 + 0.0265;
   return side === 0 ? [S.FX0 + m, S.FX1 - m, -z, z] : [-S.FX1 + m, -S.FX0 - m, -z, z];
 };
 

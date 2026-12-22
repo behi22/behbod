@@ -1,12 +1,13 @@
 // The backgammon table in 3D: the board, its checkers, the dice and the cup on their walnut table, seen from your seat
 // (from straight above on a tall screen, the board turned a quarter). In the house the balcony is drawn once from this
-// same camera and held behind the table, a little out of focus. Every move animates: checkers hop over whatever is in
-// their way, a hit one flies to the bar, borne off ones stand on edge in the tray; the dice are thrown from the cup or
-// tossed in, their paths worked out beforehand (pure/bgdice.js, pure/bgcup.js).
+// same camera and held behind the table, a little out of focus. Checkers go their way round the board point by point
+// (pure/bgpath.js), a hit one is lifted to the bar, borne off ones stand on edge in the tray; the dice are thrown from
+// the cup or tossed in, their paths worked out beforehand (pure/bgdice.js, pure/bgcup.js).
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildBoard, LOOK } from './bgboard.js';
-import { S, CUP, BAR, OFF, BADGE, slot, column, badges, landing, solids as boxes } from './pure/bglayout.js';
+import { S, CUP, BAR, OFF, BADGE, slot, column, badges, landing } from './pure/bglayout.js';
+import { playOut } from './pure/bgpath.js';
 import { faceTurn } from './pure/bgdice.js';
 import { HOLD, TIME, cupPath, nest } from './pure/bgcup.js';
 import { inSlices } from '../pure/slices.js';
@@ -21,7 +22,6 @@ const TABLE = { at: [15.0, 0.755, -16.6], yaw: Math.PI / 2 };
 // where the light comes from, over your shoulder and never mirrored straight into the eye.
 const VIEWS = { seat: { pitch: 0.8, fov: 46, key: [-0.5, 1.45, 0.4] }, top: { pitch: 1.25, fov: 30, key: [0.7, 1.3, 0.45] } };
 const ease = u => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
-const out3 = u => 1 - Math.pow(1 - u, 3);
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
 
@@ -164,122 +164,25 @@ export async function makeView({ canvas, phone, calm, room }) {
   }
   const after = (wait = 0) => Math.max(T, free) + wait;
 
-  // ---------- what a moving checker passes over ----------
-  const SOLIDS = boxes().slice(1);
-  function groundAlong(a, b, skip, n = 48) {
-    const out = [];
-    const tops = [];
-    for (const side of [0, 1]) for (const p of piles[side]) for (const c of p) if (c !== skip) tops.push(c.position);
-    for (let i = 0; i <= n; i++) {
-      const p = a.clone().lerp(b, i / n);
-      let y = 0;
-      for (const [mn, mx] of SOLIDS) if (p.x > mn[0] - S.CR && p.x < mx[0] + S.CR && p.z > mn[2] - S.CR && p.z < mx[2] + S.CR) y = Math.max(y, mx[1]);
-      for (const q of tops) if (Math.hypot(p.x - q.x, p.z - q.z) < 2 * S.CR) y = Math.max(y, q.y + S.CT);
-      for (const d of dice) if (d !== skip && d.visible && Math.hypot(p.x - d.position.x, p.z - d.position.z) < S.CR + S.DS) y = Math.max(y, d.position.y + S.DS / 2);
-      out.push(y);
-    }
-    return out;
-  }
-  // A hop: a low arc over anything in the way (2 mm clear of whatever is below), a lean into the flight, a soft landing.
-  function hop(c, to, t0, dur = 0.5) {
-    const from = c.position.clone(), dest = to.clone(), n = 48, g = groundAlong(from, dest, c, n);
-    const base = s => from.y + (dest.y - from.y) * s;
-    let h = S.CT + 0.008 + from.distanceTo(dest) * 0.06;
-    for (let i = 2; i <= n - 2; i++) { const s = i / n; h = Math.max(h, (g[i] + 0.003 - base(s)) / (4 * s * (1 - s))); }
-    const tilt = Math.sign(dest.x - from.x || 1) * 0.14, ry = c.rotation.y;
-    if (calm) dur = 0.12;
-    task(t0, dur, u => {
-      const s = calm ? u : ease(u);
-      c.position.set(from.x + (dest.x - from.x) * s, base(s) + 4 * h * s * (1 - s), from.z + (dest.z - from.z) * s);
-      c.rotation.set(0, ry + 0.6 * s, -tilt * Math.sin(Math.PI * s));
-      shadowsDirty = true;
+  // ---------- a checker's way (pure/bgpath.js) ----------
+  let dropped = null;
+  // `side`'s moves in a row (its own numbering), once whatever is queued is over; the piles change at once. One let go by
+  // hand over its place goes down onto it there and then.
+  function play(side, moves, wait = 0) {
+    const lying = dice.filter(d => d.visible && d.parent === scene).map(({ position: p }) => [p.x, p.z, p.y + S.DS / 2, S.CR + S.DS * 0.72]);
+    const { legs, dur } = playOut({ piles, off }, side, moves, { dice: lying, hang: dropped && dropped.position.toArray() }), t = dropped ? T : after(wait);
+    dropped = null;
+    legs.forEach((leg, i) => {
+      for (const { it, at: pose, out } of leg.moved) {
+        const lies = it.quaternion.clone(), stood = Q1.setFromEuler(OFF_ROT[side]).clone();
+        const put = p => { it.position.fromArray(p); if (out) it.quaternion.slerpQuaternions(lies, stood, p[3]); shadowsDirty = true; };
+        if (calm) { const a = V().fromArray(pose(0)), b = V().fromArray(pose(leg.dur)); task(t + i * 0.12, 0.12, u => { put([...P0.lerpVectors(a, b, u), pose(u * leg.dur)[3]]); }); } else task(t + leg.t0, leg.dur, (u, el) => put(pose(el)));
+      }
     });
-    if (!calm) task(t0 + dur, 0.14, u => { c.position.y = dest.y + Math.sin(Math.PI * u) * 0.0008 * (1 - u); });
-    return t0 + dur + (calm ? 0 : 0.1);
-  }
-  // A hit: the single checker steps aside, away from the one coming in, then flies to the bar turning over once.
-  function knock(c, to, t0) {
-    const p0 = c.position.clone(), p1 = V(p0.x, p0.y + 0.006, p0.z - Math.sign(p0.z || 1) * 0.05), dest = to.clone();
-    if (calm) { task(t0, 0.12, u => { c.position.lerpVectors(p0, dest, u); shadowsDirty = true; }); return t0 + 0.12; }
-    const n = 48, g = groundAlong(p1, dest, c, n), base = s => p1.y + (dest.y - p1.y) * s;
-    let h = 0.04;
-    // Turning over about its own foot, its lowest point is CR |sin a| below the foot, plus its thickness upside down.
-    const turn = s => 0.25 + (2 * Math.PI - 0.25) * s, dip = s => S.CR * Math.abs(Math.sin(turn(s))) + Math.max(0, -S.CT * Math.cos(turn(s)));
-    for (let i = 2; i <= n - 2; i++) { const s = i / n; h = Math.max(h, (g[i] + dip(s) + 0.002 - base(s)) / (4 * s * (1 - s))); }
-    const sz = -Math.sign(p0.z || 1);
-    task(t0, 0.14, u => { const e = out3(u); c.position.lerpVectors(p0, p1, e); c.rotation.x = sz * 0.25 * e; shadowsDirty = true; });
-    task(t0 + 0.14, 0.5, u => {
-      const s = ease(u);
-      c.position.set(p1.x + (dest.x - p1.x) * s, base(s) + 4 * h * s * (1 - s), p1.z + (dest.z - p1.z) * s);
-      c.rotation.x = sz * turn(s);
-      shadowsDirty = true;
-    });
-    task(t0 + 0.64, 0, () => { c.rotation.set(0, c.rotation.y, 0); c.position.copy(dest); });
-    return t0 + 0.64;
-  }
-  // Bearing off: up over the divider, turning onto its edge on the way, then down into its place in the row.
-  function bearOff(c, to, rot, t0, dur = 0.75) {
-    const p0 = c.position.clone(), above = to.clone().add(V(0, S.CR + 0.02, 0)), n = 48, g = groundAlong(p0, above, c, n);
-    const q0 = c.quaternion.clone(), q1 = new THREE.Quaternion().setFromEuler(rot);
-    if (calm) { task(t0, 0.12, u => { c.position.lerpVectors(p0, to, u); c.quaternion.slerpQuaternions(q0, q1, u); shadowsDirty = true; }); return t0 + 0.12; }
-    const base = s => p0.y + (above.y - p0.y) * s;
-    let h = 0.016;
-    // On its edge its lowest point is CR below its middle.
-    for (let i = 2; i <= n - 2; i++) { const s = i / n; h = Math.max(h, (g[i] + S.CR + 0.002 - base(s)) / (4 * s * (1 - s))); }
-    const a = dur * 0.68;
-    task(t0, a, u => {
-      const s = ease(u);
-      c.position.set(p0.x + (above.x - p0.x) * s, base(s) + 4 * h * s * (1 - s), p0.z + (above.z - p0.z) * s);
-      c.quaternion.slerpQuaternions(q0, q1, Math.min(1, s * 1.25));
-      shadowsDirty = true;
-    });
-    task(t0 + a, dur - a, u => { c.quaternion.copy(q1); c.position.lerpVectors(above, to, out3(u)); shadowsDirty = true; });
-    return t0 + dur;
-  }
-  // A die lying where a checker is about to land is lifted aside, to the middle of the field (clear of every point's
-  // checkers) and away from the other die.
-  function clearSpot(p, t0) {
-    dice.forEach((d, i) => {
-      if (!d.visible || Math.hypot(d.position.x - p.x, d.position.z - p.z) > S.CR + S.DS * 0.8) return;
-      const o = dice[1 - i], from = d.position.clone(), to = V(from.x, from.y, Math.sign(from.z || 1) * 0.012), half = Math.sign(from.x || 1);
-      if (o.visible && Math.hypot(o.position.x - to.x, o.position.z - to.z) < S.DS * 1.6) to.x += (to.x >= o.position.x ? 1 : -1) * S.DS * 1.6;
-      to.x = half * Math.min(S.FX1 - S.DS, Math.max(S.FX0 + S.DS, half * to.x));
-      const n = 24, g = groundAlong(from, to, d, n), q0 = d.quaternion.clone(), turn = new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), 0.5).multiply(q0);
-      let h = 0.012;
-      for (let k = 2; k <= n - 2; k++) { const s = k / n; h = Math.max(h, (g[k] + S.DS * 0.75 - from.y) / (4 * s * (1 - s))); }
-      task(t0, calm ? 0.05 : 0.3, u => {
-        const s = ease(u);
-        d.position.set(from.x + (to.x - from.x) * s, from.y + 4 * h * s * (1 - s), from.z + (to.z - from.z) * s);
-        d.quaternion.slerpQuaternions(q0, turn, s);
-        shadowsDirty = true;
-      });
-    });
-  }
-  // One move of `side`'s (its own numbering), animated after whatever is already queued; the piles change at once.
-  function move(side, m, wait = 0) {
-    const from = piles[side][m.from], c = from.pop();
-    let t = after(wait);
-    if (m.hit) {
-      const o = 1 - side, oi = 23 - m.to, blot = piles[o][oi].pop();
-      const to = at(o, BAR, piles[o][BAR].length);
-      piles[o][BAR].push(blot);
-      // The hit checker leaves as the hopper comes down on its point.
-      knock(blot, to, t + (calm ? 0 : 0.3));
-    }
-    if (m.to === OFF) {
-      const to = at(side, OFF, off[side].length);
-      off[side].push(c);
-      t = bearOff(c, to, OFF_ROT[side], t);
-    } else {
-      const to = at(side, m.to, piles[side][m.to].length);
-      piles[side][m.to].push(c);
-      clearSpot(to, t + (calm ? 0 : 0.15));
-      t = hop(c, to, t, m.from === BAR ? 0.55 : 0.5);
-    }
-    if (m.hit) t = Math.max(t, after() + (calm ? 0.12 : 0.64));
-    free = t;
+    const end = t + (calm ? moves.length * 0.12 : dur);
+    free = Math.max(free, end);
     marks();
-    return task(t, 0, () => {});
+    return task(end, 0, marks);
   }
 
   // ---------- the dice and the cup ----------
@@ -445,10 +348,9 @@ export async function makeView({ canvas, phone, calm, room }) {
     const { st, movable, sel, targets, hint } = want;
     if (!st) return;
     for (const idx of movable) {
-      const n = piles[0][idx].length;
-      if (!n) continue;
-      // Where it will lie, not where it is: it may still be on its way there.
-      const p = at(0, idx, n - 1);
+      const n = piles[0][idx].length, p = at(0, idx, n - 1);
+      // Only once it lies there: no empty ring waits for a checker still on its way (`play` marks again as it lands).
+      if (!n || piles[0][idx][n - 1].position.distanceTo(p) > 0.002) continue;
       const g = new THREE.Group(), mat = hint.some(h => h.from === idx) ? hinted : glow, under = (idx === BAR ? S.TOP : S.FIELD) - p.y;
       g.add(flatMesh(ringGeo, mat, S.CT + 0.0005), flatMesh(haloGeo, mat, under + 0.0004), flatMesh(lineGeo, edge, under + 0.0003));
       g.position.copy(p);
@@ -504,12 +406,12 @@ export async function makeView({ canvas, phone, calm, room }) {
   }
 
   // ---------- a checker dragged by hand: lifted, it follows the pointer over the board ----------
+  // One still on its way cannot be picked up.
   let held = null;
   const liftY = S.TOP + 0.012, plane = new THREE.Plane(V(0, 1, 0), -liftY), hitP = V();
   function hold(idx) {
-    const c = piles[0][idx].at(-1);
-    held = c ? { c, home: c.position.clone() } : null;
-    return !!held;
+    const c = piles[0][idx].at(-1), home = at(0, idx, piles[0][idx].length - 1);
+    held = c.position.distanceTo(home) < 0.002 ? { c, home } : null;
   }
   function follow(x, y) {
     if (!held) return;
@@ -519,12 +421,13 @@ export async function makeView({ canvas, phone, calm, room }) {
     held.c.position.set(Math.max(-S.L / 2, Math.min(S.L / 2, hitP.x)), liftY, Math.max(-S.W / 2, Math.min(S.W / 2, hitP.z)));
     dirty = shadowsDirty = true;
   }
-  // `moved`: it was played from where it hangs (its hop starts there); otherwise it settles back on its pile.
+  // `moved`: it is played from where it hangs; otherwise it settles back on its pile.
   function letGo(moved) {
     if (!held) return;
     const { c, home } = held, p0 = c.position.clone();
     held = null;
-    if (!moved) task(T, calm ? 0.01 : 0.18, u => { c.position.lerpVectors(p0, home, ease(u)); shadowsDirty = true; });
+    if (moved) dropped = c;
+    else task(T, calm ? 0.01 : 0.18, u => { c.position.lerpVectors(p0, home, ease(u)); shadowsDirty = true; if (u === 1) marks(); });
   }
 
   // ---------- where things are on the screen ----------
@@ -677,7 +580,7 @@ export async function makeView({ canvas, phone, calm, room }) {
   raf = requestAnimationFrame(frame);
 
   return {
-    place, move, light, pick, hold, follow, letGo, spots, fit, cheer, rollCup, toss, opening, shrug, used, swatch,
+    place, play, light, pick, hold, follow, letGo, spots, fit, cheer, rollCup, toss, opening, shrug, used, swatch,
     get busy() { return tasks.length > 0 || free > T; },
     get shape() { return shape; },
     // The dice off the board: `n` of them lie in the cup for your next roll.

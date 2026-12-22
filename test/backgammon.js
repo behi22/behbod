@@ -108,6 +108,35 @@ async function swatches(p) {
   }
   return out;
 }
+// Follows every checker from now on: where each is, [x, y, z] in board metres, on every frame drawn.
+const follow = p => p.evaluate(async () => {
+  const { Object3D } = await import('three'), was = Object3D.prototype.updateMatrixWorld;
+  window.__paths = [];
+  Object3D.prototype.updateMatrixWorld = function (f) {
+    if (this.isScene) { const c = this.children.filter(o => o.userData.side !== undefined); if (c.length === 30) { window.__paths.push(c.map(o => o.position.toArray())); window.__sides = c.map(o => o.userData.side); } }
+    return was.call(this, f);
+  };
+  window.__unfollow = () => { Object3D.prototype.updateMatrixWorld = was; return window.__paths; };
+});
+// Every checker that moved meanwhile, one side's alone if given, as the points it came to in order (your numbering, 0 to 23).
+async function travelled(p, side) {
+  const [seen, sides] = await p.evaluate(() => [__unfollow(), __sides]), { column } = await import('../web/src/games/pure/bglayout.js'), cols = Array.from({ length: 24 }, (_, i) => column(i));
+  return seen[0].map((from, c) => {
+    const way = [];
+    for (const { [c]: [x, , z] } of seen) { const at = cols.findIndex(([cx, e]) => Math.abs(cx - x) < 0.0015 && Math.sign(z) === e); if (at >= 0 && way.at(-1) !== at) way.push(at); }
+    return { way, moved: (side ?? sides[c]) === sides[c] && seen.some(f => f[c].some((v, k) => Math.abs(v - from[k]) > 0.0005)) };
+  }).filter(m => m.moved).map(m => m.way);
+}
+// How far the worst checker lies from the place the board says it should be in, in millimetres, after `follow`.
+async function astray(p) {
+  const { board } = await ds(p), L = await import('../web/src/games/pure/bglayout.js'), last = await p.evaluate(() => __paths.at(-1)), left = [...last];
+  const places = [0, 1].flatMap(s => [...board.b[s].flatMap((n, i) => Array.from({ length: n }, (_, k) => L.slot(s, i, k))), ...Array.from({ length: 15 - board.b[s].reduce((a, n) => a + n, 0) }, (_, k) => L.slot(s, L.OFF, k))]);
+  return Math.max(...places.map(q => {
+    const far = left.map(c => Math.hypot(...c.map((v, k) => v - q[k]))), at = far.indexOf(Math.min(...far));
+    left.splice(at, 1);
+    return far[at] * 1000;
+  }));
+}
 const won = p => p.evaluate(() => __loft.progress.list().map(a => a.id).includes('backgammon'));
 const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20000 }); return p.evaluate(() => { const c = document.querySelector('.g-bgx-end'); return { title: c.querySelector('h2').textContent, kind: c.querySelector('.g-kind')?.textContent || '', text: c.querySelector('p').textContent, score: document.querySelector('.g-score').textContent }; }); };
 
@@ -165,10 +194,13 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     check('the board fills the space, nothing drawn over it or its numbers', big(fit), JSON.stringify(fit));
     await tapAt(p, await spot(p, 12));
     check('a picked checker shows where it can go', /^Pick where it goes: 3, 5 or both for 8$/.test(await text(p, '.g-bgx-chip')), await text(p, '.g-bgx-chip'));
+    await follow(p);
     await tapAt(p, await spot(p, 7));
     let d = await ds(p);
     check('a click on a lit point moves it there: 13 to 8', d.board.played === 1 && d.board.b[0][12] === 4 && d.board.b[0][7] === 4, JSON.stringify(d.board.b[0]));
-    await p.waitForTimeout(700);
+    await p.waitForTimeout(1600);
+    let ways = await travelled(p);
+    check('it goes point by point, down the left edge and along your side, and no other checker moves', JSON.stringify(ways) === '[[12,11,10,9,8,7]]', JSON.stringify(ways));
     const from = await spot(p, 12), to = await spot(p, 9);
     await p.mouse.move(...from); await p.mouse.down(); await p.mouse.move(from[0] + 10, from[1] - 20, { steps: 4 }); await p.mouse.move(...to, { steps: 8 }); await p.mouse.up();
     await p.waitForTimeout(200);
@@ -181,8 +213,19 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     await p.keyboard.press('ArrowRight'); await p.keyboard.press('ArrowDown'); await p.keyboard.press('Enter');
     await p.waitForTimeout(150);
     check('the arrows pick a checker and a place, Enter moves it', (await played(p)) === 2);
+    await p.waitForTimeout(1200);
+    await follow(p);
+    // Its 4 and 2 hit your checker on 21 with one of its own and bring another beside it.
+    await p.evaluate(() => { window.__bgxDice = [[4, 2]]; });
     await p.keyboard.press('Space');
     check('Done (Space) hands over to the bot, which rolls and plays, then it is your roll', await phaseIs(p, 'roll'));
+    ways = await travelled(p, 1);
+    const hit = (await travelled(p, 0)).length;
+    d = await ds(p);
+    let stray = await astray(p);
+    check('and every checker on the board lies in its place', stray < 0.5, `${stray.toFixed(2)} mm`);
+    check('the bot\'s checkers go point by point the other way round', ways.length > 0 && ways.every(w => w.length > 1 && w.every((at, k) => !k || at === w[k - 1] + 1)), JSON.stringify(ways));
+    check('and of yours only the ones it hit move, to the bar', hit === d.board.b[0][24], `${hit} moved, ${d.board.b[0][24]} on the bar`);
     await p.click('.g-bgx-tab');
     const list = await p.evaluate(() => [...document.querySelectorAll('.g-bgx-drawer li')].map(l => l.textContent));
     check('MOVES opens on every turn in plain words', list.length === 3 && list[0] === 'Opening roll: you 5, bot 3' && /^You rolled 5 and 3: \d+ to \d+/.test(list[1]) && /^Bot rolled /.test(list[2]) && !list.some(l => /[/*]/.test(l)), list.join(' | '));
@@ -191,6 +234,19 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     check('and closes again', await p.evaluate(() => document.querySelector('.g-bgx-drawer').hidden));
     const cards = await p.evaluate(() => [document.querySelector('.g-you em').textContent, document.querySelector('.g-them em').textContent]);
     check('each card counts its pips TO GO', /^(\+\d+)?\d+TO GO$/.test(cards[0]) && /^(\+\d+)?\d+TO GO$/.test(cards[1]), cards.join(' | '));
+
+    // ---------- two hits in one go: to the point one by one, each checker hit to the bar, nothing else ----------
+    await setRoll(p, { 13: 5, 8: 3, 6: 7 }, { 21: 1, 18: 1, 6: 13 }, [3, 1]);
+    await follow(p);
+    await move(p, 7, 3);
+    await p.waitForTimeout(3200);
+    ways = await travelled(p);
+    d = await ds(p);
+    // Those hit are carried over to the bar, across whatever points lie between: only where each lay counts.
+    ways = [ways.find(w => w[0] === 7), ...ways.filter(w => w[0] !== 7).map(w => w[0]).sort()];
+    stray = await astray(p);
+    check('and every checker is in its place again', stray < 0.5, `${stray.toFixed(2)} mm`);
+    check('8 to 7 to 4 hits twice: each checker hit goes to the bar, yours goes on point by point, no other moves', d.board.b[1][24] === 2 && JSON.stringify(ways) === '[[7,6,5,4,3],3,6]', JSON.stringify(ways));
 
     // ---------- the hint, on a level that counts: asked twice, then the game no longer counts ----------
     await setRoll(p, { 24: 2, 13: 5, 8: 3, 6: 5 }, { 24: 2, 13: 5, 8: 3, 6: 5 }, [3, 1]);

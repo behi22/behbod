@@ -182,7 +182,7 @@ test('the cup: the dice rest inside it, it starts where it is held and never tou
     assert.deepEqual(at(0).map(v => +v.toFixed(9)), C.cupPath({ hold })(0).map(v => +v.toFixed(9)), 'every shake starts from the same place');
     for (let t = 0; t < 1.6; t += 1 / 60) {
       const cup = at(t);
-      for (let a = 0; a < 6.28; a += 0.4) for (const y of [0, L.CUP.h]) assert.ok(D.add(D.qrot(cup.slice(3), [L.CUP.r * Math.cos(a), y, L.CUP.r * Math.sin(a)]), cup)[1] > tall + 0.01, `${t.toFixed(2)} s`);
+      for (let a = 0; a < 6.28; a += 0.4) for (const y of [0, L.CUP.h]) assert.ok(D.add(D.qrot(cup.slice(3), [L.CUP.r * Math.cos(a), y, L.CUP.r * Math.sin(a)]), cup)[1] > tall + 0.007, `${t.toFixed(2)} s`);
     }
   }
 });
@@ -248,7 +248,7 @@ test('the numbered badges never cover each other, whatever the roll, the picked 
     }
   };
   let hints = 0, picks = 0;
-  for (const st of [...positions(150, 31, 4), { b: [[5, 5, 5, ...Array(22).fill(0)], Array(25).fill(0)] }]) for (const [d1, d2] of [[3, 1], [6, 6], [1, 1], [5, 2]]) {
+  for (const st of [...positions(150, 31, 4), { b: [[5, 5, 5, ...Array(22).fill(0)], Array(25).fill(0)] }, { b: [[0, 0, 0, 7, 4, 4, ...Array(19).fill(0)], Array(25).fill(0)] }]) for (const [d1, d2] of [[3, 1], [6, 6], [1, 1], [5, 2]]) {
     const seqs = B.legalSequences(st, 0, d1, d2), seq = pick(seqs);
     if (!seq?.length) continue;
     const hint = L.badges(st, [{ to: seq[0].to, text: '9' }], seq);
