@@ -3503,16 +3503,6 @@
    "r": 0.6
   },
   {
-   "id": "bh22",
-   "label": "Say hi to BH-22",
-   "at": [
-    1.75,
-    5.75,
-    0.0
-   ],
-   "r": 0.5
-  },
-  {
    "id": "mezz_bean0",
    "label": "Sit on the bean bag",
    "at": [

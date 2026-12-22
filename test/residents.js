@@ -8,6 +8,7 @@
 //   jessi    the toy at my feet, howling with the piano, the spin and a nap, the head tilt as I type,
 //            begging at the tea bar, the hard wag, chasing her tail
 //   bh22     dancing, vacuuming, watering, the telescope, low power at night
+//   greet    each is greeted where it is, never at its dock, its bed or its tree with nobody in it
 //   solid    BH-22 is solid: walked and run into it stops me, then rolls out of my way; it never rolls into me or pushes me,
 //            whatever is at my back; jumped onto it I slip off
 //   pass     in the narrow place beside the glass case it makes way and goes on, never through the case
@@ -24,7 +25,7 @@ const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const OUT = process.argv[2] || 'test-output/residents';
-const ONLY = process.argv[3] || 'tree,one,pishi,edges,jessi,bh22,solid,pass,way,rugs,nudge,set,phone';
+const ONLY = process.argv[3] || 'tree,one,pishi,edges,jessi,bh22,greet,solid,pass,way,rugs,nudge,set,phone';
 fs.mkdirSync(OUT, { recursive: true });
 const want = part => ONLY === 'all' || ONLY.split(',').includes(part);
 let fails = 0;
@@ -338,8 +339,7 @@ const solid = async (p, how) => {
     // ---------- BH-22 ----------
     if (want('bh22')) {
       await C(() => { __calm(); __me([8, 6, 0]); });
-      await C(() => { __put('bh22', [8.0, 8.0, 0], 'pause', { timer: 60 }); __loft.creatures.force('dance'); });
-      const y0 = await C(() => __loft.creatures.bh22.pos.y);
+      const y0 = await C(() => { __put('bh22', [8.0, 8.0, 0], 'pause', { timer: 60 }); const y = __loft.creatures.bh22.pos.y; __loft.creatures.force('dance'); return y; });
       await p.waitForTimeout(1200);
       const mid = await C(() => ({ s: __loft.creatures.bh22.state, rz: __loft.creatures.bh22.dome.rotation.z }));
       const danced = await until(p, () => __loft.creatures.bh22.state === 'pause', null, 7000);
@@ -376,6 +376,28 @@ const solid = async (p, how) => {
     }
 
     // ---------- BH-22 is solid, and gives way: nobody is ever inside anybody, and nobody is pushed ----------
+    // ---------- greeted where they are ----------
+    if (want('greet')) {
+      const near = async at => { await C(at => __me(at), at); await p.waitForTimeout(500); return C(() => ({ id: __loft.near, says: document.getElementById('prompt').classList.contains('on') ? document.getElementById('prompt').lastChild.nodeValue : null })); };
+      const dock = [W.points.bh22_dock[0] + 1.0, W.points.bh22_dock[1], 0], bed = [W.points.jessi_bed[0], W.points.jessi_bed[1] - 0.9, 0];
+      for (const [who, name, at] of [['bh22', "BH-22's dock", dock], ['jessi', "Jessi's bed", bed], ['pishi', "Pishi's tree", [...TREE.reach, 0]]]) {
+        await C(() => { __put('bh22', [12.0, 9.6, 0], 'pause'); __put('jessi', [15.0, 11.4, 0], 'sit'); __put('pishi', [9.6, 9.0, 0], 'sit'); });
+        const r = await near(at);
+        check(`greet: at ${name} with ${who === 'bh22' ? 'BH-22' : 'her'} somewhere else, nothing offers to talk or pet`, !['bh22', 'jessi', 'pishi'].includes(r.id) && !/BH-22|Jessi|Pishi/.test(r.says || ''), JSON.stringify(r));
+      }
+      for (const [who, says] of [['bh22', /BH-22/], ['jessi', /Jessi/], ['pishi', /Pishi/]]) {
+        await C(who => { __calm(); __put(who, [13.4, 11.1, 0], who === 'bh22' ? 'pause' : 'sit'); }, who);
+        const r = await near([12.8, 11.1, 0]);
+        check(`greet: ${who} beside me out on the floor is offered`, r.id === who && says.test(r.says || ''), JSON.stringify(r));
+      }
+      await C(() => { __calm(); });
+      const r = await near(dock);
+      await p.screenshot({ path: path.join(OUT, 'greet-dock.png') });
+      await p.keyboard.press('e');
+      const said = await until(p, () => ['talk', 'petted', 'play'].includes(__loft.creatures.bh22.state), null, 4000);
+      check('greet: BH-22 home in its dock is offered beside it, and answers', r.id === 'bh22' && said, JSON.stringify(r));
+      await C(() => __calm());
+    }
     if (want('solid') || want('pass') || want('way')) await follow(p);
     if (want('solid')) {
       await solid(p, '');

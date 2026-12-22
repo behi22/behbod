@@ -1646,7 +1646,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     act(id, ctx) {
       const what = actionFor(id);
       if (id === 'bh22') {
-        if (r2.pos.distanceTo(ctx.player) > 2.5) { toast('BH-22 is out on patrol somewhere in the house.'); return null; }
         if (r2.state.startsWith('keeper') || holoT >= 0) return null;
         turnAt.bh22++;
         if (what !== 'talk') { r2Fun(what); return { crouch: what === 'pet' }; }
