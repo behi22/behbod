@@ -411,6 +411,29 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       send();
       const came = await until(q, () => __loft.creatures.bh22.legs && __loft.creatures.jessi.body, null, 45000), after = await met();
       check('bodies: BH-22 late and Jessi lost once still come, and Pishi not coming keeps neither away', came && after.bh22.drawn > 5 && after.jessi.drawn > 3 && !after.pishi.drawn && !after.pishi.shadow, JSON.stringify(after));
+      // Drawn straight to the screen, with her shine and without: it adds next to nothing to white fur (failed before: a
+      // white line round her nose and her bow).
+      const line = await q.evaluate(async () => {
+        const T = await import('three'), L = __loft, R = L.renderer, gl = R.getContext(), a = Object.assign(L.creatures.jessi, { route: [], hop: null, then: null, pending: null, moving: false, state: 'petted', timer: 999, onFloor: true });
+        a.epoch++; a.pos.set(6, 0, -1);
+        await new Promise(r => setTimeout(r, 3000));
+        const wet = a.body.meshes.find(m => m.material.name === 'wet'), N = 300, shots = [], was = R.getRenderTarget();
+        const cam = new T.PerspectiveCamera(16, innerWidth / innerHeight, 0.05, 50), at = a.body.mouth.getWorldPosition(new T.Vector3());
+        // A bone runs along its own y: the head's points out of her nose.
+        cam.position.copy(at).addScaledVector(new T.Vector3(0, 1, 0).transformDirection(a.body.bone('head').matrixWorld), 0.6); cam.lookAt(at); cam.updateMatrixWorld();
+        for (const on of [true, false]) {
+          wet.visible = on; R.setRenderTarget(null); R.render(L.scene, cam);
+          const px = new Uint8Array(N * N * 4); gl.readPixels((gl.drawingBufferWidth - N) >> 1, (gl.drawingBufferHeight - N) >> 1, N, N, gl.RGBA, gl.UNSIGNED_BYTE, px); shots.push(px);
+        }
+        wet.visible = true; R.setRenderTarget(was);
+        let fur = 0, most = 0, dark = 0;
+        for (let i = 0; i < N * N * 4; i += 4) {
+          const plain = Math.min(shots[1][i], shots[1][i + 1], shots[1][i + 2]), more = shots[0][i + 1] - shots[1][i + 1];
+          if (plain > 180) { fur++; most = Math.max(most, more); } else if (plain < 60) dark = Math.max(dark, more);
+        }
+        return { fur, most, dark };
+      });
+      check('pets: on the lowest quality her shine draws no line on her fur', line.fur > 2000 && line.most < 20 && line.dark > 30, JSON.stringify(line));
       const ahead = await q.evaluate(() => __ahead);
       check('bodies: every shader of theirs is drawn with once before they show', ahead.bh22 >= 2 && ahead.jessi >= 4, JSON.stringify(ahead));
       const none = await q.evaluate(() => ({ body: !!__loft.creatures.pishi.body, built: __keeper.figures.built, steps: __keeper.figures.times.length }));

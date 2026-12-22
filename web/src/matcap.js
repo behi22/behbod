@@ -30,7 +30,10 @@ export async function paintAhead(looks, rest) { for (const look of looks) if (!m
 
 // A material in one of those looks, dimmed with the room's lamps. `shine`: only its glints, added over what is under it.
 export function lit(look, { shine = false, ...rest } = {}) {
-  const m = new THREE.MeshMatcapMaterial({ matcap: matcap(look), ...rest, ...(shine && { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }) });
+  const m = new THREE.MeshMatcapMaterial({ matcap: matcap(look), ...rest, ...(shine && { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, depthWrite: false, fog: false }) });
   m.userData.lamp = 'room';
+  // Straight on the screen (the lowest quality) even a faint shine is a big step, a white line round the nose on her
+  // white fur: there, what is bright already takes less of it.
+  if (shine) m.onBeforeRender = r => { m.blendDst = r.getRenderTarget() ? THREE.OneFactor : THREE.OneMinusSrcColorFactor; };
   return m;
 }
