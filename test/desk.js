@@ -897,7 +897,7 @@ const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { m
         await new Promise(done => setTimeout(done, 600));
         Object.assign(c, { route: [], pending: null, then: null, moving: false, state: 'todesk', onFloor: false });
         c.epoch++; c.pos.copy(from);
-        c.hop = { a: from.clone(), b: kb, k: 0, dur: 0.55, h: 0.35, walk: false, then: () => Object.assign(c, { state: 'keys', timer: 60, keyAt: 60 }) };
+        __loft.creatures.moves.jump(c, kb, () => Object.assign(c, { state: 'keys', timer: 60, keyAt: 60 }));
       });
       const on = await watch(3000, 'asdfjkl;ghtyvbnm ');
       await jump;

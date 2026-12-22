@@ -1,21 +1,5 @@
-// The arithmetic of the pets' pose layer (see petbody.js), kept free of three.js so the tests can check it: which
-// gaits a speed asks for, how clip frames are read and mixed, and how the body sits on the floor under its paws.
-
-// Gaits by speed (m/s): the walk up to the first mark, the trot between the second and third, the run from the
-// fourth, crossfading in between. Jessi walks at 0.85, trots at 1.3 to 1.6 and runs for the ball at 2.6; Pishi creeps
-// at 0.35, walks at 0.75, trots at 1.3 to 1.4 and runs at 2.2 (away from the hiss) to 3 (the zoomies).
-export const GAIT_MARKS = { jessi: [1.0, 1.25, 1.9, 2.3], pishi: [0.9, 1.2, 1.6, 2.0] };
-
-export function gaitMix(speed, marks, out = [0, 0, 0]) {
-  const [w, t0, t1, r] = marks;
-  out[0] = out[1] = out[2] = 0;
-  if (speed <= w) out[0] = 1;
-  else if (speed < t0) { const k = (speed - w) / (t0 - w); out[0] = 1 - k; out[1] = k; }
-  else if (speed <= t1) out[1] = 1;
-  else if (speed < r) { const k = (speed - t1) / (r - t1); out[1] = 1 - k; out[2] = k; }
-  else out[2] = 1;
-  return out;
-}
+// The arithmetic of the pets' pose layer (see petbody.js), kept free of three.js so the tests can check it: how
+// clip frames are read and mixed, and how the body sits on the floor under its paws.
 
 // out[o..o+3] = a[ao..] mixed toward b[bo..] by w, the shorter way round, kept unit length.
 export function nlerp(out, o, a, ao, b, bo, w) {

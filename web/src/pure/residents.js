@@ -4,11 +4,20 @@ import { throughGlass } from './sunbeams.js';
 
 // The cat tree stands in a pocket between the console shelf, the egg chair and the wall that the walk grid (sized for
 // me) cannot enter. Pishi walks to `reach`, then straight through the gap beside the shelf to the tree's foot.
-export const TREE = { reach: [1.1, 12.4, 0], gap: [1.05, 13.05, 0], foot: [1.12, 13.62, 0] };
+// From its foot she leaps onto the corner of the middle deck that the bed above leaves free, and from there to the wall
+// shelves (`shelves`: where she stands on each, the length of her clear of the chimney's corner). `solid`: the tree as
+// boxes, for her way through the air (its collider is one box, floor to bed).
+export const TREE = {
+  reach: [1.1, 12.4, 0], gap: [1.05, 13.05, 0], foot: [1.02, 13.33, 0], deck: [0.82, 13.98, 1.2445], shelves: [[0.26, 13.4], [0.2, 12.9], [0.22, 12.3], [0.66, 11.55]],
+  solid: [['base', [0.3, 13.93, 0], [0.94, 14.57, 0.4]], ['deck0', [0.32, 14.03, 0.6], [0.92, 14.43, 0.64]], ['deck1', [0.47, 13.95, 1.18], [0.89, 14.31, 1.22]], ...[[0.275, 0.05], [0.254, 0.105], [0.194, 0.194], [0.105, 0.254], [0.05, 0.275]].map(([w, d]) => ['bed', [0.62 - w, 14.25 - d, 1.76], [0.62 + w, 14.25 + d, 1.87]]), ['post', [0.44, 14.31, 0], [0.56, 14.43, 1.76]]].map(([name, min, max]) => ({ name, min, max })),
+};
 export const inPocket = ([x, y, z]) => x < 1.32 && y > 12.75 && y < 13.95 && z < 0.3;
 
 // The piano: Pishi hops onto the bench from the east, onto the keys, walks along them and hops down to the west.
-export const PIANO = { reach: [19.3, 10.0, 0.3], bench: [18.62, 10.03, 0.87], benchW: [18.08, 10.03, 0.87], keys: { x0: 17.67, x1: 19.03, y: 10.42, z: 1.065 }, off: [17.5, 9.6, 0.15] };
+export const PIANO = { reach: [19.3, 10.0, 0.3], bench: [18.62, 10.03, 0.87], benchW: [18.08, 10.03, 0.87], keys: { x0: 17.67, x1: 19.03, y: 10.42, z: 1.065 }, off: [17.5, 9.6, 0.15],
+  solid: [{ name: 'keybed', min: [17.59, 10.31, -0.7], max: [19.11, 10.56, 1.04] }, { name: 'piano_case', min: [17.59, 10.56, -0.7], max: [19.11, 12.43, 1.3] }] };
+// The house's boxes for her way through the air: the tree's and the piano's own shapes in place of the one box each has.
+export const airBoxes = colliders => [...colliders.filter(c => c.name !== 'cat_tree' && c.name !== 'piano'), ...TREE.solid, ...PIANO.solid];
 // The seats she steals: where she hops up from and where she curls up.
 export const SEATS = {
   chair: { reach: [20.5, 2.0, 0.45], seat: [20.47, 1.2, 1.0] },

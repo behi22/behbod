@@ -318,11 +318,11 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       check('jessi: she trots over to the piano and howls', howled && hEnd && Math.hypot(hAt[0] - HOWL[0], hAt[1] - HOWL[1]) < 0.4, String(hAt));
       // Round and round, then down, curled up.
       await C(() => { __put('jessi', [12.6, 12.4, 0], 'sniff', { timer: 60 }); __me([12, 10.8, 0]); __loft.creatures.force('nap'); });
-      const spin = await until(p, () => __loft.creatures.jessi.state === 'nap' && __loft.creatures.jessi.spinT > 0, null, 12000);
+      const spin = await until(p, () => __loft.creatures.jessi.state === 'nap' && __loft.creatures.jessi.moving, null, 12000);
       const f0 = await C(() => __loft.creatures.jessi.facing);
-      await p.waitForTimeout(500);
+      await p.waitForTimeout(1200);
       const f1 = await C(() => __loft.creatures.jessi.facing);
-      check('jessi: she turns round and round before lying down', spin && Math.abs(f1 - f0) > 2, `${(f1 - f0).toFixed(2)} rad in half a second`);
+      check('jessi: she walks round once before lying down', spin && Math.abs(f1 - f0) > 1.5, `${(f1 - f0).toFixed(2)} rad in 1.2 seconds`);
       await until(p, () => __loft.creatures.jessi.sleepK > 0.98, null, 9000);
       const curl = await C(() => {
         const j = __loft.creatures.jessi, h = j.body.bone('head').getWorldPosition(j.pos.clone());
@@ -353,10 +353,10 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       check('jessi: back after a while away, she runs up wagging hard', (await C(() => __loft.creatures.jessi.wag)) === 2 && wag.s === 'follow', JSON.stringify(wag));
       await C(() => { __put('jessi', [12.0, 11.0, 0], 'sniff', { timer: 60 }); __loft.creatures.force('tail'); });
       const t0 = await C(() => __loft.creatures.jessi.facing);
-      await p.waitForTimeout(1000);
+      await p.waitForTimeout(1500);
       const t1 = await C(() => __loft.creatures.jessi.facing);
       const tailEnd = await until(p, () => __loft.creatures.jessi.state === 'happy', null, 6000);
-      check('jessi: she chases her tail, round and round, then stops', t1 - t0 > 5 && tailEnd, `${(t1 - t0).toFixed(1)} rad in a second`);
+      check('jessi: she chases her tail, round and round, then stops', t1 - t0 > 5 && tailEnd, `${(t1 - t0).toFixed(1)} rad in 1.5 seconds`);
       const bad = clipped(await walksOf(p));
       check('jessi: no furniture walked through', bad.length === 0, bad.slice(0, 3).join(' | '));
     }

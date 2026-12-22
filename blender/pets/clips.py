@@ -1,6 +1,7 @@
-# The clips the house asks for, authored on the skeleton in numpy: the gaits as loops of one stride (the page plays
-# them at the pace she really moves), the postures as held poses, the jump over one second. Each frame is a Pose and
-# which paws are planted. The skin is posed here too (linear blend, as the page does), so every pose is set down on the
+# What both pets share of their clips (clips_jessi.py and clips_pishi.py hold what is hers alone), authored on the
+# skeleton in numpy: the gaits as loops of one stride (the page plays them at the pace she really moves), the postures
+# and the ways between them. The turns, the stairs and the jump are the page's (web/src/petmoves.js). Each frame is a
+# Pose and which paws are planted. The skin is posed here too (linear blend, as the page does), so every pose is set down on the
 # floor by her real skin: paws, belly, haunches and chin rest on it and nothing goes under it.
 import math
 import numpy as np
@@ -200,44 +201,65 @@ def carried_dir(M, body, bone, d):
     return M[bone][:3, :3] @ body.sk.rest[bone][:3, :3].T @ np.asarray(d, float)
 
 
-def gait(body, kind, offsets, beta, stride, lift, sway, flex=0.0, scap=6.0, bob=0.0, frames=FPS):
-    # One stride in place. Offsets: when in the stride each paw lands; beta: the share of the stride it is planted.
+def stepped(front, w, beta):
+    # A paw through one stride, w from its landing: how far through its stance (or None), how far through its swing,
+    # and the bend of the wrist or hock (`meta`, positive swings the paw back) and of the toes against it. The heel
+    # peels off the floor over the last third of the stance, the paw folds as it is picked up and opens to land.
+    peel, fold, reach = (34, 78, -8) if front else (26, 48, -4)
+    if w < beta:
+        s = w / beta
+        m = reach * (1 - ease(s / 0.2)) + peel * ease((s - 0.62) / 0.38)
+        return s, None, m, -m
+    s = (w - beta) / (1 - beta)
+    m = peel + (fold - peel) * ease(s / 0.35) if s < 0.35 else fold + (reach - fold) * ease((s - 0.35) / 0.55)
+    return None, s, m, -m * (1 - ease(s / 0.25)) - reach * ease((s - 0.75) / 0.25) + 20 * bump(s)
+
+
+def gait(body, kind, offsets, beta, stride, lift, sway, flex=0.0, scap=10.0, bob=0.0, pitch=0.0, roll=0.0, nod=0.0, frames=FPS):
+    # One stride in place. Offsets: when in the stride each paw lands; beta: the share of the stride it is planted. The
+    # page places the paws itself (web/src/pure/petstep.js), at most this far apart; the body here sinks to reach them.
     sp = body.spec
     out = []
+    run = kind == 'run'
     for f in range(frames):
         u = f / frames
         p = Pose()
         planted = {}
+        blade = {}
         for leg, off in offsets.items():
-            w = (u - off) % 1.0
             front = leg.startswith('front')
             sweep = stride * beta
-            if w < beta:
-                s = w / beta
-                # The heel lifts (and the wrist breaks) just before the paw leaves the floor; the toes stay flat.
-                meta = (18 * ease((s - 0.78) / 0.22)) if front else (10 * ease((s - 0.7) / 0.3))
-                p.legs[leg] = body.planted(leg, dy=-sweep / 2 + sweep * s, meta=meta, toe=-meta)
-                planted[leg] = True
-                sc = math.cos(math.pi * s)
+            st, sw, meta, toe = stepped(front, (u - off) % 1.0, beta)
+            if st is not None:
+                p.legs[leg] = body.planted(leg, dy=-sweep / 2 + sweep * st, meta=meta, toe=toe)
+                sc = math.cos(math.pi * st)
             else:
-                s = (w - beta) / (1 - beta)
-                h = lift * (bump(s) ** 0.8) * (1.0 if front else 0.85)
-                meta = (75 if front else 38) * bump(min(1.0, s * 1.25)) ** 0.7
-                p.legs[leg] = body.planted(leg, dy=sweep / 2 - sweep * ease(s), meta=meta, toe=22 * bump(s), lift=h)
-                planted[leg] = False
-                sc = -math.cos(math.pi * s)
+                p.legs[leg] = body.planted(leg, dy=sweep / 2 - sweep * ease(sw), meta=meta, toe=toe, lift=lift * bump(sw ** 0.85) * (1.0 if front else 0.8))
+                sc = -math.cos(math.pi * sw)
+            planted[leg] = st is not None
+            blade[leg] = sc
             if front:
                 p.turn('shoulder.' + leg[-1], pitch=scap * sc)
         ph = 2 * math.pi * u
-        # The back flexes as the hind legs come under her and stretches as the front legs reach (in the run).
-        fl = flex * math.cos(2 * math.pi * (u - 0.95))
-        p.move['hips'] = (0, 0, -bob * math.cos(2 * ph))
-        p.turn('hips', roll=sway * 0.6 * math.sin(ph), yaw=sway * math.sin(ph), pitch=fl * 0.5)
-        p.turn('spine1', yaw=-sway * 0.5 * math.sin(ph), pitch=-fl * 0.45)
-        p.turn('spine2', yaw=-sway * 0.5 * math.sin(ph), pitch=-fl * 0.45)
-        p.turn('chest', pitch=-fl * 0.1)
-        p.turn('neck1', pitch=sp['neck'][kind] + fl * 0.4, yaw=-sway * 0.6 * math.sin(ph))
-        p.turn('head', pitch=-sp['neck'][kind] * 0.6)
+        # The hips turn with the hind legs and dip on the side whose leg is in the air; the chest does the same a beat
+        # later with the front ones, and the back between them bends from side to side.
+        hy = sway * (blade['rear.R'] - blade['rear.L']) / 2
+        cy = sway * (blade['front.R'] - blade['front.L']) / 2
+        hr = roll * math.sin(ph)
+        cr = roll * math.sin(ph - 2 * math.pi * offsets['front.L'])
+        # The run: the back rounds as the hind legs come under her and opens as she reaches ahead.
+        fl = flex * math.cos(2 * math.pi * (u - 0.97))
+        rock = pitch * math.sin(2 * math.pi * (u + 0.03))
+        rise = bob * (math.cos(2 * math.pi * (u - 0.95)) if run else -math.cos(2 * (ph - math.pi * beta)))
+        p.move['hips'] = (0, 0, rise)
+        p.turn('hips', roll=hr, yaw=hy, pitch=fl * 0.5 + rock)
+        p.turn('spine1', yaw=(cy - hy) * 0.4, pitch=-fl * 0.45, roll=(cr - hr) * 0.4)
+        p.turn('spine2', yaw=(cy - hy) * 0.4, pitch=-fl * 0.45, roll=(cr - hr) * 0.4)
+        p.turn('chest', yaw=(cy - hy) * 0.2, pitch=-fl * 0.1, roll=(cr - hr) * 0.2)
+        # Her head stays level and looks ahead while the chest works under it.
+        n = nod * math.cos(2 * ph + 0.6)
+        p.turn('neck1', pitch=sp['neck'][kind] + fl * 0.35 - rock * 0.6 + n, yaw=-cy * 0.6, roll=-cr * 0.5)
+        p.turn('head', pitch=-sp['neck'][kind] * 0.6 - rock * 0.3 - n * 0.7, yaw=-cy * 0.4, roll=-cr * 0.5)
         sp['tail_gait'](p, body, u, kind)
         out.append((p, planted))
     settle_gait(body, out)
@@ -483,22 +505,6 @@ def bow(body):
     return body.lift_clear(p)
 
 
-def beg(body):
-    # Sitting up on her haunches, front paws held up and loose at the wrists, looking up at you.
-    sp = body.spec
-    pitch = sp['beg_pitch']
-    p = sit_base(body, 0.0, pelvis=pitch, front=False)
-    p.turn('neck1', pitch=pitch * 0.25)
-    M = body.pose(p)
-    for s in SIDES:
-        g = 1 if s == 'L' else -1
-        S = M['arm.' + s][:3, 3]
-        p.legs['front.' + s] = {'foot': S + np.array((-g * 0.008, -sp['beg_reach'], -sp['beg_drop'])),
-                                'meta': unit((0, -0.35, -1)), 'toe': unit((0, -0.7, -1)), 'pole': np.array((g * 0.2, 0.3, -1))}
-    sp['tail_sit'](p, body, pitch)
-    return body.lift_clear(p)
-
-
 def raised_paw(body, p, s, at, meta, toe, pole):
     p.legs['front.' + s] = {'foot': np.asarray(at, float), 'meta': unit(meta), 'toe': unit(toe), 'pole': np.asarray(pole, float)}
 
@@ -511,22 +517,6 @@ def paw(body, bend):
     S = M['arm.R'][:3, 3]
     raised_paw(body, p, 'R', S + np.array((0.005, -body.spec['paw_reach'], 0.01)), (0, -0.25, 1), (0, -0.15, 1), (-0.3, 0.6, -1))
     return p
-
-
-def groom(body, bend, frames=FPS):
-    # Sitting, washing: the right paw up at her mouth, licked twice a second, then wiped over the face.
-    out = []
-    for f in range(frames):
-        u = f / frames
-        p = sit(body, bend)
-        lick = math.sin(4 * math.pi * u)
-        p.turn('neck1', pitch=-16 + 4 * lick, yaw=-12)
-        p.turn('head', pitch=-12 + 5 * lick, roll=-8)
-        M = body.pose(p)
-        mouth = M['mouth'][:3, 3]
-        raised_paw(body, p, 'R', mouth + np.array((0.004, -0.012, -0.022 + 0.004 * lick)), (0.1, -0.3, 1), (0.1, 0.4, 1), (-0.3, 0.6, -1))
-        out.append((p, {'rear.L': True, 'rear.R': True, 'front.L': True, 'front.R': False}))
-    return out
 
 
 def eat(body, frames=FPS):
@@ -552,34 +542,6 @@ def eat(body, frames=FPS):
         p = build(a, chew=3 * math.sin(6 * math.pi * u))
         out.append((p, {l: True for l in LEGS}))
     settle_gait(body, out)
-    return out
-
-
-def jump(body, frames=FPS):
-    # Over one hop (the page's hop runs 0 to 1 and carries her along its arc): from standing, the hind legs push off
-    # with the front paws tucked up, she flies with the hind legs trailing, and lands front paws first, back to
-    # standing. Nothing reaches below the floor she leaves or lands on; the arc alone lifts her.
-    out = []
-    for f in range(frames + 1):
-        k = f / frames
-        p = Pose()
-        pitch = 14 * ease(k / 0.2) * (1 - ease((k - 0.3) / 0.3)) - 9 * ease((k - 0.6) / 0.22) * (1 - ease((k - 0.86) / 0.14))
-        p.turn('hips', pitch=pitch)
-        p.turn('neck1', pitch=-pitch * 0.6)
-        tuck = ease((k - 0.06) / 0.16) * (1 - ease((k - 0.66) / 0.24))
-        reach = ease((k - 0.62) / 0.2) * (1 - ease((k - 0.88) / 0.12))
-        trail = ease((k - 0.12) / 0.16) * (1 - ease((k - 0.62) / 0.3))
-        planted = {}
-        for s in SIDES:
-            planted['front.' + s] = k <= 0.06 or k >= 0.9
-            planted['rear.' + s] = k <= 0.16 or k >= 0.97
-            # Front: tucked up and back under the chest, then reaching ahead and down for the landing.
-            p.legs['front.' + s] = body.planted('front.' + s, dy=0.02 * tuck - 0.035 * reach, lift=0.06 * tuck + 0.01 * reach, meta=70 * tuck, toe=20 * tuck)
-            # Hind: the paw stays put while the body pitches up off it, then trails behind, then comes back under her.
-            p.legs['rear.' + s] = body.planted('rear.' + s, dy=0.05 * trail, lift=0.045 * trail, meta=35 * trail, toe=10 * trail)
-        body.spec['tail_jump'](p, body, k)
-        body.lift_clear(p)
-        out.append((p, planted))
     return out
 
 
@@ -633,152 +595,44 @@ def tail_round(body, p, r):
     return follow(body, p, body.tail, P)
 
 
-def cat_tail_rest(p, body):
-    pass
-
-
-def cat_tail_gait(p, body, u, kind):
-    lift = {'walk': 0.0, 'trot': -14.0, 'run': -6.0}[kind]
-    p.turn(body.tail[0], pitch=lift)
-    if kind == 'run':
-        for b in body.tail[3:]:
-            p.turn(b, pitch=5)
-    tail_wave(p, body, u, amp_yaw=6, amp_pitch=1.5, lag=0.7)
-
-
-def cat_tail_sit(p, body, pitch):
-    wrap_tail(body, p, 0.011)
-
-
-def cat_tail_lie(p, body):
-    wrap_tail(body, p, 0.011)
-
-
-def cat_tail_curl(p, body):
-    tail_round(body, p, 0.011)
-
-
-def cat_tail_side(p, body):
-    M = body.pose(p)
-    b = M[body.tail[0]][:3, 3]
-    follow(body, p, body.tail, [b, b + (0.0, 0.05, -b[2] + 0.012), b + (0.03, 0.2, -b[2] + 0.012), b + (0.07, 0.3, -b[2] + 0.012)])
-
-
-def cat_tail_bow(p, body):
-    p.turn(body.tail[0], pitch=-45)
-    for b in body.tail[1:]:
-        p.turn(b, pitch=-6)
-
-
-def cat_tail_jump(p, body, k):
-    p.turn(body.tail[0], pitch=-12 + 10 * k)
-
-
-def plume_tail_rest(p, body):
-    pass
-
-
-def plume_tail_gait(p, body, u, kind):
-    tail_wave(p, body, u, amp_yaw={'walk': 5, 'trot': 4, 'run': 3}[kind], amp_pitch=2, lag=0.3)
-    if kind == 'run':
-        p.turn(body.tail[0], pitch=12)
-
-
-def plume_tail_sit(p, body, pitch):
-    p.turn(body.tail[0], pitch=-pitch * 0.75)
-
-
-def plume_tail_lie(p, body):
-    pass
-
-
-def plume_tail_curl(p, body):
-    tail_round(body, p, 0.054)
-
-
-def plume_tail_side(p, body):
-    p.turn(body.tail[0], pitch=55)
-
-
-def plume_tail_bow(p, body):
-    p.turn(body.tail[0], pitch=-18)
-
-
-def plume_tail_jump(p, body, k):
-    p.turn(body.tail[0], pitch=10 * k)
-
-
-TAILS = {
-    'cat': dict(tail_rest=cat_tail_rest, tail_gait=cat_tail_gait, tail_sit=cat_tail_sit, tail_lie=cat_tail_lie, tail_curl=cat_tail_curl,
-                tail_side=cat_tail_side, tail_bow=cat_tail_bow, tail_jump=cat_tail_jump),
-    'plume': dict(tail_rest=plume_tail_rest, tail_gait=plume_tail_gait, tail_sit=plume_tail_sit, tail_lie=plume_tail_lie,
-                  tail_curl=plume_tail_curl, tail_side=plume_tail_side, tail_bow=plume_tail_bow, tail_jump=plume_tail_jump),
-}
-
-# Each gait: its stride (metres a full cycle carries her), the share of it a paw is planted, how high the paws lift,
-# the sway, the back's flex (the run) and how far the shoulder blades swing.
-SPEC = {
-    'jessi': dict(TAILS['plume'], clips=('beg',),
-                  gaits={'walk': dict(beta=0.62, stride=0.22, lift=0.03, sway=2.5, bob=0.002),
-                         'trot': dict(beta=0.45, stride=0.32, lift=0.04, sway=1.0),
-                         'run': dict(beta=0.3, stride=0.5, lift=0.05, sway=0.0, flex=10.0)},
-                  neck={'walk': 0.0, 'trot': -3.0, 'run': -8.0},
-                  sit_pelvis=45.0, sit_chest=30.0, sit_out=0.012, sit_feet=-0.05, sit_reach=0.012, sit_neck=4.0,
-                  lie_out=0.02, lie_feet=-0.06, lie_belly=0.0,
-                  curl=dict(roll=88, bend={'spine1': 38, 'spine2': 38, 'chest': 34, 'neck1': 40, 'neck2': 40, 'head': 28},
-                            upright={'neck1': 12, 'neck2': 14, 'head': 14},
-                            front=dict(dy=0.03, dx=-0.016, lift=0.075, meta=80, toe=30), rear=dict(dy=-0.05, dx=-0.016, lift=0.06, meta=-70, toe=-10)),
-                  side_roll=88,
-                  elbow_r=0.017, beg_pitch=62, beg_reach=0.045, beg_drop=0.03, paw_reach=0.075, eat_mouth=0.016),
-    'pishi': dict(TAILS['cat'], clips=('groom',),
-                  gaits={'walk': dict(beta=0.64, stride=0.28, lift=0.035, sway=3.0, bob=0.002),
-                         'trot': dict(beta=0.45, stride=0.4, lift=0.045, sway=1.2),
-                         'run': dict(beta=0.28, stride=0.7, lift=0.06, sway=0.0, flex=16.0)},
-                  neck={'walk': -4.0, 'trot': -6.0, 'run': -10.0},
-                  sit_pelvis=58.0, sit_chest=40.0, sit_out=0.01, sit_feet=-0.06, sit_reach=0.01, sit_neck=2.0,
-                  lie_out=0.012, lie_feet=-0.08, lie_belly=0.0,
-                  curl=dict(roll=88, bend={'spine1': 42, 'spine2': 42, 'chest': 36, 'neck1': 42, 'neck2': 42, 'head': 28},
-                            upright={'neck1': 12, 'neck2': 14, 'head': 14},
-                            front=dict(dy=0.03, lift=0.09, meta=80, toe=30), rear=dict(dy=-0.06, lift=0.07, meta=-70, toe=-10)),
-                  side_roll=88,
-                  elbow_r=0.013, beg_pitch=60, beg_reach=0.04, beg_drop=0.03, paw_reach=0.07, eat_mouth=0.014),
-}
+# When in the stride each paw lands: the walk one paw after another (hind, front, on one side then the other), the trot
+# in pairs across, the run hind paws then front ones.
 WALK = {'rear.L': 0.0, 'front.L': 0.25, 'rear.R': 0.5, 'front.R': 0.75}
 TROT = {'rear.L': 0.0, 'front.R': 0.0, 'rear.R': 0.5, 'front.L': 0.5}
-GALLOP = {'rear.L': 0.0, 'rear.R': 0.1, 'front.R': 0.45, 'front.L': 0.56}
+GALLOP = {'rear.L': 0.0, 'rear.R': 0.1, 'front.L': 0.45, 'front.R': 0.56}
+HIND = {'rear.L': True, 'rear.R': True}
+
+
+class Clip:
+    # frames: (Pose, planted paws) thirty a second, `loop` it goes round. `at` and `to`: the postures she is in as it
+    # starts and ends ('stand', 'sit', 'lie', 'curl'); the page brings her to `at` before she plays it. `info` goes with
+    # it to the page (a gait's stride, a jump's marks).
+    def __init__(self, frames, loop=False, at='stand', to=None, **info):
+        self.frames, self.loop, self.info = frames, loop, dict(info, at=at, to=to or at)
 
 
 def held(p, planted=None):
     return [(p, planted if planted is not None else {l: True for l in LEGS})]
 
 
-def clip_info(body, name):
-    # What the page needs to play a clip besides its keys: a gait's stride.
-    g = body.spec['gaits'].get(name)
-    return {'stride': g['stride']} if g else {}
-
-
-def build_all(body):
-    # name -> (frames, loops). A held pose is one frame. Only the clips her behaviours use.
+def build_all(body, own):
+    # name -> Clip: the ones both pets share, then her own (clips_jessi.py, clips_pishi.py).
     sp = body.spec
-    out = {'stand': (held(stand(body)), True)}
+    out = {'stand': Clip(held(stand(body)), True)}
     for name, offs in (('walk', WALK), ('trot', TROT), ('run', GALLOP)):
-        out[name] = (gait(body, name, offs, **sp['gaits'][name]), True)
-    bend = sit_bend(body)
-    out['sit'] = (held(sit(body, bend)), True)
-    out['lie'] = (held(lie(body)), True)
-    out['curl'] = (held(curl(body), {}), True)
-    out['side'] = (held(side(body), {}), True)
-    out['bow'] = (held(bow(body)), True)
-    if 'beg' in sp['clips']:
-        out['beg'] = (held(beg(body), {'rear.L': True, 'rear.R': True}), True)
-    out['paw'] = (held(paw(body, bend), {'rear.L': True, 'rear.R': True, 'front.L': True}), True)
-    if 'groom' in sp['clips']:
-        out['groom'] = (groom(body, bend), True)
-    out['eat'] = (eat(body), True)
-    out['jump'] = (jump(body), False)
-    out['blink'] = (held(lids(Pose(), 1), {}), True)
-    for frames, _ in out.values():
-        for p, planted in frames:
+        g = sp['gaits'][name]
+        out[name] = Clip(gait(body, name, offs, **g), True, stride=g['stride'], beta=g['beta'], lift=g['lift'])
+    body.bend = sit_bend(body)
+    out['sit'] = Clip(held(sit(body, body.bend)), True, 'sit')
+    out['lie'] = Clip(held(lie(body)), True, 'lie')
+    out['curl'] = Clip(held(curl(body), {}), True, 'curl')
+    out['side'] = Clip(held(side(body), {}), True)
+    out['bow'] = Clip(held(bow(body)), True)
+    out['paw'] = Clip(held(paw(body, body.bend), {'rear.L': True, 'rear.R': True, 'front.L': True}), True, 'sit')
+    out['eat'] = Clip(eat(body), True)
+    out['blink'] = Clip(held(lids(Pose(), 1), {}), True)
+    out.update(own.clips(body))
+    for c in out.values():
+        for p, planted in c.frames:
             body.plant(p, planted)
     return out

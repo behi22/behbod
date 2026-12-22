@@ -33,8 +33,8 @@ test('the cat tree: the walk grid reaches the spot by it, and a short straight w
   // Pishi is about 0.17 m wide: the gap between the console shelf and the egg chair, then on to the tree's foot.
   assert.ok(closest(TREE.reach, TREE.gap) >= 0.18, String(closest(TREE.reach, TREE.gap)));
   assert.ok(closest(TREE.gap, TREE.foot) >= 0.18, String(closest(TREE.gap, TREE.foot)));
-  // From the foot, the first deck is a short hop.
-  assert.ok(Math.hypot(TREE.foot[0] - 0.8, TREE.foot[1] - 14.05) < 0.7);
+  // From the foot, the middle deck's free corner is one leap.
+  assert.ok(Math.hypot(TREE.foot[0] - TREE.deck[0], TREE.foot[1] - TREE.deck[1]) < 0.75);
   assert.ok(inPocket(TREE.foot) && inPocket(TREE.gap) && !inPocket(TREE.reach));
   for (const f of FROM) assert.equal(inPocket(f), false);
 });

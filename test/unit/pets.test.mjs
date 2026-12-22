@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { GAIT_MARKS, gaitMix, nlerp, frameAt, bodyFit, pawFloor, support, postures } from '../../web/src/pure/petpose.js';
+import { nlerp, frameAt, bodyFit, pawFloor, support, postures } from '../../web/src/pure/petpose.js';
+import { BUILD, gaitMix } from '../../web/src/pure/petgait.js';
 
 const ROOT = new URL('../../', import.meta.url);
 const glbJson = name => {
@@ -27,11 +28,14 @@ for (const pet of ['jessi', 'pishi']) {
   test(`${pet}: the model carries the clips her behaviours use, each with its planted paws, and is light`, () => {
     const doc = glbJson(pet), T = table(pet);
     const names = doc.animations.map(a => a.name);
-    const want = ['stand', 'walk', 'trot', 'run', 'sit', 'lie', 'curl', 'side', 'bow', 'paw', 'eat', 'jump', 'blink', pet === 'jessi' ? 'beg' : 'groom'];
+    const want = ['stand', 'walk', 'trot', 'run', 'sit', 'lie', 'curl', 'side', 'bow', 'paw', 'eat', 'blink', pet === 'jessi' ? 'beg' : 'groom'];
     assert.deepEqual([...names].sort(), [...want].sort());
     for (const a of doc.animations) {
       assert.deepEqual(a.extras.planted, T[a.name].planted, a.name);
-      if (['walk', 'trot', 'run'].includes(a.name)) assert.ok(a.extras.stride > 0.1 && a.extras.loop, a.name);
+      const gait = BUILD[pet].gaits[a.name];
+      // The page plans the paws by the same strides the clips were made with.
+      if (gait) assert.deepEqual([a.extras.stride, a.extras.beta, a.extras.lift, a.extras.loop], [...gait.slice(0, 3), true], a.name);
+      else assert.ok(typeof a.extras.at === 'string', `${a.name}: no pose it starts from`);
     }
     assert.deepEqual(doc.extras.legs, ['front.L', 'front.R', 'rear.L', 'rear.R']);
     // No back sleep: the curl is how they sleep, and stood up it is not.
@@ -45,19 +49,20 @@ for (const pet of ['jessi', 'pishi']) {
 
   test(`${pet}: walking, the gaits share out by speed and always add up to one`, () => {
     for (let v = 0; v <= 3.2; v += 0.05) {
-      const m = gaitMix(v, GAIT_MARKS[pet]);
+      const m = gaitMix(v, BUILD[pet].marks);
       assert.ok(Math.abs(m[0] + m[1] + m[2] - 1) < 1e-9 && m.every(x => x >= 0), `${v}: ${m}`);
     }
   });
 }
 
 test('her own speeds walk, trot and run', () => {
-  assert.deepEqual(gaitMix(0.85, GAIT_MARKS.jessi), [1, 0, 0]);
-  assert.deepEqual(gaitMix(1.6, GAIT_MARKS.jessi), [0, 1, 0]);
-  assert.deepEqual(gaitMix(2.6, GAIT_MARKS.jessi), [0, 0, 1]);
-  assert.deepEqual(gaitMix(0.35, GAIT_MARKS.pishi), [1, 0, 0]);
-  assert.deepEqual(gaitMix(1.4, GAIT_MARKS.pishi), [0, 1, 0]);
-  assert.deepEqual(gaitMix(3.0, GAIT_MARKS.pishi), [0, 0, 1]);
+  const at = (pet, v) => gaitMix(v, BUILD[pet].marks);
+  assert.deepEqual(at('jessi', 0.65), [1, 0, 0]);
+  assert.deepEqual(at('jessi', 1.6), [0, 1, 0]);
+  assert.deepEqual(at('jessi', 2.6), [0, 0, 1]);
+  assert.deepEqual(at('pishi', 0.6), [1, 0, 0]);
+  assert.deepEqual(at('pishi', 1.4), [0, 1, 0]);
+  assert.deepEqual(at('pishi', 3.0), [0, 0, 1]);
 });
 
 test('turns mix the shorter way round and stay unit length', () => {

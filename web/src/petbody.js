@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { reach } from './pure/ik.js';
-import { GAIT_MARKS, gaitMix, nlerp, frameAt, bodyFit, pawFloor, support, postures } from './pure/petpose.js';
+import { nlerp, frameAt, bodyFit, pawFloor, support, postures } from './pure/petpose.js';
+import { wrap } from './pure/petpath.js';
 import { lit } from './matcap.js';
 
 // A picture's pixels at a size that reads quickly, to take colours from: at(u, v, colour) in linear light.
@@ -24,7 +25,7 @@ const FPS = 30;
 const CHAIN = { front: ['arm', 'forearm', 'wrist', 'paw'], rear: ['thigh', 'shin', 'hock', 'foot'] };
 const name3 = n => THREE.PropertyBinding.sanitizeNodeName(n);
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
-const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3();
 
 export async function loadPetBody(kind) {
   const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`assets/pets/${kind}.glb`);
@@ -56,7 +57,9 @@ function makePetBody(kind, gltf) {
   const legs = gltf.parser.json.extras.legs.map(l => {
     const [k, s] = l.split('.'), c = CHAIN[k].map(n => bone(n + '.' + s));
     const meta = at[c[2].name], toe = at[c[3].name];
-    return { name: l, front: k === 'front', upper: c[0], lower: c[1], meta: c[2], toe: c[3], chain: new Set([at[c[0].name], at[c[1].name], meta, toe]), paw: b => b === meta || b === toe };
+    return { name: l, front: k === 'front', upper: c[0], lower: c[1], meta: c[2], toe: c[3], chain: new Set([at[c[0].name], at[c[1].name], meta, toe]), paw: b => b === meta || b === toe,
+      // The height of the paw's ball over the floor she stands on.
+      ball: _v.setFromMatrixPosition(c[3].matrixWorld).y };
   });
   const legBone = new Uint8Array(nb);
   for (const l of legs) for (const b of l.chain) legBone[b] = 1;
@@ -68,7 +71,7 @@ function makePetBody(kind, gltf) {
   gltf.animations.forEach(clip => {
     const ex = gltf.parser.json.animations.find(a => a.name === clip.name)?.extras || {};
     const frames = ex.planted.length, loop = !!ex.loop, n = frames + (loop ? 1 : 0);
-    const c = { name: clip.name, frames, loop, stride: ex.stride || 0, planted: ex.planted, q: new Array(nb).fill(null), hips: null, partial: clip.name === 'blink' };
+    const c = { name: clip.name, frames, loop, at: ex.at, to: ex.to, planted: ex.planted, q: new Array(nb).fill(null), hips: null, partial: clip.name === 'blink' };
     for (const tr of clip.tracks) {
       const [node, prop] = tr.name.split('.'), b = at[node];
       if (b === undefined) continue;
@@ -156,8 +159,10 @@ function makePetBody(kind, gltf) {
   const turnOn = (b, axis) => { const t = { b: bone(b), axis: axisIn(b, axis), q: new THREE.Quaternion() }; turns.push(t); return t; };
   const tails = Object.keys(at).filter(n => /^tail\d+$/.test(n)).sort((a, b) => +a.slice(4) - +b.slice(4));
   const add = {
+    // Bent round a turn: the hips one way, the chest the other, the back between them sharing it out.
+    hipsBend: turnOn('hips', Y), bend: ['spine1', 'spine2', 'chest'].map(n => turnOn(n, Y)),
     neckYaw: turnOn('neck2', Y), headYaw: turnOn('head', Y), headRoll: turnOn('head', Z),
-    neckUp: turnOn('neck1', X), headUp: turnOn('head', X), hipsYaw: turnOn('hips', Y),
+    curl: ['spine1', 'spine2', 'chest'].map(n => turnOn(n, X)), neckUp: turnOn('neck1', X), headUp: turnOn('head', X), hipsYaw: turnOn('hips', Y),
     tailYaw: tails.map(n => turnOn(n, Y)), tailUp: turnOn(tails[0], X),
   };
   const spin = (t, angle) => { t.q.setFromAxisAngle(t.axis, angle); t.b.quaternion.multiply(t.q); };
@@ -175,41 +180,31 @@ function makePetBody(kind, gltf) {
       hairs.material.opacity = THREE.MathUtils.clamp((1.2 - wide) / 0.75, 0, 1);
     };
   }
-  const marks = GAIT_MARKS[kind], mix = [0, 0, 0], gaits = ['walk', 'trot', 'run'].map(n => clips[n]), layers = [];
+  const gaits = ['walk', 'trot', 'run'].map(n => clips[n]), layers = [];
   const fit = { lift: 0, pitch: 0 }, along = new Float32Array(legs.length), under = new Float32Array(legs.length), fitG = new Float32Array(legs.length);
-  const S = { gp: 0, moveK: 0, hopK: 0, lastFacing: null, spinK: 0 };
+  const S = { sinkHips: 0, sinkChest: 0 };
+  // Each paw's way off the clip's own place, across the floor and round: held while the paw is down, let go in the air.
+  const off = legs.map(() => ({ x: 0, z: 0, yaw: 0, held: false, hx: 0, hz: 0 }));
 
   // One frame: the pose from the behaviour's numbers (a is the resident), then the ground pass;
   // groundAt(x, z, feet) reads the floor plan.
   function pose(a, dt, now, groundAt) {
-    // Turning on the spot is stepping round: the walk, at a rate from how fast she turns.
-    const turnRate = S.lastFacing === null || dt <= 0 ? 0 : Math.abs(Math.atan2(Math.sin(a.facing - S.lastFacing), Math.cos(a.facing - S.lastFacing))) / dt;
-    S.lastFacing = a.facing;
-    const hopping = !!a.hop && !a.hop.walk;
-    const spinning = !a.moving && !hopping && turnRate > 0.6;
-    S.spinK += ((spinning ? 1 : 0) - S.spinK) * Math.min(1, dt * 10);
-    S.moveK += ((a.moving ? 1 : 0) - S.moveK) * Math.min(1, dt * 8);
-    gaitMix(a.moving ? a.speed : 0, marks, mix);
-    const [w0, w1, w2] = mix;
-    const stride = a.moving ? mix[0] * gaits[0].stride + mix[1] * gaits[1].stride + mix[2] * gaits[2].stride : gaits[0].stride;
-    const rate = a.moving ? a.speed / stride : spinning ? Math.min(turnRate * 0.12 / stride, 2.5) : 0;
-    S.gp = (S.gp + dt * rate) % 1;
-    const m = Math.max(S.moveK, S.spinK);
-
+    const g = a.m, [, w1, w2] = g.mix, gp = g.paws.phase;
+    g.clips = clips;
     Q.set(rest); H.set(restHips); P.fill(0);
     layer(clips.stand, 0, 1);
     const A = w2 > 0 ? 1 : 0, B = A + 1, k = A ? w2 : w1;
     // Two gaits at the same point in the stride: the first by m(1-k)/(1-mk), then the second by mk, makes
     // stand(1-m) + first m(1-k) + second mk.
-    const wb = m * k, wa = wb < 0.999 ? (m * (1 - k)) / (1 - wb) : 0;
-    if (w0 + w1 + w2 > 0) { layer(gaits[A], S.gp * gaits[A].frames / FPS, wa); layer(gaits[B], S.gp * gaits[B].frames / FPS, wb); }
+    const wb = g.k * k, wa = wb < 0.999 ? (g.k * (1 - k)) / (1 - wb) : 0;
+    layer(gaits[A], gp * gaits[A].frames / FPS, wa); layer(gaits[B], gp * gaits[B].frames / FPS, wb);
     postures(a, kind, layers);
     for (let i = 0; i < layers.length; i += 2) {
       const c = clips[layers[i]];
       layer(c, now, layers[i + 1], !(a.moving && layers[i] === 'bow'));
     }
-    S.hopK += ((hopping ? 1 : 0) - S.hopK) * Math.min(1, dt * 14);
-    if (S.hopK > 0.01) layer(clips.jump, a.hop ? a.hop.k * (clips.jump.frames - 1) / FPS : (clips.jump.frames - 1) / FPS, S.hopK);
+    if (g.past) layer(clips[g.past.name], g.past.t, g.past.w);
+    if (g.clip) layer(clips[g.clip.name], g.clip.t, g.clip.w);
     layer(clips.blink, 0, a.pose.blink, false);
 
     for (let b = 0; b < nb; b++) bones[b].quaternion.fromArray(Q, b * 4);
@@ -218,11 +213,15 @@ function makePetBody(kind, gltf) {
     // On top: where she looks, a head tilt, the head up (a howl, a stretch), the chatter, the wiggle before a pounce,
     // and the tail.
     const q = a.pose, awake = 1 - a.sleepK;
-    const look = (a.moving ? 0 : Math.sin(now * 0.33 + (kind === 'jessi' ? 2 : 1.8)) * 0.4 * awake) + (a.turnHead || 0);
+    const bent = wrap(g.chest - g.hips);
+    spin(add.hipsBend, -bent / 2);
+    for (const t of add.bend) spin(t, bent / 3);
+    if (g.flex) for (const t of add.curl) spin(t, g.flex / 3);
+    const look = g.ahead + (a.moving || g.look !== null ? 0 : Math.sin(now * 0.33 + (kind === 'jessi' ? 2 : 1.8)) * 0.4 * awake) + (a.turnHead || 0);
     spin(add.neckYaw, look * 0.4); spin(add.headYaw, look * 0.6);
     spin(add.headRoll, q.lean * 0.35);
     const chatter = a.state === 'chatter' ? Math.sin(now * 34) * 0.04 + 0.15 : 0;
-    spin(add.neckUp, -q.up * 0.35); spin(add.headUp, -q.up * 0.25 - chatter);
+    spin(add.neckUp, -q.up * 0.35 - g.nod * 0.5); spin(add.headUp, -q.up * 0.25 - g.nod * 0.4 - chatter);
     spin(add.hipsYaw, a.wiggle || 0);
     // Jessi's plume, over her back, wags whole (asleep, not at all). Pishi's tail sways; laid round her (sitting,
     // asleep) only its end moves, a twitch at the window.
@@ -239,11 +238,13 @@ function makePetBody(kind, gltf) {
     spin(add.tailUp, -puff * 0.7);
     tail0.scale.set(1 + puff * 0.35, 1, 1 + puff * 0.35);
 
-    ground(a, groundAt, hopping);
+    ground(a, dt, groundAt);
   }
 
   const _pa = [0, 0, 0], _pb = [0, 0, 0], _pc = [0, 0, 0], _pt = [0, 0, 0], _pole = [0, 0, 0], sol = { mid: [0, 0, 0], end: [0, 0, 0], short: 0 };
   const qUp = new THREE.Quaternion(), qLo = new THREE.Quaternion(), qMeta = new THREE.Quaternion(), qPar = new THREE.Quaternion();
+  const qToe = new THREE.Quaternion(), qSwing = new THREE.Quaternion(), qRoll = new THREE.Quaternion(), qFull = new THREE.Quaternion();
+  const qTurn = new THREE.Quaternion(), vT = new THREE.Vector3();
   const vA = new THREE.Vector3(), vK = new THREE.Vector3(), vC = new THREE.Vector3(), vK2 = new THREE.Vector3(), vC2 = new THREE.Vector3();
   // The lowest of the probes `keep(owner)` lets through, in world height less the floor's rise ahead (slope, along
   // the facing fx, fz from the middle at root).
@@ -256,53 +257,125 @@ function makePetBody(kind, gltf) {
     }
     return lo;
   }
+  // The body's lift and pitch with the hips and the chest at these heights.
+  function ride(hipsY, chestY, b, base) {
+    const rise = (chestY - hipsY) / (b.chest + b.hips);
+    fit.pitch = Math.atan(rise); fit.lift = hipsY + rise * b.hips - base;
+  }
+  // At the end of a long step the heel comes up and the leg reaches further, the paw still flat: `v`, from the ball of
+  // the paw to the heel, swung towards the top of the leg (`top`, from the ball) until the leg (of `len`) is long enough.
+  function roll(v, top, len) {
+    if (_x.subVectors(top, v).length() <= len) return false;
+    const h = v.length(); _y.copy(v).divideScalar(h); _z.copy(top).normalize();
+    qFull.setFromUnitVectors(_y, _z);
+    let a = 0, b = 1;
+    for (let i = 0; i < 7; i++) { const t = (a + b) / 2; qRoll.identity().slerp(qFull, t); if (_x.copy(_y).applyQuaternion(qRoll).multiplyScalar(h).sub(top).length() > len) a = t; else b = t; }
+    qRoll.identity().slerp(qFull, Math.min(b, 0.85)); v.applyQuaternion(qRoll);
+    return true;
+  }
+  // The body set at its lift and pitch, turned about a point h up, so the tops of her legs stay over her paws on a slope.
+  function tilt(h) {
+    lean.rotation.x = -fit.pitch;
+    lean.position.y = fit.lift + h * (1 - Math.cos(fit.pitch)); lean.position.z = h * Math.sin(fit.pitch);
+  }
+  // How far the top of leg l must come down for its paw to be in reach, the leg just short of straight.
+  function sink(l, g) {
+    const L = legs[l], p = g.paws.paws[l];
+    vA.setFromMatrixPosition(L.upper.matrixWorld); vK.setFromMatrixPosition(L.lower.matrixWorld); vC.setFromMatrixPosition(L.meta.matrixWorld); vT.setFromMatrixPosition(L.toe.matrixWorld);
+    const R = (vA.distanceTo(vK) + vK.distanceTo(vC)) * 0.99;
+    _v.subVectors(vC, vT).applyAxisAngle(Y, wrap(p.yaw - (L.front ? g.chest : g.hips)));
+    const h = Math.hypot(p.x + _v.x - vA.x, p.z + _v.z - vA.z), top = p.y + L.ball + _v.y + Math.sqrt(Math.max(0, R * R - h * h));
+    return Math.max(0, Math.min(0.09, vA.y - top));
+  }
   const every = () => true;
   let held = null;
   const free = b => !held(b);
-  function ground(a, groundAt, hopping) {
-    const root = a.root.position, base = a.pos.y, fx = Math.sin(a.facing), fz = Math.cos(a.facing);
+  function ground(a, dt, groundAt) {
+    const letGo = Math.exp(-dt * 12), root = a.root.position, base = a.pos.y, fx = Math.sin(a.facing), fz = Math.cos(a.facing);
     lean.position.set(0, 0, 0); lean.rotation.set(0, 0, 0);
     a.root.updateMatrixWorld(true);
-    // The body follows the floor under the paws it stands on: on a stair or a slope it tips and rises to them.
-    let n = 0;
-    for (let l = 0; l < legs.length; l++) {
-      _v.setFromMatrixPosition(legs[l].toe.matrixWorld);
-      under[l] = hopping ? 0 : pawFloor(groundAt(_v.x, _v.z, base + 0.06), base) - base;
-      if (P[l] > 0.5) { along[n] = (_v.x - root.x) * fx + (_v.z - root.z) * fz; fitG[n++] = under[l]; }
+    // Walking, her hips and her chest ride over the floor each at its own height (the stairs smoothed into a slope)
+    // and she leans into a bend. Still, the body follows the floor under the paws it stands on.
+    const g = a.m, walks = g.stepping;
+    let slope = 0, floor = base;
+    if (walks) {
+      const b = g.build;
+      if (g.jump) { fit.pitch = g.pitch; fit.lift = 0; } else ride(g.hipsY, g.chestY, b, base);
+      slope = Math.tan(fit.pitch); floor = base + fit.lift;
+      for (let l = 0; l < legs.length; l++) under[l] = g.paws.paws[l].y - base;
+      // She sinks over a paw her leg would not reach, hips and chest each as far as they must, and comes up slower.
+      tilt(b.high); lean.rotation.z = g.roll;
+      a.root.updateMatrixWorld(true);
+      const hips = Math.max(sink(2, g), sink(3, g)), chest = Math.max(sink(0, g), sink(1, g));
+      if (g.jump) S.sinkHips = S.sinkChest = 0;
+      S.sinkHips += (hips - S.sinkHips) * (hips > S.sinkHips ? 1 - Math.exp(-dt * 30) : 1 - Math.exp(-dt * 5));
+      S.sinkChest += (chest - S.sinkChest) * (chest > S.sinkChest ? 1 - Math.exp(-dt * 30) : 1 - Math.exp(-dt * 5));
+      if (!g.jump) ride(g.hipsY - S.sinkHips, g.chestY - S.sinkChest, b, base);
+    } else {
+      S.sinkHips = S.sinkChest = 0;
+      let n = 0;
+      for (let l = 0; l < legs.length; l++) {
+        _v.setFromMatrixPosition(legs[l].toe.matrixWorld);
+        under[l] = pawFloor(groundAt(_v.x, _v.z, base + 0.06), base) - base;
+        if (P[l] > 0.5) { along[n] = (_v.x - root.x) * fx + (_v.z - root.z) * fz; fitG[n++] = under[l]; }
+      }
+      if (n >= 2) bodyFit(along, fitG, n, 0.6, fit); else { fit.lift = 0; fit.pitch = 0; }
+      slope = Math.tan(fit.pitch); floor = base + fit.lift;
     }
-    if (n >= 2) bodyFit(along, fitG, n, 0.6, fit); else { fit.lift = 0; fit.pitch = 0; }
-    lean.position.y = fit.lift; lean.rotation.x = -fit.pitch;
+    tilt(walks ? g.build.high : 0); lean.rotation.z = walks ? g.roll : 0;
     a.root.updateMatrixWorld(true);
-    // Nothing of her goes under the floor: what is lowest (planted paws apart, which the floor holds) lifts her. In a
-    // hop the floor is the one under her.
-    const slope = Math.tan(fit.pitch), floor = hopping ? groundAt(root.x, root.z, base + 0.05) : base + fit.lift;
-    held = b => { for (let l = 0; l < legs.length; l++) if (P[l] > 0.5 && legs[l].paw(b)) return true; return false; };
+    // Nothing of her goes under the floor: what is lowest (planted paws apart, which the floor holds, and walking the legs,
+    // which are about to be set) lifts her.
+    held = b => { for (let l = 0; l < legs.length; l++) if (walks ? legBone[b] : P[l] > 0.5 && legs[l].paw(b)) return true; return false; };
     skinning();
-    const lo = lowest(free, root, fx, fz, slope);
+    const lo = g.jump ? Infinity : lowest(free, root, fx, fz, slope);
     if (lo < floor) { lean.position.y += floor - lo; a.root.updateMatrixWorld(true); skinning(); }
     // Each planted paw on the floor under it: the leg reaches (two bones), the paw keeps its own turn. A paw half
     // planted (between two clips) comes down only partway, but never stays under the floor.
     for (let l = 0; l < legs.length; l++) {
-      if (P[l] < 0.02) continue;
-      const L = legs[l];
-      const gap = base + under[l] - lowest(L.paw, root, 0, 0, 0), d = gap > 0 && P[l] > 0.5 ? gap : gap * P[l];
-      if (Math.abs(d) < 0.0005) continue;
+      const L = legs[l], o = off[l], p = g.paws.paws[l];
+      vT.setFromMatrixPosition(L.toe.matrixWorld);
+      if (walks) { o.x = p.x - vT.x; o.z = p.z - vT.z; o.yaw = wrap(p.yaw - (L.front ? g.chest : g.hips)); o.held = false; }
+      else if (P[l] > 0.5) {
+        if (!o.held) { o.held = true; o.hx = vT.x + o.x; o.hz = vT.z + o.z; }
+        o.x = o.hx - vT.x; o.z = o.hz - vT.z;
+      } else { o.held = false; o.x *= letGo; o.z *= letGo; o.yaw *= letGo; }
+      if (!walks) { p.x = vT.x + o.x; p.z = vT.z + o.z; p.y = base + under[l]; p.down = true; }
+      const share = walks ? 1 : P[l];
+      if (share < 0.02 && Math.abs(o.x) + Math.abs(o.z) < 0.0005) continue;
+      const gap = base + under[l] - lowest(L.paw, root, 0, 0, 0), d = gap > 0 && share > 0.5 ? gap : gap * share;
       vA.setFromMatrixPosition(L.upper.matrixWorld); vK.setFromMatrixPosition(L.lower.matrixWorld); vC.setFromMatrixPosition(L.meta.matrixWorld);
+      // The paw turned to lie as it was set down, the wrist going round over it.
+      qTurn.setFromAxisAngle(Y, o.yaw); _v.subVectors(vC, vT).applyQuaternion(qTurn);
+      const rolled = walks && roll(_v, _w.set(vA.x - vT.x - o.x, vA.y - vT.y - d, vA.z - vT.z - o.z), (vA.distanceTo(vK) + vK.distanceTo(vC)) * 0.995);
+      if (rolled) qToe.setFromRotationMatrix(L.toe.matrixWorld).premultiply(qTurn);
+      vC2.set(vT.x + o.x + _v.x, vT.y + d + _v.y, vT.z + o.z + _v.z);
+      // A leg folds only so far: a paw lifted high passes a little further ahead of the hip than planned.
+      if (walks && !p.down) {
+        const least = (vA.distanceTo(vK) + vK.distanceTo(vC)) * 0.55, th = L.front ? g.chest : g.hips, sx = Math.sin(th), sz = Math.cos(th);
+        _w.subVectors(vC2, vA); const on = _w.x * sx + _w.z * sz, short = least * least - _w.lengthSq();
+        if (short > 0) { const t = (Math.sqrt(on * on + short) - on) * Math.sin(Math.PI * p.s); vC2.x += sx * t; vC2.z += sz * t; }
+      }
+      vC2.toArray(_pt);
+      // The whole leg swung to its new line first, so the elbow and the knee keep to their own side of it.
+      qSwing.setFromUnitVectors(_x.subVectors(vC, vA).normalize(), _y.subVectors(vC2, vA).normalize());
+      vK.sub(vA).applyQuaternion(qSwing).add(vA); vC.sub(vA).applyQuaternion(qSwing).add(vA);
       vA.toArray(_pa); vK.toArray(_pb); vC.toArray(_pc);
-      _pt[0] = vC.x; _pt[1] = vC.y + d; _pt[2] = vC.z;
       _pole[0] = vK.x - vA.x; _pole[1] = vK.y - vA.y; _pole[2] = vK.z - vA.z;
       reach(_pa, _pb, _pc, _pt, _pole, sol);
       vK2.fromArray(sol.mid); vC2.fromArray(sol.end);
       qPar.setFromRotationMatrix(L.upper.parent.matrixWorld);
-      qUp.setFromRotationMatrix(L.upper.matrixWorld); qLo.setFromRotationMatrix(L.lower.matrixWorld); qMeta.setFromRotationMatrix(L.meta.matrixWorld);
+      qUp.setFromRotationMatrix(L.upper.matrixWorld); qLo.setFromRotationMatrix(L.lower.matrixWorld); qMeta.setFromRotationMatrix(L.meta.matrixWorld).premultiply(qTurn);
+      if (rolled) qMeta.premultiply(qRoll);
       _q.setFromUnitVectors(_v.subVectors(vK, vA).normalize(), _w.subVectors(vK2, vA).normalize());
-      qUp.premultiply(_q); qLo.premultiply(_q);
+      _q.multiply(qSwing); qUp.premultiply(_q); qLo.premultiply(_q); _q.multiply(qSwing.invert());
       _v.subVectors(vC, vK).applyQuaternion(_q).normalize();
       _q2.setFromUnitVectors(_v, _w.subVectors(vC2, vK2).normalize());
       qLo.premultiply(_q2);
       L.upper.quaternion.copy(qPar.invert()).multiply(qUp);
       L.lower.quaternion.copy(qUp.invert()).multiply(qLo);
       L.meta.quaternion.copy(qLo.invert()).multiply(qMeta);
+      if (rolled) L.toe.quaternion.copy(qMeta.invert()).multiply(qToe);
       L.upper.updateMatrixWorld(true);
     }
   }

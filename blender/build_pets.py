@@ -2,14 +2,14 @@
 #   model   the sculpt (high), the game mesh cut from it, its UVs, and its pictures: the coat drawn hair by hair from
 #           the sculpt's shape and the way its fur lies, and the normal map
 #   rig     the skeleton, its weights, the eyes, lids and trimmings, and the skin table the clips are posed with
-#   export  the clips (pets/clips.py) keyed on the skeleton, and the glTF the page loads (web/assets/pets)
+#   export  the clips (pets/clips.py and clips_<pet>.py) keyed on the skeleton, and the glTF the page loads (web/assets/pets)
 #   blender -b --factory-startup --python blender/build_pets.py -- <jessi|pishi> <model|rig|export|all> <scratch dir>
 import sys, os, math, json
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace(os.sep, '/')
 sys.path.insert(0, ROOT + '/blender/pets')
 import bpy, bmesh
 import numpy as np
-import kit, fur, jessi, pishi, motion, clips
+import kit, fur, jessi, pishi, motion, clips, clips_jessi, clips_pishi
 
 kit.below_normal()
 
@@ -618,17 +618,18 @@ def export():
     bpy.data.images[PET + '_eye'].pixels.foreach_set(eye_picture().astype(np.float32).ravel())
     figure(body)
     bpy.context.scene.render.fps = clips.FPS
-    B = clips.Body(clips.Rig(f'{OUT}/{PET}_skin.npz'), clips.SPEC[PET])
+    own = {'jessi': clips_jessi, 'pishi': clips_pishi}[PET]
+    B = clips.Body(clips.Rig(f'{OUT}/{PET}_skin.npz'), own.SPEC)
     sk = B.sk
     for pb in arm.pose.bones:
         pb.rotation_mode = 'QUATERNION'
     arm.animation_data_create()
     extras, moving, table = {}, {}, {}
-    for name, (frames, loops) in clips.build_all(B).items():
-        moving[name] = keyed(arm, name, frames, loops, sk)
-        table[name] = ground_table(B, frames)
-        extras[name] = dict(planted=table[name]['planted'], loop=loops, **clips.clip_info(B, name))
-        log('clip', name, len(frames), 'frames')
+    for name, c in clips.build_all(B, own).items():
+        moving[name] = keyed(arm, name, c.frames, c.loop, sk)
+        table[name] = ground_table(B, c.frames)
+        extras[name] = dict(planted=table[name]['planted'], loop=c.loop, **c.info)
+        log('clip', name, len(c.frames), 'frames')
     for pb in arm.pose.bones:
         pb.matrix_basis.identity()
     os.makedirs(ASSETS, exist_ok=True)

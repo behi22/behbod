@@ -1,0 +1,171 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { smoothPath, circlePath, speedOn, wrap } from '../../web/src/pure/petpath.js';
+import { makePaws, footing, swingHeight, LANDS } from '../../web/src/pure/petstep.js';
+import { BUILD, TREAD, gaitAt } from '../../web/src/pure/petgait.js';
+import { makeRoom } from '../../web/src/pure/petclear.js';
+import { makeMoves } from '../../web/src/petmoves.js';
+
+const DT = 1 / 60, P = () => ({ x: 0, z: 0, th: 0, k: 0 });
+// A pet as creatures.js keeps one: only what the moves read and write.
+const pet = (x = 0, z = 0, facing = 0) => ({ pos: { x, y: 0, z }, facing, speed: 0.6, route: [], then: null, pending: null, hop: null, moving: false, onFloor: true, sitK: 0, sleepK: 0, pose: { bow: 0, beg: 0, paw: 0, roll: 0, groom: 0 } });
+const flat = () => 0;
+// Fourteen treads up along +z from z = 1, as the house's stairs are.
+const stairs = (x, z, feet) => { const n = Math.max(0, Math.min(14, Math.floor((z - 1) / TREAD) + 1)), y = n * 0.1875; return y > feet + 0.32 ? Math.floor((feet + 0.32) / 0.1875) * 0.1875 : y; };
+
+// Runs her until she is told she has arrived, watching every frame: a paw that is down does not move at all, nothing
+// jumps, and she never turns faster than an animal.
+function run(a, moves, most = 3000) {
+  const seen = { frames: 0, turn: 0, step: 0, slid: 0, ups: 0, bad: [] }, last = { x: a.pos.x, y: a.pos.y, z: a.pos.z, f: a.facing };
+  let there = false, paws = a.m.paws.paws.map(p => ({ ...p }));
+  const then = a.then; a.then = ok => { there = true; then?.(ok); };
+  while (!there && seen.frames < most) {
+    moves.tick(a, DT); seen.frames++;
+    a.m.paws.paws.forEach((p, i) => { if (p.down && paws[i].down) seen.slid = Math.max(seen.slid, Math.hypot(p.x - paws[i].x, p.y - paws[i].y, p.z - paws[i].z)); if (!p.down && paws[i].down) seen.ups++; });
+    paws = a.m.paws.paws.map(p => ({ ...p }));
+    seen.turn = Math.max(seen.turn, Math.abs(wrap(a.facing - last.f)) / DT); seen.step = Math.max(seen.step, Math.hypot(a.pos.x - last.x, a.pos.y - last.y, a.pos.z - last.z));
+    Object.assign(last, { x: a.pos.x, y: a.pos.y, z: a.pos.z, f: a.facing });
+  }
+  return { ...seen, there };
+}
+
+test('a route becomes one smooth way: it sets off as she faces, ends where it was going, and never bends tighter than she can', () => {
+  const pts = [{ x: 0, z: 1 }, { x: 1, z: 1 }, { x: 1, z: 2.5 }], path = smoothPath(pts, { x: 0, z: 0, th: 0, k: 0 }, 0.3), s = P(), q = P();
+  path.at(0, s); assert.ok(Math.hypot(s.x, s.z) < 1e-6 && Math.abs(s.th) < 0.05, JSON.stringify(s));
+  path.at(path.length, s); assert.ok(Math.hypot(s.x - 1, s.z - 2.5) < 0.01, JSON.stringify(s));
+  for (let d = 0.01; d < path.length; d += 0.01) {
+    path.at(d - 0.01, s); path.at(d, q);
+    assert.ok(Math.abs(Math.hypot(q.x - s.x, q.z - s.z) - 0.01) < 0.002, `a gap at ${d}`);
+    assert.ok(Math.abs(wrap(q.th - s.th)) < 0.01 / 0.12, `a kink at ${d}: ${wrap(q.th - s.th)}`);
+  }
+});
+
+test('speed falls into a bend and to nothing at the end, and climbs again no faster than it could brake', () => {
+  const path = circlePath({ x: 0, z: 0, th: 0, k: 0 }, 0.2, 1, 1), v = speedOn(path, 2, 2, 1.5);
+  assert.ok(v(path.length / 2) <= Math.sqrt(2 * 0.2) + 0.05, String(v(path.length / 2)));
+  assert.ok(v(path.length) < 0.05);
+});
+
+test('a paw is lifted before a stair\'s edge and let down only past it', () => {
+  assert.ok(swingHeight(0.5, 0.4, 0, 0.19, 0.55, 0.03) > 0.185);
+  assert.ok(swingHeight(0.4, 0.5, 0.19, 0, 0.5, 0.03) > 0.185);
+  assert.ok(Math.abs(swingHeight(1, 1, 0, 0.19, 0.5, 0.03) - 0.19) < 1e-6 && Math.abs(swingHeight(1, 1, 0.19, 0, 0.5, 0.03)) < 1e-6);
+});
+
+test('a paw that would stand over a tread\'s edge is moved onto the tread', () => {
+  const floor = d => Math.floor(d / 0.24) * 0.19;
+  for (let d = 0; d < 1; d += 0.013) { const t = footing(floor, d); assert.ok(floor(t - 0.035) === floor(t) && floor(t + 0.035) === floor(t), `${d} to ${t}`); assert.ok(Math.abs(t - d) < 0.05); }
+});
+
+test('standing still, no paw moves; walking, each lands once a stride', () => {
+  const paws = makePaws(), g = gaitAt(BUILD.pishi, 0.6, [0, 0, 0]);
+  let x = 0; const home = (i, t, h) => { h.x = 0; h.z = x + 0.6 * t; h.y = 0; h.yaw = 0; return h; };
+  paws.set((i, h) => home(i, 0, h));
+  const landed = [0, 0, 0, 0], strides = 4;
+  for (let t = 0; t < strides / g.rate; t += DT) { x += 0.6 * DT; paws.step(DT, g, home); paws.paws.forEach((p, i) => { landed[i] += p.landed; }); }
+  assert.ok(landed.every(n => n >= strides - 1 && n <= strides + 2), String(landed));
+  for (const n in LANDS) assert.equal(LANDS[n].length, 4);
+});
+
+for (const [kind, speed] of [['pishi', 3], ['jessi', 2.8], ['jessi', 1.4]]) for (const fps of [144, 60, 30, 20]) test(`${kind} at ${speed} m/s and ${fps} frames a second: no paw misses its turn or is left behind`, () => {
+  const moves = makeMoves({ groundAt: flat }), a = pet(); moves.join(a, kind); a.speed = speed; a.route = [{ x: 0, z: 9 }];
+  let far = 0, leap = 0, was = a.m.paws.paws.map(p => ({ ...p }));
+  for (let i = 0; a.pos.z < 8 && i < 9 * fps; i++) {
+    moves.tick(a, 1 / fps);
+    a.m.paws.paws.forEach((p, j) => { const d = p.z - a.pos.z - BUILD[kind].stance[j][1]; if (p.down) far = Math.max(far, -d); leap = Math.max(leap, Math.hypot(p.x - was[j].x, p.z - was[j].z) * fps); });
+    was = a.m.paws.paws.map(p => ({ ...p }));
+  }
+  assert.ok(a.pos.z >= 8, `stopped at ${a.pos.z}`); assert.ok(far < 0.3, `a paw ${far} m behind its place`); assert.ok(leap < speed * 4.5 + 2, `a paw at ${leap} m/s`);
+});
+
+for (const kind of ['pishi', 'jessi']) {
+  const make = (groundAt, room, ...at) => { const moves = makeMoves({ groundAt, room }), a = pet(...at); moves.join(a, kind); return { a, moves }; };
+
+  test(`${kind}: she walks a route in a curve, never spinning, her paws locked to the floor`, () => {
+    const { a, moves } = make(flat);
+    a.route = [{ x: 0, z: 1 }, { x: 1.2, z: 1 }, { x: 1.2, z: -0.5 }];
+    const r = run(a, moves);
+    assert.ok(r.there && Math.hypot(a.pos.x - 1.2, a.pos.z + 0.5) < 0.02, JSON.stringify([r, a.pos]));
+    assert.equal(r.slid, 0); assert.ok(r.turn < 3.5, `${r.turn} rad/s`); assert.ok(r.step < 0.02, `${r.step} m in a frame`);
+    for (let i = 0; i < 60; i++) moves.tick(a, DT);
+    assert.equal(a.moving, false);
+  });
+
+  test(`${kind}: called back halfway up the stairs, she goes on her new way`, () => {
+    const { a, moves } = make(stairs, undefined, 0, 0.3, 0);
+    a.route = [{ x: 0, z: 5.2 }];
+    for (let i = 0; i < 200; i++) moves.tick(a, DT);
+    assert.ok(a.m.onStairs > 0.5 && a.pos.y > 0.1);
+    a.pos.x = 0; a.pos.y = 0; a.pos.z = -3; a.route = [{ x: 0, z: -4 }];
+    const r = run(a, moves);
+    assert.ok(r.there && Math.abs(a.pos.z + 4) < 0.02);
+  });
+
+  test(`${kind}: told to go behind her, she steps round first`, () => {
+    const { a, moves } = make(flat);
+    a.route = [{ x: 0, z: -1.5 }];
+    const r = run(a, moves);
+    assert.ok(r.there && r.turn < 3.5 && r.slid === 0, JSON.stringify(r));
+    assert.ok(r.frames > 60 && r.frames < 400);
+  });
+
+  test(`${kind}: turning where she stands is made of steps, and tells when it is done`, () => {
+    const { a, moves } = make(flat);
+    let faced = 0, ups = 0, turn = 0, f = a.facing, was = a.m.paws.paws.map(p => p.down);
+    moves.face(a, 2.8, () => { faced++; });
+    for (let i = 0; i < 240; i++) { moves.tick(a, DT); a.m.paws.paws.forEach((p, j) => { if (was[j] && !p.down) ups++; }); was = a.m.paws.paws.map(p => p.down); turn = Math.max(turn, Math.abs(wrap(a.facing - f)) / DT); f = a.facing; }
+    assert.equal(faced, 1); assert.ok(Math.abs(wrap(a.facing - 2.8)) < 0.08, String(a.facing));
+    assert.ok(ups >= 6, `${ups} steps`); assert.ok(turn < 3.5, `${turn} rad/s`);
+    assert.ok(Math.hypot(a.pos.x, a.pos.z) < 0.15);
+  });
+
+  test(`${kind}: up and down the stairs every paw stands on a tread, clear of its edge`, () => {
+    for (const [from, to, th, y] of [[0.3, 5.2, 0, 0], [5.2, 0.3, Math.PI, 14 * 0.1875]]) {
+      const { a, moves } = make(stairs, undefined, 0, from, th);
+      a.pos.y = y; moves.stand(a);
+      a.route = [{ x: 0, z: to }];
+      let near = 1, low = 0; const tick = moves.tick;
+      const r = run(a, { tick(b, dt) { tick(b, dt); for (const p of b.m.paws.paws) if (p.landed && p.z > 1.1 && p.z < 4.1) { const d = (((p.z - 1) % TREAD) + TREAD) % TREAD; near = Math.min(near, d, TREAD - d); low = Math.max(low, Math.abs(p.y - stairs(0, p.z, p.y + 0.02))); } } });
+      assert.ok(r.there && r.slid === 0, JSON.stringify(r)); assert.ok(Math.abs(a.pos.y - (th ? 0 : 14 * 0.1875)) < 0.02, String(a.pos.y));
+      assert.ok(near > 0.02, `${near} m from an edge`); assert.ok(low < 1e-6);
+    }
+  });
+
+  test(`${kind}: she sits only once she is done walking, and gets up before she goes`, () => {
+    const { a, moves } = make(flat);
+    moves.rest(a, 'sit'); a.route = [{ x: 0, z: 0.8 }];
+    for (let i = 0; i < 40; i++) { moves.tick(a, DT); assert.ok(a.sitK < 0.05); }
+    for (let i = 0; i < 400; i++) moves.tick(a, DT);
+    assert.ok(a.sitK > 0.95);
+    const z = a.pos.z; a.route = [{ x: 0, z: 2 }];
+    for (let i = 0; i < 300; i++) { moves.tick(a, DT); if (a.sitK > 0.2 && a.route.length) assert.ok(Math.abs(a.pos.z - z) < 0.01, 'slid along sitting'); }
+    assert.ok(a.pos.z > z + 0.5);
+  });
+
+  test(`${kind}: with a wall close by she takes the way there is room for, and a circle goes to the free side`, () => {
+    const room = (x, z, y, r) => x + r < 0.25;
+    const { a, moves } = make(flat, room);
+    let done = 0; moves.circle(a, 1, 1, 0.2, 0.6, () => { done++; });
+    let most = -1; for (let i = 0; i < 600 && !done; i++) { moves.tick(a, DT); most = Math.max(most, a.pos.x); }
+    assert.equal(done, 1); assert.ok(most < 0.25 - a.m.build.wide + 0.02, String(most));
+  });
+}
+
+test('room reads the house\'s boxes in the page\'s axes, and not what is under her feet or over her head', () => {
+  const room = makeRoom([{ name: 'box', min: [1, 2, 0], max: [2, 3, 0.5] }, { name: 'rug', min: [0, 0, 0], max: [1, 1, 0.03] }, { name: 'shelf', min: [0, 0, 1], max: [1, 1, 1.1] }, { name: 'door', min: [4, 0, 0], max: [5, 1, 2] }], n => n === 'door');
+  assert.equal(room(1.5, -2.5, 0, 0.1), false); assert.equal(room(0.95, -2.5, 0, 0.1), false); assert.equal(room(0.8, -2.5, 0, 0.1), true);
+  assert.equal(room(1.5, -2.5, 0.5, 0.1), true); assert.equal(room(0.5, -0.5, 0, 0.1), true); assert.equal(room(4.5, -0.5, 0, 0.1), true);
+});
+
+test('a clip waits for her to stop and settle, runs on its own clock, passes its marks and tells when it ends', () => {
+  const moves = makeMoves({ groundAt: flat }), a = pet(), log = [];
+  moves.join(a, 'jessi'); a.m.clips = { beg: { frames: 60, at: 'sit' } };
+  a.route = [{ x: 0, z: 0.5 }]; run(a, moves);
+  moves.play(a, 'beg', { marks: { 1: () => log.push('mark') }, then: () => log.push('end') });
+  let started = 0, t = 0;
+  for (; t < 8 && log.length < 2; t += DT) { moves.tick(a, DT); if (!started && a.m.clip.t > 0) { started = t; assert.ok(a.sitK > 0.9, 'played before she sat'); } }
+  assert.deepEqual(log, ['mark', 'end']); assert.ok(Math.abs(t - started - 2) < 0.06, String(t - started));
+  moves.play(a, 'beg', { then: () => log.push('never') }); for (let i = 0; i < 30; i++) moves.tick(a, DT);
+  a.route = [{ x: 0, z: 2 }]; const before = a.pos.z; for (let i = 0; i < 240; i++) moves.tick(a, DT);
+  assert.equal(log.length, 2); assert.ok(a.pos.z > before + 0.3 && a.m.clip === null);
+});
