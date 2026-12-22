@@ -374,7 +374,7 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
           if (!window.__ankles) return;
           r.root.updateMatrixWorld(true);
           ['shin_L', 'shin_R'].forEach((n, i) => {
-            const s = i ? -1 : 1, d = r.root.worldToLocal(r.body.getObjectByName(n).localToWorld(v.set(0, -0.055, 0.018))).distanceTo(w.copy(r.wheels[i].position).setX(w.x - s * 0.019));
+            const s = i ? -1 : 1, d = r.root.worldToLocal(r.body.getObjectByName(n).localToWorld(v.set(0, -0.0575, 0.018))).distanceTo(w.set(-s * 0.019, 0, 0).applyEuler(r.wheels[i].rotation).add(r.wheels[i].position));
             if (d > __ankles.most) Object.assign(__ankles, { most: d, in: r.state });
           });
           __ankles.frames++; requestAnimationFrame(look);
@@ -388,6 +388,11 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       const danced = await until(p, () => __loft.creatures.bh22.state === 'pause', null, 7000);
       const y1 = await C(() => __loft.creatures.bh22.pos.y);
       check('bh22: it dances, then stands back down where it was', mid.s === 'dance' && danced && Math.abs(y1 - y0) < 0.005, `${y0.toFixed(3)} ${y1.toFixed(3)}`);
+      // Tag with Jessi: it goes after her, then keeps away till she stands right by it.
+      const tag = (at, chasing) => C(([at, chasing]) => new Promise(done => { __put('bh22', [13.0, 9.5, 0], 'pause', { timer: 60 }); __put('jessi', at, 'sniff', { timer: 60 }); const K = __loft.creatures; K.tag(K.jessi, chasing, chasing ? 12 : 4, touched => done([touched, +K.bh22.pos.distanceTo(K.jessi.pos).toFixed(1)])); }), [at, chasing]);
+      const [caught, gap] = await tag([15.5, 9.2, 0], true), [reached, far] = await tag([14.0, 9.2, 0], false);
+      await C(() => __calm());
+      check('bh22: in a game of tag it catches her, and gets well away from her when it is her turn', caught && gap <= 0.5 && !reached && far > 2, JSON.stringify([caught, gap, reached, far]));
       // Its tools come in a file of their own once the house is up, ready to draw: taking them for the first time builds nothing.
       const tools = await until(p, () => !!__loft.creatures.bh22.vacuum && !!__loft.creatures.bh22.hose, null, 30000);
       const kinds = () => C(() => {
@@ -401,6 +406,18 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       const out = await until(p, () => __loft.creatures.bh22.vacuum.k === 1, null, 8000);
       await p.waitForTimeout(2500);
       const vac = await C(() => { const r = __loft.creatures.bh22; return { s: r.state, at: [r.pos.x, r.pos.z] }; });
+      // A pet on its top, as it says where that is: level enough to sit on, and never far from its middle.
+      const ride = await C(() => new Promise(done => {
+        const K = __loft.creatures, r = K.bh22, at = r.pos.clone(), turn = r.root.quaternion.clone(), m = { low: 9, high: 0, off: 0, tilt: 0, n: 0 }, end = performance.now() + 5000;
+        const look = () => {
+          K.perch(at, turn); const up = at.clone().set(0, 1, 0).applyQuaternion(turn).y;
+          m.n++; m.low = Math.min(m.low, at.y - r.pos.y); m.high = Math.max(m.high, at.y - r.pos.y); m.off = Math.max(m.off, Math.hypot(at.x - r.pos.x, at.z - r.pos.z)); m.tilt = Math.max(m.tilt, Math.acos(Math.min(1, up)));
+          if (performance.now() < end) return requestAnimationFrame(look);
+          K.rider(null); done(m);
+        };
+        K.rider(K.pishi); setTimeout(look, 1200);
+      }));
+      check('bh22: with someone riding on it, its top stays level under her', ride.n > 20 && ride.low > 0.27 && ride.high < 0.33 && ride.off < 0.06 && ride.tilt < 0.16, JSON.stringify(ride));
       await shot('bh22-vacuum', 'bh22', 0.8, -2.0, 0);
       const vacEnd = await until(p, () => __loft.creatures.bh22.state === 'pause', null, 60000);
       const away = await C(() => __loft.creatures.bh22.vacuum.k);
@@ -438,9 +455,8 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       await q.close();
       await C(() => { __put('bh22', [8.0, 14.2, 0], 'pause', { timer: 60 }); __me([9.5, 14.4, 0]); __loft.creatures.force('scope'); });
       const atScope = await until(p, () => __loft.creatures.bh22.atScope, null, 20000);
-      await p.waitForTimeout(800);
-      const look = await C(() => +__loft.creatures.bh22.dome.rotation.x.toFixed(2));
-      check('bh22: out on the balcony at the telescope, looking up', atScope && look < -0.2, String(look));
+      const up = await until(p, () => { const d = __loft.creatures.bh22.dome; return d.getWorldDirection(d.position.clone()).y > 0.3; }, null, 4000);
+      check('bh22: out on the balcony at the telescope, looking up', atScope && up);
       await C(() => { __loft.creatures.hour = 23.5; __put('bh22', __loft.meta.points.bh22_dock, 'dock'); });
       await p.waitForTimeout(600);
       const night = await C(() => { const r = __loft.creatures.bh22; return { k: r.eyeMat.color.r / r.eyeLit.r, eye: r.eye.scale.y }; });
@@ -450,7 +466,7 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       await C(() => { __loft.creatures.hour = null; });
       check('bh22: docked at night it runs low on power, eyes dimmed, and wakes bright', night.k < 0.4 && night.eye < 0.5 && Math.abs(day.k - 1) < 0.01, JSON.stringify({ night, day }));
       // Everything that crouches, bows or jumps, one after the other.
-      for (const id of ['greet', 'b_pet', 'bump', 'fan', 'holo']) { await C(k => { __calm(); __me([14, 9, 0]); __put('bh22', [14.8, 9.6, 0], 'pause', { timer: 60 }); __loft.creatures.start(k); }, id); await p.waitForTimeout(2600); }
+      for (const id of ['holo', 'greet', 'b_pet', 'bump', 'fan']) { await C(k => { __calm(); __me([14, 9, 0]); __put('bh22', [14.8, 9.6, 0], 'pause', { timer: 60 }); __loft.creatures.start(k); }, id); await p.waitForTimeout(2600); }
       const ankles = await C(() => { const a = window.__ankles; window.__ankles = null; return a; });
       check('bh22: its legs meet their wheels in everything it does', ankles.frames > 300 && ankles.most < 0.001, `${(ankles.most * 1000).toFixed(2)} mm ${ankles.in}, ${ankles.frames} frames`);
       const bad = clipped(await walksOf(p));

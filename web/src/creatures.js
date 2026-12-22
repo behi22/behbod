@@ -486,6 +486,23 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   }
   // Whether the walk grid reaches a place: there are pockets it would fit into and then find no way out of.
   const onGrid = (x, z, y) => clear([x, -z, y], [x + 0.01, -z, y]);
+  // Its part in a game of tag: after `pet` till it is right behind her, or off to wherever is farthest from her till she has
+  // caught it. `done(true)` at the touch, `done(false)` when `time` runs out first.
+  function tag(pet, chasing, time, done) {
+    r2Fresh();
+    Object.assign(r2, { state: 'tag', pal: pet, chasing, timer: time, repath: 0, tagged: done, speed: 1.35 });
+    r2.bub.say(chasing ? 'got you!' : 'catch me!', now, 1.4);
+  }
+  function tickTag(dt) {
+    const pet = r2.pal, near = pet.onFloor && r2.pos.distanceTo(pet.pos) < 0.5, done = r2.tagged;
+    if (near || !pet.onFloor || (r2.timer -= dt) < 0) { r2Fresh(); r2.state = 'pause'; r2.timer = 1; feel(near && r2.chasing ? 'happy' : 'love', 1.4); done?.(near); return; }
+    if ((r2.repath -= dt) > 0) return;
+    r2.repath = r2.chasing ? 0.5 : 2.2;
+    if (r2.chasing) { goTo(r2, tb(pet.pos), null); return; }
+    // A place she is not between: far from her, and nearer to it than to her.
+    const score = p => { const q = b2t(...p); return pet.pos.distanceTo(q) - 0.6 * r2.pos.distanceTo(q); };
+    goTo(r2, STOPS.filter(p => r2.pos.distanceTo(b2t(...p)) > 1).reduce((a, b) => (score(b) > score(a) ? b : a)), null);
+  }
   // A pet that means to walk right where it stands: it rolls out of her way, and she waits for that.
   function makeWay(pet) {
     const to = pet.route[0];
@@ -662,7 +679,9 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     if (job.at === 'work') {
       if (fx?.hum && (r2.humAt -= dt) < 0) { r2.humAt = 0.45; blip(fx.hum, r2, lastPlayer); }
       act.pitch = 0.03;
-      const more = workLanes(job.lanes, moves.bot, 0.36, act);
+      // With someone riding on it, it goes low, level and slow.
+      if (r2.rider) { act.y = -0.02; act.pitch = 0; act.level = true; }
+      const more = workLanes(job.lanes, moves.bot, r2.rider ? 0.24 : 0.36, act);
       // Someone in its way for long: it calls it done.
       job.held = Math.abs(moves.bot.v) < 0.01 && Math.abs(moves.bot.w) < 0.05 ? (job.held || 0) + dt : 0;
       if (more && job.held < 6) return;
@@ -793,6 +812,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     else if (r2.state === 'petted' || r2.state === 'play') tickR2Fun(dt, ctx);
     else if (r2.state === 'visit') tickVisit(dt);
     else if (r2.state === 'greet') tickGreet(dt);
+    else if (r2.state === 'tag') tickTag(dt);
     else if (r2.state === 'tea') tickTea(dt);
     else if (r2.state === 'fanOn') tickFanOn(dt, ctx);
     else if (r2.state === 'dance') tickDance(dt);
@@ -1751,6 +1771,11 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       r2.route = []; r2.then = null; r2.pending = null; r2.epoch++; r2.speed = r2.base;
       if (r2.state.startsWith('keeper')) { r2.state = 'pause'; r2.timer = 1.5; r2.stops = 2; r2.bub.say('good game', now); }
     },
+    // A game of tag with a pet (see tag above), and its top for a rider: the middle of it in the world, and how it tilts and
+    // turns. `rider(pet)` tells it she is on it, null that she has jumped off.
+    tag,
+    perch(at, turn) { r2.dome.updateWorldMatrix(true, false); r2.dome.localToWorld(at.set(0, 0.148, 0)); r2.dome.getWorldQuaternion(turn); },
+    rider(pet) { r2.rider = pet; },
     // The DEPLOY dance, wherever it is, unless it is out on an errand or playing its message.
     celebrate() {
       if (holoT >= 0 || ![...FREE, 'talk', 'chase'].includes(r2.state)) return false;

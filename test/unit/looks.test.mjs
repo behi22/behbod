@@ -47,3 +47,13 @@ test('BH-22\'s two models have every part the house moves, each in a look the pa
     assert.ok(tris < faces, `${file}: ${tris} triangles`);
   }
 });
+
+test('BH-22\'s legs bend where its model has them: hip, knee and wheel are the same numbers in both', () => {
+  const b = readFileSync(new URL('../../web/assets/bh22.glb', import.meta.url)), nodes = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8')).nodes;
+  const src = readFileSync(new URL('../../web/src/bh22body.js', import.meta.url), 'utf8'), num = n => +src.match(new RegExp(`\\b${n} = ([\\d.]+)`))[1], list = n => src.match(new RegExp(`\\b${n} = \\[([^\\]]+)\\]`))[1].split(',').map(Number);
+  const knee = list('KNEE'), axle = list('AXLE');
+  for (const [name, at] of [['thigh_L', [num('HIP'), num('HIP_Y'), 0]], ['shin_L', knee], ['wheel_L', [axle[0] + num('WHEEL_OUT'), axle[1], axle[2]]]]) {
+    const t = nodes.find(n => n.name === name).translation;
+    at.forEach((v, i) => assert.ok(Math.abs(v - (t[i] || 0)) < 1e-4, `${name}: ${t} in the model, ${at} in the page`));
+  }
+});

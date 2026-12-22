@@ -8,7 +8,7 @@ import { TRACK, WHEEL, HOP, makeBot, roll, swing, follow, backUp, spring, sprung
 // in `act`, wiped every frame: y (down, metres), pitch, roll, yaw (radians: forward, to its left, round), head (`yaw`
 // null: looks about by itself; `level`: kept dead level, for what it carries on it), eyes (`gaze`, and `lids`: held this open, null: it blinks), `hz` how quick, and `v`, `w` to roll about freely.
 // `ground(x, z, y)`: the floor for its wheels. `solid`: the boxes it keeps out of. `others()`: the pets on the floor.
-const PIVOT = 0.045, LOW = -0.06, HIGH = 0.004, GAP = 0.38, PET = 0.3;
+const PIVOT = 0.045, LOW = -0.06, HIGH = 0.004, GAP = 0.38, PET = 0.3, NOD = 0.2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export function makeMoves(r2, { ground, solid = [], others = () => [] }) {
@@ -188,13 +188,14 @@ export function makeMoves(r2, { ground, solid = [], others = () => [] }) {
     const bodyRoll = sprung(s.roll, act.roll + bank + sway * Math.sin(now * 1.1 + 2) * 0.004, dt, act.hz, 0.45);
     const yaw = sprung(s.yaw, act.yaw, dt, act.hz, 0.6);
     const y = clamp(sprung(s.y, act.y - (busy && !hop ? 0.01 : 0) - Math.abs(b.a) * 0.004 + sway * Math.sin(now * 1.9) * 0.0012, dt, Math.max(3.4, act.hz), 0.5), LOW, HIGH);
-    r2.body.rotation.set(pitch, yaw, bodyRoll);
-    // It tips over its wheels' middle, not over a point on the floor.
-    r2.body.position.set(PIVOT * Math.sin(bodyRoll), y + PIVOT * (1 - Math.cos(pitch) * Math.cos(bodyRoll)), -PIVOT * Math.sin(pitch));
+    // Its face stays level as its body leans. Its head tips only as far as its waist lets it; for more, its whole body leans.
+    const nod = sprung(s.headPitch, hp, dt, act.hz, 0.6) - pitch * (act.level ? 1 : 0.6), head = clamp(nod, -NOD, NOD), tip = pitch + nod - head;
+    r2.body.rotation.set(tip, yaw, bodyRoll);
+    // It tips forward over its axles, and to the side over where its wheels touch the floor.
+    r2.body.position.set(0, y + PIVOT * (1 - Math.cos(tip)), -PIVOT * Math.sin(tip));
     const h = r2.dome;
     h.rotation.y = sprung(s.headYaw, hy, dt, Math.max(1.8, act.hz * 0.9), 0.75);
-    // Its face stays level as its body leans.
-    h.rotation.x = sprung(s.headPitch, hp, dt, act.hz, 0.6) - pitch * (act.level ? 1 : 0.6);
+    h.rotation.x = head;
     h.rotation.z = sprung(s.headRoll, act.headRoll, dt, act.hz, 0.5) - bodyRoll * (act.level ? 1 : 0.45);
     r2.eye.position.x = sprung(s.gazeX, gx, dt, 6, 1); r2.eye.position.y = 0.075 + sprung(s.gazeY, act.gazeY - hp * 0.02, dt, 6, 1);
     if (now > blinkAt + 0.13) blinkAt = now + (Math.random() < 0.2 ? 0.16 : 2 + Math.random() * 3.6);

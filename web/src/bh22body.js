@@ -8,7 +8,7 @@ import { makeVacuum, makeHose } from './bh22tools.js';
 // BH-22's body (built by blender/build_bh22.py), put into the parts the house already moves (see buildBH22 in
 // creatures.js): the body, the dome, the eyes, the antenna's tip and the wheels, plus its legs, whose hips and knees
 // bend every frame so the wheels stay on the floor however the body tips, leans or reels.
-const HIP = 0.062, KNEE = [0.064, 0.1, -0.014], AXLE = [0.064, 0.045, 0.004], HIP_Y = 0.158, WHEEL_OUT = 0.019;
+const HIP = 0.062, KNEE = [0.064, 0.1025, -0.014], AXLE = [0.064, 0.045, 0.004], HIP_Y = 0.158, WHEEL_OUT = 0.019, TREAD = 0.0065;
 
 // One of its two files: each part by name, its shapes put into a group of the house's with the page's own looks.
 async function open(r2, url) {
@@ -55,7 +55,8 @@ export async function loadBH22Body(r2) {
   }
   const tipAt = r2.tip.position.clone(); tipAt.y += 0.17;
   into('tip', r2.tip, tipAt.toArray());
-  r2.wheels.forEach((w, i) => into(i ? 'wheel_R' : 'wheel_L', w, w.position.toArray()));
+  // It spins about its own axle, then leans.
+  r2.wheels.forEach((w, i) => { into(i ? 'wheel_R' : 'wheel_L', w, w.position.toArray()); w.rotation.order = 'ZYX'; });
   // The covers of its two tools: the flaps under its belly and the lid on its top.
   r2.flaps = [loose('flap_front'), loose('flap_back')]; r2.lid = loose('lid');
   r2.flaps[0].position.set(0, 0.1706, 0.056); r2.flaps[1].position.set(0, 0.1706, -0.016); r2.lid.position.set(0.008, 0.1492, -0.0415);
@@ -77,9 +78,10 @@ export async function loadBH22Body(r2) {
   const A = new THREE.Vector3(), K = new THREE.Vector3(), C = new THREE.Vector3(), q = new THREE.Quaternion(), qi = new THREE.Quaternion(), qt = new THREE.Quaternion(), v = new THREE.Vector3();
   const a = [0, 0, 0], k = [0, 0, 0], c = [0, 0, 0], t = [0, 0, 0], pole = [0, 0, -1];
   // The wheels stay where they stand on the floor (`lift`: each one's height over it, left then right); the hips go where the
-  // body puts them; the knees bend to join them. Gives how far a leg fell short of its wheel's place.
+  // body puts them; the knees bend to join them. As the body leans over, so do the wheels, each on the edge of its tread. Gives how far a leg fell short of its wheel's place.
   function stand(lift) {
     let short = 0;
+    const lean = r2.body.rotation.z, sin = Math.sin(lean), cos = Math.cos(lean), up = AXLE[1] * cos + TREAD * Math.abs(sin);
     r2.body.updateMatrix();
     q.setFromRotationMatrix(r2.body.matrix);
     for (const L of legs) {
@@ -87,7 +89,8 @@ export async function loadBH22Body(r2) {
       K.set(L.s * KNEE[0], KNEE[1], KNEE[2]).applyMatrix4(r2.body.matrix);
       C.set(L.s * AXLE[0], AXLE[1], AXLE[2]).applyMatrix4(r2.body.matrix);
       A.toArray(a); K.toArray(k); C.toArray(c);
-      t[0] = L.s * AXLE[0]; t[1] = AXLE[1] + lift[L.s > 0 ? 0 : 1]; t[2] = AXLE[2];
+      const out = L.s * WHEEL_OUT;
+      t[0] = L.s * AXLE[0] + out * (1 - cos) - AXLE[1] * sin; t[1] = up - out * sin + lift[L.s > 0 ? 0 : 1]; t[2] = AXLE[2];
       reach(a, k, c, t, pole, L.sol);
       short = Math.max(short, L.sol.short);
       // The thigh's turn on the body, then the shin's on the thigh, from their rest directions.
@@ -98,7 +101,7 @@ export async function loadBH22Body(r2) {
       v.fromArray(L.sol.end).sub(K.fromArray(L.sol.mid)).applyQuaternion(qi).normalize();
       L.shin.quaternion.setFromUnitVectors(L.e0, v);
       // A leg that cannot reach (a dive tips the body far over) takes its wheel up with it.
-      L.wheel.position.set(L.sol.end[0] + L.s * WHEEL_OUT, L.sol.end[1], L.sol.end[2]);
+      L.wheel.position.set(L.sol.end[0] + out * cos, L.sol.end[1] + out * sin, L.sol.end[2]); L.wheel.rotation.z = lean;
     }
     return short;
   }

@@ -105,7 +105,7 @@ PIVOT.update({'flap_front': (0, BAY['y0'], 0.1706), 'flap_back': (0, BAY['y1'], 
               'hose': (TOOLS + 0.4, 0, 0.2), 'nozzle': (TOOLS + 0.5, 0, 0.2)})
 for s, n in ((1, 'L'), (-1, 'R')):
     PIVOT['thigh_' + n] = (s * 0.062, 0.0, 0.158)
-    PIVOT['shin_' + n] = (s * 0.064, 0.014, 0.1)
+    PIVOT['shin_' + n] = (s * 0.064, 0.014, 0.1025)
     PIVOT['wheel_' + n] = (s * 0.083, -0.004, 0.045)
 
 
@@ -115,10 +115,13 @@ def build():
     waist = hs.rbox('waist', (0.188, 0.148, 0.016), (0, 0, 0.178), 0.03, M['waist'], segs=4)
     hs.apply(waist)
     mid = (BAY['y0'] + BAY['y1']) / 2
-    hs.cut(waist, hs.rbox('_bay', (BAY['x'], BAY['y1'] - BAY['y0'], 0.06), (0, mid, 0.178), 0.0))
+    # Cut from below only: its top stays whole, for when the shell tips and shows it.
+    hs.cut(waist, hs.rbox('_bay', (BAY['x'], BAY['y1'] - BAY['y0'], 0.036), (0, mid, 0.166), 0.0))
     for n, y0, y1 in (('flap_front', BAY['y0'], mid), ('flap_back', mid, BAY['y1'])):
         hs.rbox(n, (BAY['x'] - 0.0012, y1 - y0 - 0.0008, 0.0024), (0, (y0 + y1) / 2, 0.1718), 0.0008, M['shell2'], segs=2)
-    hs.rbox('waistline', (0.1905, 0.1505, 0.0024), (0, 0, 0.1795), 0.031, M['line'], segs=4)
+    line = hs.rbox('waistline', (0.1905, 0.1505, 0.0024), (0, 0, 0.1795), 0.031, M['line'], segs=4)
+    hs.apply(line)
+    hs.cut(line, hs.rbox('_bayline', (BAY['x'] + 0.004, BAY['y1'] - BAY['y0'] + 0.004, 0.02), (0, mid, 0.1795), 0.0))
     # The shell: the same 20 x 16 x 13 cm rounded block, split into a top cover and a body by a fine seam.
     shell = hs.rbox('shell', (0.2, 0.16, 0.13), (0, 0, 0.2515), 0.034, M['shell'], segs=5)
     hs.apply(shell)

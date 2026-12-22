@@ -76,6 +76,17 @@ test('asked to face someone, it does, from any heading, and its body comes to re
   }
 });
 
+test('looking far up or down its whole body leans with it, so its head never sinks into its waist', () => {
+  for (const want of [-0.42, 0.35, -0.1]) {
+    const { r2, moves } = robot([14, 9, 0], 0.4); let most = 0;
+    for (let t = 0; t < 3; t += DT) { moves.act.headYaw = 0; moves.act.headPitch = want; moves.tick(DT, t); moves.pose(DT); most = Math.max(most, Math.abs(r2.dome.rotation.x)); }
+    const looks = r2.body.rotation.x + r2.dome.rotation.x;
+    assert.ok(most <= 0.2001, `its head tips ${most.toFixed(3)} against its waist`);
+    assert.ok(Math.abs(looks - want) < 0.02, `asked to look ${want}, it looks ${looks.toFixed(3)}`);
+    if (Math.abs(want) < 0.2) assert.ok(Math.abs(r2.body.rotation.x) < 0.02, 'a small nod is its head alone');
+  }
+});
+
 test('a jump on the spot comes back down where it left, once', () => {
   const { r2, moves } = robot([14.6, 9.4, 0], 0), from = { ...r2.pos };
   let top = 0, landed = 0;
