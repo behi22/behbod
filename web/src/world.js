@@ -5,7 +5,6 @@ import { b2t } from './engine.js';
 import { onSwitch } from './pure/lamps.js';
 import { BANDS, settle, follow, kicked, fade, pulse, lively, goalStart, goalView, unseen } from './pure/leds.js';
 import { stripViz } from './stripviz.js';
-import { swim, reach } from './pure/fish.js';
 import { fanSpin, pressDepth, FAN_FROM_DEPLOY } from './pure/desk.js';
 
 const EMISSIVE = { E_purple: [0.55, 0.15, 1.0, 3.2], E_teal: [0.1, 0.9, 0.8, 3.0], E_warm: [1.0, 0.62, 0.3, 2.6], E_onair: [1.0, 0.1, 0.07, 3.0],
@@ -264,16 +263,6 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
   const pianoParts = { lamp: named('pianolamp_glow')[0], arm: named('metronome_arm')[0], sheet: named('screen_sheet')[0] };
   const wardrobeDoors = named('wardrobe_door').concat(named('wardrobe_handle')).map(o => ({ o, x: o.position.x, side: o.name.endsWith('-1') ? -1 : 1 }));
   let wardrobeOpen = 0, wardrobeK = 0;
-  // Each fish turns about its own middle (its pieces come placed in the room, about the room's origin), and swims only
-  // as far as keeps it inside the water.
-  const water = named('aqua_water')[0];
-  const tank = water ? new THREE.Box3().setFromObject(water) : null;
-  const fish = named('fish').map((o, i) => {
-    o.geometry.computeBoundingBox();
-    const c = o.geometry.boundingBox.getCenter(new THREE.Vector3()), half = (o.geometry.boundingBox.max.x - o.geometry.boundingBox.min.x) / 2;
-    o.geometry.translate(-c.x, -c.y, -c.z); o.position.add(c);
-    return { o, x: o.position.x, z: o.position.z, ph: i * 1.7, amp: tank ? reach(o.position.x, half, tank.min.x, tank.max.x) : 0.25 };
-  });
   const fire = emits.E_fire || [];
   // Unlocks wait dimmed on their stands until earned.
   const unlockParts = (meta.unlocks || []).map(u => ({ id: u.id, parts: named(u.parts).filter(o => o.material.color).map(o => [o, o.material.color.clone()]) }));
@@ -309,7 +298,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
   const buckets = new Map();
   for (const o of loose) {
     const m = o.material;
-    if (!o.parent || o.name.endsWith('_baked') || isScreen(o.name) || !m.isMeshBasicMaterial || m.map || m.transparent || pinned(o) || /^(unlock_|fish)/.test(o.name)) continue;
+    if (!o.parent || o.name.endsWith('_baked') || isScreen(o.name) || !m.isMeshBasicMaterial || m.map || m.transparent || pinned(o) || /^unlock_/.test(o.name)) continue;
     const k = m.color.getHexString() + (m.fog ? 'f' : '') + (m.userData.lamp || '');
     if (!buckets.has(k)) buckets.set(k, []);
     buckets.get(k).push(o);
@@ -322,7 +311,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
   }
   // Nothing in the baked zones moves except the pieces listed here, so every other matrix is worked out once instead of
   // every frame (walking the scene graph was a steady few percent of each frame on a slow machine).
-  const moving = new Set([...Object.values(printParts), ...wardrobeDoors.map(w => w.o), ...fish.map(f => f.o), ...(aria.eyes || []), aria.tip,
+  const moving = new Set([...Object.values(printParts), ...wardrobeDoors.map(w => w.o), ...(aria.eyes || []), aria.tip,
     ...Object.values(clockHands), deployBtn].filter(Boolean));
   const freeze = o => { if (moving.has(o)) return; o.updateMatrix(); o.matrixAutoUpdate = false; };
   for (const z of zones) z.traverse(freeze);
@@ -427,7 +416,6 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
     if (gull) { gull.rotation.y = Math.sin(t * 0.3) * 0.6; gull.position.y = b2t(...meta.points.gull).y + Math.abs(Math.sin(t * 0.8)) * 0.01; }
     wardrobeK += ((wardrobeOpen > t ? 1 : 0) - wardrobeK) * Math.min(1, dt * 3);
     for (const w of wardrobeDoors) w.o.position.x = w.x + w.side * wardrobeK * 0.45;
-    for (const q of fish) { const f = swim(t, q.ph, q.amp); q.o.position.x = q.x + f.dx; q.o.position.z = q.z + f.dz; q.o.rotation.y = f.yaw; }
     for (const d of Object.values(doors)) {
       // An automatic door opens for me and for the residents (BH-22 on a tea run, Jessi following me out).
       if (d.auto && player) d.open = player.distanceTo(d.home) < d.auto || others.some(p => p.distanceTo(d.home) < d.auto);

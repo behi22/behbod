@@ -15,8 +15,8 @@ test('a line from BH-22, Pishi or Jessi shows who said it above the words', () =
   assert.deepEqual([a.eyebrow, a.title, a.text], ['BH-22', 'A story from the Shahnameh.', 'BH-22: A story from the Shahnameh.']);
   const b = noteOf('BH-22 brought you a glass of tea.');
   assert.deepEqual([b.eyebrow, b.title], ['BH-22', 'Brought you a glass of tea.']);
-  const c = noteOf('Pishi is walking on the keyboard. Type shoo to move her.');
-  assert.deepEqual([c.from, c.title], ['Pishi', 'Is walking on the keyboard. Type shoo to move her.']);
+  const c = noteOf('Pishi is up on the cat tree.');
+  assert.deepEqual([c.from, c.title], ['Pishi', 'Is up on the cat tree.']);
 });
 
 test('a name inside the line, or a longer word starting with one, is not taken for the sender', () => {

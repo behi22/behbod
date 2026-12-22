@@ -95,22 +95,31 @@ test('before the sound has ever started, hiding the page does nothing', () => {
 
 // A sound clock the browser holds until it is woken (one set to hold sound started away from a key or a tap), or lets
 // run. The page's window, document and listeners stand in until done() puts them back.
-function startWith(state) {
-  const on = {}, was = { window: globalThis.window, document: globalThis.document, add: globalThis.addEventListener, remove: globalThis.removeEventListener };
-  const node = () => ({ connect: n => n, start() {}, gain: { value: 0 }, frequency: { value: 0 } });
+function startWith(state, { saved = null, begin = s => s.start(), counts = () => true } = {}) {
+  const on = {}, clocks = [], shown = [], kept = { 'home.sound': saved }, was = { window: globalThis.window, document: globalThis.document, add: globalThis.addEventListener, remove: globalThis.removeEventListener };
+  const node = () => ({ connect: n => n, start() {}, gain: { value: 0, setTargetAtTime(v) { this.value = v; } }, frequency: { value: 0 } });
   class Clock {
-    constructor() { Object.assign(this, { state, sampleRate: 100, destination: {} }); }
+    constructor() { Object.assign(this, { state, sampleRate: 100, destination: {} }); clocks.push(this); }
     createGain() { return node(); } createBufferSource() { return node(); } createBiquadFilter() { return node(); } createOscillator() { return node(); }
     createBuffer(c, len) { return { getChannelData: () => new Float32Array(len) }; }
-    resume() { this.state = 'running'; return Promise.resolve(); }
+    resume() { if (counts(now)) { this.state = 'running'; this.onstatechange?.(); } return Promise.resolve(); }
   }
+  let now = null;
   Object.assign(globalThis, { window: { AudioContext: Clock }, document: { hidden: false, addEventListener() {} },
     addEventListener: (type, f) => { on[type] = f; }, removeEventListener: (type, f) => { if (on[type] === f) delete on[type]; } });
   const done = () => Object.assign(globalThis, { window: was.window, document: was.document, addEventListener: was.add, removeEventListener: was.remove });
-  const s = new Sound();
-  try { s.start(); } catch (e) { done(); throw e; }
-  return { s, on, done };
+  const store = { get: k => kept[k] ?? null, set: (k, v) => { kept[k] = v; } };
+  const s = new Sound(store, v => shown.push(v));
+  // A press reaches whoever listens for it, then the switch if it was on one ('#snd', or the match's own '.g-snd').
+  const press = (types, spot = null) => {
+    for (const type of types) { now = type; on[type]?.({ type, target: { closest: q => (q.split(', ').includes(spot) ? {} : null) } }); }
+    if (spot) s.toggle();
+    now = null;
+  };
+  try { begin(s); } catch (e) { done(); throw e; }
+  return { s, on, done, clocks, shown, kept, press };
 }
+const MOUSE = ['pointerdown', 'pointerup', 'click'];
 
 // Regression: the house's sound took half a second or more to start, and my story waited for it at the door. It now starts
 // once the story is on screen, after the key, which a browser set to hold sound does not count: there it waits for the
@@ -130,5 +139,99 @@ test('sound the browser lets play at once waits for nothing', () => {
   try {
     assert.equal(s.ctx.state, 'running');
     assert.deepEqual(Object.keys(on), []);
+  } finally { done(); }
+});
+
+// Regression: the switch was not kept, so every visit began the same, and a page entered with no key or click before it
+// (?auto) stayed without sound until the switch was found.
+test('a first visit has the sound on, and the switch says so', () => {
+  const { s, done, shown, kept } = startWith('running');
+  try {
+    assert.equal(s.on, true);
+    assert.equal(s.master.gain.value, 0.9);
+    assert.deepEqual(shown, [true]);
+    assert.equal(kept['home.sound'], null, 'nothing is kept until the switch is used');
+  } finally { done(); }
+});
+
+test('with no press before it, the first one anywhere starts the sound; until then the switch says off', () => {
+  for (const types of [MOUSE, ['keydown']]) {
+    const { s, on, done, clocks, shown, press } = startWith('running', { begin: s => s.startOnInput() });
+    try {
+      assert.equal(clocks.length, 0, 'nothing made before it may play');
+      assert.equal(s.shownOn, false);
+      press(types);
+      assert.equal(clocks.length, 1);
+      assert.ok(s.on && s.shownOn && shown.at(-1) === true);
+      assert.deepEqual(Object.keys(on), [], 'and then no longer');
+    } finally { done(); }
+  }
+});
+
+test('that first press on the switch itself turns the sound on, not on and off again', () => {
+  for (const state of ['running', 'suspended']) {
+    const { s, done, kept, press } = startWith(state, { begin: s => (state === 'running' ? s.startOnInput() : s.start()) });
+    try {
+      assert.equal(s.shownOn, false);
+      press(MOUSE, '#snd');
+      assert.ok(s.on && s.shownOn, state);
+      assert.equal(kept['home.sound'], 'on');
+      press(MOUSE, '#snd');
+      assert.ok(!s.on && !s.shownOn, state);
+      assert.equal(s.master.gain.value, 0);
+      assert.equal(kept['home.sound'], 'off');
+    } finally { done(); }
+  }
+});
+
+test('a visitor who turned the sound off gets none, whatever they press, until they turn it on again', () => {
+  const { s, on, done, clocks, kept, press } = startWith('running', { saved: 'off', begin: s => { s.start(); s.startOnInput(); } });
+  try {
+    press(MOUSE); press(['keydown']);
+    assert.equal(clocks.length, 0, 'nothing is even made');
+    assert.deepEqual(Object.keys(on), []);
+    assert.equal(s.shownOn, false);
+    press(MOUSE, '#snd');
+    assert.ok(s.on && s.shownOn);
+    assert.equal(kept['home.sound'], 'on');
+  } finally { done(); }
+});
+
+test('a visitor who left the sound on finds it on', () => {
+  const { s, done } = startWith('running', { saved: 'on' });
+  try { assert.ok(s.on && s.shownOn); } finally { done(); }
+});
+
+// Safari's rule: the start of a touch does not count as asking for sound, its end does.
+test('a touch whose start does not count is not used up: the sound starts at its end, and the switch says off till then', () => {
+  const { s, done, press, shown } = startWith('suspended', { begin: s => s.startOnInput(), counts: type => type === 'click' || type === 'keydown' });
+  try {
+    press(['pointerdown', 'pointerup']);
+    assert.equal(s.ctx.state, 'suspended');
+    assert.equal(s.shownOn, false);
+    assert.ok(!shown.includes(true));
+    press(['click']);
+    assert.equal(s.ctx.state, 'running');
+    assert.equal(s.shownOn, true);
+  } finally { done(); }
+});
+
+// Regression: a match open while the browser held the sound showed it on, and a press on its button woke the sound and
+// switched it off again, for good.
+test("the match's own switch is told what is heard, and a press on it while the sound is held turns it on, never off", () => {
+  const { s, done, kept, press } = startWith('suspended'), told = [];
+  try {
+    const away = s.watch(v => told.push(v));
+    press(MOUSE, '.g-snd');
+    assert.ok(s.on && s.shownOn);
+    assert.equal(kept['home.sound'], 'on');
+    assert.equal(told.at(-1), true);
+    press(MOUSE, '.g-snd');
+    assert.equal(told.at(-1), false);
+    assert.equal(kept['home.sound'], 'off');
+    away();
+    const n = told.length;
+    press(MOUSE, '#snd');
+    assert.equal(told.length, n, 'and once the match is closed, no longer');
   } finally { done(); }
 });

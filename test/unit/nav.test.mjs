@@ -38,7 +38,60 @@ test('furniture blocks the cells around it', () => {
   for (const [x, y] of p) assert.ok(!(x > 1.8 && x < 4.2 && y > 1.8 && y < 4.2), `through the sofa at ${x}, ${y}`);
 });
 
+test('a path keeps out of the places it is told to, and leads out of one it starts in', () => {
+  const nav = makeNav({ floors: [{ min: [0, 0], max: [10, 6], z: 0 }], colliders: [] });
+  const avoid = [[5, 3, 0, 0.6]];
+  const near = p => { let m = Infinity; for (let i = 1; i < p.length; i++) for (let t = 0; t <= 1; t += 0.02) m = Math.min(m, Math.hypot(p[i - 1][0] + (p[i][0] - p[i - 1][0]) * t - 5, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * t - 3)); return m; };
+  assert.ok(near(nav.path([1, 3, 0], [9, 3, 0])) < 0.2, 'straight through without it');
+  assert.ok(near(nav.path([1, 3, 0], [9, 3, 0], { avoid })) > 0.55, 'round it');
+  const out = nav.path([5.2, 3, 0], [9, 3, 0], { avoid });
+  assert.deepEqual(out[0].slice(0, 2), [5.2, 3]);
+  assert.ok(near(out) >= 0.199, 'from inside, never deeper in');
+  const beside = nav.path([1, 3, 0], [5, 3, 0], { avoid }).at(-1);
+  assert.ok(Math.hypot(beside[0] - 5, beside[1] - 3) >= 0.6, 'ends beside it');
+  const clear = nav.path([5.2, 3, 0], null, { avoid });
+  assert.ok(Math.hypot(clear.at(-1)[0] - 5, clear.at(-1)[1] - 3) >= 0.6 && clear.at(-1)[0] > 5.2, 'the nearest clear cell');
+  assert.ok(nav.path([5.2, 3, 3], [9, 3, 0], { avoid: [[5, 3, 3, 0.6]] }) === null, 'a floor that is not there');
+  assert.ok(near(nav.path([1, 3, 0], [9, 3, 0], { avoid: [[5, 3, 3, 0.6]] })) < 0.2, 'nor does one upstairs count');
+});
+
+test('shut in by a place to keep out of there is no path, and a place that may be passed only keeps its end away', () => {
+  const nav = makeNav(room), gapAt = [[5, 5.2, 0, 1.2]];
+  assert.equal(nav.path([1, 1, 0], [9, 1, 0], { avoid: gapAt }), null);
+  assert.ok(nav.path([1, 1, 0], [9, 1, 0], { avoid: [[5, 5.2, 0, 1.2, 0]] }));
+});
+
+test('a path to within reach ends there, never with a wall between', () => {
+  const nav = makeNav(room);
+  const p = nav.path([1, 1, 0], [3, 1, 0], { reach: 0.8 }).at(-1), d = Math.hypot(p[0] - 3, p[1] - 1);
+  assert.ok(d <= 0.8 && d > 0.5, `ends ${d} away`);
+  // Just the other side of the wall is nearer than 0.9 m, but not beside it.
+  const q = nav.path([1, 1, 0], [5.5, 1, 0], { reach: 1.1 }).at(-1);
+  assert.ok(q[0] > 5.1, `ends at ${q}`);
+  assert.equal(nav.path([3, 1, 0], [3, 1, 0], { reach: 0.8 }).length, 1, 'there already');
+});
+
 const WORLD = new URL('../../web/assets/world.json', import.meta.url);
+test('up to BH-22 in its dock I go round the low end of the stairs, which it rolls in under', { skip: !existsSync(WORLD) }, () => {
+  const meta = JSON.parse(readFileSync(WORLD, 'utf8')), nav = makeNav(meta, { off: n => n === 'slider_slide' }), dock = meta.points.bh22_dock;
+  const treads = meta.floors.filter(f => f.z > 1 && f.z < 1.56 + 0.5 && f.max[0] < 2);
+  assert.ok(treads.length > 2);
+  const bumps = p => {
+    let n = 0;
+    for (let i = 1; i < p.length; i++) for (let t = 0; t <= 1; t += 0.02) {
+      const x = p[i - 1][0] + (p[i][0] - p[i - 1][0]) * t, y = p[i - 1][1] + (p[i][1] - p[i - 1][1]) * t;
+      if (p[i][2] < 0.1 && treads.some(f => Math.hypot(Math.max(f.min[0] - x, 0, x - f.max[0]), Math.max(f.min[1] - y, 0, y - f.max[1])) < 0.27)) n++;
+    }
+    return n;
+  };
+  const from = [1.7, 6.6, 0];
+  assert.ok(bumps(nav.path(from, dock, { reach: 0.7 })) > 0, 'a resident goes straight in');
+  const mine = nav.path(from, dock, { reach: 0.7, tall: true });
+  assert.equal(bumps(mine), 0);
+  assert.ok(Math.hypot(mine.at(-1)[0] - dock[0], mine.at(-1)[1] - dock[1]) <= 0.7);
+  assert.ok(nav.path(meta.points.spawn, [6.8, 2.75, 3.0], { tall: true }).some(([x, , z]) => x < 1.4 && z > 1), 'and I still climb them');
+});
+
 test('in the loft you can walk from the front door to the desk, the mezzanine, the balcony and the piano', { skip: !existsSync(WORLD) }, () => {
   const meta = JSON.parse(readFileSync(WORLD, 'utf8'));
   const nav = makeNav(meta, { off: n => n === 'slider_slide' });

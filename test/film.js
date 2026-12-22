@@ -28,7 +28,7 @@ const state = p => p.evaluate(() => {
   const pic = { top: top + bar, bottom: top + h - bar }, skip = box.querySelector('.i-skip'), load = document.getElementById('loading');
   const rect = el => (el && !el.closest('[hidden]') && el.getClientRects().length ? el.getBoundingClientRect() : null);
   const off = el => { const q = rect(el); return !q || q.top >= pic.bottom - 1 || q.bottom <= pic.top + 1; };
-  return { src: v.currentSrc || v.src, t: v.currentTime, muted: v.muted, controls: v.controls, note: box.querySelector('.film-note')?.textContent || '',
+  return { src: v.currentSrc || v.src, t: v.currentTime, muted: v.askedMuted, controls: v.controls, note: box.querySelector('.film-note')?.textContent || '',
     fits: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5, fill: Math.max(w / innerWidth, h / innerHeight),
     ratio: w / h, label: skip?.textContent || '', gain: window.__loft?.houseGain ?? null, scene: document.querySelector('.i-end') ? 'end' : 'film',
     clear: off(skip) && off(load.querySelector('.i-gauge')) && off(load.querySelector('.i-bh')) && off(load.querySelector('.say')), over: load.classList.contains('over'), loadShown: getComputedStyle(load).display !== 'none' };

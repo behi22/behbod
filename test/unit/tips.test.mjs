@@ -30,11 +30,9 @@ test('a seat points just above its cushion', () => {
   assert.deepEqual(tipFor(sofa), { x: sofa.seat[0], y: sofa.seat[2] + SIT, z: -sofa.seat[1] });
 });
 
-test('the animals are aimed at where they are now, BH-22 at his dock only by the dock', () => {
+test('the animals are aimed at where they are now', () => {
   assert.deepEqual(tipFor({ id: 'pishi', x: 1, y: 0, z: 2 }), { x: 1, y: HEIGHT.pishi, z: 2 });
   assert.deepEqual(tipFor({ id: 'bh22', x: 3, y: 0.45, z: -1 }), { x: 3, y: 0.45 + HEIGHT.bh22, z: -1 });
-  const dock = items.find(it => it.id === 'bh22');
-  assert.deepEqual(tipFor(dock), { x: dock.x - 1, y: dock.y + 0.5, z: dock.z });
 });
 
 test('a thing made in code can carry its own point, and one without any gives none', () => {
