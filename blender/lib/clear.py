@@ -25,6 +25,9 @@ PIECES = {
     'radiator': (('rad_',), ()),
     "Jessi's bed": (('bed_',), ()),
     'bird of paradise': (('plant_',), ()),
+    'pit steps': (('pit_step', 'pit_edge'), ('floor_',)),
+    'downlights': (('downlight_',), ('ceiling_slab', 'mezz_slab')),
+    'skylight well': (('sky_', 'ceiling_light_sky', 'window_glass_roof'), ('ceiling_slab',)),
 }
 
 

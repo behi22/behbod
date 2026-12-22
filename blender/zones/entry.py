@@ -242,9 +242,6 @@ def build(M, E, G):
         collider('bh_dock_post', (tx - 0.04, dy - 0.065, -1), (tx + 0.04, dy + 0.065, 0.46))
         point('bh22_dock', (dx, dy, 0.045))
         interact('bh22', 'Say hi to BH-22', (dx + 1.0, dy, 0), r=0.5)
-        for i, (x, y) in enumerate(((1.4, 1.6), (3.2, 1.6), (2.5, 3.6), (6.5, 1.8), (8.6, 2.6), (10.2, 3.4))):
-            cyl(f'downlight{i}', 0.07, 0.02, (x, y, h - 0.01), E['warm_soft'], seg=20, kind='emit')
-            lamp(f'L_down{i}', 45, (x, y, h - 0.12), (1.0, 0.8, 0.55), soft=0.1)
         char_light('point', '#ffc890', 2.0, (2.5, 2.0, 2.4), 4.5)
         char_light('point', '#ffc890', 1.6, (8.0, 2.2, 2.4), 4.5)
         META['looks'] += [[bx - 0.05, ay, 1.55], [0.03, 1.9, 1.45], [dx, dy, 0.4], [PX - 0.05, 2.25, 2.0]]
