@@ -171,15 +171,20 @@ const keptToday = (ago = 7 * H) => ({ v: 1, at: Date.now() - ago, tried: Date.no
       // The real weather takes a moment to arrive; until it does, a summer morning must not be taken for a clear one.
       const ctx = await b.newContext(DESK), p = await ctx.newPage(), errs = [], net = [];
       watch(p, errs, net);
-      let arrived = 0;
-      // Answered just inside the house's own four-second wait, so the house is open and drawing before it lands.
-      await ctx.route(/api\.open-meteo\.com/, async r => { await new Promise(res => setTimeout(res, 3700)); arrived = Date.now(); await r.fulfill({ status: 200, headers: CORS, body: '{"current":{"weather_code":61}}' }).catch(() => {}); });
+      let drawing;
+      const open_ = new Promise(res => { drawing = res; });
+      // Answered once the house is open and drawing, however slowly it opened; so the page's own four seconds are stretched.
+      await p.addInitScript(() => { const later = window.setTimeout; window.setTimeout = (f, ms, ...a) => later(f, ms === 4000 ? 120000 : ms, ...a); });
+      await ctx.route(/api\.open-meteo\.com/, async r => { await open_; await r.fulfill({ status: 200, headers: CORS, body: '{"current":{"weather_code":61}}' }).catch(() => {}); });
       await p.goto(`${BASE}/?auto&q=high&date=2027-06-21&time=06:45`);
       await p.waitForFunction(() => window.__loft && window.__sunbeams && __loft.renderer.info.render.calls > 0, null, { polling: 50, timeout: 120000 });
-      const opened = Date.now();
+      const weather = () => p.evaluate(() => __loft.screens.outside.weather);
+      await p.waitForTimeout(1500);
+      const waiting = await weather();
+      drawing();
       await p.waitForTimeout(6000);
-      const s = await beams(p);
-      check('the house was open and drawing before the weather came', arrived > opened, `${arrived - opened} ms`);
+      const s = await beams(p), landed = await weather();
+      check('the house was open and drawing before the weather came', waiting !== 'rain' && landed === 'rain', `${waiting}, then ${landed}`);
       check('a rainy summer morning whose weather arrives late: no sun comes in, not even for a moment, and nothing is built', !s.built && !s.on && s.want === 0, JSON.stringify({ built: s.built, on: s.on, want: s.want }));
       check('late weather: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();

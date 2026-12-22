@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { piece, mesh, box, PAINT } from './shapes.js';
 import { b2t } from './engine.js';
 import { JAR, GLASS, INNER_R, INNER_FLOOR, LID, TOP, CORE, pile } from './pure/jar.js';
@@ -7,6 +8,14 @@ import { rng } from './pure/outside.js';
 const lathe = (pts, seg, dy = 0) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y - dy)), seg);
 const ico = (r, d = 1) => new THREE.IcosahedronGeometry(r, d);
 const TREAT = ['#b48c5e', '#8a6239', '#cdac7d'];
+const BONE = 0.02;
+
+// Each treat's shape, made once and copied into the heap: making hundreds of them one by one held the page up.
+function treatShapes() {
+  const flat = g => { const q = g.index ? g.toNonIndexed() : g; q.deleteAttribute('uv'); return q; };
+  const knobs = [-1, 1].flatMap(sx => [-1, 1].map(sz => ico(0.0042, 0).translate(sx * (BONE / 2 - 0.004), 0, sz * 0.003)));
+  return { bone: mergeGeometries([box(BONE - 0.008, 0.0058, 0.0065), ...knobs].map(flat)), square: flat(box(1, 0.0055, 1)), round: flat(ico(1)) };
+}
 
 // What clear glass adds to what is seen through it, by which way it faces: nothing head on, a cool light along its
 // edges, and a soft streak each from the windows and the lamps.
@@ -35,20 +44,18 @@ export function makeTreatJar(scene, { creatures, sfx }) {
   const group = new THREE.Group();
   group.name = 'treat_jar';
   group.position.copy(b2t(...at));
-  const rnd = rng(5), bits = [];
+  const rnd = rng(5), bits = [], shapes = treatShapes();
   pile(rnd, 300).forEach(({ x, y, z, s, a }, i) => {
     const kind = ['bone', 'round', 'square', 'round', 'bone'][i % 5], c = new THREE.Color(TREAT[i % 3]).multiplyScalar(0.85 + 0.3 * rnd()), tilt = [(rnd() - 0.5) * 0.7, a, (rnd() - 0.5) * 0.6];
     if (kind === 'bone' && s > 0.009) {
-      const L = Math.min(2 * s, 0.03), T = new THREE.Matrix4().compose(new THREE.Vector3(x, z + 0.0042, -y), new THREE.Quaternion().setFromEuler(new THREE.Euler(...tilt, 'YXZ')), new THREE.Vector3(1, 1, 1));
-      const g = [box(L - 0.008, 0.0058, 0.0065)];
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.push(ico(0.0042, 0).translate(sx * (L / 2 - 0.004), 0, sz * 0.003));
-      for (const q of g) bits.push(piece(q.applyMatrix4(T), c));
+      const T = new THREE.Matrix4().compose(new THREE.Vector3(x, z + 0.0042, -y), new THREE.Quaternion().setFromEuler(new THREE.Euler(...tilt, 'YXZ')), new THREE.Vector3(Math.min(2 * s, 0.03) / BONE, 1, 1));
+      bits.push(piece(shapes.bone.clone().applyMatrix4(T), c));
     } else if (kind === 'square') {
       const q = Math.min(s, 0.0095) * 1.2;
-      bits.push(piece(box(q, 0.0055, q), c, [x, z + 0.003, -y], tilt));
+      bits.push(piece(shapes.square.clone(), c, [x, z + 0.003, -y], tilt, [q, 1, q]));
     } else {
       const r = Math.min(s, 0.0085) * 0.8;
-      bits.push(piece(ico(r), c, [x, z + r * 0.62, -y], tilt, [1, 0.62, 1]));
+      bits.push(piece(shapes.round.clone(), c, [x, z + r * 0.62, -y], tilt, [r, r * 0.62, r]));
     }
   });
   mesh([...bits, piece(new THREE.CylinderGeometry(CORE.r, CORE.r, CORE.h, 24), '#4a2f1a', [0, INNER_FLOOR + CORE.h / 2, 0])], PAINT, group);
@@ -59,7 +66,7 @@ export function makeTreatJar(scene, { creatures, sfx }) {
     piece(lathe([[0.0496, 0.1521], [0.0534, 0.1521], [0.0534, 0.1555], [0.0496, 0.1555], [0.0496, 0.1521]], 48, LID), '#2c2d30'),
     piece(lathe([[0, 0.1922], [0.009, 0.1922], [0.0072, 0.199], [0.0125, 0.204], [0.0142, 0.209], [0.012, 0.2135], [0.006, 0.2155], [0, 0.2158]], 32, LID), '#947a5e'),
   ], PAINT, lid);
-  const glass = new THREE.Mesh(lathe([[0, INNER_FLOOR], [INNER_R, INNER_FLOOR], ...GLASS.slice(1)], 48), new THREE.MeshMatcapMaterial({ matcap: glassShine(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }));
+  const glass = new THREE.Mesh(lathe([[0, INNER_FLOOR], [INNER_R, INNER_FLOOR], ...GLASS.slice(1)], 48), new THREE.MeshMatcapMaterial({ matcap: glassShine(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide, forceSinglePass: true }));
   glass.material.userData.lamp = 'room';
   glass.renderOrder = 2;
   group.add(lid, glass);

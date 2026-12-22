@@ -1,13 +1,11 @@
 import * as THREE from 'three';
-import { GLASS, sunThrough, glassView, midsummer } from './pure/sunbeams.js';
+import { GLASS, SUNLIT, sunThrough, glassView, midsummer } from './pure/sunbeams.js';
 import { skyColors, makeSkyState } from './pure/outside.js';
 
 // The map of how far the light gets from each point of the glass, one texel to 2 cm of glass; FAR is past any wall.
 const MAP = [1024, 512], NEAR = -0.3, FAR = 40;
 // How bright the sunlit patches are against the baked light, and how much the air in a beam glows.
 const LAND = 4.5, SHAFT = 0.006, STEPS = 12;
-// The zones inside the glass; the balcony and the view are outside it, the range is elsewhere.
-const INSIDE = /^(shell|studio|lounge|piano|teabar|entry|mezz|gallery)_baked$/;
 const pause = () => new Promise(res => setTimeout(res, 0));
 
 const COMMON = `
@@ -31,11 +29,9 @@ const COMMON = `
 
 const VERT = `
   varying vec3 vW;
-  varying vec3 vN;
   void main() {
     vec4 w = modelMatrix * vec4(position, 1.0);
     vW = w.xyz;
-    vN = normalize(mat3(modelMatrix) * normal);
     gl_Position = projectionMatrix * viewMatrix * w;
   }
 `;
@@ -47,13 +43,13 @@ const LAND_FS = `${COMMON}
   uniform vec3 uLamp;
   uniform float uFog;
   varying vec3 vW;
-  varying vec3 vN;
   void main() {
+    // Which way the surface faces, from the surface itself: the baked rooms carry no normals.
+    float ndl = dot(normalize(cross(dFdx(vW), dFdy(vW))), -uD);
     vec3 g = glassOf(vW);
     vec2 uv = uvOf(g.xy);
     if (g.z <= 0.0 || uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0) discard;
-    float ndl = dot(normalize(vN), -uD);
-    if (ndl <= 0.0) discard;
+    if (!(ndl > 0.0)) discard;
     // Softer the further the light has come past what shades it: the sun is half a degree wide.
     float k = 0.0, spread = 0.6 + max(g.z - reach(uv), 0.0) * 0.45;
     for (int i = 0; i < 4; i++) {
@@ -133,7 +129,7 @@ export function makeSunbeams({ scene, renderer, camera, sky, weather, lamps, qua
   async function build() {
     building = true;
     const baked = [];
-    scene.traverse(o => { if (o.isMesh && INSIDE.test(o.name)) baked.push(o); });
+    scene.traverse(o => { if (o.isMesh && SUNLIT.test(o.name)) baked.push(o); });
     for (const b of baked) { if (!b.geometry.boundingBox) { b.geometry.computeBoundingBox(); await pause(); } }
     const shared = {
       uD: { value: new THREE.Vector3(0, -1, 1).normalize() }, uZg: { value: GLASS.z },

@@ -38,6 +38,22 @@ const VIEWS = {
   check('the finish maps arrive from their worker and switch on together', arrived === true && st.on, JSON.stringify({ arrived, on: st.on }));
   check("the shell keeps the light switch's change and adds its own", st.key === 'lamp+finish', st.key);
   check('the 39 downlights in the roof and the 8 under the mezzanine are all there, each a baked fitting with its lens', st.trim?.[0] === 47 && st.trim[1] && st.lens?.[0] === 47, JSON.stringify([st.trim, st.lens]));
+  // Read back from what the page draws: each one's middle, size and height against the house's list.
+  const spots = await p.evaluate(async () => {
+    const THREE = await import('three'), { at } = __loft.meta.downlights, off = [];
+    for (const name of ['downlight_baked', 'downlight_lens']) {
+      const o = __loft.scene.getObjectByName(name), m = new THREE.Matrix4(), b = new THREE.Box3(), c = new THREE.Vector3();
+      o.geometry.computeBoundingBox(); o.updateWorldMatrix(true, false);
+      const wide = o.geometry.boundingBox.getSize(c).x;
+      at.forEach(([x, y, z, k], i) => {
+        o.getMatrixAt(i, m);
+        b.copy(o.geometry.boundingBox).applyMatrix4(m.premultiply(o.matrixWorld)).getCenter(c);
+        if (Math.hypot(c.x - x, c.z + y) > 0.002 || b.min.y < z - 0.02 || b.min.y > z + 0.1 || Math.abs(b.max.x - b.min.x - wide * k) > 0.001) off.push([name, i, [c.x, -c.z, b.min.y].map(v => +v.toFixed(3))]);
+      });
+    }
+    return { n: at.length, off };
+  });
+  check("every downlight stands at its own place in the ceiling, its lens with it", spots.n === 47 && spots.off.length === 0, JSON.stringify(spots).slice(0, 300));
   check('the thin light lines are widened, and the one under the skylight keeps the light switch\'s change', st.lines[0].endsWith('+light_lines') && st.lines[1] === 'lamp+light_lines_sky', JSON.stringify(st.lines.map(k => k.slice(-24))));
   check('every pane of the glass wall and the skylight is clear (5%), as meant', st.panes.length === 6 && st.panes.some(([n]) => n === 'window_glass_roof') && st.panes.every(([, o]) => o === 0.05), JSON.stringify(st.panes));
 

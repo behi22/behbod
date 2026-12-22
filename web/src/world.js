@@ -87,7 +87,7 @@ function mergeByColour(parent, meshes, place) {
   return { merged: out, rest };
 }
 
-// Turns a set of loose meshes into one group pivoting about a point, so a door or a ship moves as one piece, with
+// Turns a set of loose meshes into one group pivoting about a point, so a door moves as one piece, with
 // the pieces that share a colour merged inside it.
 function gather(scene, meshes, pivot) {
   const g = new THREE.Group();
@@ -159,7 +159,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
         o.material = new THREE.MeshBasicMaterial({ color: 0x0a0a0c });
         clockHands[name] = o;
       } else {
-        // Loose pieces that move (doors, ships, BH-22) aren't baked, so give them a little lift.
+        // Loose pieces that move (doors, BH-22) aren't baked, so give them a little lift.
         o.material = new THREE.MeshBasicMaterial({ color: (m.color || new THREE.Color(0.2, 0.2, 0.2)).clone().multiplyScalar(0.55), fog: true });
       }
       // Each PC light remembers which RGB channel it follows, a (purple), b (teal) or c (the coolant), and how strong it is.
