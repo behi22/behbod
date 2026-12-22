@@ -142,7 +142,7 @@ const WORDS = ['beep', 'boop', 'bwee!', 'brrt', 'dweet', 'bip bip'];
 // hologram on the first chat (?holo). `house`: the piano (its notes), and what is going on: music(), 'piano' or 'record'
 // or null; sun(), the sun's direction while its beams shine in, or null; dark() and clear(), the sky outside; about(),
 // whether the about page has been read. Each frame's `ctx.free`: I am out in the house with nothing open.
-export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, fx, keyboard, onEvent = () => {}, toast = () => {}, fan = null, holo = false, house = {}, renderer = null, camera = null, adopt = () => {}, toScreen = () => false }) {
+export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, fx, keyboard, onEvent = () => {}, toast = () => {}, fan = null, holo = false, house = {}, renderer = null, camera = null, adopt = () => {}, coarse = false, toScreen = () => false }) {
   const P = meta.points, agents = [], waits = [], lastPlayer = new THREE.Vector3();
   const items = Object.fromEntries(['bh22', 'pishi', 'jessi'].map(id => [id, { id, r: 1.1, label: '', x: 0, y: 0, z: 0 }]));
   // Pressing E takes turns through each one's things to do, so a visit is never the same thing twice running.
@@ -1562,7 +1562,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       try {
         await whenIdle();
         const { loadPetBody } = await import('./petbody.js');
-        const body = await loadPetBody(kind, whenIdle);
+        const body = await loadPetBody(kind, whenIdle, coarse || toScreen());
         await whenIdle();
         await ready(body.group);
         a.mouth.position.set(0, 0, 0);

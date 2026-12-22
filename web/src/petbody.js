@@ -18,6 +18,16 @@ function picture(tex, most = 256) {
   };
 }
 
+async function halvePictures(model, rest) {
+  const pics = new Set();
+  model.traverse(o => { for (const k of ['map', 'normalMap']) if (o.material?.[k]?.image.width > 512) pics.add(o.material[k]); });
+  for (const t of pics) {
+    await rest();
+    const { image } = t, half = { resizeWidth: image.width / 2, resizeHeight: image.height / 2, resizeQuality: 'high', colorSpaceConversion: 'none', premultiplyAlpha: 'none' };
+    try { t.image = await createImageBitmap(image, half); image.close?.(); } catch (e) { /* a browser that cannot keeps it whole */ }
+  }
+}
+
 // Jessi's and Pishi's bodies (built by blender/build_pets.py): the skinned model, its clips, and the pose layer that
 // turns what her behaviour asks for (sitting, sleeping, walking at a speed, a play bow, a raised paw...) into a pose
 // each frame, then puts her paws on the floor under them (the ground pass).
@@ -27,9 +37,11 @@ const name3 = n => THREE.PropertyBinding.sanitizeNodeName(n);
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
 
-// Built a piece at a time, waiting on `rest()` between: the visitor is already walking about.
-export async function loadPetBody(kind, rest) {
+// Built a piece at a time, waiting on `rest()` between: the visitor is already walking about. `small` halves her
+// coat's pictures each way, a quarter of the memory: for phones and the lowest quality.
+export async function loadPetBody(kind, rest, small = false) {
   const gltf = await loadModel(`assets/pets/${kind}.glb`);
+  if (small) await halvePictures(gltf.scene, rest);
   await paintAhead(['coat', 'wet'], rest);
   await rest();
   return stepsInSlices(makePetBody(kind, gltf), { rest });

@@ -411,6 +411,8 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       send();
       const came = await until(q, () => __loft.creatures.bh22.legs && __loft.creatures.jessi.body, null, 45000), after = await met();
       check('bodies: BH-22 late and Jessi lost once still come, and Pishi not coming keeps neither away', came && after.bh22.drawn > 5 && after.jessi.drawn > 3 && !after.pishi.drawn && !after.pishi.shadow, JSON.stringify(after));
+      const pics = await q.evaluate(() => Object.fromEntries(__loft.creatures.jessi.body.meshes.filter(m => m.material.map).map(m => [m.material.name, m.material.map.image.width])));
+      check('pets: on the lowest quality her coat\'s pictures are half as wide, her eyes\' whole', pics.jessi_coat === 512 && pics.jessi_eye === 256, JSON.stringify(pics));
       // Drawn straight to the screen, with her shine and without: it adds next to nothing to white fur (failed before: a
       // white line round her nose and her bow).
       const line = await q.evaluate(async () => {
