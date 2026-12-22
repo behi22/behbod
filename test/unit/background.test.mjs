@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { STORY, UNDER, SOUNDS, FILE, gainFor, heardAt, soon, cityTop } from '../../web/src/audio/pure/background.js';
+import { STORY, UNDER, SOUNDS, FILE, HEARTH, DOOR, PRINTER, gainFor, heardAt, soon, cityTop } from '../../web/src/audio/pure/background.js';
 import { makeBackground, seamless } from '../../web/src/audio/background.js';
 import { stats } from '../../web/src/audio/core.js';
 import { mp3 } from './mp3.mjs';
@@ -18,7 +18,7 @@ test('no background sound comes nearer to my story than the rule, alone or all t
   for (const [name, { loud }] of Object.entries(SOUNDS)) assert.ok(loud <= STORY - UNDER.each, name);
   let top = -99, where;
   for (const p of PLACES) for (const wet of [false, true]) {
-    const heard = heardAt(...p, wet), l = together(heard);
+    const heard = heardAt(...p, wet, true), l = together(heard);
     for (const [name, v] of Object.entries(heard)) assert.ok(v >= 0 && v <= 1 && name in SOUNDS, `${name} ${v} at ${p}`);
     if (l > top) { top = l; where = [...p, wet]; }
   }
@@ -30,13 +30,13 @@ test('nothing jumps as I walk: no sound moves by a tenth in ten centimetres, thr
   const walk = (a, b) => {
     const steps = Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.1);
     for (const wet of [false, true]) for (let i = 0, was; i <= steps; i++) {
-      const p = a.map((v, k) => v + ((b[k] - v) * i) / steps), h = heardAt(...p, wet);
+      const p = a.map((v, k) => v + ((b[k] - v) * i) / steps), h = heardAt(...p, wet, true);
       if (was) for (const n of Object.keys(h)) assert.ok(Math.abs(h[n] - was[n]) < 0.1, `${n} at ${p.map(v => v.toFixed(1))}: ${was[n].toFixed(2)} to ${h[n].toFixed(2)}`);
       was = h;
     }
   };
   walk([11.7, 10, 0], [11.7, 17.9, 0]); walk([11.2, 12, 0], [12.2, 17, 0]);
-  walk([2, 10.4, -0.45], [20, 3, 0.45]); walk([2.5, 1.2, 0], [2.6, 10.4, -0.45]); walk([0.8, 8.4, 0], [0.8, 4.5, 3]); walk([11, 2, 0], [11, -6, 0]);
+  walk([2, 10.4, -0.45], [20, 3, 0.45]); walk([17, 3, 0.45], [21.4, 3, 0.45]); walk([2.5, 1.2, 0], [2.6, 10.4, -0.45]); walk([0.8, 8.4, 0], [0.8, 4.5, 3]); walk([11, 2, 0], [11, -6, 0]);
   assert.ok(Math.abs(cityTop(15) - cityTop(15.2)) < 100, 'nor does the glass over the city');
 });
 
@@ -51,10 +51,26 @@ test('each sound is heard where it lives and nowhere else', () => {
   assert.ok(out.city > heardAt(13, 14.5, 0).city && heardAt(4, 3, 0).city === 0 && cityTop(17) > cityTop(14), 'the city is clear outside and dull through the glass');
 });
 
+// "just make sure the 3d printer isnt too loud and noisy and the noise from it is only when u are close to it" (2026-12-22)
+test('the printer is heard only close to it, only while it prints, and quieter than anything else but the hum', () => {
+  const at = (x, n, z, printing = true) => heardAt(x, n, z, false, printing).printer;
+  assert.ok(at(20.72, 3.58, 0.45) > 0.98, 'full where I stand to use it');
+  assert.ok(at(19.6, 1.2, 0.45) < 0.1, 'next to nothing at the desk');
+  for (const p of PLACES) if (Math.hypot(p[0] - PRINTER[0], p[1] - PRINTER[1]) >= 3 || p[2] === 3 || p[1] > 15.1 || p[1] < 0) assert.equal(at(...p), 0, `none at ${p}`);
+  assert.equal(at(21, 3, 3), 0, 'nor on a floor above');
+  assert.equal(at(20.72, 3.58, 0.45, false), 0);
+  assert.equal(SOUNDS.printer.loud, STORY - 34);
+});
+
+test('the hearth, the terrace door and the printer are where the house has them', () => {
+  const near = (a, b, by) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < by, `${a} and ${b}`), world = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8'));
+  near(HEARTH, world.fire.at, 0.1); near(PRINTER, world.points.print_bed, 0.1); near(DOOR, world.doors.find(d => d.slide).at, 0.2);
+});
+
 test('the recordings are the ones named, small, as long and at the rate the code says', () => {
   const dir = new URL('../../web/assets/background/', import.meta.url);
   assert.deepEqual(readdirSync(dir).sort(), Object.keys(SOUNDS).map(n => `${n}.mp3`).sort());
-  assert.ok(Object.keys(SOUNDS).reduce((sum, n) => sum + statSync(new URL(`${n}.mp3`, dir)).size, 0) < 1.7e6);
+  assert.ok(Object.keys(SOUNDS).reduce((sum, n) => sum + statSync(new URL(`${n}.mp3`, dir)).size, 0) < 1.75e6);
   for (const [name, { secs, rate }] of Object.entries(SOUNDS)) {
     const f = mp3(readFileSync(new URL(`${name}.mp3`, dir)));
     assert.equal(f.rate, rate, name);

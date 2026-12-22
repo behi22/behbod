@@ -62,17 +62,6 @@ function crackle(sr, seed = 'crackle') {
   return [seamLoop(s, L, F)];
 }
 
-// The printer's fan: soft air, a little brighter than the room's own hum, with the blades' faint low note.
-function printerFan(sr, seed = 'printer-fan') {
-  const r = makeRng(seed), { L, F, N } = frame(sr, 4, 0.1), s = new Float32Array(N);
-  const lp = biquad('lp', sr).set(1100, 0.6), hp = biquad('hp', sr).set(160, 0.7), bp = biquad('bp', sr).set(420, 1.2);
-  for (let i = 0; i < N; i++) {
-    const x = r.next() * 2 - 1, blade = Math.sin((2 * Math.PI * 182 * i) / sr) * (0.5 + 0.5 * Math.sin((2 * Math.PI * 0.75 * i) / sr));
-    s[i] = hp.run(lp.run(x)) * 0.8 + bp.run(x) * 0.25 + blade * 0.025;
-  }
-  return [normalize(seamLoop(s, L, F), 0.6)];
-}
-
 export function reverbIR(sr, secs = 2.2, seed = 'room') {
   const r = makeRng(seed), N = Math.round(sr * secs), pre = Math.round(sr * 0.012), chans = [];
   for (let c = 0; c < 2; c++) {
@@ -89,4 +78,4 @@ export function reverbIR(sr, secs = 2.2, seed = 'room') {
   return chans;
 }
 
-export const TEXTURES = { crackle, printerFan };
+export const TEXTURES = { crackle };

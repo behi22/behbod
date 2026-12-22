@@ -15,17 +15,18 @@ export const SOUNDS = {
   wind: { loud: -43, secs: 30, rate: 24000 },
   rainin: { loud: -42, secs: 24, rate: 32000 },
   rainout: { loud: -38, secs: 24, rate: 32000 },
+  printer: { loud: -48, secs: 20, rate: 24000 },
 };
 export const gainFor = name => 10 ** ((SOUNDS[name].loud - FILE) / 20);
 
 // Blender's axes, as in world.json: x, north, height.
-export const HEARTH = [0.3, 10.6, 0.4];
-const DOOR = [11.7, 15.1], GLASS = 15.1;
+export const HEARTH = [0.3, 10.6, 0.4], DOOR = [11.7, 15.1], PRINTER = [21.6, 3];
+const GLASS = 15.1;
 const smooth = (a, b, v) => { const k = Math.max(0, Math.min(1, (v - a) / (b - a))); return k * k * (3 - 2 * k); };
 
-// How much of each I hear standing at x, north, z: 0 to 1. The terrace's sounds come in at the door and nowhere else, and
-// nothing jumps as I step through it.
-export function heardAt(x, north, z, rainy = false) {
+// How much of each I hear standing at x, north, z: 0 to 1. The terrace's sounds come in at the door and nowhere else,
+// nothing jumps as I step through it, and the printer is heard beside it while it works and is gone at three metres.
+export function heardAt(x, north, z, rainy = false, printing = false) {
   const past = north - GLASS, out = past > 0, door = Math.hypot(x - DOOR[0], past);
   const open = out ? 0.4 + 0.6 * smooth(0, 1.5, door) : 0.4 * (1 - smooth(0.2, 1.8, door));
   const house = smooth(-1.2, 0.6, north), window = 1 - smooth(1, 9.5, -past);
@@ -38,6 +39,7 @@ export function heardAt(x, north, z, rainy = false) {
     wind: open,
     rainin: !rainy ? 0 : out ? 1 - smooth(0, 1.7, door) : indoors,
     rainout: rainy ? open : 0,
+    printer: printing && !out && z < 2 ? 1 - smooth(1, 3, Math.hypot(x - PRINTER[0], north - PRINTER[1])) : 0,
   };
 }
 

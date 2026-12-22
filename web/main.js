@@ -268,7 +268,7 @@ window.__piano = { lamp: pianoLamp, sheet: sheetMusic };
 const panels = makePanels(store);
 const fleet = makeFleet(scene, meta);
 const persia = makePersia(scene, { feast: persiaAt.feast, day: () => out3d?.light.dayK ?? 0 }); window.__persia = persia;
-const printer = makePrinter({ scene, meta, parts: world.printParts, store, b2t, renderer, sfx: audio.sfx, coarse });
+const printer = makePrinter({ scene, meta, parts: world.printParts, store, b2t, renderer, coarse });
 const rubik = meta.points.rubik ? makeRubik(scene, b2t(...meta.points.rubik)) : null;
 const aria = makeAria(scene, meta);
 const shah = makeShahnameh(scene, meta);
@@ -944,7 +944,7 @@ function ambience(dt) {
   if ((hearT -= dt) <= 0) {
     hearT = 0.1;
     const north = -pos.z, rainy = outside.weather === 'rain';
-    audio.background.hear(heardAt(pos.x, north, pos.y, rainy), north, rainy);
+    audio.background.hear(heardAt(pos.x, north, pos.y, rainy, printer?.sounding), north, rainy);
   }
   if ((ambT -= dt) > 0) return;
   ambT = 0.5;

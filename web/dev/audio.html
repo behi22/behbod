@@ -149,7 +149,6 @@ const fx = [
   ['achievement', () => audio.sfx.achievement(pos())], ['DEPLOY', () => audio.sfx.deploy(pos())], ['click', () => audio.sfx.click(pos())], ['holo blip', () => audio.sfx.blip(pos())], ['pour tea', () => audio.sfx.pour(pos())],
 ];
 for (const [t, f] of fx) btn($('fx'), t, f);
-{ let on = false; btn($('fx'), 'printer loop', b => { on = !on; audio.sfx.printer(on, pos()); b.classList.toggle('on', on); }); }
 
 const PETS = {
   Pishi: [
@@ -266,7 +265,7 @@ window.audioCheck = {
       ...['hello', 'Behbod', 'oh no', 'yay', 'follow me'].map(w => ['word ' + w, s => s.bh22Word(w)]),
       ['door glass', s => s.door('glass')], ['door bookcase', s => s.door('bookcase')], ['door wardrobe', s => s.door('wardrobe')],
       ['kick', s => s.kick()], ['hit', s => s.hit()], ['miss', s => s.miss()], ['achievement', s => s.achievement()], ['deploy', s => s.deploy()],
-      ['click', s => s.click()], ['blip', s => s.blip()], ['pour', s => s.pour()], ['printer', s => s.printer(true)],
+      ['click', s => s.click()], ['blip', s => s.blip()], ['pour', s => s.pour()],
       ['hello at 10 m', s => s.bh22Word('hello', [0, 0, -10])], ['hello 4 m left', s => s.bh22Word('hello', [-4, 0, 0])], ['hello 4 m right', s => s.bh22Word('hello', [4, 0, 0])]];
     const out = [];
     for (const [name, f] of calls) {
