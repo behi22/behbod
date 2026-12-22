@@ -9,6 +9,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace(os.se
 sys.path.insert(0, ROOT + '/blender/pets')
 import bpy, bmesh
 import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+from mathutils.geometry import barycentric_transform
 import kit, fur, jessi, pishi, motion, clips, clips_jessi, clips_pishi
 
 kit.below_normal()
@@ -274,39 +277,37 @@ def eyes_and_lids():
         uv.data.foreach_set('uv', np.stack([loc[:, 0] * 0.5 + 0.5, loc[:, 2] * 0.5 + 0.5], 1).ravel())
         groups(ob, {'head': np.ones(len(P))})
         out.append(ob)
-        # The lid: a shell just outside the rim of the eye. At rest it lies over the top and back of the eye, hidden in
-        # the head; closing turns it forward and down over the front. Coat all over, with a dark lash line at its edge.
-        R = MOD.EYE_R + MOD.LID
-        LV, LQ, lash = [], [], []
-        nu, rows = 16, [math.radians(a) for a in (*np.linspace(-163, -4, 11), 3)]
-        for pol in rows:
-            for i in range(nu + 1):
-                az = math.radians(-95 + 190 * i / nu)
-                LV.append((R * math.sin(pol) * math.sin(az), -R * math.sin(pol) * math.cos(az), R * math.cos(pol)))
-        for j in range(len(rows) - 1):
-            for i in range(nu):
-                a = j * (nu + 1) + i
-                LQ.append((a, a + nu + 1, a + nu + 2, a + 1))
-                lash.append(int(j == len(rows) - 2))
-        # The lid closes about its bone's own x, so it is drawn in the bone's frame: x across, -y back, z up.
+        # The lid: a shell drawn shut over the front of the eye, a little proud of it, then turned back up over the eye to
+        # where it lies open, hidden in the head (the blink turns it down again). Its rows run from corner to corner,
+        # round the lid bone's own x; one of them is the dark line where the shut lids meet.
         xb = np.array((1.0, 0, 0)) - look[0] * look
         xb /= np.linalg.norm(xb)
-        FL = np.stack([xb, -look, np.cross(xb, -look)], 1)
-        LP = np.array(LV) @ FL.T + c
+        up = np.cross(xb, -look)
+        R = MOD.EYE_R + MOD.LID + 0.0004
+        rows, nu = np.radians(MOD.LID_ROWS), 16
+        lat = np.radians(np.linspace(-88, 88, nu + 1))
+        shell = lambda turn, ahead: np.array([c + R * (math.sin(l) * xb + math.cos(l) * (math.sin(r - turn) * look + math.cos(r - turn) * up))
+                                              + ahead * (math.cos(turn) * look + math.sin(turn) * up) for r in rows for l in lat])
+        LP, shut = shell(math.radians(165), 0.0016), shell(0.0, 0.0016)
+        LQ = [(j * (nu + 1) + i, (j + 1) * (nu + 1) + i, (j + 1) * (nu + 1) + i + 1, j * (nu + 1) + i + 1) for j in range(len(rows) - 1) for i in range(nu)]
         lid = kit.make_mesh('lid', LP, outward(LP, np.array(LQ), c))
         lid.data.uv_layers.new(name='UVMap')
         groups(lid, {'lid.' + ('L' if sg > 0 else 'R'): np.ones(len(LP))})
-        lid['paint'] = tuple(c + F @ np.array((0, -0.4, 2.0)) * MOD.EYE_R)
-        lid['line'] = tuple(c + F @ np.array((0, -0.5, 0.95)) * MOD.EYE_R)
-        lid['lash'] = lash
+        # Its fur: a patch of the coat above and outside the eye, or (no LID_FUR) the pale ring round it.
+        flat = np.stack([(shut - c) @ xb, (shut - c) @ up], 1) / R
+        lid['flat'], lid['up'] = flat.ravel().tolist(), tuple(up)
+        if MOD.LID_FUR is not None:
+            lid['fur'] = (c + MOD.EYE_R * (MOD.LID_FUR @ np.stack([look, up, sg * xb])) + 0.5 * (shut - c)).ravel().tolist()
+        lid['line'] = tuple(c)
+        lid['lash'] = [int(j == 6) for j in range(len(rows) - 1) for _ in range(nu)]
         out.append(lid)
     return out
 
 
-def nose_ball(k):
+def nose_ball(k, over=0):
     # The nose leather as a true round shape, k times its size: the game mesh has too few faces there to look wet.
     V, faces = ball(1.0, 11)
-    return MOD.NOSE + V * np.array(MOD.NOSE_R) * k, faces
+    return MOD.NOSE + V * (np.array(MOD.NOSE_R) * k + over), faces
 
 
 def trimmings():
@@ -353,16 +354,21 @@ def trimmings():
     return out
 
 
+# How far the shine's layer stands over what it covers: the model file rounds every point to a quarter of a millimetre, so
+# a thinner layer sinks in places and leaves dark slivers.
+SHINE = 0.0005
+
+
 def wet(bow):
     # What shines on her, a hair's breadth over the rest, for the page to draw the light's glint on: the fronts of the
     # eyes, the nose leather and the bow.
-    parts = [ball(MOD.EYE_R * 1.006, 8) for _ in MOD.EYES] + [nose_ball(0.985 if PET == 'jessi' else 1.04)]
+    parts = [ball(MOD.EYE_R + SHINE, 8) for _ in MOD.EYES] + [nose_ball(0.97 if PET == 'jessi' else 1, SHINE)]
     for k, c in enumerate(MOD.EYES):
         parts[k] = (parts[k][0] @ aimed(MOD.look_of(1 if c[0] > 0 else -1)).T + c, parts[k][1])
     if bow:
         n = np.array([v.normal[:] for v in bow.data.vertices])
         bow.data.calc_loop_triangles()
-        parts.append((kit.verts(bow) + n * 0.00015, [np.array([t.vertices[:] for t in bow.data.loop_triangles])]))
+        parts.append((kit.verts(bow) + n * SHINE, [np.array([t.vertices[:] for t in bow.data.loop_triangles])]))
     V, faces, at = [], [], 0
     for P, F in parts:
         V.append(P)
@@ -422,18 +428,45 @@ def rig():
         arm.data.bones['lid.' + side].use_deform = True
     trims = trimmings()
     extra = eyes_and_lids() + trims + [wet(next((ob for ob in trims if ob.name.startswith('bow')), None))]
-    # The lids take the coat's colour from the brow above each eye, the nose its own.
+    # The lids take their fur from the coat beside each eye and their line from its dark margin, the nose its own colour.
     uvs = np.empty(len(body.data.loops) * 2, dtype=np.float32); body.data.uv_layers.active.data.foreach_get('uv', uvs); uvs = uvs.reshape(-1, 2)
     lv = np.array([l.vertex_index for l in body.data.loops])
     co = kit.verts(body)
+    skin = BVHTree.FromPolygons(co.tolist(), [tuple(p.vertices) for p in body.data.polygons])
+    w, h = imgs['col'].size
+    col = np.array(imgs['col'].pixels, dtype=np.float32).reshape(h, w, 4)[:, :, :3].sum(2)
+    def coat_at(at):
+        on, _, f, _ = skin.find_nearest(Vector(at))
+        ls = list(body.data.polygons[f].loop_indices)[:3]
+        return barycentric_transform(on, *[Vector(co[lv[i]]) for i in ls], *[Vector((*uvs[i], 0)) for i in ls])[:2]
+    # Never beside a piece's edge, where the picture is empty.
+    full = np.min([np.roll(col, (i, j), (0, 1)) for i in (-1, 0, 1) for j in (-1, 0, 1)], 0) > 0.02
+    lit = np.array([col[y, x] if full[y, x] else np.nan for x, y in (uvs * (w, h)).astype(int) % (w, h)])
+    def spot(at, pick, above=None):
+        off = co[lv] - at
+        near = np.nonzero((np.linalg.norm(off, axis=1) < MOD.EYE_R * 1.6) & (True if above is None else off @ above > MOD.EYE_R))[0]
+        return uvs[near[pick(lit[near])]]
     for ob in extra:
-        if 'paint' in ob:
-            at = lambda key: uvs[np.argmin(np.linalg.norm(co[lv] - np.array(ob[key]), axis=1))]
-            uv = np.tile(at('paint'), (len(ob.data.loops), 1))
-            if 'lash' in ob:
-                uv[np.repeat(np.array(ob['lash'], bool), 4)] = at('line')
-            ob.data.uv_layers.active.data.foreach_set('uv', uv.astype(np.float32).ravel())
-            ob.data.materials.append(body.data.materials[0])
+        nl = len(ob.data.loops)
+        if 'lash' in ob:
+            c = np.array(ob['line'])
+            if 'fur' in ob:
+                at = np.array([coat_at(p) for p in np.array(ob['fur']).reshape(-1, 3)])
+            else:
+                at = spot(c, np.nanargmax, np.array(ob['up'])) + np.array(ob['flat']).reshape(-1, 2) * 2 / w
+            uv = at[[l.vertex_index for l in ob.data.loops]].reshape(-1, 4, 2)
+            # A face whose corners fall on two pieces of the picture takes one spot of it.
+            torn = np.ptp(uv, axis=1).max(1) > 0.03
+            uv[torn] = np.median(uv[~torn].reshape(-1, 2), 0)
+            uv[np.array(ob['lash'], bool)] = spot(c, np.nanargmin)
+            hidden = [skin.find_nearest(v.co) for v in ob.data.vertices]
+            log('lid', 'torn', int(torn.sum()), 'open lid out of the head by', round(max((v.co - q[0]).dot(q[1]) for v, q in zip(ob.data.vertices, hidden)) * 1000, 2), 'mm')
+        elif 'paint' in ob:
+            uv = np.tile(uvs[np.argmin(np.linalg.norm(co[lv] - np.array(ob['paint']), axis=1))], (nl, 1))
+        else:
+            continue
+        ob.data.uv_layers.active.data.foreach_set('uv', uv.astype(np.float32).ravel())
+        ob.data.materials.append(body.data.materials[0])
     bpy.ops.object.select_all(action='DESELECT')
     for ob in extra:
         ob.select_set(True)

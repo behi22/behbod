@@ -117,10 +117,13 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
       e.lock = lockTo(m.build, e.tread);
     });
     m.steep = m.edges.length > 0;
-    m.speedAt = speedOn(path, most, side(most), brake(most));
+    m.speedAt = paced(m, path, most);
     hand(a, 'walk');
     if (fresh && !m.busy) { path.at(0.3, s0); m.paws.phase = first(s0.k); }
   }
+  // How fast she goes along it: over a step at a careful pace, slower down than up, and easing into it.
+  const careful = m => d => { let v = Infinity; for (const e of m.edges) if (Math.abs(d - e.d) < 0.26) v = Math.min(v, e.up > 0 ? 0.5 : 0.36); return v; };
+  const paced = (m, path, most) => speedOn(path, most, side(most), brake(most), careful(m));
   function floorFrom(a, p, y, past) {
     if (!a.onFloor) return a.pos.y;
     const g = groundAt(p.x, p.z, y + 0.02);
@@ -257,12 +260,12 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
   // ---------- each frame ----------
   function walking(a, dt) {
     const m = a.m, b = m.build, P = m.path;
-    if (!m.pace && a.speed !== m.top) { m.top = a.speed; m.speedAt = speedOn(P, m.top, side(m.top), brake(m.top)); }
-    // Up or down a step just ahead or under her: at a careful pace, and down it in short steps.
+    if (!m.pace && a.speed !== m.top) { m.top = a.speed; m.speedAt = paced(m, P, m.top); }
+    // Up or down a step just ahead or under her.
     const climb = m.steep ? m.rideAt(m.s + 0.2) - m.rideAt(m.s - 0.2) : 0;
     // Told to stop (her route taken away with nothing new coming), she pulls up in a step or two.
     if (m.stopping) m.v = Math.max(0, m.v - 2.2 * brake(m.v) * dt);
-    else { const want = Math.max(0.07, Math.min(m.speedAt(m.s), climb > 0.08 ? 0.5 : climb < -0.08 ? 0.36 : Infinity)); m.v = want < m.v ? Math.max(want, m.v - 3 * brake(m.top) * dt) : Math.min(want, m.v + push(m.top) * dt); }
+    else { const want = Math.max(0.07, m.speedAt(m.s)); m.v = want < m.v ? Math.max(want, m.v - 3 * brake(m.top) * dt) : Math.min(want, m.v + push(m.top) * dt); }
     m.s = Math.min(P.length, m.s + m.v * dt);
     P.at(m.s - b.hips, s0); const hx = s0.x, hz = s0.z, hips = s0.th;
     P.at(m.s + b.chest, s0); const cx = s0.x, cz = s0.z, chest = s0.th, th = headingTo(hx, hz, cx, cz);
@@ -306,7 +309,7 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
   }
 
   // A slow frame is taken in short steps, so a run at 20 frames a second still sets down every paw.
-  function tick(a, dt) { for (let n = dt > 0 ? Math.max(1, Math.ceil(dt * 60 - 0.05)) : 0, i = 0; i < n; i++) moment(a, dt / n); }
+  function tick(a, dt) { for (let n = dt > 0 ? Math.max(1, Math.ceil(dt * (a.m.v > 1.2 ? 120 : 60) - 0.05)) : 0, i = 0; i < n; i++) moment(a, dt / n); }
   function moment(a, dt) {
     const m = a.m;
     m.t += dt;

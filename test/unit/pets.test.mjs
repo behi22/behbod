@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { nlerp, frameAt, bodyFit, pawFloor, support, postures } from '../../web/src/pure/petpose.js';
+import { nlerp, rowTime, frameAt, bodyFit, pawFloor, support, postures } from '../../web/src/pure/petpose.js';
 import { BUILD, gaitMix } from '../../web/src/pure/petgait.js';
 
 const ROOT = new URL('../../', import.meta.url);
@@ -45,6 +45,15 @@ for (const pet of ['jessi', 'pishi']) {
     assert.ok(bytes < 900 * 1024, `${bytes} bytes`);
     const tris = doc.meshes.flatMap(m => m.primitives).reduce((n, p) => n + doc.accessors[p.indices].count / 3, 0);
     assert.ok(tris > 10000 && tris < 20000, `${tris} triangles`);
+  });
+
+  test(`${pet}: the page reads every clip from its first key to its last, a frame at a time`, () => {
+    const doc = glbJson(pet);
+    for (const a of doc.animations) for (const s of a.samplers) {
+      const { min: [first], max: [last] } = doc.accessors[s.input], frames = a.extras.planted.length, at = k => rowTime(k, [first, last], 30);
+      assert.equal(at(0), first, a.name); assert.ok(at(0) < at(1), `${a.name}: a frozen frame`);
+      if (a.extras.loop && frames > 1) assert.ok(Math.abs(at(frames) - last) < 1e-6 && at(frames) - at(frames - 1) > 0.033, `${a.name}: does not close`);
+    }
   });
 
   test(`${pet}: walking, the gaits share out by speed and always add up to one`, () => {

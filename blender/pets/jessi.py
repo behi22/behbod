@@ -9,6 +9,10 @@ H = 0.0014
 EYE_R = 0.0118
 # How far her lids stand off the eyeball: just clear of the rims round it.
 LID = 0.0026
+# The shut lid's rows, in degrees down from the top of the eye; the seventh gap is the dark line. Its fur is taken from
+# this far ahead of, above and outside the eye, in eye sizes.
+LID_ROWS = (2, 20, 40, 60, 80, 96, 108, 120, 136, 152, 168)
+LID_FUR = np.array((0.4, 1.9, 0.7))
 # Her eyes: near black, the iris a shade browner than the pupil, no white showing.
 EYE = {'iris': (0.0085, 0.006, 0.005), 'pupil': (0.7, 0.7), 'white': (0.006, 0.005, 0.005), 'fibres': 0.0, 'rim': 0.6}
 EYES = [np.array((s * 0.034, -0.2125, 0.334)) for s in (-1, 1)]

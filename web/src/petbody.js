@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { reach } from './pure/ik.js';
-import { nlerp, frameAt, bodyFit, pawFloor, support, postures } from './pure/petpose.js';
+import { nlerp, rowTime, frameAt, bodyFit, pawFloor, support, postures } from './pure/petpose.js';
 import { wrap } from './pure/petpath.js';
 import { lit } from './matcap.js';
 
@@ -76,7 +76,7 @@ function makePetBody(kind, gltf) {
       const [node, prop] = tr.name.split('.'), b = at[node];
       if (b === undefined) continue;
       const size = prop === 'quaternion' ? 4 : 3, out = new Float32Array(n * size), interp = tr.createInterpolant();
-      for (let k = 0; k < n; k++) out.set(interp.evaluate(Math.min(k / FPS, tr.times[tr.times.length - 1])), k * size);
+      for (let k = 0; k < n; k++) out.set(interp.evaluate(rowTime(k, tr.times, FPS)), k * size);
       if (prop === 'quaternion') c.q[b] = out;
       else if (prop === 'position' && node === 'hips') c.hips = out;
     }
@@ -198,6 +198,8 @@ function makePetBody(kind, gltf) {
     // stand(1-m) + first m(1-k) + second mk.
     const wb = g.k * k, wa = wb < 0.999 ? (g.k * (1 - k)) / (1 - wb) : 0;
     layer(gaits[A], gp * gaits[A].frames / FPS, wa); layer(gaits[B], gp * gaits[B].frames / FPS, wb);
+    // Creeping (`a.sneak`, 0 to 1): her own low walk over the common one, in step with it.
+    if (a.sneak && clips.creep) layer(clips.creep, gp * clips.creep.frames / FPS, g.k * a.sneak);
     postures(a, kind, layers);
     for (let i = 0; i < layers.length; i += 2) {
       const c = clips[layers[i]];
@@ -205,7 +207,8 @@ function makePetBody(kind, gltf) {
     }
     if (g.past) layer(clips[g.past.name], g.past.t, g.past.w);
     if (g.clip) layer(clips[g.clip.name], g.clip.t, g.clip.w);
-    layer(clips.blink, 0, a.pose.blink, false);
+    // A happy blink (0.65 and up) shuts them too: a lid stopped halfway shows its line across the eye.
+    layer(clips.blink, 0, Math.min(1, a.pose.blink / 0.65), false);
 
     for (let b = 0; b < nb; b++) bones[b].quaternion.fromArray(Q, b * 4);
     bones[at.hips].position.fromArray(H);

@@ -9,7 +9,11 @@ from sdf import ellipsoid as E, round_cone as RC, sphere as S, chain, rot_x, war
 H = 0.0013
 EYE_R = 0.0098
 # How far her lids stand off the eyeball: just clear of the rims round it.
-LID = 0.0018
+LID = 0.0028
+# The shut lid's rows, in degrees down from the top of the eye; the seventh gap is the dark line. Her lids are as pale
+# as the ring round her eyes.
+LID_ROWS = (2, 16, 32, 48, 62, 74, 84, 96, 120, 144, 168)
+LID_FUR = None
 # Her eyes: bright green with a slit pupil.
 EYE = {'iris': (0.5, 0.68, 0.12), 'pupil': (0.2, 0.82), 'white': (0.42, 0.5, 0.2), 'fibres': 0.14, 'rim': 0.45}
 EYES = [np.array((s * 0.0198, -0.2465, 0.2965)) for s in (-1, 1)]

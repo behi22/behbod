@@ -82,12 +82,13 @@ function makePath(xs, zs, ths, ks, behind) {
 }
 
 // The speed she may have at each step of a path: no faster than `most`, slower where it turns (so she is never flung
-// sideways harder than `side` m/s2), and down to nothing at the end by `brake` m/s2. Read by how far along she is.
-export function speedOn(path, most, side, brake) {
+// sideways harder than `side` m/s2) and where `cap(d)` says so, and down to nothing at the end by `brake` m/s2. Read by
+// how far along she is.
+export function speedOn(path, most, side, brake, cap = () => Infinity) {
   const n = Math.max(1, Math.round(path.length / path.step)), V = new Float32Array(n + 1), s = { x: 0, z: 0, th: 0, k: 0 };
   for (let i = 0; i <= n; i++) {
     path.at(i * path.step, s);
-    V[i] = Math.min(most, Math.sqrt(side / Math.max(1e-6, Math.abs(s.k))));
+    V[i] = Math.min(most, cap(i * path.step), Math.sqrt(side / Math.max(1e-6, Math.abs(s.k))));
   }
   V[n] = 0;
   for (let i = n - 1; i >= 0; i--) V[i] = Math.min(V[i], Math.sqrt(V[i + 1] * V[i + 1] + 2 * brake * path.step));

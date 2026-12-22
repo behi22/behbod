@@ -9,7 +9,7 @@ import { makeMoves } from '../../web/src/petmoves.js';
 const DT = 1 / 60, P = () => ({ x: 0, z: 0, th: 0, k: 0 });
 // A pet as creatures.js keeps one: only what the moves read and write.
 const pet = (x = 0, z = 0, facing = 0) => ({ pos: { x, y: 0, z }, facing, speed: 0.6, route: [], then: null, pending: null, hop: null, moving: false, onFloor: true, sitK: 0, sleepK: 0, pose: { bow: 0, beg: 0, paw: 0, roll: 0, groom: 0 } });
-const flat = () => 0;
+const flat = () => 0, MOST = 0.13;
 // Fourteen treads up along +z from z = 1, as the house's stairs are.
 const stairs = (x, z, feet) => { const n = Math.max(0, Math.min(14, Math.floor((z - 1) / TREAD) + 1)), y = n * 0.1875; return y > feet + 0.32 ? Math.floor((feet + 0.32) / 0.1875) * 0.1875 : y; };
 
@@ -67,15 +67,24 @@ test('standing still, no paw moves; walking, each lands once a stride', () => {
   for (const n in LANDS) assert.equal(LANDS[n].length, 4);
 });
 
-for (const [kind, speed] of [['pishi', 3], ['jessi', 2.8], ['jessi', 1.4]]) for (const fps of [144, 60, 30, 20]) test(`${kind} at ${speed} m/s and ${fps} frames a second: no paw misses its turn or is left behind`, () => {
-  const moves = makeMoves({ groundAt: flat }), a = pet(); moves.join(a, kind); a.speed = speed; a.route = [{ x: 0, z: 9 }];
-  let far = 0, leap = 0, was = a.m.paws.paws.map(p => ({ ...p }));
-  for (let i = 0; a.pos.z < 8 && i < 9 * fps; i++) {
-    moves.tick(a, 1 / fps);
-    a.m.paws.paws.forEach((p, j) => { const d = p.z - a.pos.z - BUILD[kind].stance[j][1]; if (p.down) far = Math.max(far, -d); leap = Math.max(leap, Math.hypot(p.x - was[j].x, p.z - was[j].z) * fps); });
-    was = a.m.paws.paws.map(p => ({ ...p }));
+for (const [kind, speed] of [['pishi', 2.8], ['jessi', 2.6], ['jessi', 1.4]]) for (const fps of [144, 60, 30, 20]) test(`${kind} at ${speed} m/s and ${fps} frames a second: from the first step to the last each paw is set down and picked up near its place`, () => {
+  let back = 0, ahead = 0, leap = 0;
+  for (let k = 0; k < 14; k++) {
+    const moves = makeMoves({ groundAt: flat }), a = pet(), L = 2 + k * 0.21; moves.join(a, kind); a.speed = speed;
+    a.route = [{ x: 0.3 * (k % 4), z: L / 2 }, { x: 0.7 * (k % 3), z: L }];
+    let was = a.m.paws.paws.map(p => ({ ...p }));
+    for (let i = 0; a.route.length && i < 9 * fps; i++) {
+      moves.tick(a, 1 / fps);
+      a.m.paws.paws.forEach((p, j) => {
+        const d = (p.x - a.pos.x) * Math.sin(a.facing) + (p.z - a.pos.z) * Math.cos(a.facing) - BUILD[kind].stance[j][1];
+        if (p.down) { back = Math.max(back, -d); ahead = Math.max(ahead, d); }
+        leap = Math.max(leap, Math.hypot(p.x - was[j].x, p.z - was[j].z) * fps);
+      });
+      was = a.m.paws.paws.map(p => ({ ...p }));
+    }
+    assert.equal(a.route.length, 0, `never got there: ${k}`);
   }
-  assert.ok(a.pos.z >= 8, `stopped at ${a.pos.z}`); assert.ok(far < 0.3, `a paw ${far} m behind its place`); assert.ok(leap < speed * 4.5 + 2, `a paw at ${leap} m/s`);
+  assert.ok(back < MOST && ahead < MOST, `${back} m behind, ${ahead} m ahead`); assert.ok(leap < speed * 4.5 + 2, `a paw at ${leap} m/s`);
 });
 
 for (const kind of ['pishi', 'jessi']) {

@@ -1,4 +1,5 @@
-# What both pets share of their clips (clips_jessi.py and clips_pishi.py hold what is hers alone), authored on the
+# What both pets share of their clips (clips_jessi.py and clips_pishi.py hold what is hers alone; a `sit_pose`,
+# `lie_pose` or `curl_pose` in her SPEC, body -> Pose, is hers in place of the shared one), authored on the
 # skeleton in numpy: the gaits as loops of one stride (the page plays them at the pace she really moves), the postures
 # and the ways between them. The turns, the stairs and the jump are the page's (web/src/petmoves.js). Each frame is a
 # Pose and which paws are planted. The skin is posed here too (linear blend, as the page does), so every pose is set down on the
@@ -355,19 +356,23 @@ def sit_bend(body):
 
 
 def sit(body, bend):
+    if 'sit_pose' in body.spec:
+        return body.spec['sit_pose'](body)
     p = sit_base(body, bend)
     body.spec['tail_sit'](p, body, body.spec['sit_pelvis'] - bend + body.spec['sit_chest'])
     body.plant(p, {l: True for l in LEGS})
     return body.lift_clear(p)
 
 
-def lie(body, head=-8.0, tail=True):
+def lie(body):
     # Down on the belly: front legs forward with the forearms flat on the floor, hind legs folded beside her with the
     # hocks flat and the paws forward; head up.
     sp = body.spec
+    if 'lie_pose' in sp:
+        return sp['lie_pose'](body)
     p = Pose()
-    p.turn('neck1', pitch=head)
-    p.turn('head', pitch=-head * 0.5)
+    p.turn('neck1', pitch=-8)
+    p.turn('head', pitch=4)
     for s in SIDES:
         g = 1 if s == 'L' else -1
         f = body.leg['front.' + s]
@@ -379,8 +384,7 @@ def lie(body, head=-8.0, tail=True):
                                'meta': unit((0, -1, -0.1)), 'toe': unit((0, -1, -0.12)), 'pole': np.array((g * 0.6, -1, 0.5))}
     body.rest_on(p, body.trunk, z=sp['lie_belly'])
     body.plant(p, {l: True for l in LEGS})
-    if tail:
-        sp['tail_lie'](p, body)
+    sp['tail_lie'](p, body)
     return body.lift_clear(p)
 
 
@@ -427,6 +431,8 @@ def curl(body):
     # her hind paws, the legs folded inside it and the tail closing it over her nose. Each joint of the spine takes
     # its share of the bend; the head turns back toward upright, so her chin and not her ear is on her paws.
     sp = body.spec
+    if 'curl_pose' in sp:
+        return sp['curl_pose'](body)
     c = sp['curl']
     src = stand(body)
     for s in SIDES:
