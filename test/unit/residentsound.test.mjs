@@ -1,0 +1,184 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { SOUNDS, PISHI, JESSI, PEN, PURR, HOWL_SECS, howlTimes, vary } from '../../web/src/audio/pure/residentsound.js';
+import { residentSounds } from '../../web/src/audio/residents.js';
+import { stats } from '../../web/src/audio/core.js';
+
+const WEB = new URL('../../web/', import.meta.url), read = p => readFileSync(new URL(p, WEB), 'utf8');
+// His picks (2026-12-21): the moment, the recording it plays and that recording's number on Freesound. `soon`: no moment in the house yet.
+const PICKS = [
+  ['pishi', 'treat', 'maow', 412017], ['pishi', 'seat', 'mrrp', 64017], ['pishi', 'pen', 'meh', 646955], ['pishi', 'birds', 'maow-birds', 333916], ['pishi', 'hiss', 'hiss', 146963],
+  ['jessi', 'hello', 'woof-soft', 372521], ['jessi', 'throw', 'woof-sharp', 270586], ['jessi', 'drop', 'woof', 372526], ['jessi', 'trick', 'woof', 372526], ['jessi', 'done', 'woof-twice', 372525],
+  ['jessi', 'jar', 'woof-twice', 372525], ['jessi', 'biscuit', 'woof', 372526], ['jessi', 'toy', 'woof-twice', 372525], ['jessi', 'tail', 'woof', 372526], ['jessi', 'welcome', 'woof-twice', 372525],
+  ['jessi', 'beg', 'whine', 350593], ['jessi', 'door', 'woof-twice', 372525, 'soon'], ['jessi', 'tag', 'woof-soft', 372521, 'soon'], ['jessi', 'ball', 'woof', 372526, 'soon'],
+  ['pen', 'floor', 'pen-floor', 391353], ['pen', 'desk', 'pen-desk', 321487],
+];
+// The ones with a function of their own (the purr is petted, on my lap and kneading).
+const OWN = [['purr', 260881], ['howl', 456750], ['fan', 191580], ['jar', 554886]];
+
+test('every moment plays the recording he picked for it, and nothing else has one', () => {
+  const TABLE = { pishi: PISHI, jessi: JESSI, pen: PEN };
+  for (const [who, what, file] of PICKS) assert.equal(TABLE[who][what], file, `${who} ${what}`);
+  assert.equal(Object.values(TABLE).flatMap(t => Object.keys(t)).length, PICKS.length);
+  assert.deepEqual(Object.keys(SOUNDS).sort(), [...new Set([...PICKS.map(p => p[2]), ...OWN.map(o => o[0])])].sort());
+});
+
+test('each moment in the house asks for a sound by a name that exists, and every name but those for moments to come is asked for', () => {
+  const src = read('src/creatures.js'), asked = fn => [...src.matchAll(new RegExp(`\\b${fn}\\('(\\w+)'`, 'g'))].map(m => m[1]).sort();
+  assert.deepEqual(asked('maow'), Object.keys(PISHI).sort());
+  assert.deepEqual(asked('bark'), PICKS.filter(p => p[0] === 'jessi' && !p[4]).map(p => p[1]).sort());
+});
+
+// An MP3's length from its Info header: frames of 1152 samples, less the encoder's own padding.
+function mp3Secs(b) {
+  const rate = [44100, 48000, 32000][(b[2] >> 2) & 3], tag = Math.max(b.indexOf('Info'), b.indexOf('Xing'));
+  assert.ok(tag > 0 && tag < 64 && b.readUInt32BE(tag + 4) === 15, 'its Info header');
+  const pad = b.readUIntBE(tag + 141, 3);
+  return (b.readUInt32BE(tag + 8) * 1152 - (pad >> 12) - (pad & 4095)) / rate;
+}
+test('the recordings are the ones named, small, as long as the code says, and each credited to its page', () => {
+  const dir = new URL('assets/residents/', WEB), credits = read('assets/residents/CREDITS.txt').split(/\r?\n/);
+  assert.deepEqual(readdirSync(dir).sort(), [...Object.keys(SOUNDS).map(n => `${n}.mp3`), 'CREDITS.txt'].sort());
+  assert.ok(Object.keys(SOUNDS).reduce((sum, n) => sum + statSync(new URL(`${n}.mp3`, dir)).size, 0) < 300e3);
+  const secs = n => mp3Secs(readFileSync(new URL(`${n}.mp3`, dir)));
+  assert.ok(Math.abs(secs('purr') - (PURR.loop + 2 * PURR.wrap)) < 0.002, `purr ${secs('purr')} s`);
+  assert.ok(Math.abs(secs('howl') - HOWL_SECS) < 0.02, `howl ${secs('howl')} s`);
+  for (const [name, id] of [...PICKS.map(p => [p[2], p[3]]), ...OWN]) {
+    const at = credits.findIndex(l => l.split(/\s{2,}/)[0] === name);
+    assert.ok(at > 0 && new RegExp(`freesound\\.org/people/[^/]+/sounds/${id}/$`).test(credits[at + 1]), `${name} credited to ${id}`);
+  }
+});
+
+test('a sound played again differs a little, never enough to sound unnatural', () => {
+  for (const [name, { level, bend }] of Object.entries(SOUNDS)) {
+    assert.ok(bend > 0 && bend <= 0.05 && level > 0 && level <= 1.3, name);
+    const low = vary(name, () => 0), high = vary(name, () => 1);
+    assert.ok(Math.abs(low.rate - (1 - bend)) < 1e-9 && Math.abs(high.rate - (1 + bend)) < 1e-9, name);
+    assert.ok(low.gain === level && high.gain >= level * 0.84 && high.gain < level, `${name} never louder than its level`);
+    assert.notDeepEqual(vary(name), vary(name), name);
+  }
+});
+
+test('the next howl waits for this one to end and a breath after it, her head up till just before its end', () => {
+  for (const secs of [HOWL_SECS / (1 + SOUNDS.howl.bend), HOWL_SECS / (1 - SOUNDS.howl.bend), undefined]) {
+    const { down, next } = howlTimes(100, secs), end = 100 + (secs ?? HOWL_SECS);
+    assert.ok(next >= end + 0.5 && next <= end + 1, `next at ${next}, this one ends at ${end}`);
+    assert.ok(down < end && down > end - 0.5, `head down at ${down}`);
+  }
+});
+
+// The sound engine's few nodes these use: each remembers what it is connected to and what it was told.
+function engine() {
+  const param = value => ({ value, told: [], setTargetAtTime(v, t) { this.told.push([v, t]); }, cancelScheduledValues(t) { this.told = this.told.filter(x => x[1] < t); } });
+  const node = extra => ({ outs: [], connect(n) { this.outs.push(n); return n; }, disconnect() { this.cut = true; }, ...extra });
+  const sources = [], sfxIn = node();
+  const ctx = {
+    currentTime: 0,
+    createGain: () => node({ gain: param(1) }),
+    createPanner: () => node({ positionX: param(0), positionY: param(0), positionZ: param(0) }),
+    createBufferSource() { const n = node({ playbackRate: param(1), start(...a) { this.started = a; }, stop(t) { this.stopped = t; } }); sources.push(n); return n; },
+    decodeAudioData: async b => { if (b.bad) throw new Error('cannot decode'); return { name: b.name, duration: 2 }; },
+  };
+  return { e: { ctx, sfxIn }, ctx, sources, sfxIn };
+}
+async function made({ missing = [], bad = [], down = [] } = {}) {
+  const asked = [], w = engine(), env = { on: false, ready: () => (env.on ? w.e : null) };
+  let open = 0;
+  globalThis.fetch = async url => {
+    const name = url.match(/^assets\/residents\/([a-z-]+)\.mp3$/)[1];
+    asked.push(name); assert.equal(++open, 1, 'one at a time');
+    await new Promise(r => setImmediate(r));
+    open--;
+    if (down.includes(name)) throw new TypeError('Failed to fetch');
+    return { ok: !missing.includes(name), arrayBuffer: async () => ({ name, bad: bad.includes(name) }) };
+  };
+  const fx = residentSounds(env);
+  return { ...w, env, fx, asked };
+}
+const placed = src => { let n = src; while (n && !n.positionX) n = n.outs[0]; return n && [n.positionX.value, n.positionY.value, n.positionZ.value]; };
+
+test('nothing is fetched before the sound is on, then each file once, one at a time', async () => {
+  const { fx, env, asked } = await made();
+  await fx.loadResidents();
+  assert.deepEqual(asked, []);
+  env.on = true;
+  await Promise.all([fx.loadResidents(), fx.loadResidents()]);
+  await fx.loadResidents();
+  assert.deepEqual(asked, Object.keys(SOUNDS));
+  assert.deepEqual(fx.residentsMade(), Object.keys(SOUNDS));
+});
+
+test('each moment plays its own recording from where the animal is, and nothing with the sound off', async () => {
+  const { fx, env, sources } = await made();
+  env.on = true;
+  await fx.loadResidents();
+  for (const [who, what, file] of PICKS) {
+    fx[who](what, { x: 3, y: 1, z: -7 });
+    const src = sources.at(-1);
+    assert.equal(src.buffer.name, file, `${who} ${what}`);
+    assert.deepEqual(placed(src), [3, 1, -7]);
+    assert.ok(Math.abs(src.playbackRate.value - 1) <= SOUNDS[file].bend);
+  }
+  fx.fan({ x: 1, y: 0, z: 0 }); assert.equal(sources.at(-1).buffer.name, 'fan');
+  fx.rattle({ x: 1, y: 0, z: 0 }); assert.equal(sources.at(-1).buffer.name, 'jar');
+  const howl = fx.howl({ x: 1, y: 0, z: 0 });
+  assert.equal(sources.at(-1).buffer.name, 'howl');
+  assert.equal(howl.secs, 2 / sources.at(-1).playbackRate.value, 'as long as this one really lasts');
+  const n = sources.length;
+  env.on = false;
+  fx.jessi('drop', { x: 0, y: 0, z: 0 }); fx.purr({ x: 0, y: 0, z: 0 });
+  assert.equal(fx.howl({ x: 0, y: 0, z: 0 }), null);
+  assert.equal(sources.length, n);
+});
+
+test('a file missing, unreachable or that will not decode is silence for its moment alone', async () => {
+  const { fx, env, sources, asked } = await made({ missing: ['woof'], down: ['howl', 'purr'], bad: ['hiss'] });
+  env.on = true;
+  await fx.loadResidents();
+  assert.equal(asked.length, Object.keys(SOUNDS).length);
+  fx.jessi('drop', { x: 0, y: 0, z: 0 }); fx.pishi('hiss', { x: 0, y: 0, z: 0 }); fx.purr({ x: 0, y: 0, z: 0 });
+  assert.equal(fx.howl({ x: 0, y: 0, z: 0 }), null);
+  assert.equal(sources.length, 0);
+  fx.jessi('throw', { x: 0, y: 0, z: 0 });
+  assert.equal(sources.length, 1);
+});
+
+test('an animal has one voice: a new sound from it cuts the last one, the other\'s goes on', async () => {
+  const { fx, env, ctx, sources } = await made(), at = { x: 0, y: 0, z: 0 };
+  env.on = true;
+  await fx.loadResidents();
+  fx.howl(at); fx.pishi('birds', at);
+  ctx.currentTime = 1;
+  fx.jessi('jar', at);
+  const [howl, maow, bark] = sources;
+  assert.ok(bark.started[0] > 1.2, 'the jar is heard before her answer');
+  assert.ok(howl.stopped > bark.started[0] && howl.stopped < bark.started[0] + 0.3, 'the howl gives way as she barks');
+  assert.equal(maow.stopped, undefined);
+});
+
+test('the purr loops its seamless middle from where she is, carries on while asked, and ends by itself', async () => {
+  const { fx, env, ctx, sources } = await made();
+  env.on = true;
+  await fx.loadResidents();
+  const loops = stats.loops;
+  fx.purr({ x: 1, y: 0, z: 0 });
+  const [src] = sources, gain = src.outs[0].gain;
+  assert.ok(src.loop && src.loopStart === PURR.wrap && src.loopEnd === PURR.wrap + PURR.loop);
+  assert.ok(src.started[1] >= PURR.wrap && src.started[1] <= PURR.wrap + PURR.loop);
+  assert.equal(gain.value, 0, 'faded in from nothing');
+  assert.deepEqual(gain.told.map(x => x[1]), [0, PURR.secs]);
+  assert.ok(gain.told[0][0] > 0 && gain.told[1][0] === 0);
+  assert.ok(src.stopped > PURR.secs + PURR.fadeOut * 5, 'stopped only once faded out');
+  // Asked again each frame from my lap: one purr, moving with her, its end moved on.
+  for (let t = 0; t < 4; t += 1 / 60) { ctx.currentTime = t; fx.purr({ x: 1 + t, y: 0, z: 0 }, 1); }
+  assert.equal(sources.length, 1);
+  assert.ok(placed(src)[0] > 4.9);
+  assert.ok(src.stopped > 4.8 && src.stopped < 7, `stops at ${src.stopped}`);
+  assert.equal(stats.loops, loops + 1);
+  src.onended();
+  assert.equal(stats.loops, loops);
+  assert.ok(src.cut);
+  fx.purr({ x: 1, y: 0, z: 0 });
+  assert.equal(sources.length, 2, 'the next pet starts a new one');
+});

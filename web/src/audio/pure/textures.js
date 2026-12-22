@@ -144,27 +144,6 @@ function wind(sr, seed = 'wind') {
   return [normalize(seamLoop(s, L, F), 0.6)];
 }
 
-// A purr is a ~25 Hz train of soft noisy pulses, louder breathing out than in.
-function purr(sr, seed = 'purr') {
-  const r = makeRng(seed), cycle = [[1.5, 26, 1], [0.12, 0, 0], [1.0, 23, 0.6], [0.08, 0, 0]];
-  const one = cycle.reduce((a, c) => a + c[0], 0), { L, F, N } = frame(sr, one * 2, 0.05), s = new Float32Array(N);
-  const lp = biquad('lp', sr).set(700, 0.7), hp = biquad('hp', sr).set(30, 0.7);
-  let ph = 0;
-  for (let i = 0; i < N; i++) {
-    let t = (i / sr) % one, k = 0;
-    while (t >= cycle[k][0]) { t -= cycle[k][0]; k++; }
-    const [len, rate, amp] = cycle[k];
-    let x = 0;
-    if (rate) {
-      ph = (ph + rate / sr) % 1;
-      const breath = Math.sqrt(Math.sin(Math.PI * t / len)), pulse = ph < 0.6 ? Math.sin(Math.PI * ph / 0.6) : 0;
-      x = (0.4 + 0.6 * (r.next() * 2 - 1)) * pulse * breath * amp;
-    }
-    s[i] = hp.run(lp.run(x));
-  }
-  return [normalize(seamLoop(s, L, F), 0.8)];
-}
-
 // The printer's fan: soft air, a little brighter than the room's own hum, with the blades' faint low note.
 function printerFan(sr, seed = 'printer-fan') {
   const r = makeRng(seed), { L, F, N } = frame(sr, 4, 0.1), s = new Float32Array(N);
@@ -192,4 +171,4 @@ export function reverbIR(sr, secs = 2.2, seed = 'room') {
   return chans;
 }
 
-export const TEXTURES = { crackle, rain, fire, city, waves, wind, purr, printerFan };
+export const TEXTURES = { crackle, rain, fire, city, waves, wind, printerFan };

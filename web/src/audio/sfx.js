@@ -3,6 +3,7 @@ import { tone, noisy } from './drums.js';
 import { midiToFreq } from './pure/notes.js';
 import { rangeSounds } from './range.js';
 import { foeSounds } from './foes.js';
+import { residentSounds } from './residents.js';
 
 const V = { a: [750, 1200], e: [550, 1850], i: [300, 2300], o: [480, 880], u: [350, 750], ae: [650, 1700] };
 const pt = (x, v) => [x, ...v];
@@ -37,8 +38,8 @@ function ramp(param, at, d, pts, i) {
   for (const p of pts.slice(1)) param.linearRampToValueAtTime(p[i], at + p[0] * d);
 }
 
-// A sawtooth through moving formant filters: a tiny vowel synthesiser, so the robot and the animals share one voice box.
-function speak(S, t, syls, { vib = 9, vibCents = 14, level = 0.5, breath = 0.05 } = {}) {
+// A sawtooth through moving formant filters: a tiny vowel synthesiser, BH-22's voice box.
+function speak(S, t, syls, { level, breath }) {
   let at = t;
   for (const s of syls) {
     if (s.gap) { at += s.gap; continue; }
@@ -52,7 +53,7 @@ function speak(S, t, syls, { vib = 9, vibCents = 14, level = 0.5, breath = 0.05 
     src.frequency.setValueAtTime(s.f0[0][1] * 1.12, v0);
     src.frequency.exponentialRampToValueAtTime(s.f0[0][1], v0 + 0.04);
     for (const [x, f] of s.f0.slice(1)) src.frequency.exponentialRampToValueAtTime(f, v0 + Math.max(0.05, x * s.d));
-    const lfo = S.at(S.osc('sine', vib), v0, v1 + 0.06), lg = S.gain(vibCents);
+    const lfo = S.at(S.osc('sine', 9), v0, v1 + 0.06), lg = S.gain(14);
     lfo.connect(lg).connect(src.detune);
     const amp = S.gain();
     const v = s.c === 'y' ? [pt(0, V.i), ...s.v] : s.c === 'l' || s.c === 'n' || s.c === 'm' ? [[0, 260, s.c === 'm' ? 900 : 1150], ...s.v.map(p => [Math.max(0.15, p[0]), p[1], p[2]])] : s.v;
@@ -61,10 +62,8 @@ function speak(S, t, syls, { vib = 9, vibCents = 14, level = 0.5, breath = 0.05 
       if (k) ramp(f.frequency, v0, s.d, v, k);
       src.connect(f).connect(fg).connect(amp);
     });
-    if (breath) {
-      const n = S.at(S.noise(), v0, v1 + 0.06), nf = S.filt('bandpass', v[0][2], 2), ng = S.gain(breath);
-      n.connect(nf).connect(ng).connect(amp);
-    }
+    const air = S.at(S.noise(), v0, v1 + 0.06), nf = S.filt('bandpass', v[0][2], 2), ng = S.gain(breath);
+    air.connect(nf).connect(ng).connect(amp);
     amp.connect(S.out);
     const hard = s.c === 'b' || s.c === 'd', nasal = s.c === 'm' || s.c === 'n';
     amp.gain.setValueAtTime(0, v0);
@@ -177,31 +176,6 @@ export function makeSfx(env) {
     S.t = e.ctx.currentTime + 0.01;
     return S;
   };
-  const loop = (tex, level) => {
-    let cur = null;
-    return (on, pos) => {
-      const e = env.eng();
-      if (!e) return;
-      const ctx = e.ctx, now = ctx.currentTime;
-      if (on && cur) { if (pos && cur.pan) setPos(cur.pan, pos); return; }
-      if (on) {
-        const src = ctx.createBufferSource(), g = ctx.createGain(), pan = pos ? makePanner(ctx, pos) : null;
-        src.buffer = e.texture(tex); src.loop = true;
-        g.gain.value = 0; g.gain.setTargetAtTime(level, now, 0.15);
-        src.connect(g);
-        if (pan) g.connect(pan).connect(e.sfxIn); else g.connect(e.sfxIn);
-        src.start(now, Math.random() * src.buffer.duration);
-        stats.loops++;
-        src.onended = () => { src.disconnect(); g.disconnect(); if (pan) pan.disconnect(); stats.loops--; };
-        cur = { src, g, pan };
-      } else if (cur) {
-        cur.g.gain.setTargetAtTime(0, now, 0.12);
-        cur.src.stop(now + 0.7);
-        cur = null;
-      }
-    };
-  };
-
   // The printer at work: its fan, and two stepper motors (the head's and the bed's) whose note rises with their speed.
   // `motion` is { a, b }, each 0 (still) to 1 (fast). Nothing plays unless a print is running.
   const printerVoice = () => {
@@ -277,6 +251,7 @@ export function makeSfx(env) {
   return {
     ...rangeSounds(go),
     ...foeSounds(go, env),
+    ...residentSounds(env),
     bh22,
     bh22Word(word, pos) {
       const syls = WORDS[String(word || '').toLowerCase().replace(/[^a-z]/g, '')];
@@ -285,28 +260,6 @@ export function makeSfx(env) {
       if (!S) return;
       S.play(S.t, speak(S, S.t, syls, { level: 0.32, breath: 0.04 }) + 0.1);
     },
-    meow(pos) {
-      const S = go(pos);
-      if (!S) return;
-      const end = speak(S, S.t, [{ c: 'm', d: 0.75, f0: [[0, 520], [0.2, 720], [0.6, 600], [1, 430]], v: [[0, 400, 2200], [0.3, 950, 1700], [0.7, 800, 1300], [1, 420, 850]] }], { vib: 5.5, vibCents: 8, level: 0.3, breath: 0.08 });
-      S.play(S.t, end + 0.1);
-    },
-    purr: loop('purr', 0.5),
-    // Pishi at the window: a soft, quick ek ek ek.
-    chatter(pos) {
-      const S = go(pos);
-      if (!S) return;
-      let end = S.t;
-      for (let k = 0; k < 4; k++) end = chirp(S, S.t + k * 0.13, [[0, 1700], [0.03, 2300], [0.06, 1900]], { type: 'triangle', level: 0.05 });
-      S.play(S.t, end + 0.05);
-    },
-    // Jessi howling along with the piano: a soft, rising awoo.
-    howl(pos) {
-      const S = go(pos);
-      if (!S) return;
-      const end = speak(S, S.t, [{ c: 'w', d: 1.1, f0: [[0, 430], [0.35, 640], [0.8, 600], [1, 470]], v: [[0, 350, 800], [0.4, 450, 900], [1, 380, 750]] }], { vib: 5, vibCents: 20, level: 0.14, breath: 0.1 });
-      S.play(S.t, end + 0.1);
-    },
     // BH-22 vacuuming: one soft breath of its hum, sounded again and again while it works.
     hum(pos) {
       const S = go(pos);
@@ -314,13 +267,6 @@ export function makeSfx(env) {
       noisy(S, 'bandpass', 950, 0.8, 0.04, 0.2, 0.45, S.t);
       noisy(S, 'lowpass', 300, 0.7, 0.05, 0.2, 0.45, S.t);
       S.play(S.t, S.t + 0.75);
-    },
-    woof(pos) {
-      const S = go(pos);
-      if (!S) return;
-      const end = speak(S, S.t, [{ c: 'b', d: 0.16, f0: [[0, 560], [0.3, 600], [1, 360]], v: [[0, 500, 1300], [0.3, 800, 1500], [1, 500, 1100]] }], { vib: 0.1, vibCents: 0, level: 0.45, breath: 0.25 });
-      noisy(S, 'bandpass', 1200, 0.6, 0.2, 0.002, 0.09, S.t);
-      S.play(S.t, end + 0.1);
     },
     door(kind, pos) {
       const S = go(pos);
@@ -465,14 +411,6 @@ export function makeSfx(env) {
       for (const [a, d] of [[0, 0.3], [0.42, 1.3]]) for (const m of [46, 50, 53, 58]) horn(S, t + a, m, d, 0.045);
       noisy(S, 'bandpass', 700, 0.7, 0.08, 0.005, 0.25, t + 0.42);
       S.play(t, t + 2.3);
-    },
-    // The treat jar shaken: dry little treats ticking against the glass, softly.
-    rattle(pos) {
-      const S = go(pos);
-      if (!S) return;
-      const t = S.t;
-      for (let k = 0; k < 9; k++) noisy(S, 'bandpass', 2400 + Math.random() * 1800, 2, 0.12 + Math.random() * 0.1, 0.0005, 0.012 + Math.random() * 0.012, t + k * 0.06 + Math.random() * 0.03);
-      S.play(t, t + 0.7);
     },
     // The penalties: a goal is the net and two dings, a win a run of bells up to a sparkle, a loss a bleep falling to a thud.
     penGoal(pos) {

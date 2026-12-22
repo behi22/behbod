@@ -1,0 +1,37 @@
+The pets', the desk fan's, the pen's and the treat jar's sounds: recordings from Freesound, each marked CC0 1.0 (public domain,
+https://creativecommons.org/publicdomain/zero/1.0/), so no credit is required; they are credited here all the same.
+Trimmed and levelled for the house; the purr carries a quarter second of its own end before and of its start after, so
+the page loops the middle.
+
+maow            cat meow short, skymary
+                https://freesound.org/people/skymary/sounds/412017/
+mrrp            kitten22.wav, Department64
+                https://freesound.org/people/Department64/sounds/64017/
+meh             Autumn_Mehs1.wav, Keskaowl
+                https://freesound.org/people/Keskaowl/sounds/646955/
+maow-birds      Cat Meowing, lextrack
+                https://freesound.org/people/lextrack/sounds/333916/
+hiss            catHisses1.wav, Zabuhailo
+                https://freesound.org/people/Zabuhailo/sounds/146963/
+purr            Cat purr.wav, Trautwein
+                https://freesound.org/people/Trautwein/sounds/260881/
+woof            Dog Shih Tzu Bark Single 07.wav, Glitchedtones
+                https://freesound.org/people/Glitchedtones/sounds/372526/
+woof-twice      Dog Shih Tzu Bark x2 01.wav, Glitchedtones
+                https://freesound.org/people/Glitchedtones/sounds/372525/
+woof-sharp      Small Dog Barking, michorvath
+                https://freesound.org/people/michorvath/sounds/270586/
+woof-soft       Dog Shih Tzu Bark Single 04.wav, Glitchedtones
+                https://freesound.org/people/Glitchedtones/sounds/372521/
+howl            Beagle Howling.wav, frontiersoundfx
+                https://freesound.org/people/frontiersoundfx/sounds/456750/
+whine           Chihuahua Puppy Whine, AustinXYZ
+                https://freesound.org/people/AustinXYZ/sounds/350593/
+pen-floor       Pen and Pencil Falling on the Floor, VithorMoraes
+                https://freesound.org/people/VithorMoraes/sounds/391353/
+pen-desk        Dropping a Pen on Wood, dslrguide
+                https://freesound.org/people/dslrguide/sounds/321487/
+fan             electric desk fan start up, run and stop., TimBahrij
+                https://freesound.org/people/TimBahrij/sounds/191580/
+jar             Pill bottle (glass), Play_Pause_Record
+                https://freesound.org/people/Play_Pause_Record/sounds/554886/

@@ -3,7 +3,7 @@
 //   tree     Pishi climbs her cat tree to the perch over the fire, stretches after her nap and walks back out (failed
 //            before: the tree's foot was in a pocket the walk grid cannot enter)
 //   one      one showy moment at a time; then a calm gap
-//   pishi    stretch and yawn, sun nap, the piano keys (real notes), chattering, the stolen seat, zoomies (BH-22 startled), the pen knocked off (BH-22 puts it back)
+//   pishi    stretch and yawn, sun nap, the piano keys (real notes), the birds at the window, the stolen seat, zoomies (BH-22 startled), the pen knocked off (BH-22 puts it back)
 //   edges    the pen errand after the knock ended holds the slot; she leaves a seat I sat in on her way
 //   jessi    the toy at my feet, howling with the piano, the spin and a nap, the head tilt as I type,
 //            begging at the tea bar, the hard wag, chasing her tail
@@ -161,13 +161,13 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       check('pishi: up on the bench, across the keys, and down again', onKeys && walked && where.floor && where.y < 0.4, JSON.stringify(where));
       check('pishi: each step on the keys plays a real piano note, softly', notes.length >= 8 && notes.every(([m, v]) => m >= 21 && m <= 108 && v <= 0.3), `${notes.length} notes`);
 
-      // Chattering at the window.
+      // Birds at the window.
       await C(() => { __calm(); __put('pishi', __loft.meta.points.cat_window, 'window', { onFloor: false, timer: 30 }); __me([5.4, 11.8, 0]); __loft.creatures.force('chatter'); });
       const ch = await C(() => ({ s: __loft.creatures.pishi.state }));
       await p.waitForTimeout(800);
       const tw = await C(() => __loft.creatures.pishi.tail.rotation.y);
       const back = await until(p, () => __loft.creatures.pishi.state === 'window', null, 7000);
-      check('pishi: she chatters at the window, tail twitching, then goes back to watching', ch.s === 'chatter' && back, `tail ${tw.toFixed(2)}`);
+      check('pishi: birds at the window: up on them, tail twitching, then back to watching', ch.s === 'chatter' && back, `tail ${tw.toFixed(2)}`);
 
       // The stolen seat: the desk chair, and off it when I sit down.
       await C(() => { __calm(); __put('pishi', [19.4, 3.0, 0.45], 'sit'); __me([16.5, 4.5, 0.45]); const r = Math.random; Math.random = () => 0; __loft.creatures.force('steal'); Math.random = r; });

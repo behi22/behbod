@@ -56,6 +56,7 @@ export function makeAudio(sound) {
     duckMusic(level, seconds = 1.2) { env.duck('house', level, seconds); },
     tick() {
       if (!env.eng()) return;
+      sfx.loadResidents();
       amb.sync();
       env.clock.run();
     },
