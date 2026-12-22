@@ -570,7 +570,8 @@ const SAY = {
 const GAME_AT = { arcade: 'arcade', holochess: 'holochess', backgammon: 'backgammon' };
 const GAME_WIN = { striker: 'striker', holochess: 'chess', backgammon: 'backgammon' };
 // A game played on a table in the room (backgammon on the balcony) shows the house around it: drawn once from the game's
-// own camera and held behind it, with me out of the picture; the camera goes back where it was when the game closes.
+// own camera, with me out of the picture and no darkened corners, and handed over as the canvas it is on; the camera
+// goes back where it was when the game closes.
 const gameRoom = (() => {
   let was = null;
   return {
@@ -582,7 +583,9 @@ const gameRoom = (() => {
       camera.fov = fov; camera.aspect = innerWidth / innerHeight;
       camera.setViewOffset(innerWidth, innerHeight, offset[0], offset[1], innerWidth, innerHeight);
       camera.updateMatrixWorld();
-      out3d?.follow(camera); me.tickMosaic(performance.now(), camera, engine.mosaicU); engine.render(0);
+      out3d?.follow(camera); me.tickMosaic(performance.now(), camera, engine.mosaicU);
+      engine.vignette(false); engine.render(0); engine.vignette(true);
+      return renderer.domElement;
     },
     free() {
       if (!was) return;
