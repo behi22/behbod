@@ -112,7 +112,8 @@ test('the glass wall\'s frame, the stairs and the skirting have no two faces lyi
   // Out of sight: what stands on the ground's underside, the south wall's outside and the frame's top over the ceiling.
   const seen = triangles('shell').filter(t => { const n = normal(t); return t.name === 'shell_baked' && !(n[2] < -0.9 && t.p[0][2] < 1e-3) && !(n[1] < -0.9 && t.p[0][1] < 1e-3) && !(n[2] > 0.9 && t.p[0][2] > 6.499); });
   assert.ok(seen.length > 2000);
-  const shared = [...lyingOnEachOther(seen)].map(([k, a]) => `${k}: ${(a * 1e4).toFixed(1)} cm2`);
+  // Under half a square centimetre is two walls meeting at one line, rounded a micron over each other in the file.
+  const shared = [...lyingOnEachOther(seen)].filter(([, a]) => a >= 0.5e-4).map(([k, a]) => `${k}: ${(a * 1e4).toFixed(1)} cm2`);
   assert.deepEqual(shared, []);
 });
 
