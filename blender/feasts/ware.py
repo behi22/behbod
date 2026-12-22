@@ -103,7 +103,7 @@ def plate(name, r=0.08, h=0.014, flat=0.62, times=8, ground=(0.78, 0.74, 0.64), 
 def tray(name, rx=0.13, ry=0.09, h=0.012):
     """An oval brass tray, its rim beaded, its floor chased with rings and petals."""
     prof = [(0, 0.0), (0.93, 0.0), (0.965, 0.004), (1.0, h), (1.006, h + 0.0012), (0.996, h + 0.0022), (0.978, h + 0.0004), (0.952, 0.0042), (0.92, 0.0022), (0, 0.0022)]
-    v, f = lathe(prof, 96, lambda a, r, z: (r, z + (0.0009 * abs(math.sin(24 * a)) if r > 0.99 else 0)))
+    v, f = lathe(prof, 144, lambda a, r, z: (r, z + (0.0009 * abs(math.sin(18 * a)) if r > 0.99 else 0)))
     v = [(x * rx, y * ry, z) for x, y, z in v]
 
     def paint(g):
@@ -186,11 +186,11 @@ def estekan(name, saucer=True, tea=0.72):
     out, lift = [], 0.0
     if saucer:
         r, h = 0.046, 0.0105
-        v, f = lathe([(0, 0.001), (0.022, 0.001), (0.023, 0.0), (0.0245, 0.001), (0.033, 0.004), (r, h), (r - 0.0007, h + 0.0011), (0.033, 0.0062), (0.0215, 0.0034), (0.0205, 0.0044), (0.0195, 0.0032), (0, 0.0030)], 64)
+        v, f = lathe([(0, 0.001), (0.022, 0.001), (0.023, 0.0), (0.0245, 0.001), (0.033, 0.004), (r, h), (r - 0.0007, h + 0.0011), (r - 0.0020, h + 0.0004), (r - 0.0022, h + 0.0003), (0.0385, 0.0080), (0.0383, 0.0079), (0.033, 0.0062), (0.0215, 0.0034), (0.0205, 0.0044), (0.0195, 0.0032), (0, 0.0030)], 64)
 
         def paint(p):
             q = math.hypot(p[0], p[1])
-            return GOLD if q > r - 0.0016 else (0.50, 0.03, 0.045) if q > 0.040 else (0.80, 0.76, 0.68)
+            return GOLD if q > r - 0.0021 else (0.50, 0.03, 0.045) if q > 0.0384 else (0.80, 0.76, 0.68)
         out.append(part(name, v, f, paint, layer='small', gloss=0.9, crease=50))
         lift = 0.0033
     H = 0.082

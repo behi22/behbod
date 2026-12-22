@@ -260,11 +260,10 @@ def slice_of(name, R=0.092, spread=50, t=0.017, start=0.016, seed=0, under=True)
     inset = [(x + (c[0] - x) * b * 22, y + (c[1] - y) * b * 22) for x, y in ring]
     v = [(x, y, 0) for x, y in inset] + [(x, y, b) for x, y in ring] + [(x, y, t - b) for x, y in ring] + [(x, y, t) for x, y in inset]
     f = [tuple(range(n))[::-1], tuple(range(3 * n, 4 * n))]
-    f += [(k * n + i, k * n + (i + 1) % n, (k + 1) * n + (i + 1) % n, (k + 1) * n + i) for k in range(3) for i in range(n)]
-    flesh = part(name, v, f, material('feast_flesh', _flesh(R)), gloss=0.45, crease=50)
-    # The rind's own face, a skin over the arc.
-    r2 = R + 0.0004
-    v = [(r2 * math.cos(a), r2 * math.sin(a), z) for z in (0.0006, t - 0.0006) for a in (h * (2 * i / 12 - 1) for i in range(13))]
+    # All but the arc's own face, which is the rind's.
+    f += [(k * n + i, k * n + (i + 1) % n, (k + 1) * n + (i + 1) % n, (k + 1) * n + i) for k in range(3) for i in range(n) if k != 1 or i >= 12]
+    flesh = part(name, v, f, material('feast_flesh', _flesh(R)), gloss=0.45, crease=50, closed=False)
+    v = [(x, y, z) for z in (b, t - b) for x, y in arc]
     f = [(i, i + 1, i + 14, i + 13) for i in range(12)]
     rind = part(name, v, f, material('feast_rind_cut', lambda g: g.mix(g.step(g.math('SINE', g.math('ADD', g.math('MULTIPLY', g.angle(), 16.0), g.math('MULTIPLY', g.noise(60, 3), 5.0))), 0.1, 0.6), (0.016, 0.055, 0.014), (0.13, 0.24, 0.05))),
                 gloss=0.5, crease=180, closed=False)
