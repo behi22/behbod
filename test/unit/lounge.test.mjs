@@ -88,22 +88,127 @@ test('the club chairs in the video corner have no two faces lying on each other,
   assert.equal(shared.length, 0, `${(shared.reduce((s, [, a]) => s + a, 0) * 1e4).toFixed(1)} cm2: ` + shared.slice(0, 4).map(([k, a]) => `${k}: ${(a * 1e4).toFixed(1)} cm2`).join('; '));
 });
 
-test('the three warm strips on the pit\'s steps sit alike, each 2 mm in front of its riser and 2 cm under its step, none in the floor', () => {
-  const tris = triangles('shell'), names = ['pit_edge_led', 'pit_step0_led', 'pit_step1_led'];
-  const fits = names.map(name => {
-    const p = tris.filter(t => t.name === name).flatMap(t => t.p), hi = [0, 1, 2].map(i => Math.max(...p.map(v => v[i]))), lo = [0, 1, 2].map(i => Math.min(...p.map(v => v[i])));
-    assert.ok(p.length, name);
-    // The step it lights: the floor just over it whose edge it runs along.
-    const step = WORLD.floors.find(f => f.z > hi[2] && f.z < hi[2] + 0.03 && Math.abs(f.min[0] - hi[0]) < 0.03 && f.min[1] <= lo[1] && f.max[1] >= hi[1]);
+const bounds = pts => ({ lo: [0, 1, 2].map(i => Math.min(...pts.map(v => v[i]))), hi: [0, 1, 2].map(i => Math.max(...pts.map(v => v[i]))) });
+const normal = t => { const n = cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])), L = Math.hypot(...n); return n.map(v => v / L); };
+
+test('the three light lines on the pit\'s steps sit alike, each flush in the face of its brass nosing, and nothing on the steps lies on anything else', () => {
+  const tris = triangles('steps'), baked = tris.filter(t => t.name === 'steps_baked');
+  for (const name of ['pit_edge_led', 'pit_step0_led', 'pit_step1_led']) {
+    const { lo, hi } = bounds(tris.filter(t => t.name === name).flatMap(t => t.p));
+    assert.ok(hi[0] - lo[0] < 1e-5 && Math.abs(hi[2] - lo[2] - 0.007) < 1e-4 && hi[1] - lo[1] > 2.8, `${name}: ${JSON.stringify({ lo, hi })}`);
+    // The bar's face runs on above and below it, in the same plane.
+    const face = baked.filter(t => normal(t)[0] < -0.999 && t.p.every(v => Math.abs(v[0] - lo[0]) < 1e-5)).flatMap(t => t.p);
+    assert.ok(face.some(v => v[2] > hi[2] + 0.013) && face.some(v => v[2] < lo[2] - 0.014), `${name}: no nosing face round it`);
+    // And the step or the hall floor it lights is 16 mm over its top, so the feet see no change.
+    const step = WORLD.floors.find(f => Math.abs(f.z - hi[2] - 0.016) < 1e-4 && f.min[0] - hi[0] < 0.022 && f.min[0] > lo[0] && f.min[1] <= lo[1] && f.max[1] >= hi[1]);
     assert.ok(step, `${name}: no step over it`);
-    return { name, gap: step.min[0] - hi[0], under: step.z - hi[2], deep: hi[0] - lo[0] };
-  });
-  for (const f of fits) {
-    assert.ok(Math.abs(f.gap - 0.002) < 5e-4, `${f.name}: ${(f.gap * 1000).toFixed(1)} mm in front of its riser`);
-    assert.ok(Math.abs(f.under - 0.015) < 5e-4 && Math.abs(f.deep - 0.012) < 5e-4, `${f.name}: ${(f.under * 1000).toFixed(1)} mm under its step, ${(f.deep * 1000).toFixed(1)} mm deep`);
   }
-  const shared = [...lyingOnEachOther(tris.filter(t => names.includes(t.name) || t.name === 'shell_baked'))].filter(([k]) => names.some(n => k.includes(n)));
-  assert.equal(shared.length, 0, shared.map(([k, a]) => `${k}: ${(a * 1e4).toFixed(1)} cm2`).join('; '));
+  for (const z of [-0.15, -0.3]) assert.ok(baked.some(t => normal(t)[2] > 0.999 && t.p.every(v => Math.abs(v[2] - z) < 1e-5)), `a tread's top at ${z}`);
+  const shared = lyingOnEachOther(tris);
+  assert.equal(shared.size, 0, [...shared].map(([k, a]) => `${k}: ${(a * 1e4).toFixed(1)} cm2`).join('; '));
+});
+
+test('the glass wall\'s frame, the stairs and the skirting have no two faces lying on each other where you can see them', () => {
+  // Out of sight: what stands on the ground's underside, the south wall's outside and the frame's top over the ceiling.
+  const seen = triangles('shell').filter(t => { const n = normal(t); return t.name === 'shell_baked' && !(n[2] < -0.9 && t.p[0][2] < 1e-3) && !(n[1] < -0.9 && t.p[0][1] < 1e-3) && !(n[2] > 0.9 && t.p[0][2] > 6.499); });
+  assert.ok(seen.length > 2000);
+  const shared = [...lyingOnEachOther(seen)].map(([k, a]) => `${k}: ${(a * 1e4).toFixed(1)} cm2`);
+  assert.deepEqual(shared, []);
+});
+
+test('the radiator, Jessi\'s bed and the plant by the piano have no two faces lying on each other', () => {
+  const corner = triangles('corner');
+  for (const [name, top] of [['radiator', 0.75], ['dog_bed', 0.3], ['piano_plant', 1.6]]) {
+    const c = WORLD.colliders.find(o => o.name === name);
+    const inside = p => p[0] >= c.min[0] - 0.02 && p[0] <= c.max[0] + 0.02 && p[1] >= c.min[1] - 0.02 && p[1] <= c.max[1] + 0.02 && p[2] > -0.01 && p[2] < top;
+    const at = t => [0, 1, 2].map(i => ((t.p[0][i] + t.p[1][i] + t.p[2][i]) / 3).toFixed(2)).join(' ');
+    const tris = corner.filter(t => t.p.every(inside)).map(t => ({ ...t, name: t.name.endsWith('_baked') ? at(t) : t.name }));
+    assert.ok(tris.length > 3000, `${name}: ${tris.length} triangles`);
+    const shared = [...lyingOnEachOther(tris)].sort((a, b) => b[1] - a[1]);
+    assert.equal(shared.length, 0, `${name}: ` + shared.slice(0, 4).map(([k, a]) => `${k}: ${(a * 1e4).toFixed(1)} cm2`).join('; '));
+  }
+});
+
+test('Jessi\'s bed has room for her curled up or on her side, its cushion where the page lays her, and it keeps clear of the radiator', () => {
+  const bed = WORLD.colliders.find(c => c.name === 'dog_bed'), rad = WORLD.colliders.find(c => c.name === 'radiator'), at = WORLD.points.jessi_bed;
+  const cx = (bed.min[0] + bed.max[0]) / 2, cy = (bed.min[1] + bed.max[1]) / 2;
+  assert.ok(Math.hypot(at[0] - cx, at[1] - cy) < 1e-6, 'she lies in its middle');
+  const tris = triangles('corner').filter(t => t.p.every(p => Math.hypot(p[0] - cx, p[1] - cy) < 0.6 && p[2] < 0.3));
+  // The bolster's inside face just over the cushion, round every side but the low front where she steps in: at least
+  // 56 cm across (curled up she is about 36 cm, on her side about 50 by 30).
+  const inside = Array(36).fill(Infinity);
+  for (const p of tris.flatMap(t => t.p)) {
+    const r = Math.hypot(p[0] - cx, p[1] - cy);
+    if (p[2] > at[2] + 0.005 && p[2] < at[2] + 0.02 && r > 0.2) { const k = Math.floor((Math.atan2(p[1] - cy, p[0] - cx) + Math.PI) / (2 * Math.PI) * 36) % 36; inside[k] = Math.min(inside[k], r); }
+  }
+  const sides = inside.filter(Number.isFinite);
+  assert.ok(sides.length >= 27 && Math.min(...sides) > 0.28 && Math.max(...sides) < 0.4, inside.map(r => (r * 100).toFixed(0)).join(' '));
+  // The cushion's top, where she lies, within a centimetre of where the page puts her.
+  const top = Math.max(...tris.filter(t => t.p.every(p => Math.hypot(p[0] - cx, p[1] - cy) < 0.05)).flatMap(t => t.p.map(p => p[2])));
+  assert.ok(Math.abs(top - at[2]) < 0.01, `cushion top ${top.toFixed(3)} against ${at[2]}`);
+  assert.ok(rad.min[1] - bed.max[1] > 0.03, 'a gap to the radiator');
+  // Her plush bone on the bolster's back is the right way out (it once baked black, inside out): its top faces up.
+  const bone = tris.filter(t => t.p.every(p => p[2] > at[2] + 0.04 && Math.hypot(p[0] - cx, p[1] - cy) > 0.3 && Math.hypot(p[0] - cx, p[1] - cy) < 0.47));
+  // (Two faces under its little fabric tag look down.)
+  const down = bone.filter(t => normal(t)[2] <= 0).length;
+  assert.ok(bone.length > 100 && down < 5, `${down} of ${bone.length} faces on the bone's top face down`);
+});
+
+test('the plant stands back by the glass, every leaf clear of the glass wall and its frame', () => {
+  const c = WORLD.colliders.find(o => o.name === 'piano_plant'), glass = WORLD.colliders.find(o => o.name === 'glass_e');
+  assert.ok((c.min[1] + c.max[1]) / 2 > 14.3, 'moved back toward the glass');
+  const near = triangles('corner').filter(t => t.p.every(p => Math.abs(p[0] - (c.min[0] + c.max[0]) / 2) < 1.2 && Math.abs(p[1] - (c.min[1] + c.max[1]) / 2) < 1.2));
+  const north = Math.max(...near.flatMap(t => t.p.map(p => p[1])));
+  // The mullions' room face is 2 cm short of the glass collider's.
+  assert.ok(north < glass.min[1] - 0.04, `its furthest leaf reaches y ${north.toFixed(3)}`);
+});
+
+test('the downlights sit flush in their holes on an even grid, clear of the beams and the skylight, one fitting drawn at every spot', () => {
+  const H = 6.5, UNDER = 2.75, SKY = [17.3, 10.0, 19.3, 12.0], BEAMS = [6.5, 9.0, 13.0], { from, at } = WORLD.downlights;
+  const roof = at.filter(([, , z]) => z === H), under = at.filter(([, , z]) => z === UNDER);
+  assert.deepEqual([roof.length, under.length, at.length], [39, 8, 47]);
+  assert.ok(roof.every(l => l[3] === 1) && under.every(l => l[3] === 0.74), 'smaller under the mezzanine');
+  assert.ok(at.some(l => l.every((v, i) => i === 3 || v === from[i])), 'the one in the file stands at a real spot');
+  const cols = [...new Set(roof.map(l => l[0]))].sort((a, b) => a - b), rows = [...new Set(roof.map(l => l[1]))].sort((a, b) => a - b);
+  assert.deepEqual(cols.map((x, i) => +(x - i * 2.75).toFixed(3)), Array(8).fill(1.375), 'eight columns 2.75 m apart');
+  assert.deepEqual(rows, [1.6, 4.8, 7.75, 11.0, 14.05]);
+  assert.deepEqual([...new Set(under.map(l => l[0]))].sort((a, b) => a - b), cols.slice(0, 4), 'under the mezzanine on the same columns');
+  const fit = triangles('downlight'), trim = bounds(fit.filter(t => t.name === 'downlight_baked').flatMap(t => t.p)), lens = bounds(fit.filter(t => t.name === 'downlight_lens').flatMap(t => t.p));
+  assert.deepEqual([...new Set(fit.map(t => t.name))].sort(), ['downlight_baked', 'downlight_lens']);
+  assert.ok(Math.abs(trim.lo[2] - (from[2] - 0.003)) < 1e-4 && Math.abs(lens.lo[2] - (from[2] + 0.094)) < 1e-4, 'its flange 3 mm proud of the ceiling, its lens 9.4 cm up in the baffle');
+  for (const i of [0, 1]) assert.ok(Math.abs((trim.lo[i] + trim.hi[i]) / 2 - from[i]) < 1e-3 && Math.abs((trim.hi[i] - trim.lo[i]) / 2 - 0.115) < 1e-3, 'round its spot');
+  const flat = triangles('shell').filter(t => t.name === 'shell_baked' && [H, UNDER].some(z => t.p.every(p => Math.abs(p[2] - z) < 1e-4)));
+  const covers = (z, [u, v]) => flat.some(({ p: [P, Q, R] }) => {
+    if (Math.abs(P[2] - z) > 1e-3) return false;
+    const d = (Q[0] - P[0]) * (R[1] - P[1]) - (R[0] - P[0]) * (Q[1] - P[1]);
+    const a = ((u - P[0]) * (R[1] - P[1]) - (R[0] - P[0]) * (v - P[1])) / d, b = ((Q[0] - P[0]) * (v - P[1]) - (u - P[0]) * (Q[1] - P[1])) / d;
+    return a >= 0 && b >= 0 && a + b <= 1;
+  });
+  for (const [x, y, z, k] of at) {
+    assert.ok(z === UNDER || BEAMS.every(b => Math.abs(y - b) > 0.1 + 0.115 * k + 0.05), `${x} ${y} is under a beam`);
+    assert.ok(!(x > SKY[0] - 0.45 && x < SKY[2] + 0.45 && y > SKY[1] - 0.45 && y < SKY[3] + 0.45), `${x} ${y} is by the skylight`);
+    const spots = [[x, y], ...[0, 1, 2, 3, 4, 5].map(i => [x + 0.085 * k * Math.cos(i), y + 0.085 * k * Math.sin(i)])];
+    assert.ok(!spots.some(p => covers(z, p)), `${x} ${y}: the ceiling is not open over it`);
+    for (let i = 0; i < 24; i++) assert.ok(covers(z, [x + 0.1 * k * Math.cos(i / 4), y + 0.1 * k * Math.sin(i / 4)]), `${x} ${y}: a gap in the ceiling by its flange`);
+  }
+  // No needle-thin faces: along the metre-long ones a cut slab had, the page's wood slats tore into a crack.
+  const below = flat.filter(t => normal(t)[2] < -0.99);
+  const thin = below.map(({ p: [P, Q, R] }) => { const e = [sub(Q, P), sub(R, Q), sub(P, R)].map(v => Math.hypot(...v)); return Math.hypot(...cross(sub(Q, P), sub(R, P))) / Math.max(...e) ** 2; });
+  assert.ok(below.length > 1000 && Math.min(...thin) > 0.01, `${below.length} faces, the thinnest ${Math.min(...thin).toFixed(5)}`);
+});
+
+test('the skylight is a deep walnut-lined well, its glass on top, a light line all round it just under the glass', () => {
+  const H = 6.5, SKY = [17.3, 10.0, 19.3, 12.0], tris = triangles('ceiling'), box = re => bounds(tris.filter(t => re.test(t.name)).flatMap(t => t.p));
+  const glass = box(/^window_glass_roof$/), led = box(/^ceiling_light_sky$/);
+  assert.ok(Math.abs(glass.lo[2] - (H + 0.624)) < 1e-4 && glass.lo[0] < SKY[0] - 0.019 && glass.hi[0] > SKY[2] + 0.019, JSON.stringify(glass));
+  // On its ledge 2.6 cm under the glass, 4 mm behind the ledge's edge, so it is out of sight from straight below.
+  assert.ok(Math.abs(led.hi[2] - (glass.lo[2] - 0.026)) < 1e-4 && Math.abs(led.hi[2] - led.lo[2] - 0.008) < 1e-4, JSON.stringify(led));
+  const inner = re => { const pts = tris.filter(t => re.test(t.name)).flatMap(t => t.p), near = (i, side) => pts.filter(p => p[2] > glass.lo[2] - 0.04 && p[2] < glass.lo[2] - 0.02).map(p => (p[i] - (SKY[i] + SKY[i + 2]) / 2) * side).filter(v => v > 0); return [[0, -1], [0, 1], [1, -1], [1, 1]].map(([i, s]) => Math.min(...near(i, s))); };
+  for (const v of inner(/^ceiling_light_sky$/)) assert.ok(Math.abs(v - 0.988) < 1e-4, `the line's face ${v.toFixed(4)} m from the middle`);
+  for (const v of inner(/^ceiling_baked$/)) assert.ok(Math.abs(v - 0.984) < 1e-4, `its ledge's edge ${v.toFixed(4)} m from the middle`);
+  assert.ok(!triangles('shell').some(t => /^skylight_(frame|glass)/.test(t.name)), 'the old frame and glass are gone');
+  const shared = lyingOnEachOther([...tris, ...triangles('downlight')]);
+  assert.equal(shared.size, 0, [...shared].map(([k, a]) => `${k}: ${(a * 1e4).toFixed(1)} cm2`).join('; '));
 });
 
 test('the cat tree has no two faces lying on each other, so its den\'s edges never show a black line', () => {

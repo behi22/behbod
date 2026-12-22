@@ -30,12 +30,16 @@ const VIEWS = {
   const st = await p.evaluate(() => {
     const L = __loft, shell = L.scene.getObjectByName('shell_baked'), panes = [];
     L.scene.traverse(o => { if (o.isMesh && /^(window_glass|slider_\w+_glass)/.test(o.name)) panes.push([o.name, o.material.opacity]); });
-    return { on: __finish.on, trims: __finish.trims, key: shell.material.customProgramCacheKey(), panes };
+    // The downlights are one real fitting with its own light map, drawn at every spot in one go.
+    const fit = name => { const o = L.scene.getObjectByName(name); return o?.isInstancedMesh ? [o.count, !!o.material.map] : null; };
+    return { on: __finish.on, key: shell.material.customProgramCacheKey(), panes, trim: fit('downlight_baked'), lens: fit('downlight_lens'),
+      lines: ['light_lines', 'light_lines_sky'].map(n => L.scene.getObjectByName(n)?.material.customProgramCacheKey() || '') };
   });
   check('the finish maps arrive from their worker and switch on together', arrived === true && st.on, JSON.stringify({ arrived, on: st.on }));
   check("the shell keeps the light switch's change and adds its own", st.key === 'lamp+finish', st.key);
-  check('the eight downlights get their trims', st.trims === 8, `${st.trims}`);
-  check('every pane of the glass wall is clear (5%), as meant', st.panes.length === 5 && st.panes.every(([, o]) => o === 0.05), JSON.stringify(st.panes));
+  check('the 39 downlights in the roof and the 8 under the mezzanine are all there, each a baked fitting with its lens', st.trim?.[0] === 47 && st.trim[1] && st.lens?.[0] === 47, JSON.stringify([st.trim, st.lens]));
+  check('the thin light lines are widened, and the one under the skylight keeps the light switch\'s change', st.lines[0].endsWith('+light_lines') && st.lines[1] === 'lamp+light_lines_sky', JSON.stringify(st.lines.map(k => k.slice(-24))));
+  check('every pane of the glass wall and the skylight is clear (5%), as meant', st.panes.length === 6 && st.panes.some(([n]) => n === 'window_glass_roof') && st.panes.every(([, o]) => o === 0.05), JSON.stringify(st.panes));
 
   // Pictures, and a pixel check: the floor is no longer one flat colour.
   await p.evaluate(() => { document.querySelector('.hud').style.display = 'none'; const c = __loft.camera; c.__look = c.lookAt; });

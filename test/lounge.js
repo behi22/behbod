@@ -115,6 +115,39 @@ const sweep = (p, e0, e1, a0, a1, regions, n = 24) => p.evaluate(async ([e0, e1,
   }
   return out;
 }, [e0, e1, a0, a1, regions, n]);
+// How much of each light line (its x, its y range, its height) is lit on the screen, seen from `n` places between e0 and
+// e1: every point along it that nothing stands in front of has a bright pixel on it, or the line is broken there.
+const lines = (p, e0, e1, at, list, n = 6) => p.evaluate(async ([e0, e1, at, list, n]) => {
+  const L = __loft, r = L.renderer, THREE = await import('three'), W = 1280, H = 800, gl = r.getContext();
+  const c = L.camera.clone(); c.fov = 60; c.aspect = W / H; c.updateProjectionMatrix();
+  const pr = r.getPixelRatio(), size = r.getSize(new THREE.Vector2()), vis = L.me.root.visible, rgb = new Uint8Array(W * H * 4), rc = new THREE.Raycaster(), v = new THREE.Vector3();
+  const solid = []; L.scene.traverse(o => { if (o.isMesh && !o.isSkinnedMesh && o.visible && ![].concat(o.material).some(m => m.transparent) && /_baked$/.test(o.name)) solid.push(o); });
+  r.setPixelRatio(1); r.setSize(W, H, false); L.me.root.visible = false;
+  const out = list.map(() => []);
+  try {
+    for (let f = 0; f < n; f++) {
+      const e = e0.map((x, i) => x + (e1[i] - x) * f / (n - 1));
+      c.position.set(e[0], e[2], -e[1]); c.lookAt(at[0], at[2], -at[1]); c.updateMatrixWorld();
+      r.setRenderTarget(null); r.render(L.scene, c); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, rgb);
+      list.forEach(([x, y0, y1, z], i) => {
+        let seen = 0, lit = 0;
+        for (let k = 0; k < 80; k++) {
+          const y = y0 + (y1 - y0) * (k + 0.5) / 80;
+          v.set(x - 0.004, z, -y);
+          const d = v.distanceTo(c.position);
+          rc.set(c.position, v.clone().sub(c.position).normalize()); rc.far = d - 0.01;
+          v.project(c);
+          const u = Math.floor((v.x + 1) / 2 * W), w = Math.floor((v.y + 1) / 2 * H);
+          if (Math.abs(v.x) > 0.99 || Math.abs(v.y) > 0.98 || rc.intersectObjects(solid, false).length) continue;
+          seen++;
+          if ([-1, 0, 1].some(q => { const m = ((w + q) * W + u) * 4; return 0.2126 * rgb[m] + 0.7152 * rgb[m + 1] + 0.0722 * rgb[m + 2] > 200; })) lit++;
+        }
+        out[i].push([seen, lit]);
+      });
+    }
+  } finally { L.me.root.visible = vis; r.setPixelRatio(pr); r.setSize(size.x, size.y, false); }
+  return out;
+}, [e0, e1, at, list, n]);
 // How many pixels of a canvas (or a part of it) are near each of the khatam's materials.
 const MATS = { bone: [236, 226, 200], brass: [201, 162, 78], green: [47, 106, 76] };
 const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
@@ -590,9 +623,15 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       check('the floor round the arc lamp keeps its warm pool', pool.every(f => f.n > 100) && pool[0].mean >= POOL_LIT && glow > POOL,
         `against the floor 2 m west ${glow.toFixed(2)} (${pool.map(f => `${f.mean.toFixed(1)} over ${f.n} points`).join(', ')})`);
       const steps = await sweep(p, [7.0, 9.3, 1.3], [7.0, 11.3, 1.3], [9.6, 9.8, -0.15], [9.6, 10.8, -0.15], [
-        [[9.7855, 9.7985], [8.85, 11.75], [-0.0255, -0.0145]], [[9.4855, 9.4985], [8.85, 11.75], [-0.1755, -0.1645]], [[9.1855, 9.1985], [8.85, 11.75], [-0.3255, -0.3145]]]);
+        [[9.7785, 9.7805], [8.85, 11.75], [-0.0235, -0.0155]], [[9.4965, 9.4985], [8.85, 11.75], [-0.1735, -0.1655]], [[9.1965, 9.1985], [8.85, 11.75], [-0.3235, -0.3155]]]);
       check('the top step strip shows whole and lit in every frame, as thick as the one below it', steps.every(([top, mid]) => top.n > 0 && top.lit >= 0.95 * top.n && top.lit >= 0.6 * mid.lit),
         `top lit px ${Math.min(...steps.map(s => s[0].lit))} to ${Math.max(...steps.map(s => s[0].lit))}, below ${Math.min(...steps.map(s => s[1].lit))} to ${Math.max(...steps.map(s => s[1].lit))}`);
+      const STRIPS = [[9.779, 8.86, 11.74, -0.0195], [9.497, 8.86, 11.74, -0.1695], [9.197, 8.86, 11.74, -0.3195]];
+      for (const [name, e0, e1] of [['the front door', [2.2, 3.4, 1.65], [3.4, 5.2, 1.65]], ['the far side of the pit', [0.9, 9.4, 1.65], [0.9, 11.2, 1.65]], ['the mezzanine', [3.0, 2.8, 4.65], [6.5, 2.8, 4.65]]]) {
+        const got = await lines(p, e0, e1, [9.6, 10.3, -0.15], STRIPS);
+        const least = got.map(fr => Math.min(...fr.filter(([seen]) => seen > 10).map(([seen, lit]) => lit / seen)));
+        check(`the pit's three light lines are whole from ${name}, not a row of dots`, got.some(fr => fr.some(([seen]) => seen > 40)) && least.every(v => v === Infinity || v > 0.97), least.map(v => v.toFixed(2)).join(' '));
+      }
       check('clean: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();
     }
