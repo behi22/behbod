@@ -1,4 +1,5 @@
-import { TRACK, WHEEL, HOP, makeBot, roll, swing, follow, backUp, spring, sprung, ledge, landing, makeHop, hopOver, hopAt, wrap } from './pure/drive.js';
+import { TRACK, WHEEL, HOP, makeBot, roll, swing, follow, inReverse, backUp, spring, sprung, ledge, landing, makeHop, hopOver, hopAt, wrap } from './pure/drive.js';
+import { TOUCH, KEEP, gap, mayRoll } from './pure/giveway.js';
 
 // BH-22 on the move: its route and its turns become two wheels on the floor (pure/drive.js), and its weight follows. It
 // leans into speeding up, back into braking and over into a turn, its head goes first and stays level, it hops up a step and
@@ -7,17 +8,21 @@ import { TRACK, WHEEL, HOP, makeBot, roll, swing, follow, backUp, spring, sprung
 // The behaviours (creatures.js) say where to go in `r2.route` as before, whom to face with face(), and how to hold itself
 // in `act`, wiped every frame: y (down, metres), pitch, roll, yaw (radians: forward, to its left, round), head (`yaw`
 // null: looks about by itself; `level`: kept dead level, for what it carries on it), eyes (`gaze`, and `lids`: held this open, null: it blinks), `hz` how quick, and `v`, `w` to roll about freely.
-// `ground(x, z, y)`: the floor for its wheels. `solid`: the boxes it keeps out of. `others()`: the pets on the floor.
-const PIVOT = 0.045, LOW = -0.06, HIGH = 0.004, GAP = 0.38, PET = 0.3, NOD = 0.2;
+// `ground(x, z, y)`: the floor for its wheels. `solid`: the boxes it keeps out of. `others()`: the pets on the floor. `room()`:
+// where I am and am about to be moved to (pure/giveway.js), which every roll and hop of its keeps out of. `r2.aside`: it is on its
+// way out of my room, at ASIDE; `r2.detour`: round me from right beside me; `r2.lost`: it waits for a new way.
+const PIVOT = 0.045, LOW = -0.06, HIGH = 0.004, GAP = 0.38, PET = 0.3, NOD = 0.2, ASIDE = 1.6;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-export function makeMoves(r2, { ground, solid = [], others = () => [] }) {
+export function makeMoves(r2, { ground, solid = [], others = () => [], room = () => [] }) {
   const b = makeBot(r2.pos.x, r2.pos.z, r2.facing), from = { x: b.x, z: b.z };
   const act = {}, rest = { y: 0, pitch: 0, roll: 0, yaw: 0, headYaw: null, headPitch: 0, headRoll: 0, gazeX: 0, gazeY: 0, lids: null, hz: 2.6, v: null, w: 0, free: false, level: false };
   const s = { y: spring(), pitch: spring(), roll: spring(), yaw: spring(), headYaw: spring(), headPitch: spring(), headRoll: spring(), gazeX: spring(), gazeY: spring() };
   const lift = [0, 0], air = { s: 0, y: 0, tuck: 0 };
   let last = null, facing = null, square = false, turning = false, hop = null, hopFrom = null, held = 0, noHop = -1, now = 0;
   let look = { yaw: 0, pitch: 0, until: 0 }, blinkAt = 2;
+  // `stopped`: my room took its last step, till it is rolling again; `back`: it rolls this route backwards.
+  let stopped = false, back = false;
   const wipe = () => Object.assign(act, rest);
   wipe();
 
@@ -27,7 +32,15 @@ export function makeMoves(r2, { ground, solid = [], others = () => [] }) {
     for (const c of solid) if (c.y0 < y + 0.36 && c.y1 > y + 0.05) g = Math.min(g, Math.hypot(Math.max(0, c.x0 - x, x - c.x1), Math.max(0, c.z0 - z, z - c.z1)));
     return g - room;
   }
+  const here = { x: 0, y: 0, z: 0 }, there = { x: 0, y: 0, z: 0 };
+  function roomFor(x, z) {
+    here.x = b.x; here.z = b.z; there.x = x; there.z = z; here.y = there.y = r2.pos.y;
+    if (mayRoll(room(), here, there, !r2.route.length ? 'errand' : r2.aside ? 'aside' : r2.detour ? 'round' : 'errand')) return true;
+    stopped = true;
+    return false;
+  }
   function may(x, z) {
+    if (!roomFor(x, z)) return false;
     for (const p of others()) { const d = Math.hypot(p.x - x, p.z - z); if (d < PET && d < Math.hypot(p.x - b.x, p.z - b.z)) return false; }
     const g = clearOf(x, z, r2.pos.y, 0.115);
     return g >= 0 || g >= clearOf(b.x, b.z, r2.pos.y, 0.115) - 1e-6;
@@ -64,6 +77,13 @@ export function makeMoves(r2, { ground, solid = [], others = () => [] }) {
     }
     return cap;
   }
+  // Straight at me it slows, so it comes to a stop where my room begins.
+  function towardMe() {
+    const me = room()[0], keep = r2.detour ? TOUCH + 0.04 : KEEP;
+    if (!me || r2.aside) return Infinity;
+    const dx = me.x - b.x, dz = me.z - b.z, sx = Math.sin(b.yaw), sz = Math.cos(b.yaw), g = gap(room(), r2.pos, true);
+    return g < 1.5 && dx * sx + dz * sz > 0 && Math.abs(dx * sz - dz * sx) < keep ? Math.max(0.05, Math.sqrt(1.7 * Math.max(0, g - keep - 0.13 * b.v))) : Infinity;
+  }
 
   // Someone has put it somewhere else: it starts from there, at rest.
   function sync() {
@@ -81,26 +101,46 @@ export function makeMoves(r2, { ground, solid = [], others = () => [] }) {
     r2.then = null;
     then?.(true);
   }
+  // Right up against me, a way out that cuts across me first slides along me: its first point then lies beside it, a little
+  // away from me, and is worked out anew every frame till it is clear.
+  function offMe(route) {
+    const me = room()[0], mx = me.x - b.x, mz = me.z - b.z, d = Math.hypot(mx, mz), dx = route[0].x - b.x, dz = route[0].z - b.z, len = Math.hypot(dx, dz) || 1, into = (dx * mx + dz * mz) / len / d;
+    if (d > TOUCH + 0.12 || d < 0.02 || into < -0.05) return route;
+    const x = dx / len - mx / d * (into + 0.3), z = dz / len - mz / d * (into + 0.3), k = 0.3 / Math.hypot(x, z);
+    return [{ x: b.x + x * k, y: r2.pos.y, z: b.z + z * k }, ...route];
+  }
   const wayLeft = () => { let d = 0, p = b; for (const q of r2.route) { d += Math.hypot(q.x - p.x, q.z - p.z); p = q; } return d; };
   let on = null;
   function drive(dt) {
     const route = r2.route;
-    if (on !== route) { on = route; from.x = b.x; from.z = b.z; b.way = held = 0; b.off = 9; }
-    let limit = round();
+    if (on !== route) {
+      on = route; from.x = b.x; from.z = b.z; b.way = held = 0; b.off = 9;
+      // Out of my way it backs off, its face to me, when that is the shorter turn.
+      const q = r2.aside && offMe(route)[0];
+      back = q && route.every(p => Math.abs(p.y - r2.pos.y) < 0.02) && Math.abs(wrap(Math.atan2(q.x - b.x, q.z - b.z) - b.yaw)) > Math.PI / 2;
+    }
+    if (r2.lost) { stopped = true; roll(b, 0, 0, dt, may); put(); return; }
+    let limit = Math.min(round(), towardMe());
     if (!route.length) { arrived(); return; }
-    const e = Math.abs(ground(b.x, b.z, r2.pos.y) - r2.pos.y) < 0.02 && now > noHop ? ledge(b, r2.pos.y, ground, 0.5) : null;
+    const e = !back && Math.abs(ground(b.x, b.z, r2.pos.y) - r2.pos.y) < 0.02 && now > noHop ? ledge(b, r2.pos.y, ground, 0.5) : null;
     // Only a ledge its way goes over: the next height on the route is the ledge's side of here.
     const next = e && route.find(q => Math.abs(q.y - r2.pos.y) > 0.03);
     if (next && (next.y > r2.pos.y) === (e.h > r2.pos.y) && wayLeft() > e.d + 0.04) {
       const at = e.h > r2.pos.y ? 0.105 : WHEEL + 0.008;
       limit = Math.min(limit, Math.sqrt(0.12 + 2.2 * Math.max(0, e.d - at)));
-      if (e.d < at + HOP.crouch * Math.max(0, b.v) + 0.012 && Math.abs(b.off) < 0.6 && landing(b, e.h, e.d, ground, r2.pos.y)) { hop = { t: -HOP.crouch, up: e.h > r2.pos.y, at }; return; }
+      const far = e.d < at + HOP.crouch * Math.max(0, b.v) + 0.012 && Math.abs(b.off) < 0.6 && landing(b, e.h, e.d, ground, r2.pos.y);
+      if (far) {
+        if (roomFor(b.x + Math.sin(b.yaw) * far, b.z + Math.cos(b.yaw) * far)) hop = { t: -HOP.crouch, up: e.h > r2.pos.y, at };
+        else { roll(b, 0, 0, dt, may); put(); }
+        return;
+      }
     }
-    const there = follow(b, route, from, dt, { speed: r2.speed, may, cap: limit });
+    const way = r2.aside ? offMe(route) : route;
+    const go = () => follow(b, way, way === route ? from : { x: b.x, z: b.z }, dt, { speed: r2.aside ? ASIDE : r2.speed, may, cap: limit }), done = back ? inReverse(b, go) : go();
     // A pet that will not move, right where it is going: near enough counts.
-    held = route.length && Math.abs(b.v) < 0.01 && Math.abs(b.w) < 0.05 ? held + dt : 0;
+    held = !stopped && route.length && Math.abs(b.v) < 0.01 && Math.abs(b.w) < 0.05 ? held + dt : 0;
     put();
-    if (there || (held > 2.5 && wayLeft() < 0.6)) arrived();
+    if (done || (held > 2.5 && wayLeft() < 0.6)) arrived();
     else if (held > 6) { r2.route.length = 0; const then = r2.then; r2.then = null; then?.(false); }
   }
   // Down on its knees, off the floor with the wheels tucked up, and down onto the next tread, soft in the knees.
@@ -109,18 +149,20 @@ export function makeMoves(r2, { ground, solid = [], others = () => [] }) {
     h.t += dt;
     if (!h.go) {
       act.y = -0.045; act.pitch = h.up ? 0.13 : -0.06; act.hz = 6;
-      const e = ledge(b, r2.pos.y, ground, 0.5, 0.01);
-      roll(b, e && e.d > h.at ? 0.32 : 0, 0, dt, may);
+      const e = ledge(b, r2.pos.y, ground, 0.5, 0.01), to = !h.dist && r2.route[0];
+      // On the stairs this is where it steers: it comes off the floor facing the way it is going.
+      const off = to && h.t < -0.05 && Math.hypot(to.x - b.x, to.z - b.z) > 0.3 ? wrap(Math.atan2(to.x - b.x, to.z - b.z) - b.yaw) : 0;
+      roll(b, e && e.d > h.at ? 0.32 : 0, clamp(off * 6, -1.5, 1.5), dt, may);
       put();
       if (h.t < 0) return;
-      const to = h.dist ?? (e && landing(b, e.h, e.d, ground, r2.pos.y));
-      if (!to) { hop = null; noHop = now + 0.6; return; }
+      const far = h.dist ?? (e && landing(b, e.h, e.d, ground, r2.pos.y));
+      if (!far) { hop = null; noHop = now + 0.6; return; }
       if (h.dist) {
         // Onto or off something low, backwards too: over its edge if there is one.
-        const way = Math.sign(to), back = { x: b.x, z: b.z, yaw: way > 0 ? b.yaw : b.yaw + Math.PI }, edge = ledge(back, r2.pos.y, ground, Math.abs(to), 0.01);
-        h.go = edge ? hopOver(Math.abs(to), edge.h - r2.pos.y, edge.each) : makeHop(Math.abs(to), 0, h.over);
+        const way = Math.sign(far), back = { x: b.x, z: b.z, yaw: way > 0 ? b.yaw : b.yaw + Math.PI }, edge = ledge(back, r2.pos.y, ground, Math.abs(far), 0.01);
+        h.go = edge ? hopOver(Math.abs(far), edge.h - r2.pos.y, edge.each) : makeHop(Math.abs(far), 0, h.over);
         h.go.way = way;
-      } else h.go = hopOver(to, e.h - r2.pos.y, e.each);
+      } else h.go = hopOver(far, e.h - r2.pos.y, e.each);
       Object.assign(h, { t: 0, x: b.x, z: b.z, y: r2.pos.y });
       s.y.v = 0.7; s.pitch.v = h.up ? -0.9 : 0.4;
     }
@@ -156,7 +198,8 @@ export function makeMoves(r2, { ground, solid = [], others = () => [] }) {
       else if (!turning) roll(b, 0, 0, dt, may);
       put();
     } else { b.way = 0; roll(b, r2.pending ? b.v * 0.98 : 0, 0, dt, may); put(); }
-    r2.moving = r2.route.length > 0 || !!hop;
+    if (Math.abs(b.v) > 0.03 || hop || !r2.route.length) stopped = false;
+    r2.moving = (r2.route.length > 0 && !stopped) || !!hop;
     if (hop) return;
     // The floor under it: a step it could not hop, or a rug's edge, is eased over.
     const g = ground(b.x, b.z, r2.pos.y);
@@ -176,7 +219,10 @@ export function makeMoves(r2, { ground, solid = [], others = () => [] }) {
     const busy = r2.route.length || hop, off = facing !== null ? wrap(facing - b.yaw) : 0;
     let hy = act.headYaw, hp = act.headPitch, gx = act.gazeX;
     if (hy === null) {
-      if (r2.route.length) hy = clamp(b.off * 0.9, -0.7, 0.7);
+      // Backing off or held up by me, it looks up at me.
+      const me = r2.route.length && (back || stopped) && room()[0];
+      if (me) { hy = clamp(wrap(Math.atan2(me.x - b.x, me.z - b.z) - b.yaw), -0.75, 0.75); hp -= 0.12; }
+      else if (r2.route.length) hy = clamp(b.off * 0.9, -0.7, 0.7);
       else if (facing !== null) hy = clamp(off, -0.75, 0.75);
       else if (hop || act.v !== null) hy = clamp(b.w * 0.18, -0.5, 0.5);
       else { const l = glance(dt); hy = l.yaw; hp += l.pitch; }
@@ -226,6 +272,8 @@ export function makeMoves(r2, { ground, solid = [], others = () => [] }) {
     // A jump on the spot, or `dist` metres on (back, below zero).
     jump(dist = 0, over = HOP.clear, then = null) { if (!hop) hop = { t: -HOP.crouch * 0.7, up: true, at: -1, dist: dist || 1e-4, over, then }; },
     get hopping() { return !!hop; },
+    // On its way somewhere, and I am what stops it.
+    get stopped() { return stopped && r2.route.length > 0; },
     clearOf, open,
   };
 }

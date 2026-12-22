@@ -132,3 +132,13 @@ test('it backs onto its dock straight and stops on it, from a little to either s
     assert.ok(t < 8 && Math.abs(b.x - 0.75) < 0.015 && Math.abs(b.z + 5.75) < 0.012 && Math.abs(wrap(b.yaw - Math.PI / 2)) < 0.06, `${aside}, ${turned}: ${b.x.toFixed(3)} ${(b.z + 5.75).toFixed(3)} ${wrap(b.yaw - Math.PI / 2).toFixed(3)} in ${t.toFixed(1)} s`);
   }
 });
+
+test('come to rest beside where it is going, it turns and gets there, never round and round it', () => {
+  for (const away of [0.05, 0.08, 0.12, 0.18]) for (let k = 0; k < 12; k++) for (const v of [0, 0.3]) {
+    const b = makeBot(), a = k * Math.PI / 6, to = { x: Math.sin(a) * away, z: Math.cos(a) * away }, from = { x: -0.3, z: 0 };
+    b.v = v;
+    let t = 0;
+    while (t < 5 && !follow(b, [to], from, 1 / 60)) t += 1 / 60;
+    assert.ok(t < 3.5, `${away} m away at ${(a * 57.3).toFixed(0)} degrees, ${v} m/s: ${t.toFixed(1)} s, ends ${Math.hypot(b.x - to.x, b.z - to.z).toFixed(2)} m off`);
+  }
+});

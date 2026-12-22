@@ -47,6 +47,10 @@ export function swing(b, yaw, dt, may = null, near = 0.03) {
   return false;
 }
 
+// The same drive the other way round: `go()` sees it facing where its back is, so it rolls backwards along its way.
+const flip = b => { b.yaw = wrap(b.yaw + Math.PI); b.v = -b.v; b.a = -b.a; [b.left, b.right] = [-b.right, -b.left]; };
+export function inReverse(b, go) { flip(b); const r = go(); flip(b); return r; }
+
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 // Along `route` (points still to come; `from` is where the stretch it is on began). It aims a little way ahead, so a corner
 // becomes an arc, slows for the corner and for the end, and swings round when the way is behind it. `cap`: no faster
@@ -93,8 +97,9 @@ export function follow(b, route, from, dt, { speed = 0.9, may = null, cap = Infi
     v = Math.min(v, Math.sqrt(slow * slow + 2 * 1.1 * Math.max(0, far - 0.12)));
   }
   const w = clamp(off * 4.6, -PACE.spin, PACE.spin) * Math.min(1, PACE.side / Math.max(1e-6, Math.abs(b.v * PACE.spin)) + 0.35);
-  // Turning hard, it goes only as fast as its outer wheel swings it round the inner one.
-  if (turn > 0.35) v = Math.min(v, Math.max(TRACK * Math.abs(b.w) * 1.05, speed * (1 - turn / 1.1)));
+  // Turning hard, it goes only as fast as its outer wheel swings it round the inner one; right beside where it is going it stops
+  // for the turn, or it would go round and round the place.
+  if (turn > 0.35) v = Math.min(v, Math.max(last && d < 0.2 ? 0 : TRACK * Math.abs(b.w) * 1.05, speed * (1 - turn / 1.1)));
   roll(b, v, w, dt, may);
   return false;
 }
