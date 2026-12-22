@@ -6,14 +6,14 @@ import { TRACK, WHEEL, HOP, makeBot, roll, swing, follow, backUp, spring, sprung
 //
 // The behaviours (creatures.js) say where to go in `r2.route` as before, whom to face with face(), and how to hold itself
 // in `act`, wiped every frame: y (down, metres), pitch, roll, yaw (radians: forward, to its left, round), head (`yaw`
-// null: looks about by itself), eyes (`gaze`, and `lids`: held this open, null: it blinks), `hz` how quick, and `v`, `w` to roll about freely.
+// null: looks about by itself; `level`: kept dead level, for what it carries on it), eyes (`gaze`, and `lids`: held this open, null: it blinks), `hz` how quick, and `v`, `w` to roll about freely.
 // `ground(x, z, y)`: the floor for its wheels. `solid`: the boxes it keeps out of. `others()`: the pets on the floor.
 const PIVOT = 0.045, LOW = -0.06, HIGH = 0.004, GAP = 0.38, PET = 0.3;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export function makeMoves(r2, { ground, solid = [], others = () => [] }) {
   const b = makeBot(r2.pos.x, r2.pos.z, r2.facing), from = { x: b.x, z: b.z };
-  const act = {}, rest = { y: 0, pitch: 0, roll: 0, yaw: 0, headYaw: null, headPitch: 0, headRoll: 0, gazeX: 0, gazeY: 0, lids: null, hz: 2.6, v: null, w: 0, free: false };
+  const act = {}, rest = { y: 0, pitch: 0, roll: 0, yaw: 0, headYaw: null, headPitch: 0, headRoll: 0, gazeX: 0, gazeY: 0, lids: null, hz: 2.6, v: null, w: 0, free: false, level: false };
   const s = { y: spring(), pitch: spring(), roll: spring(), yaw: spring(), headYaw: spring(), headPitch: spring(), headRoll: spring(), gazeX: spring(), gazeY: spring() };
   const lift = [0, 0], air = { s: 0, y: 0, tuck: 0 };
   let last = null, facing = null, square = false, turning = false, hop = null, hopFrom = null, held = 0, noHop = -1, now = 0;
@@ -184,8 +184,8 @@ export function makeMoves(r2, { ground, solid = [], others = () => [] }) {
     const h = r2.dome;
     h.rotation.y = sprung(s.headYaw, hy, dt, Math.max(1.8, act.hz * 0.9), 0.75);
     // Its face stays level as its body leans.
-    h.rotation.x = sprung(s.headPitch, hp, dt, act.hz, 0.6) - pitch * 0.6;
-    h.rotation.z = sprung(s.headRoll, act.headRoll, dt, act.hz, 0.5) - bodyRoll * 0.45;
+    h.rotation.x = sprung(s.headPitch, hp, dt, act.hz, 0.6) - pitch * (act.level ? 1 : 0.6);
+    h.rotation.z = sprung(s.headRoll, act.headRoll, dt, act.hz, 0.5) - bodyRoll * (act.level ? 1 : 0.45);
     r2.eye.position.x = sprung(s.gazeX, gx, dt, 6, 1); r2.eye.position.y = 0.075 + sprung(s.gazeY, act.gazeY - hp * 0.02, dt, 6, 1);
     if (now > blinkAt + 0.13) blinkAt = now + (Math.random() < 0.2 ? 0.16 : 2 + Math.random() * 3.6);
     r2.eye.scale.y = act.lids ?? (now > blinkAt ? 0.12 : 1);

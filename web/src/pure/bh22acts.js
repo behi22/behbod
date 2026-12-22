@@ -52,3 +52,21 @@ export function petted(t, act) {
   act.headPitch = -0.09 * k + 0.07 * k * Math.sin(a); act.headRoll = 0.13 * k * Math.sin(a / 2 + 0.4);
   if (t > PET.shiver) { const s = during(t, PET.shiver, PET.time, 0.12); act.hz = 7; act.roll = 0.06 * s * Math.sin(t * 40); act.headRoll = 0.1 * s * Math.sin(t * 40 + 1); act.y = -0.012 * s; }
 }
+
+// Meeting a pet: it stops short, notices, comes down to the pet's height with a tilt of its head one way and the other, and a
+// happy wiggle. Hearts at `heart`.
+export const GREET = { time: 3, near: 0.52, heart: 0.55 };
+export function greeting(t, act) {
+  const down = during(t, 0.35, 2.3, 0.45), w = during(t, 2.1, GREET.time, 0.2);
+  act.hz = 3;
+  act.y = -0.036 * down - 0.01 * w * Math.abs(Math.sin((t - 2.1) * 15)); act.pitch = 0.09 * down; act.headPitch = 0.1 * down - 0.08 * during(t, 0, 0.5, 0.15);
+  act.headRoll = 0.19 * (smooth(0.55, 0.95, t) - 2 * smooth(1.15, 1.7, t) + smooth(1.95, 2.35, t)); act.roll = 0.07 * w * Math.sin((t - 2.1) * 15);
+}
+
+// Handing over the tea: the glass on its head stays level, it only comes down for you to take it.
+export function offerTea(t, act) { act.hz = 2; act.level = true; act.y = -0.045 * smooth(0, 0.7, t); act.headPitch = -0.02; act.gazeY = 0.004 * smooth(0.4, 0.8, t); }
+// Pouring it: it holds still and low, with a little nod at each glug.
+export function pourTea(t, act) { act.hz = 3; act.level = true; act.y = -0.024 * smooth(0, 0.4, t) - 0.006 * Math.abs(Math.sin(t * 7)) * during(t, 0.4, 2, 0.2); }
+
+// Talking: a nod or two as it says its word, its head a little to one side as it waits for yours.
+export function chat(t, act) { act.hz = 3; act.y = -0.008 * Math.abs(Math.sin(t * 9)) * during(t, 0, 1, 0.15); act.headPitch = -0.06 + 0.06 * Math.sin(t * 9) * during(t, 0, 1, 0.15); act.headRoll = 0.11 * during(t, 1, 3.3, 0.4); }

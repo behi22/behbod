@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeBot, roll, wrap } from '../../web/src/pure/drive.js';
-import { DANCE, JOY, PET, dance, joy, petted } from '../../web/src/pure/bh22acts.js';
+import { DANCE, JOY, PET, GREET, dance, joy, petted, greeting, pourTea, offerTea, chat } from '../../web/src/pure/bh22acts.js';
 
 const DT = 1 / 60, REST = { y: 0, pitch: 0, roll: 0, headYaw: null, headPitch: 0, headRoll: 0, gazeY: 0, hz: 2.6, v: null, w: 0 };
 // The whole performance on real wheels: where it goes and how it holds itself.
@@ -35,4 +35,14 @@ test('petted, it sinks a little into the hand and is back up at the end, with no
   assert.ok(Math.abs(log.at(-1).y) < 0.004 && Math.abs(log.at(-1).pitch) < 1e-3);
   for (let i = 1; i < log.length; i++) for (const k of ['y', 'pitch', 'headPitch']) assert.ok(Math.abs(log[i][k] - log[i - 1][k]) < 0.02, `${k} at ${i}`);
   assert.ok(log.every(l => l.v === null), 'it does not drive off');
+});
+
+test('it bows to a pet and comes back up, and its small acts never jump between two frames', () => {
+  const g = play(greeting, GREET.time);
+  assert.ok(Math.min(...g.map(l => l.y)) < -0.03 && Math.abs(g.at(-1).y) < 0.004 && Math.abs(g.at(-1).headRoll) < 0.01 && Math.abs(g.at(-1).pitch) < 0.002);
+  for (const [name, act, time] of [['greeting', greeting, GREET.time], ['pour', pourTea, 2], ['offer', offerTea, 2.5], ['chat', chat, 3.5]]) {
+    const log = play(act, time);
+    for (let i = 1; i < log.length; i++) for (const k of ['y', 'pitch', 'roll', 'headPitch', 'headRoll']) assert.ok(Math.abs(log[i][k] - log[i - 1][k]) < 0.022, `${name}: ${k} at ${(i * DT).toFixed(2)}`);
+    assert.ok(log.every(l => l.y > -0.06 && l.y <= 0.0001), `${name} stays within its legs' reach`);
+  }
 });
