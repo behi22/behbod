@@ -387,7 +387,7 @@ def speakers(M):
         rbox(f'tower_baffle{i}', (0.012, 0.2, 0.96), (x1 - 0.016, sy, 0.122 + 0.49), M['speaker'], bevel=0.004)
         for k, (z, kind) in enumerate(((0.93, 'tw'), (0.77, 'w'), (0.55, 'w'))):
             prof = ([(0, 0.012), (0.012, 0.009), (0.018, 0.003), (0.03, 0.002), (0.032, 0.0), (0, 0.0)] if kind == 'tw' else
-                    [(0.0, -0.004), (0.02, -0.008), (0.022, -0.006), (0.055, -0.018), (0.06, -0.016), (0.068, 0.004), (0.075, 0.003), (0.078, 0.0), (0.0, -0.002)])
+                    [(0.0, 0.0045), (0.012, 0.004), (0.02, 0.0015), (0.022, 0.001), (0.056, 0.0065), (0.06, 0.0065), (0.068, 0.01), (0.075, 0.008), (0.078, 0.0), (0.0, 0.0)])
             o = turned(f'tower_cone{i}_{k}', prof, (0, 0, 0), M['cone'], seg=16)
             o.data.transform(Matrix.Translation((x1 - 0.01, sy, z)) @ Matrix.Rotation(math.pi / 2, 4, 'Y'))
         rbox(f'tower_port{i}', (0.006, 0.12, 0.025), (x1 - 0.008, sy, 0.3), M['foam'], bevel=0.008)
@@ -404,7 +404,7 @@ def _pad(name, c, yaw, M, mat):
         rod(f'{name}_grip{s}', q(-0.01, s * 0.048, 0.016), q(-0.05, s * 0.058, 0.014), 0.016, 0.014, M[mat], seg=10)
         rod(f'{name}_stick{s}', q(-0.012, s * 0.022, 0.026), q(-0.012, s * 0.022, 0.036), 0.009, 0.009, M['black'], seg=10)
     for k, a in enumerate((0, math.pi / 2)):
-        rbox(f'{name}_dpad{k}', (0.024, 0.008, 0.004), q(0.015, 0.04, 0.029), M['black'], Rz @ Matrix.Rotation(a, 3, 'Z'))
+        rbox(f'{name}_dpad{k}', (0.024, 0.008, 0.004), q(0.015, 0.04, 0.029 - 0.0005 * k), M['black'], Rz @ Matrix.Rotation(a, 3, 'Z'))
     for k, (dx, dy) in enumerate(((0.025, -0.04), (0.005, -0.04), (0.015, -0.03), (0.015, -0.05))):
         sphere(f'{name}_btn{k}', 0.0045, q(dx, dy, 0.029), M['black'], sub=1, scale=(1, 1, 0.6))
 
@@ -692,7 +692,7 @@ STEPS = [(13.5, 2.1), (12.85, 2.3), (12.15, 2.5), (11.45, 2.7)]
 def _bracket(name, x_wall, y, z_top, depth, M):
     # A steel L bracket under a board: a plate on the wall, an arm under the board, a brace between.
     rbox(f'{name}_wall', (0.006, 0.03, 0.16), (x_wall + 0.003, y, z_top - 0.08), M['black'])
-    rbox(f'{name}_arm', (depth, 0.03, 0.006), (x_wall + depth / 2, y, z_top - 0.003), M['black'])
+    rbox(f'{name}_arm', (depth - 0.006, 0.03, 0.006), (x_wall + 0.003 + depth / 2, y, z_top - 0.003), M['black'])
     rod(f'{name}_brace', (x_wall + 0.006, y, z_top - 0.15), (x_wall + depth * 0.75, y, z_top - 0.006), 0.005, 0.005, M['black'], square=True, smooth=False)
 
 

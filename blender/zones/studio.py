@@ -343,7 +343,7 @@ def build(M, E, G):
             cyl('chair_gas', 0.025, 0.36, (cx, cy, Z0 + 0.27), M['metal'])
             for i in range(5):
                 a = i * 2 * math.pi / 5
-                box(f'chair_leg{i}', (0.32, 0.04, 0.03), (cx + math.cos(a) * 0.16, cy + math.sin(a) * 0.16, Z0 + 0.07), M['metal'], rot=a)
+                box(f'chair_leg{i}', (0.32, 0.04, 0.03), (cx + math.cos(a) * 0.16, cy + math.sin(a) * 0.16, Z0 + 0.07 + 0.0005 * i), M['metal'], rot=a)
                 sphere(f'chair_wheel{i}', 0.03, (cx + math.cos(a) * 0.31, cy + math.sin(a) * 0.31, Z0 + 0.03), M['black'], sub=1)
             collider('chair', (cx - 0.34, cy - 0.33, Z0 - 1), (cx + 0.22, cy + 0.33, Z0 + 0.55))
             point('chair', (cx, cy, Z0))
