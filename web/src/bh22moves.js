@@ -34,10 +34,20 @@ export function makeMoves(r2, { ground, solid = [], others = () => [] }) {
   }
   // A pet in its way: it takes a point beside it on the side with more room, and slows going by. With no room on either side,
   // or the pet right where it is going, it stops short and waits.
+  // Whether it can roll straight from one place to the other, down or up the steps between them.
+  function open(x0, z0, x1, z1, room = 0.14) {
+    const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.05) || 1;
+    for (let i = 1, y = r2.pos.y; i <= n; i++) {
+      const x = x0 + (x1 - x0) * i / n, z = z0 + (z1 - z0) * i / n;
+      y = ground(x, z, y);
+      if (clearOf(x, z, y, room) < 0) return false;
+    }
+    return true;
+  }
   function round() {
     const route = r2.route, first = route[0], pets = others();
     let cap = Infinity;
-    if (first.by && !pets.some(p => Math.hypot(p.x - first.by.x, p.z - first.by.z) < 0.12)) { route.shift(); from.x = b.x; from.z = b.z; if (!route.length) return cap; }
+    if (first.by && !pets.some(p => Math.hypot(p.x - first.by.x, p.z - first.by.z) < 0.12) && open(b.x, b.z, route[1].x, route[1].z)) { route.shift(); from.x = b.x; from.z = b.z; }
     const to = route[0], dx = to.x - b.x, dz = to.z - b.z, len = Math.hypot(dx, dz);
     for (const p of pets) {
       const px = p.x - b.x, pz = p.z - b.z, d = Math.hypot(px, pz);
@@ -47,7 +57,7 @@ export function makeMoves(r2, { ground, solid = [], others = () => [] }) {
       if (on < 0 || on > Math.min(len, 1.6) || Math.abs(side) > (d < GAP + 0.1 ? PET : GAP) || Math.hypot(p.x - to.x, p.z - to.z) < GAP) continue;
       for (const k of side > 0 ? [-1, 1] : [1, -1]) {
         const w = { x: p.x + k * dz / len * (GAP + 0.08), y: r2.pos.y, z: p.z - k * dx / len * (GAP + 0.08), by: { x: p.x, z: p.z } };
-        if (Math.hypot(w.x - b.x, w.z - b.z) < 0.1 || clearOf(w.x, w.z, r2.pos.y, 0.14) < 0 || Math.abs(ground(w.x, w.z, r2.pos.y) - r2.pos.y) > 0.02) continue;
+        if (Math.hypot(w.x - b.x, w.z - b.z) < 0.1 || !open(b.x, b.z, w.x, w.z) || !open(w.x, w.z, to.x, to.z) || Math.abs(ground(w.x, w.z, r2.pos.y) - r2.pos.y) > 0.02) continue;
         route.unshift(w); from.x = b.x; from.z = b.z;
         return cap;
       }
@@ -196,7 +206,9 @@ export function makeMoves(r2, { ground, solid = [], others = () => [] }) {
       const g = hop?.go ? 0 : ground(b.x + cx * o, b.z - sz * o, r2.pos.y) - r2.pos.y;
       lift[i] = hop?.go ? air.tuck : Math.abs(g) < 0.03 ? g : 0;
     }
-    r2.legs?.stand(lift);
+    // Leaning far over its outer leg runs out: the body comes down that much and the wheel stays on the floor.
+    const short = r2.legs?.stand(lift);
+    if (short > 0 && !hop?.go) { r2.body.position.y -= Math.min(short, 0.02); r2.legs.stand(lift); }
     facing = null; square = false;
     wipe();
   }
@@ -213,6 +225,6 @@ export function makeMoves(r2, { ground, solid = [], others = () => [] }) {
     // A jump on the spot, or `dist` metres on (back, below zero).
     jump(dist = 0, over = HOP.clear, then = null) { if (!hop) hop = { t: -HOP.crouch * 0.7, up: true, at: -1, dist: dist || 1e-4, over, then }; },
     get hopping() { return !!hop; },
-    clearOf,
+    clearOf, open,
   };
 }

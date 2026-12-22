@@ -85,3 +85,17 @@ test('a jump on the spot comes back down where it left, once', () => {
   assert.ok(top > 0.06 && top < 0.12 && landed === 1 && !moves.hopping, `${top.toFixed(3)}`);
   assert.ok(Math.hypot(r2.pos.x - from.x, r2.pos.z - from.z) < 0.002 && Math.abs(r2.pos.y - from.y) < 1e-6);
 });
+
+test('a pet in a narrow place: going round her it never cuts through what stands beside them', () => {
+  // Past the glass case, round the tea bar, by the stairs and along the shelves, with her lying anywhere on its way.
+  for (const [from, to] of [[[7, 7.2, 0], [1.5, 5.75, 0]], [[12, 9.8, 0], [3.5, 9, 0]], [[8, 6, 0], [14.6, 11.4, 0]], [[2.6, 2.4, 0], [8, 13.5, 0]]]) {
+    const way = nav.path(from, to);
+    for (let i = 0; i + 1 < way.length; i++) for (const k of [0.3, 0.6, 0.9]) for (const off of [-0.2, 0, 0.2]) {
+      const [a, b] = [way[i], way[i + 1]], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const pet = at([a[0] + (b[0] - a[0]) * k - (b[1] - a[1]) / d * off, a[1] + (b[1] - a[1]) * k + (b[0] - a[0]) / d * off, a[2]]);
+      const { r2, go } = robot(way[0], 0.3, [pet]);
+      if (Math.hypot(r2.pos.x - pet.x, r2.pos.z - pet.z) < 0.5) continue;
+      go(to, (r, m) => { const c = m.clearOf(r.pos.x, r.pos.z, r.pos.y, 0); assert.ok(m.hopping || c > 0.1, `${from} to ${to}, pet at ${pet.x.toFixed(2)}, ${(-pet.z).toFixed(2)}: ${c.toFixed(2)} m from a box at ${r.pos.x.toFixed(2)}, ${(-r.pos.z).toFixed(2)}`); }, 25);
+    }
+  }
+});

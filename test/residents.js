@@ -59,7 +59,9 @@ async function open(b, opts) {
     window.__me = (at, yaw) => { L.pos.set(at[0], at[2] + 0.05, -at[1]); if (yaw !== undefined) L.yaw = yaw; };
     window.__walks = [];
     window.__log = setInterval(() => {
-      for (const who of ['pishi', 'jessi', 'bh22']) { const a = C[who]; if (!a.hop && (who === 'bh22' ? a.state !== 'dock' : a.onFloor)) __walks.push([who, a.state, a.pos.x, -a.pos.z, a.pos.y]); }
+      // The balcony door slides away for whoever comes near.
+      const open = Object.values(L.world.doors).filter(d => d.k > 0.85).map(d => d.collider);
+      for (const who of ['pishi', 'jessi', 'bh22']) { const a = C[who]; if (!a.hop && (who === 'bh22' ? a.state !== 'dock' : a.onFloor)) __walks.push([who, a.state, a.pos.x, -a.pos.z, a.pos.y, open]); }
     }, 100);
     // The others out of the way: Jessi asleep in her bed, BH-22 in its dock, so nothing else starts.
     window.__calm = () => {
@@ -76,9 +78,9 @@ const until = (p, fn, arg, ms) => p.waitForFunction(fn, arg, { timeout: ms }).th
 // Nobody walking inside a piece of furniture or a wall: every sample on the floor, its body clear of every box.
 function clipped(walks) {
   const bad = [];
-  for (const [who, state, x, y, z] of walks) {
+  for (const [who, state, x, y, z, open] of walks) {
     for (const c of W.colliders) {
-      if (c.max[2] < z + 0.08 || c.min[2] > z + 0.25) continue;
+      if (open.includes(c.name) || c.max[2] < z + 0.08 || c.min[2] > z + 0.25) continue;
       if (x > c.min[0] + 0.03 && x < c.max[0] - 0.03 && y > c.min[1] + 0.03 && y < c.max[1] - 0.03) { bad.push(`${who} ${state} in ${c.name} at ${x.toFixed(2)},${y.toFixed(2)}`); break; }
     }
   }
@@ -88,7 +90,7 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
 
 (async () => {
   const { GAP } = await import('../web/src/pure/moments.js');
-  const { TREE, PEN, HOWL, TEA, SUN_SPOTS, PLANTS } = await import('../web/src/pure/residents.js');
+  const { TREE, PEN, HOWL, TEA, SUN_SPOTS } = await import('../web/src/pure/residents.js');
   const { NUDGE } = await import('../web/src/pure/bh22.js');
   const LINE = 'BH-22: ' + NUDGE.line;
   // Every line the lane is given, and the nudge's clock wound on by a minute's walk about the house.
@@ -364,27 +366,77 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
     // ---------- BH-22 ----------
     if (want('bh22')) {
       await C(() => { __calm(); __me([8, 6, 0]); });
-      await C(() => { __put('bh22', [8.0, 8.0, 0], 'pause', { timer: 60 }); __loft.creatures.force('dance'); });
+      // The foot of each leg against its wheel's hub, every frame from here on (failed before: up to 5 cm apart in a crouch).
+      await C(() => {
+        const r = __loft.creatures.bh22, v = r.pos.clone(), w = r.pos.clone();
+        window.__ankles = { most: 0, frames: 0, in: '' };
+        const look = () => {
+          if (!window.__ankles) return;
+          r.root.updateMatrixWorld(true);
+          ['shin_L', 'shin_R'].forEach((n, i) => {
+            const s = i ? -1 : 1, d = r.root.worldToLocal(r.body.getObjectByName(n).localToWorld(v.set(0, -0.055, 0.018))).distanceTo(w.copy(r.wheels[i].position).setX(w.x - s * 0.019));
+            if (d > __ankles.most) Object.assign(__ankles, { most: d, in: r.state });
+          });
+          __ankles.frames++; requestAnimationFrame(look);
+        };
+        look();
+      });
+      await C(() => { __put('bh22', [8.0, 8.0, -0.45], 'pause', { timer: 60 }); __loft.creatures.force('dance'); });
       const y0 = await C(() => __loft.creatures.bh22.pos.y);
       await p.waitForTimeout(1200);
       const mid = await C(() => ({ s: __loft.creatures.bh22.state, rz: __loft.creatures.bh22.dome.rotation.z }));
       const danced = await until(p, () => __loft.creatures.bh22.state === 'pause', null, 7000);
       const y1 = await C(() => __loft.creatures.bh22.pos.y);
       check('bh22: it dances, then stands back down where it was', mid.s === 'dance' && danced && Math.abs(y1 - y0) < 0.005, `${y0.toFixed(3)} ${y1.toFixed(3)}`);
+      // Its tools come in a file of their own once the house is up, ready to draw: taking them for the first time builds nothing.
+      const tools = await until(p, () => !!__loft.creatures.bh22.vacuum && !!__loft.creatures.bh22.hose, null, 30000);
+      const kinds = () => C(() => {
+        const { vacuum, hose } = __loft.creatures.bh22, seen = {};
+        for (const g of [...vacuum.groups, ...hose.groups]) g.traverse(o => { if (o.material) seen[o.material.uuid] = [...(__loft.renderer.properties.get(o.material).programs?.keys() || [])]; });
+        return seen;
+      });
+      await p.waitForTimeout(400);
+      const had = await kinds();
       await C(() => { __put('bh22', [8.0, 6.0, 0], 'pause', { timer: 60 }); __loft.creatures.force('vacuum'); });
-      const vac = await C(() => ({ s: __loft.creatures.bh22.state }));
-      await p.waitForTimeout(1500);
-      const brush = await C(() => { const b = __loft.creatures.bh22.body.children.find(o => o.isMesh && o.position.z > 0.06 && o.position.y < 0.02); return !!b?.visible; });
+      const out = await until(p, () => __loft.creatures.bh22.vacuum.k === 1, null, 8000);
+      await p.waitForTimeout(2500);
+      const vac = await C(() => { const r = __loft.creatures.bh22; return { s: r.state, at: [r.pos.x, r.pos.z] }; });
       await shot('bh22-vacuum', 'bh22', 0.8, -2.0, 0);
-      const vacEnd = await until(p, () => __loft.creatures.bh22.state === 'pause', null, 20000);
-      check('bh22: it vacuums a zig-zag over the floor, its brush out, and is done', vac.s === 'vacuum' && brush && vacEnd);
+      const vacEnd = await until(p, () => __loft.creatures.bh22.state === 'pause', null, 60000);
+      const away = await C(() => __loft.creatures.bh22.vacuum.k);
+      check('bh22: its floor tool comes out, it vacuums its lanes, and the tool goes away', out && vac.s === 'vacuum' && vacEnd && away === 0, JSON.stringify([vac, away]));
       await C(() => { __put('bh22', [14.8, 12.0, 0], 'pause', { timer: 60 }); __me([14.6, 11.4, 0], -0.4); __loft.creatures.force('water'); });
-      const pouring = await until(p, () => __loft.creatures.bh22.waterT > 1, null, 15000);
+      const pouring = await until(p, () => __loft.creatures.bh22.waterT > 1 && __loft.creatures.bh22.hose.pouring, null, 25000);
+      // The hose itself, not only its spout: a bead every centimetre or so, each with a shape (failed before: beads of nothing).
+      const beads = await C(() => __loft.creatures.bh22.hose.groups[0].children.filter(o => o.isInstancedMesh).map(o => [o.count, o.geometry.attributes.position?.count || 0]));
       await shot('bh22-water', 'bh22', -1.6, -1.2, 0);
-      const waterEnd = await until(p, () => __loft.creatures.bh22.state === 'pause', null, 6000);
-      const plant = await C(() => __loft.creatures.bh22.plant?.pot);
-      check('bh22: it waters the nearest plant from beside the pot', pouring && waterEnd && plant && plant[0] === PLANTS[3].pot[0], String(plant));
-      await C(() => { __put('bh22', [8.0, 13.5, 0], 'pause', { timer: 60 }); __me([8.5, 13.0, 0]); __loft.creatures.force('scope'); });
+      const waterEnd = await until(p, () => __loft.creatures.bh22.state === 'pause', null, 12000);
+      const plant = await C(() => __loft.creatures.bh22.plant?.name);
+      check('bh22: it waters the nearest plant from beside the pot', pouring && waterEnd && plant === 'piano_plant' && beads.length > 0 && beads.every(([n, v]) => n > 25 && v > 20), JSON.stringify([plant, beads]));
+      const built = Object.entries(await kinds()).filter(([m, keys]) => !had[m].length || keys.some(k => !had[m].includes(k))).length;
+      check('bh22: its tools are fetched after the house is up and drawn for the first time without building a shader', tools && built === 0, String([tools, built, Object.keys(had).length]));
+      // That file late, then missing: it does something else, and nothing goes wrong.
+      const q = await ctx.newPage(), threw = [];
+      let drop = null;
+      q.on('pageerror', e => threw.push(e.message));
+      await q.route('**/assets/bh22tools.glb', route => { drop = () => route.abort(); });
+      await q.goto(`${BASE}/?auto&q=low`);
+      await q.waitForFunction(() => window.__loft?.creatures.bh22.legs && __loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
+      await lanes(q);
+      const without = () => q.evaluate(async () => {
+        const r = __loft.creatures.bh22, seen = [];
+        for (const id of ['vacuum', 'water']) { Object.assign(r, { route: [], then: null, state: 'pause', timer: 60 }); r.pos.set(8, 0, -6); __loft.creatures.force(id); await new Promise(ok => { const t0 = Date.now(), w = () => (r.state !== id || Date.now() - t0 > 25000 ? ok() : setTimeout(w, 100)); w(); }); seen.push(r.state); }
+        return seen;
+      });
+      // Asked for some time after the house is up: waited for here.
+      for (let i = 0; !drop && i < 300; i++) await q.waitForTimeout(100);
+      const late = await without();
+      drop?.();
+      await q.waitForTimeout(300);
+      const missing = await without();
+      check('bh22: with its tools late or missing it does something else, without an error', !!drop && [...late, ...missing].every(x => x !== 'vacuum' && x !== 'water') && !threw.length, JSON.stringify({ late, missing, threw }));
+      await q.close();
+      await C(() => { __put('bh22', [8.0, 14.2, 0], 'pause', { timer: 60 }); __me([9.5, 14.4, 0]); __loft.creatures.force('scope'); });
       const atScope = await until(p, () => __loft.creatures.bh22.atScope, null, 20000);
       await p.waitForTimeout(800);
       const look = await C(() => +__loft.creatures.bh22.dome.rotation.x.toFixed(2));
@@ -397,6 +449,10 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       const day = await C(() => { const r = __loft.creatures.bh22; return { k: r.eyeMat.color.r / r.eyeLit.r }; });
       await C(() => { __loft.creatures.hour = null; });
       check('bh22: docked at night it runs low on power, eyes dimmed, and wakes bright', night.k < 0.4 && night.eye < 0.5 && Math.abs(day.k - 1) < 0.01, JSON.stringify({ night, day }));
+      // Everything that crouches, bows or jumps, one after the other.
+      for (const id of ['greet', 'b_pet', 'bump', 'fan', 'holo']) { await C(k => { __calm(); __me([14, 9, 0]); __put('bh22', [14.8, 9.6, 0], 'pause', { timer: 60 }); __loft.creatures.start(k); }, id); await p.waitForTimeout(2600); }
+      const ankles = await C(() => { const a = window.__ankles; window.__ankles = null; return a; });
+      check('bh22: its legs meet their wheels in everything it does', ankles.frames > 300 && ankles.most < 0.001, `${(ankles.most * 1000).toFixed(2)} mm ${ankles.in}, ${ankles.frames} frames`);
       const bad = clipped(await walksOf(p));
       check('bh22: no furniture rolled through', bad.length === 0, bad.slice(0, 3).join(' | '));
     }
@@ -489,7 +545,7 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       check('phone: once the about page has been read, BH-22 never comes to nudge me', due && s.told === 0 && s.m !== 'nudge' && s.st !== 'nudge', JSON.stringify({ due, ...s }));
       await q.evaluate(() => { __loft.creatures.hour = null; __calm(); __me([6, 9, 0]); __put('pishi', [6.5, 14.0, 0], 'sit'); __loft.creatures.force('zoomies'); });
       const z = await until(q, () => __loft.creatures.moment === null, null, 25000);
-      await q.evaluate(() => { __put('bh22', [8.0, 8.0, 0], 'pause', { timer: 60 }); __loft.creatures.force('dance'); });
+      await q.evaluate(() => { __put('bh22', [8.0, 8.0, -0.45], 'pause', { timer: 60 }); __loft.creatures.force('dance'); });
       const d = await until(q, () => __loft.creatures.bh22.state === 'pause', null, 9000);
       await q.evaluate(() => { __put('jessi', [8.0, 11.0, 0], 'sniff', { timer: 60 }); __loft.creatures.force('tail'); });
       const t = await until(q, () => __loft.creatures.jessi.state === 'happy', null, 7000);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { makeNav } from '../../web/src/pure/nav.js';
 import { midsummer } from '../../web/src/pure/sunbeams.js';
-import { TREE, inPocket, PIANO, SEATS, PEN, PLANTS, SCOPE, TOY, HOWL, TEA, atTea, SUN_SPOTS, sunSpot, WHITES, keyUnder, pawNotes, STALK_HIT } from '../../web/src/pure/residents.js';
+import { TREE, inPocket, PIANO, SEATS, PEN, SCOPE, TOY, HOWL, TEA, atTea, SUN_SPOTS, sunSpot, WHITES, keyUnder, pawNotes, STALK_HIT } from '../../web/src/pure/residents.js';
 
 const W = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8'));
 const nav = makeNav(W, { off: n => n === 'slider_slide' });
@@ -40,7 +40,7 @@ test('the cat tree: the walk grid reaches the spot by it, and a short straight w
 });
 
 test('every spot a routine walks to is on the walk grid', () => {
-  const spots = { piano: PIANO.reach, chair: SEATS.chair.reach, bench: SEATS.bench.reach, pen: PEN.reach, scope: SCOPE.stand, toy: TOY, howl: HOWL, tea: TEA.at, ...Object.fromEntries(PLANTS.map((p, i) => [`plant${i}`, p.stand])), ...Object.fromEntries(SUN_SPOTS.map((p, i) => [`sun${i}`, p])) };
+  const spots = { piano: PIANO.reach, chair: SEATS.chair.reach, bench: SEATS.bench.reach, pen: PEN.reach, scope: SCOPE.stand, toy: TOY, howl: HOWL, tea: TEA.at, ...Object.fromEntries(SUN_SPOTS.map((p, i) => [`sun${i}`, p])) };
   for (const [k, p] of Object.entries(spots)) assert.ok(miss(p) < 0.16, `${k} ${miss(p)}`);
 });
 
@@ -52,18 +52,6 @@ test('the pen falls clear of the chair and the desk, and BH-22 rolls in for it w
   // The pen lies on the desk, near its front edge.
   const desk = W.colliders.find(c => c.name === 'desk');
   assert.ok(PEN.home[0] > desk.min[0] && PEN.home[0] - desk.min[0] < 0.15 && Math.abs(PEN.home[2] - desk.max[2]) < 0.01);
-});
-
-test('BH-22 waters each plant from beside its pot, the last bit rolled straight up to it', () => {
-  for (const { pot, stand } of PLANTS) {
-    const c = W.colliders.filter(o => Math.hypot((o.min[0] + o.max[0]) / 2 - pot[0], (o.min[1] + o.max[1]) / 2 - pot[1]) < 0.05);
-    assert.equal(c.length, 1, String(pot));
-    const d = Math.hypot(stand[0] - pot[0], stand[1] - pot[1]);
-    assert.ok(d < 0.85, String(pot));
-    const end = [pot[0] + (stand[0] - pot[0]) / d * 0.4, pot[1] + (stand[1] - pot[1]) / d * 0.4, pot[2]];
-    const box = c[0], out = Math.hypot(Math.max(box.min[0] - end[0], 0, end[0] - box.max[0]), Math.max(box.min[1] - end[1], 0, end[1] - box.max[1]));
-    assert.ok(out > 0.05, `rolls up to the pot, not into it: ${pot}`);
-  }
 });
 
 test('a nap in the sun: a spot the morning sun reaches through the glass, none without one', () => {

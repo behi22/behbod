@@ -95,6 +95,14 @@ def leg(M, s, hip, knee, axle):
 
 # The pivots: where each moving part turns (Blender axes). The dome's matches the page's 0.17 m.
 PIVOT = {'body': (0, 0, 0), 'dome': (0, 0, 0.17), 'eye_L': (0.03, -0.0725, 0.245), 'eye_R': (-0.03, -0.0725, 0.245), 'tip': (0.066, 0.01, 0.376)}
+# The tools it carries inside: built out of the way at x = TOOLS so nothing shades them, hung in place by the page
+# (web/src/bh22tools.js). The bay is the hole in its belly the floor head comes out of, between the hips; the port the one in its top cover.
+TOOLS, NECK = 0.6, 0.034
+BAY = {'x': 0.099, 'y0': -0.056, 'y1': 0.016}
+PORT = (0.008, 0.03, 0.3165)
+PIVOT.update({'flap_front': (0, BAY['y0'], 0.1706), 'flap_back': (0, BAY['y1'], 0.1706), 'lid': (PORT[0], PORT[1] + 0.0115, 0.3192),
+              'vac_head': (TOOLS, 0, NECK), 'vac_roller': (TOOLS, -0.0215, 0.0108), 'vac_brush': (TOOLS + 0.2, 0, 0.004), 'vac_arm': (TOOLS + 0.1, 0, 0.0125), 'vac_tube': (TOOLS + 0.3, 0, 0.2),
+              'hose': (TOOLS + 0.4, 0, 0.2), 'nozzle': (TOOLS + 0.5, 0, 0.2)})
 for s, n in ((1, 'L'), (-1, 'R')):
     PIVOT['thigh_' + n] = (s * 0.062, 0.0, 0.158)
     PIVOT['shin_' + n] = (s * 0.064, 0.014, 0.1)
@@ -104,12 +112,23 @@ for s, n in ((1, 'L'), (-1, 'R')):
 def build():
     M = mats()
     # The waist: a darker collar under the shell with a thin light line round it.
-    hs.rbox('waist', (0.188, 0.148, 0.016), (0, 0, 0.178), 0.03, M['waist'], segs=4)
+    waist = hs.rbox('waist', (0.188, 0.148, 0.016), (0, 0, 0.178), 0.03, M['waist'], segs=4)
+    hs.apply(waist)
+    mid = (BAY['y0'] + BAY['y1']) / 2
+    hs.cut(waist, hs.rbox('_bay', (BAY['x'], BAY['y1'] - BAY['y0'], 0.06), (0, mid, 0.178), 0.0))
+    for n, y0, y1 in (('flap_front', BAY['y0'], mid), ('flap_back', mid, BAY['y1'])):
+        hs.rbox(n, (BAY['x'] - 0.0012, y1 - y0 - 0.0008, 0.0024), (0, (y0 + y1) / 2, 0.1718), 0.0008, M['shell2'], segs=2)
     hs.rbox('waistline', (0.1905, 0.1505, 0.0024), (0, 0, 0.1795), 0.031, M['line'], segs=4)
     # The shell: the same 20 x 16 x 13 cm rounded block, split into a top cover and a body by a fine seam.
     shell = hs.rbox('shell', (0.2, 0.16, 0.13), (0, 0, 0.2515), 0.034, M['shell'], segs=5)
     hs.apply(shell)
     hs.cut(shell, hs.rbox('_seam', (0.3, 0.3, 0.0012), (0, 0.0, 0.274), 0.0))
+    # Room inside for the floor tool, and the port in the top cover, its ring and its lid.
+    hs.cut(shell, hs.rbox('_bay2', (BAY['x'] + 0.01, 0.084, 0.09), (0, mid + 0.002, 0.217), 0.0))
+    hs.cut(shell, hs.cyl('_port', 0.0098, 0.05, (PORT[0], PORT[1], 0.31), verts=32))
+    hs.torus('portring', 0.0112, 0.0012, PORT, M['joint'], axis='Z', n=24, m=6)
+    hs.cyl('lid', 0.0105, 0.0022, (PORT[0], PORT[1], 0.3192), M['shell2'], verts=24, bevel=0.0006, segs=1)
+    hs.cyl('lid_dot', 0.0024, 0.0006, (PORT[0], PORT[1], 0.3205), M['line'], verts=16)
     # The face: a recess for the glass, the glass, a thin light line round it, the eyes' backplate.
     hs.cut(shell, hs.prism('_rec', hs.rrect(0.158, 0.098, 0.02, 6), 0.02, loc=(0, -0.08, 0.242)))
     hs.prism('glass', hs.rrect(0.152, 0.092, 0.017, 6), 0.004, M['glass'], loc=(0, -0.0775, 0.242), bevel=0.0012, segs=2)
@@ -154,15 +173,69 @@ def build():
     for k in range(-3, 4):
         for j in range(-1, 2):
             hs.cyl('grille', 0.0016, 0.0006, (-0.035 + k * 0.006, 0.02 + j * 0.006, 0.3168), M['dark'], verts=8)
-    hs.cyl('status', 0.0022, 0.0008, (0.075, -0.0785, 0.204), M['status'], axis='Y', verts=12)
+    hs.cyl('status', 0.0022, 0.0022, (0.075, -0.0785, 0.204), M['status'], axis='Y', verts=12)
+    tools(M)
     for s, n in ((1, 'L'), (-1, 'R')):
         leg(M, s, PIVOT['thigh_' + n], PIVOT['shin_' + n], (s * 0.064, -0.004, 0.045))
         wheel(M, 'wheel', s * 0.083, 0.045)
 
 
+def tools(M):
+    # The floor tool: a low head on two small wheels, a roller showing at its front with two spirals of bristles, a light
+    # along its nose, a neck that tips; one of the two arms that slide out of its sides; one side brush; one section of the
+    # tube it hangs from (the page nests five).
+    X = TOOLS
+    house = hs.rbox('vac_house', (0.094, 0.05, 0.0185), (X, 0, 0.0165), 0.0062, M['shell2'], segs=4)
+    hs.apply(house)
+    hs.cut(house, hs.rbox('_mouth', (0.08, 0.022, 0.0225), (X, -0.0235, 0.0085), 0.0))
+    hs.chamfer(house, 0.0005)
+    hs.rbox('vac_base', (0.086, 0.026, 0.004), (X, 0.01, 0.0062), 0.0012, M['dark'], segs=1)
+    hs.rbox('vac_nose', (0.07, 0.0016, 0.0024), (X, -0.0252, 0.0226), 0.0006, M['line'], segs=1)
+    hs.rbox('vac_top', (0.038, 0.03, 0.003), (X, 0.004, 0.0266), 0.0012, M['waist'], segs=2)
+    for s in (-1, 1):
+        for k in range(4):
+            hs.rbox('vac_rib', (0.0016, 0.022, 0.0012), (X + s * (0.0245 + k * 0.0048), 0.003, 0.0261), 0.0004, M['dark'], segs=1)
+        hs.rbox('vac_port', (0.0012, 0.0096, 0.0064), (X + s * 0.0468, -0.004, 0.0125), 0.0005, M['joint'], segs=1)
+        hs.rbox('vac_cheek', (0.004, 0.018, 0.016), (X + s * 0.0145, 0, NECK - 0.003), 0.0018, M['joint'], segs=2)
+        hs.cyl('vac_bolt', 0.0032, 0.0016, (X + s * 0.0172, 0, NECK), M['chrome'], axis='X', verts=6)
+        hs.cyl('vac_wheel', 0.0062, 0.007, (X + s * 0.034, 0.0225, 0.0062), M['rubber'], axis='X', verts=20, bevel=0.001)
+    hs.cyl('vac_neck', 0.0078, 0.024, (X, 0, NECK), M['joint'], axis='X', verts=28, bevel=0.0012)
+    hs.cyl('vac_socket', 0.0082, 0.016, (X, 0, NECK + 0.009), M['rim'], verts=28, bevel=0.0012)
+    hs.cyl('roller', 0.0074, 0.076, (X, -0.0215, 0.0108), M['rubber'], axis='X', verts=24, bevel=0.0008)
+    for h in (0, math.pi):
+        for k in range(16):
+            a = h + k * 0.42
+            hs.rbox('roller_tuft', (0.0058, 0.0021, 0.0042), (X - 0.0353 + k * 0.0047, -0.0215 + math.sin(a) * 0.0084, 0.0108 + math.cos(a) * 0.0084), 0.0, M['brass'], rot=(-a, 0, 0))
+    ax = X + 0.1
+    hs.rbox('arm_bar', (0.034, 0.0066, 0.0036), (ax - 0.017, 0, 0.0125), 0.0008, M['chrome'], segs=1)
+    hs.cyl('arm_motor', 0.0078, 0.0105, (ax, 0, 0.0118), M['shell2'], verts=28, bevel=0.0012)
+    hs.cyl('arm_cap', 0.0036, 0.001, (ax, 0, 0.0174), M['joint'], verts=16, bevel=0.0003)
+    bx = X + 0.2
+    hs.cyl('brush_hub', 0.0058, 0.0032, (bx, 0, 0.0046), M['joint'], verts=20, bevel=0.0008)
+    for k in range(3):
+        for j in range(-2, 3):
+            a = 2 * math.pi * k / 3 + j * 0.13
+            hs.rbox('brush_tuft', (0.0185, 0.0009, 0.0011), (bx + math.cos(a) * 0.0135, math.sin(a) * 0.0135, 0.0026), 0.0, M['rubber'], rot=(0, 0.09, a))
+    # The tube's section, its top end at the pivot, a collar at its foot.
+    tx = X + 0.3
+    hs.cyl('tube', 0.0092, 0.0565, (tx, 0, 0.17175), M['chrome'], verts=28, bevel=0.0006)
+    hs.cyl('tube_collar', 0.0104, 0.0055, (tx, 0, 0.1448), M['joint'], verts=28, bevel=0.001)
+    # The watering neck: one bead of a jointed hose, a ball in a socket, and the brass spout at its end.
+    ox = X + 0.4
+    hs.cyl('hose_cup', 0.0046, 0.0085, (ox, 0, 0.2), M['leg'], verts=14, r2=0.0062, bevel=0.0006)
+    hs.sphere('hose_ball', 0.0047, (ox, 0, 0.2062), M['joint'], seg=14, ring=8)
+    hs.cyl('nozzle_ring', 0.0068, 0.006, (X + 0.5, 0, 0.2), M['joint'], verts=20, bevel=0.0008)
+    hs.cyl('nozzle_tip', 0.0058, 0.026, (X + 0.5, 0, 0.215), M['brass'], verts=20, r2=0.0032, bevel=0.0005)
+
+
 def part_of(ob):
     # Which moving part a piece belongs to, by its name and side.
     n, c = ob.name.split('.')[0], ob.matrix_world.translation
+    if n in ('flap_front', 'flap_back'):
+        return n
+    for piece, part in (('lid', 'lid'), ('vac_', 'vac_head'), ('roller', 'vac_roller'), ('brush_', 'vac_brush'), ('arm_', 'vac_arm'), ('tube', 'vac_tube'), ('hose_', 'hose'), ('nozzle_', 'nozzle')):
+        if n.startswith(piece):
+            return part
     side = 'L' if c.x > 0 else 'R'
     if n == 'led':
         return 'eye_' + side
@@ -276,12 +349,18 @@ def export(parts):
         ob.matrix_world = world
     tris = sum(sum(len(p.vertices) - 2 for p in ob.data.polygons) for ob in parts.values())
     print('[bh22]', tris, 'triangles', {k: sum(len(p.vertices) - 2 for p in ob.data.polygons) for k, ob in parts.items()})
-    bpy.ops.object.select_all(action='SELECT')
-    path = ROOT + '/web/assets/bh22.glb'
-    bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_extras=False, export_animations=False,
-                              export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_vertex_color_name='Col', export_meshopt_compression_enable=True,
-                              export_yup=True, export_apply=True, export_cameras=False, export_lights=False, export_materials='EXPORT')
-    print('[bh22] exported', path, os.path.getsize(path) // 1024, 'KB')
+    # The robot in one file, the tools it carries inside in another, which the page fetches later (bh22tools.js).
+    tools = {k for k in parts if k.startswith('vac_') or k in ('hose', 'nozzle')}
+    for file, own in (('bh22', set(parts) - tools), ('bh22tools', tools)):
+        bpy.ops.object.select_all(action='DESELECT')
+        root.select_set(True)
+        for k in own:
+            parts[k].select_set(True)
+        path = f'{ROOT}/web/assets/{file}.glb'
+        bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_extras=False, export_animations=False,
+                                  export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_vertex_color_name='Col', export_meshopt_compression_enable=True,
+                                  export_yup=True, export_apply=True, export_cameras=False, export_lights=False, export_materials='EXPORT')
+        print('[bh22] exported', path, os.path.getsize(path) // 1024, 'KB')
     bpy.ops.wm.save_as_mainfile(filepath=OUT + '/bh22.blend', compress=True)
 
 

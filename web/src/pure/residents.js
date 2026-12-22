@@ -22,14 +22,15 @@ export const PEN = { home: [21.23, 1.905, 1.213], sit: [21.215, 1.83, 1.222], fa
 // Her pounce on the mouse droid mostly misses.
 export const STALK_HIT = 0.2;
 
-// The plants BH-22 waters: each pot's middle and a spot beside it on the walk grid.
+// The plants BH-22 waters, by the names of their boxes in world.json, which say where each stands: the height of the floor it
+// is on, of its soil above that floor, and how far the soil reaches (blender/lib/core.py potted, lounge_props.py, entry_props.py).
 export const PLANTS = [
-  { pot: [11.85, 0.5, 0.45], stand: [11.9, 1.2, 0.45] },
-  { pot: [17.0, 0.45, 0.45], stand: [16.3, 0.4, 0.45] },
-  { pot: [9.6, 14.45, 0], stand: [8.9, 14.4, 0] },
-  { pot: [15.9, 13.7, 0], stand: [15.9, 13.0, 0] },
-  { pot: [21.45, 11.45, 0], stand: [20.7, 11.4, 0] },
-  { pot: [5.05, 4.5, 0], stand: [5.62, 4.5, 0] },
+  { name: 'studio_plant', floor: 0.45, soil: 0.495, r: 0.21 },
+  { name: 'studio_plant2', floor: 0.45, soil: 0.545, r: 0.23 },
+  { name: 'door_plant', floor: 0, soil: 0.4, r: 0.225 },
+  { name: 'piano_plant', floor: 0, soil: 0.495, r: 0.21 },
+  { name: 'glass_plant', floor: 0, soil: 0.595, r: 0.23 },
+  { name: 'entry_plant', floor: 0, soil: 0.39, r: 0.18 },
 ];
 export const SCOPE = { stand: [7.5, 15.8, 0], look: [7.5, 16.7, 1.2] };
 // Jessi's rope toy lives by her bed; she howls along from the foot of the piano's dais.

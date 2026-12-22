@@ -12,6 +12,7 @@ import { prepare } from './range/room.js';
 import { makeMoves } from './bh22moves.js';
 import { wrap } from './pure/drive.js';
 import { DANCE, JOY, PET, GREET, dance as danceAt, joy, petted, greeting, pourTea, offerTea, chat } from './pure/bh22acts.js';
+import { planLanes, startLanes, workLanes } from './pure/bh22tools.js';
 import { makeCharge } from './bh22charge.js';
 
 // The loft's residents: BH-22 the droid, the mouse droid it chases, Pishi the tabby and white cat and Jessi the white
@@ -483,6 +484,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     r2.state = 'pause'; r2.timer = 2;
     makeWay(pet);
   }
+  // Whether the walk grid reaches a place: there are pockets it would fit into and then find no way out of.
+  const onGrid = (x, z, y) => clear([x, -z, y], [x + 0.01, -z, y]);
   // A pet that means to walk right where it stands: it rolls out of her way, and she waits for that.
   function makeWay(pet) {
     const to = pet.route[0];
@@ -492,7 +495,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     if (on < 0 || on > len + 0.3 || Math.abs(side) > 0.36) return;
     for (const k of side < 0 ? [-1, 1] : [1, -1]) {
       const x = r2.pos.x + (dz * (k * 0.5 - side) + dx * 0.15) / len, z = r2.pos.z + (dz * 0.15 - dx * (k * 0.5 - side)) / len;
-      if (moves.clearOf(x, z, r2.pos.y, 0.13) < 0 || Math.abs(groundAt(x, z, r2.pos.y) - r2.pos.y) > 0.02) continue;
+      if (!onGrid(x, z, r2.pos.y) || !moves.open(r2.pos.x, r2.pos.z, x, z, 0.13) || Math.abs(groundAt(x, z, r2.pos.y) - r2.pos.y) > 0.02) continue;
       pet.hailed = now + 2.2;
       r2.route = [new THREE.Vector3(x, r2.pos.y, z)]; r2.then = () => { pet.hailed = 0; };
       return;
@@ -619,82 +622,102 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     const back = V.set(-Math.sin(r2.facing), 0, -Math.cos(r2.facing)).multiplyScalar(0.18).add(r2.pos);
     moves.jump(Math.abs(groundAt(back.x, back.z, r2.pos.y) - r2.pos.y) < 0.02 && moves.clearOf(back.x, back.z, r2.pos.y, 0.14) > 0 ? -0.18 : 0, 0.07);
   }
-  // Vacuuming: a slow zig-zag over the floor nearby, a brush spinning under it and a soft hum.
-  let brush = null;
-  function sweep() {
-    for (let tries = 0; tries < 4; tries++) {
-      const a = rnd(0, Math.PI * 2), ax = Math.cos(a), az = Math.sin(a), out = [];
-      let from = r2.pos.clone();
-      for (let k = 1; k <= 6; k++) {
-        const side = k % 2 ? 0.45 : -0.45, p = r2.pos.clone().add(V.set(ax * 0.5 * k - az * side, 0, az * 0.5 * k + ax * side));
-        p.y = groundAt(p.x, p.z, from.y + 0.2);
-        if (Math.abs(p.y - from.y) > 0.05 || !clear(tb(from), tb(p))) break;
-        out.push(p); from = p;
-      }
-      if (out.length >= 3) return out;
-    }
-    return null;
-  }
+  // Vacuuming: it finds a clear bit of floor nearby, its floor tool comes out of its belly, it works the floor lane by lane,
+  // and the tool goes away again.
+  let job = null;
+  // Too tight where it is, it goes to the nearest of these first.
+  const OPEN = [[14, 9, 0], [8, 6, 0], [2.6, 2.4, 0], [17, 3.6, 0.45]];
+  const lanesHere = () => { const y = r2.pos.y; return planLanes({ x: r2.pos.x, z: r2.pos.z, yaw: r2.facing }, (x, z) => Math.abs(groundAt(x, z, y) - y) < 0.02 && moves.clearOf(x, z, y, 0.24) > 0 && onGrid(x, z, y)); };
   function vacuum() {
     r2Fresh();
-    const pts = sweep();
-    if (!pts) { r2.state = 'pause'; r2.timer = 1; return; }
-    brush ||= mesh([piece(cyl(0.07, 0.07, 0.01, 18), '#2a2e35'), ...[0, 1, 2].map(i => piece(box(0.13, 0.006, 0.012), '#8a919c', [0, 0.006, 0], [0, i * Math.PI / 3, 0]))], PAINT, r2.body);
-    brush.position.set(0, 0.008, 0.07); brush.visible = true;
-    Object.assign(r2, { state: 'vacuum', speed: 0.45, route: pts, humAt: 0 });
-    r2.then = () => { stopVacuum(); r2.state = 'pause'; r2.timer = 2; r2.bub.say('all clean', now); };
+    if (!r2.vacuum) { r2.state = 'pause'; r2.timer = 1; return; }
+    const plan = lanesHere();
+    job = { plan, at: 'face' };
+    Object.assign(r2, { state: 'vacuum', humAt: 0 });
     r2.bub.say('tidy time', now);
+    if (plan) return;
+    job.at = 'go';
+    goTo(r2, OPEN.reduce((a, b) => (r2.pos.distanceTo(b2t(...b)) < r2.pos.distanceTo(b2t(...a)) ? b : a)), ok => {
+      if (r2.state !== 'vacuum') return;
+      job.plan = ok && lanesHere(); job.at = 'face';
+      if (!job.plan) { r2.state = 'pause'; r2.timer = 1; }
+    });
   }
   function tickVacuum(dt) {
-    brush.rotation.y += dt * 18;
-    if (fx?.hum && (r2.humAt -= dt) < 0) { r2.humAt = 0.45; blip(fx.hum, r2, lastPlayer); }
+    if (job.at === 'go') return;
+    const act = moves.act;
+    act.headYaw = 0; act.headPitch = 0.1;
+    if (job.at === 'face') {
+      // Square to its first lane, then the tool comes out as it leans back to make room for it.
+      moves.head(job.plan.yaw);
+      if (moves.off(V.set(r2.pos.x + Math.sin(job.plan.yaw), 0, r2.pos.z + Math.cos(job.plan.yaw))) < 0.05) job.at = 'out';
+      return;
+    }
+    if (job.at === 'out') {
+      r2.vacuum.want = 1; act.v = 0;
+      act.pitch = -0.07; act.y = -0.006;
+      if (r2.vacuum.k < 1) return;
+      Object.assign(job, { at: 'work', lanes: startLanes(job.plan, r2.pos) });
+    }
+    if (job.at === 'work') {
+      if (fx?.hum && (r2.humAt -= dt) < 0) { r2.humAt = 0.45; blip(fx.hum, r2, lastPlayer); }
+      act.pitch = 0.03;
+      const more = workLanes(job.lanes, moves.bot, 0.36, act);
+      // Someone in its way for long: it calls it done.
+      job.held = Math.abs(moves.bot.v) < 0.01 && Math.abs(moves.bot.w) < 0.05 ? (job.held || 0) + dt : 0;
+      if (more && job.held < 6) return;
+      job.at = 'away'; r2.vacuum.want = 0;
+    }
+    act.v = 0; act.pitch = -0.05; act.headPitch = 0;
+    if (r2.vacuum.k > 0) return;
+    r2.state = 'pause'; r2.timer = 2; r2.bub.say('all clean', now); feel('happy', 1.6);
   }
-  function stopVacuum() {
-    r2.speed = r2.base;
-    if (brush) brush.visible = false;
-  }
-  // Watering a plant: over to the pot with a little can on its head, a tilt, a thin stream into the soil.
-  let can = null, stream = null;
+  function stopVacuum() { if (r2.vacuum) r2.vacuum.want = 0; }
+  // Watering a plant: up to its pot, the hose out of its head, over the rim and down to the soil, a drink, and away again.
+  // The pots' places are the house's own (its colliders), so a plant that moves is found where it stands.
+  const POTS = PLANTS.map(p => { const c = meta.colliders.find(k => k.name === p.name); return { ...p, pot: [(c.min[0] + c.max[0]) / 2, (c.min[1] + c.max[1]) / 2, p.floor] }; });
+  const HOSE_AT = 0.42;
   function water() {
     r2Fresh();
-    const plant = PLANTS.reduce((b, p) => (r2.pos.distanceTo(b2t(...p.stand)) < r2.pos.distanceTo(b2t(...b.stand)) ? p : b));
+    if (!r2.hose) { r2.state = 'pause'; r2.timer = 1; return; }
+    const plant = POTS.reduce((b, p) => (r2.pos.distanceTo(b2t(...p.pot)) < r2.pos.distanceTo(b2t(...b.pot)) ? p : b));
     Object.assign(r2, { state: 'water', plant, potAt: b2t(...plant.pot), waterT: -1 });
-    goTo(r2, plant.stand, ok => {
+    // Its words come before and after: a bubble over its head would hide the hose.
+    r2.bub.say('thirsty?', now, 1.6);
+    goTo(r2, plant.pot, ok => {
       if (r2.state !== 'water') return;
       if (!ok) { r2.state = 'pause'; r2.timer = 1; return; }
       // The walk grid keeps clear of the pot, so it rolls the last bit straight up to it.
-      const pot = r2.potAt, d = r2.pos.clone().sub(pot).setY(0).normalize();
-      r2.route = [pot.clone().addScaledVector(d, 0.4).setY(r2.pos.y)];
-      r2.then = () => {
-        can ||= mesh([piece(cyl(0.03, 0.034, 0.05, 14), '#3f8f7a', [0, 0.025, 0]), piece(cyl(0.005, 0.007, 0.07, 8), '#3f8f7a', [0, 0.04, 0.045], [1.0, 0, 0]), piece(torus(0.018, 0.004, 6, 14), '#2f6f5e', [0, 0.04, -0.03], [0, Math.PI / 2, 0])], PAINT, r2.dome);
-        can.position.set(0, 0.15, 0); can.rotation.x = 0; can.visible = true;
-        if (!stream) {
-          stream = new THREE.Mesh(cyl(0.003, 0.003, 1, 6), new THREE.MeshBasicMaterial({ color: '#9fd3ff', transparent: true, opacity: 0.6, depthWrite: false }));
-          scene.add(stream);
-        }
-        stream.visible = false;
-        r2.waterT = 0; r2.bub.say('glug glug', now);
-        fx?.pour?.(r2.pos);
+      const pot = r2.potAt, d = V.copy(r2.pos).sub(pot).setY(0).normalize();
+      r2.route = [pot.clone().addScaledVector(d, HOSE_AT).setY(r2.pos.y)];
+      r2.then = there => {
+        if (!there) { r2.state = 'pause'; r2.timer = 1; return; }
+        // The water lands on the soil, a hand's breadth inside the rim on its own side.
+        d.copy(r2.pos).sub(pot).setY(0).normalize();
+        const soil = pot.clone().addScaledVector(d, plant.r - 0.055); soil.y = pot.y + plant.soil;
+        r2.hose.aim(soil, pot.y + plant.soil + 0.03);
+        r2.waterT = 0; r2.hose.want = 1;
       };
     });
   }
   function tickWater(dt) {
     if (r2.waterT < 0) return;
+    const act = moves.act;
     faceTo(r2, r2.potAt, dt);
-    const t = (r2.waterT += dt), tilt = Math.min(1, t / 0.5) * Math.max(0, Math.min(1, (3 - t) / 0.4));
-    can.rotation.x = tilt * 0.75;
-    const pour = t > 0.6 && t < 2.7;
-    stream.visible = pour;
-    if (pour) {
-      // From the spout straight down into the pot.
-      can.updateMatrixWorld(true);
-      const tip = can.localToWorld(V.set(0, 0.06, 0.08));
-      stream.position.set(tip.x, tip.y - 0.07, tip.z); stream.scale.set(1, 0.14, 1);
+    act.headYaw = 0; act.headPitch = -0.2; act.pitch = -0.04;
+    if (r2.hose.want && r2.hose.out < 1) { act.y = -0.008; return; }
+    const t = (r2.waterT += dt);
+    if (t < 2.8) {
+      if (!r2.hose.pouring) { r2.hose.pouring = true; fx?.pour?.(r2.pos); }
+      // It bobs with each gulp.
+      act.y = -0.006 - 0.006 * Math.sin(t * 9); act.headRoll = 0.06 * Math.sin(t * 2.2);
+      return;
     }
-    if (t < 3.3) return;
-    stopWater(); r2.state = 'pause'; r2.timer = 2;
+    r2.hose.pouring = false; r2.hose.want = 0;
+    if (r2.hose.out > 0) return;
+    stopWater(); r2.state = 'pause'; r2.timer = 2; feel('happy', 1.6); r2.bub.say('all better', now, 1.8);
   }
-  function stopWater() { if (can) can.visible = false; if (stream) stream.visible = false; r2.waterT = -1; }
+  function stopWater() { if (r2.hose) Object.assign(r2.hose, { want: 0, pouring: false }); r2.waterT = -1; }
   // A clear night: out to the telescope on the balcony, looking up a while.
   const SCOPE_LOOK = b2t(...SCOPE.look);
   function stargaze() {
@@ -1545,8 +1568,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     beg: { a: jessi, states: ['beg'], go: beg, stop: () => { jessi.want.beg = 0; }, can: ctx => jessiFree() && within(jessi, ctx.player, 14) },
     tail: { a: jessi, states: ['tail'], go: tailChase, stop: () => { jessi.turnHead = jessi.wiggle = 0; }, can: ctx => jessiFree() && !jessi.moving && within(jessi, ctx.player, 9) },
     dance: { a: r2, states: ['dance'], go: dance, can: ctx => r2Free() && within(r2, ctx.player, 14) },
-    vacuum: { a: r2, states: ['vacuum'], go: vacuum, stop: stopVacuum, can: ctx => r2Free() && r2.state !== 'dock' && !lowPower(hourNow()) && within(r2, ctx.player, 12) },
-    water: { a: r2, states: ['water'], go: water, stop: stopWater, can: () => r2Free() && !house.dark?.() },
+    vacuum: { a: r2, states: ['vacuum'], go: vacuum, stop: stopVacuum, can: ctx => r2Free() && !!r2.vacuum && r2.state !== 'dock' && !lowPower(hourNow()) && within(r2, ctx.player, 12) },
+    water: { a: r2, states: ['water'], go: water, stop: stopWater, can: () => r2Free() && !!r2.hose && !house.dark?.() },
     scope: { a: r2, states: ['scope'], go: stargaze, stop: () => { r2.atScope = false; }, can: () => r2Free() && !!house.dark?.() && !!house.clear?.() },
     nudge: { a: r2, states: ['nudge', 'talk'], go: comeNudge, stop: () => { r2.speed = r2.base; }, can: ctx => r2Free() && !r2.sleepy && ctx.free && inLoft(ctx.player) && within(r2, ctx.player, 16) && Math.abs(ctx.player.y - r2.pos.y) < 0.6 },
   };
@@ -1693,6 +1716,13 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         a.body = body;
       }
     } catch (e) { console.warn('[loft] the pets could not be loaded', e); }
+    // Its tools last: without them BH-22 leaves the floors and the plants alone.
+    try {
+      await whenIdle();
+      const { loadBH22Tools } = await import('./bh22body.js'), tools = await loadBH22Tools(r2, scene);
+      for (const g of tools.groups) await ready(g);
+      tools.use();
+    } catch (e) { console.warn('[loft] BH-22\'s tools could not be loaded', e); }
   }
 
   const api = {
@@ -1765,6 +1795,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       }
       tickPen(dt);
       moves.pose(dt);
+      r2.vacuum?.tick(dt, (x, z) => groundAt(x, z, r2.pos.y) - r2.pos.y); r2.hose?.tick(dt);
       charge.tick(dt, (r2.state === 'dock' && !r2.moving && r2.dockT > 0.6) || (r2.state === 'greet' && r2.docked), lowPower(hourNow()));
       // Her tail goes up and fluffs out for the zoomies.
       pishi.puffK += ((pishi.state === 'zoomies' ? 1 : 0) - pishi.puffK) * Math.min(1, dt * 5);
