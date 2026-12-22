@@ -80,15 +80,15 @@ const follow = p => p.evaluate(async () => {
   const G = await import('/src/pure/giveway.js'), L = __loft, bot = L.creatures.bh22;
   window.__roll = (to, state = 'patrol') => Object.assign(bot, { state, goal: to, reach: 0, held: 0, aside: false, detour: false, route: [L.pos.clone().set(to[0], to[2], -to[1])], then: () => { window.__there = true; } });
   // Every frame while it watches: the nearest the two of us come, whether we are ever inside each other, and how far
-  // I am moved in one frame.
+  // I am moved in one frame beyond what 3 m/s makes of that frame's time.
   window.__eye = null;
   (function frame() {
     if (window.__eye) {
-      const e = __eye, m = L.pos, b = bot.pos;
+      const e = __eye, m = L.pos, b = bot.pos, now = performance.now();
       if (Math.abs(m.y - b.y) < 0.3) e.near = Math.min(e.near, Math.hypot(m.x - b.x, m.z - b.z));
       if (G.inside(m, b)) e.inside++;
-      if (e.last) e.jump = Math.max(e.jump, Math.hypot(m.x - e.last.x, m.z - e.last.z));
-      e.last = m.clone(); e.n++;
+      if (e.last) e.jump = Math.max(e.jump, Math.hypot(m.x - e.last.x, m.z - e.last.z) - 3 * (now - e.at) / 1000);
+      e.last = m.clone(); e.at = now; e.n++;
     }
     requestAnimationFrame(frame);
   })();
@@ -126,12 +126,11 @@ const solid = async (p, how) => {
     const r = await C(() => __seen());
     check(`solid${how}: walking into it from ${dx ? (dx > 0 ? 'the east' : 'the west') : (dy > 0 ? 'the north' : 'the south')}${run ? ' at a run' : ''} stops me against it, then it rolls out of my way and I walk on`, r.near >= TOUCH - 0.02 && !r.inside && past, JSON.stringify(r));
   }
-  // Slipping off goes at 2.4 m/s, 0.12 m in the slowest frame; more than 0.2 m in one would be a jump.
   for (const [name, at] of [['out on the floor', spot], ['by the mezzanine rail', [6, 4.1, 3]]]) {
     await C(at => { __put('bh22', at, 'pause'); __me([at[0], at[1] - 0.05, at[2] + 0.8]); __see(); }, at);
     await p.waitForTimeout(1500);
     const r = await C(() => __seen()), g = await C(at => __loft.pos.y - at[2], at);
-    check(`solid${how}: jumped onto it ${name}, I slip off beside it and stand on the floor`, Math.abs(g) < 0.05 && r.apart >= TOUCH - 0.01 && !r.inside && r.jump < 0.2, JSON.stringify(r));
+    check(`solid${how}: jumped onto it ${name}, I slip off beside it and stand on the floor`, Math.abs(g) < 0.05 && r.apart >= TOUCH - 0.01 && !r.inside && r.jump < 0.05, JSON.stringify(r));
   }
   await C(s => { __put('bh22', s, 'pause'); __me([s[0], s[1] - 1.7, 0], 0); }, spot);
   await p.waitForTimeout(300);
