@@ -225,3 +225,14 @@ test('a clip that takes her from standing to sitting, and one that leaves her be
   assert.ok(Math.hypot(a.pos.x - 0.1, a.pos.z + 0.3) < 1e-6, `at ${a.pos.x}, ${a.pos.z}`); assert.ok(a.m.paws.paws.every(p => Math.hypot(p.x - a.pos.x, p.z - a.pos.z) < 0.2));
   let sat = 0; moves.play(a, 'down', { then: () => { sat = a.sitK; moves.rest(a, 'sit'); } }); run(0.1); assert.ok(a.sitK < 0.01); run(1.6); assert.ok(sat > 0.95, `sat only ${sat}`); run(1); assert.ok(a.sitK > 0.95);
 });
+
+test('a jump out of a crouch has her paws from its first moment, and off her back she rolls up first', () => {
+  const go = pose => {
+    const moves = makeMoves({ groundAt: flat }), a = pet(); moves.join(a, 'pishi'); a.want = { roll: 1 }; Object.assign(a.pose, pose); a.m.stepping = false;
+    moves.jump(a, { x: 0, y: 0.3, z: 0.6 }); let t = 0;
+    for (; !a.m.jump && t < 3; t += 1 / 60) { a.pose.roll = Math.max(0, a.pose.roll - (a.want.roll ? 0 : 3) / 60); moves.tick(a, 1 / 60); }
+    return [a, t];
+  };
+  const [bow, t0] = go({ bow: 1 }), [back, t1] = go({ roll: 1 });
+  assert.ok(bow.m.jump && t0 < 0.1 && bow.m.stepping); assert.ok(back.m.jump && back.pose.roll < 0.1 && t1 > 0.25, `off her back at ${t1.toFixed(2)} s`);
+});

@@ -237,7 +237,7 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
       paws: m.paws.paws.map((p, i) => { const [lx, lz] = m.build.stance[i], sx = Math.sin(th), sz = Math.cos(th); return { x: p.x - (at.x + sx * lz + sz * lx), z: p.z - (at.z + sz * lz - sx * lx), yaw: wrap(p.yaw - th) }; }),
     };
     hand(a, 'jump'); m.was = null; for (const k in m.left) m.left[k] = 0;
-    a.onFloor = false;
+    a.onFloor = false; m.stepping = true;
   }
   const J = { s: 0, y: 0, pitch: 0, flex: 0, w: 0 }, Q = { s: 0, y: 0, w: 0, down: true };
   // Whether her body, hips to chest, meets nothing on its way through the air.
@@ -387,8 +387,8 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
     if (then) m.looked = then;
     if (m.mode === 'turn' && !m.offTo) m.goal = th;
   }
-  // Whether she is up on her feet, free to step.
-  const up = a => a.sitK < 0.2 && a.sleepK < 0.08;
+  // Whether she is up on her feet, free to step: not sitting, asleep or on her back.
+  const up = a => a.sitK < 0.2 && a.sleepK < 0.08 && a.pose.roll < 0.1;
   function facing(a) {
     const m = a.m;
     if (m.look === null || m.mode !== 'rest') return;
@@ -401,6 +401,7 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
   // What she does while she stays: 'stand', 'sit' or 'curl'. She settles only once she is done walking and turning.
   const rest = (a, how) => { a.m.want = how; };
   function posture(a, dt) {
+    if ((a.hop || a.route.length) && a.want) a.want.roll = 0;
     const m = a.m, far = m.look !== null && Math.abs(wrap(m.look - a.facing)) > (m.looked ? 0.06 : 1.0);
     const how = m.mode !== 'rest' || a.route.length || a.pending || a.hop || far || (m.want !== 'stand' && m.busy && up(a)) ? 'stand' : m.clip ? m.clips?.[m.clip.name]?.[m.clip.w < 1 ? 'at' : 'to'] || 'stand' : m.want;
     a.sitK += ((how === 'sit' ? 1 : 0) - a.sitK) * Math.min(1, dt * (how === 'sit' ? 4 : 7));

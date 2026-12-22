@@ -176,7 +176,7 @@ function makePetBody(kind, gltf) {
     // Bent round a turn: the hips one way, the chest the other, the back between them sharing it out.
     hipsBend: turnOn('hips', Y), bend: ['spine1', 'spine2', 'chest'].map(n => turnOn(n, Y)),
     neckYaw: turnOn('neck2', Y), headYaw: turnOn('head', Y), headRoll: turnOn('head', Z),
-    curl: ['spine1', 'spine2', 'chest'].map(n => turnOn(n, X)), neckUp: turnOn('neck1', X), headUp: turnOn('head', X), hipsYaw: turnOn('hips', Y),
+    curl: ['spine1', 'spine2', 'chest'].map(n => turnOn(n, X)), neckUp: turnOn('neck1', X), headUp: turnOn('head', X), hipsYaw: turnOn('hips', Y), hipsUp: turnOn('hips', X),
     tailYaw: tails.map(n => turnOn(n, Y)), tailUp: turnOn(tails[0], X),
   };
   const spin = (t, angle) => { t.q.setFromAxisAngle(t.axis, angle); t.b.quaternion.multiply(t.q); };
@@ -235,7 +235,8 @@ function makePetBody(kind, gltf) {
     const bent = wrap(g.chest - g.hips);
     spin(add.hipsBend, -bent / 2);
     for (const t of add.bend) spin(t, bent / 3);
-    if (g.flex) for (const t of add.curl) spin(t, g.flex / 3);
+    // Curling, her hips give back half of it: hips and chest stay on the line the jump goes by.
+    if (g.flex) { spin(add.hipsUp, -g.flex / 2); for (const t of add.curl) spin(t, g.flex / 3); }
     const look = g.ahead * own + (a.moving || g.look !== null ? 0 : Math.sin(now * 0.33 + (kind === 'jessi' ? 2 : 1.8)) * 0.4 * awake) + (a.turnHead || 0);
     spin(add.neckYaw, look * 0.4); spin(add.headYaw, look * 0.6);
     spin(add.headRoll, q.lean * 0.35);

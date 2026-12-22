@@ -30,8 +30,8 @@ export function planJump(build, far, rise, over = 0, side = 0, from = null) {
   const f = from || { s: 0, y: 0, w: 0, pitch: 0, flex: 0 }, tilt = slope > 0 ? 0.16 : -0.05;
   const spring = clamp(1.9 * Math.hypot(s0 - cs, y0 - cy) / Math.hypot(vs, vy), 0.12, 0.22);
   const tOff = gather + hold + spring, tOn = tOff + air;
-  // Soaking it up: the way down goes on, slower, onto four bent legs, and she comes up out of it.
-  const sink = clamp(0.03 + 0.02 * Math.abs(vl), 0.03, build.crouch), soak = clamp(0.12 + 0.035 * Math.abs(vl), 0.14, 0.26), up2 = 0.34, end = tOn + soak + up2;
+  // Soaking it up: the way down goes on, slower, onto four bent legs (bent, never folded), and she comes up out of it.
+  const sink = clamp(0.03 + 0.02 * Math.abs(vl), 0.03, Math.min(build.crouch, 0.055)), soak = clamp(0.12 + 0.035 * Math.abs(vl), 0.14, 0.26), up2 = 0.34, end = tOn + soak + up2;
   const hind = tOn + Math.min(0.1, soak * 0.6);
   // She stops falling within the length her legs give, however hard she lands, her chest off the floor for as long as she
   // is nose down, and stays low while her hind end comes in.
@@ -52,7 +52,7 @@ export function planJump(build, far, rise, over = 0, side = 0, from = null) {
     } else {
       const u = t - tOn, k = smooth(u / soak);
       if (u < soak) { out.s = hermite(s1, vs, far - 0.01, 0, soak, u); out.y = hermite(y1, vl, rise - sink, 0, brake, u); } else { const j = smooth((u - soak) / up2); out.s = mix(far - 0.01, far, j); out.y = mix(rise - sink, rise, j); }
-      out.pitch = mix(down, 0, k); out.y += Math.max(0, chest * Math.sin(-out.pitch) - 0.008) * smooth(u / brake); out.flex = mix(0.25 * effort, 0.3 * effort, Math.min(1, u / soak)) * (1 - smooth((u - soak) / up2));
+      out.pitch = mix(down, 0, k); out.y += Math.max(0, chest * Math.sin(-out.pitch)) * smooth(u / brake); out.flex = mix(0.25 * effort, 0.3 * effort, Math.min(1, u / soak)) * (1 - smooth((u - soak) / up2));
     }
     return out;
   }

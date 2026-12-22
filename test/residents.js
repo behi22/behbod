@@ -104,7 +104,17 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
 
     // ---------- the cat tree ----------
     if (want('tree')) {
-      await C(() => { __calm(); __me([6, 9, 0]); });
+      await C(() => {
+        __calm(); __me([6, 9, 0]);
+        // All the way up and down, how far her front legs fold: under about 45 degrees at the elbow the coat tears away from
+        // her ribs (it did, 29, at the bottom of a landing).
+        const c = __loft.creatures.pishi, at = n => c.body.bone(n).getWorldPosition(c.pos.clone()), log = window.__fold = { n: 0, least: 180 };
+        (function frame() {
+          const j = c.m.jump; if (log.done) return;
+          if (j && (j.t < j.plan.set || j.t > j.plan.on)) for (const s of ['.L', '.R']) { const e = at('forearm' + s), d = at('arm' + s).sub(e).angleTo(at('wrist' + s).sub(e)) * 180 / Math.PI; log.n++; if (d < log.least) log.least = Math.round(d); }
+          requestAnimationFrame(frame);
+        })();
+      });
       // Sent off to climb (the second of her three ways in pishiNext) from by the fire, she reaches the perch.
       await C(() => { const r = Math.random; Math.random = () => 0.62; __put('pishi', [2.0, 12.0, 0], 'sit', { timer: 0 }); setTimeout(() => { Math.random = r; }, 300); });
       const up = await until(p, () => __loft.creatures.pishi.state === 'perch', null, 20000);
@@ -115,6 +125,8 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       const stretched = await until(p, () => __loft.creatures.pishi.state === 'stretch', null, 3000);
       const out = await until(p, ([x, y]) => { const c = __loft.creatures.pishi; return c.onFloor && !c.hop && Math.hypot(c.pos.x - x, -c.pos.z - y) < 0.25; }, TREE.reach, 25000);
       check('tree: after her nap she stretches, climbs down and walks back out past the console shelf', stretched && out, `stretch ${stretched}, out ${out}`);
+      const fold = await C(() => { __fold.done = true; return __fold; });
+      check('tree: gathering herself and landing, her front legs bend and never fold', fold.n > 40 && fold.least > 45, JSON.stringify(fold));
       const bad = clipped(await walksOf(p));
       check('tree: no furniture walked through', bad.length === 0, bad.slice(0, 3).join(' | '));
     }

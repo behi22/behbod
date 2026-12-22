@@ -95,3 +95,14 @@ test('no jump in the house goes through a shelf, a wall or a deck', () => {
   }
   assert.deepEqual(tight, []);
 });
+
+test('however hard she lands, her front legs bend and do not fold: her chest stays well over her paws', () => {
+  for (const [kind, least] of [['pishi', 0.105], ['jessi', 0.09]]) {
+    const build = BUILD[kind], o = { s: 0, y: 0, w: 0, pitch: 0, flex: 0 };
+    for (const drop of [0, 0.3, 0.6, 1, 1.4]) {
+      const plan = planJump(build, 0.8, -drop); let low = 9;
+      for (let t = plan.on; t < plan.end; t += 1 / 120) { plan.at(t, o); low = Math.min(low, o.y + drop + build.high + build.chest * Math.sin(o.pitch)); }
+      assert.ok(low > least, `${kind} from ${drop} m: her chest ${low.toFixed(3)} m over the floor`); assert.ok(low < build.high - 0.02, `${kind} from ${drop} m does not soak it up`);
+    }
+  }
+});
