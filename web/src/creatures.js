@@ -1711,8 +1711,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     },
     // Which resident a click landed on, if any.
     hit(ray) {
-      for (const [a, id] of [[pishi, 'pishi'], [jessi, 'jessi'], [r2, 'bh22']]) if (ray.intersectObject(a.root, true).some(h => !h.object.isSprite)) return id;
-      return null;
+      for (const [a, id] of [[pishi, 'pishi'], [jessi, 'jessi']]) if (a.body?.touched(ray)) return id;
+      return ray.intersectObject(r2.root, true).some(h => !h.object.isSprite) ? 'bh22' : null;
     },
     shoo: () => pishiShoo(),
     // For the tests: the scheduler, the moment running, starting one (`force` skips the rules), the hour, the pen, the

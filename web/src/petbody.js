@@ -126,8 +126,9 @@ function makePetBody(kind, gltf) {
     return out;
   }
 
-  // Seen whole however she is posed: the bound is the rest pose's, grown.
-  for (const mesh of meshes) { mesh.computeBoundingSphere(); mesh.boundingSphere.radius *= 1.6; }
+  // Seen whole however she is posed, every part of her: they share one bound, the whole coat's at rest, grown.
+  const whole = meshes.find(m => m.material.name.endsWith('_coat')).geometry.boundingSphere;
+  for (const mesh of [...meshes, ...small]) { mesh.boundingSphere = whole.clone(); mesh.boundingSphere.radius *= 1.6; }
 
   const Q = new Float32Array(nb * 4), T = new Float32Array(4), H = new Float32Array(3), F = [0, 0, 0], P = new Float32Array(legs.length);
   const plantedOf = (c, f, l) => (c.planted[Math.min(f, c.frames - 1)] >> l) & 1;
@@ -337,5 +338,7 @@ function makePetBody(kind, gltf) {
 
   // The lowest point of her skin as she is drawn now, in world height: for the tests.
   const lowestNow = () => { skinning(); return lowest(every, null, 0, 0, 0); };
-  return { group: lean, meshes, mouth, pose, still, bones, bone, lowest: lowestNow };
+  // Whether a tap lands on her: asked of the light copy, posed on the same bones and seven times quicker to go through.
+  const touched = ray => ray.intersectObjects(small, false).length > 0;
+  return { group: lean, meshes, mouth, pose, still, touched, bones, bone, lowest: lowestNow };
 }

@@ -304,21 +304,41 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
         return out;
       });
       check('pets: Pishi\'s whiskers are unbroken lines from 1 m, and soft from 6 m', hairs[1].pieces > 0 && hairs[1].pieces <= 30 && hairs[1].drawn > 200 && hairs[6].brightest < hairs[1].brightest / 2, JSON.stringify(hairs));
-      // Each body once more, built here and put through its poses by hand: no leg jumps where a stride begins again.
+      // Each body once more, built here and put through its poses by hand: no leg jumps where a stride begins again; every
+      // part stays inside what the camera looks for; a tap asks only the light copy.
       const own = await C(async () => {
-        const T = await import('three'), { loadPetBody } = await import('./src/petbody.js'), res = {}, none = { bow: 0, paw: 0, roll: 0, beg: 0, groom: 0, lean: 0, blink: 0, up: 0 };
+        const T = await import('three'), { loadPetBody } = await import('./src/petbody.js'), res = {}, v = new T.Vector3(), none = { bow: 0, paw: 0, roll: 0, beg: 0, groom: 0, lean: 0, blink: 0, up: 0 };
         for (const kind of ['jessi', 'pishi']) {
           const b = await loadPetBody(kind), root = new T.Group();
           root.add(b.group);
           const a = { root, pos: new T.Vector3(), facing: 0, moving: true, speed: 0.6, hop: null, sitK: 0, sleepK: 0, state: 'sit', pose: { ...none } };
           const legs = b.bones.filter(x => /arm|wrist|paw|thigh|shin|hock|foot/.test(x.name)), was = legs.map(() => new T.Quaternion());
-          let jump = 0;
+          let jump = 0, out = -9;
           for (let i = 0; i < 960; i++) { b.pose(a, 1 / 240, i / 240, () => 0); legs.forEach((x, k) => { if (i > 480) jump = Math.max(jump, x.quaternion.angleTo(was[k]) * 57.3); was[k].copy(x.quaternion); }); }
-          res[kind] = { jump: +jump.toFixed(1) };
+          a.moving = false;
+          for (const set of [{ sitK: 1 }, { sleepK: 1 }, { roll: 1 }, { beg: 1 }, { groom: 1 }, { bow: 1 }, { paw: 1 }, { state: 'treat', sitK: 1, bow: 0.55 }]) {
+            Object.assign(a, { sitK: 0, sleepK: 0, state: 'sit', pose: { ...none } });
+            for (const [k, x] of Object.entries(set)) (k in none ? a.pose : a)[k] = x;
+            for (let i = 0; i < 60; i++) b.pose(a, 1 / 60, i / 60, () => 0);
+            root.updateMatrixWorld(true);
+            for (const m of b.meshes) for (let i = 0; i < m.geometry.attributes.position.count; i += 5) out = Math.max(out, m.getVertexPosition(i, v).distanceTo(m.boundingSphere.center) - m.boundingSphere.radius);
+          }
+          __put(kind, [6.0, kind === 'jessi' ? 1.0 : 1.75, 0], 'petted', { timer: 999 });
+          await new Promise(r => setTimeout(r, 500));
+          const S = T.SkinnedMesh.prototype, turn = S.applyBoneTransform;
+          let asked = 0;
+          S.applyBoneTransform = function (...x) { asked++; return turn.apply(this, x); };
+          const ray = new T.Raycaster(__loft.creatures[kind].pos.clone().add(new T.Vector3(0, 1, 0)), new T.Vector3(0, -1, 0));
+          ray.camera = __loft.camera;
+          const hit = __loft.creatures.hit(ray);
+          S.applyBoneTransform = turn;
+          res[kind] = { jump: +jump.toFixed(1), out: Math.round(out * 1000), hit, asked };
         }
         return res;
       });
       check('pets: no leg jumps where a stride begins again (degrees in 1/240 s)', own.jessi.jump < 16 && own.pishi.jump < 26, `${own.jessi.jump} ${own.pishi.jump}`);
+      check('pets: in every pose, every part is inside what the camera looks for (mm outside it)', own.jessi.out < 0 && own.pishi.out < 0, `${own.jessi.out} ${own.pishi.out}`);
+      check('pets: a tap finds her, asking only her light copy', own.jessi.hit === 'jessi' && own.pishi.hit === 'pishi' && own.jessi.asked < 12000 && own.pishi.asked < 12000, `${own.jessi.asked} ${own.pishi.asked}`);
       // BH-22's legs end on its wheels however its body stands (failed before: up to 8 cm off them), and its eyes and its
       // bulb sit where they were built (failed before: wherever the dome bobbed as they came in).
       const bot = await C(async () => {
