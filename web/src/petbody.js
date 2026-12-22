@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { reach } from './pure/ik.js';
 import { GAIT_MARKS, gaitMix, nlerp, frameAt, bodyFit, pawFloor, support, postures } from './pure/petpose.js';
 import { lit } from './matcap.js';
+import { softWhiskers } from './whiskers.js';
 
 // A picture's pixels at a size that reads quickly, to take colours from: at(u, v, colour) in linear light.
 function picture(tex, most = 256) {
@@ -166,15 +167,8 @@ function makePetBody(kind, gltf) {
   const lean = new THREE.Group();
   lean.add(model);
   const mouth = bone('mouth');
-  // Whiskers are finer than a pixel from across the room, where they would break into dashes: they fade as you step back.
   const hairs = meshes.find(m => m.material.name === 'whisker');
-  if (hairs) {
-    hairs.material.transparent = true;
-    hairs.onBeforeRender = (r, s, camera) => {
-      const wide = _v.setFromMatrixPosition(mouth.matrixWorld).distanceTo(_w.setFromMatrixPosition(camera.matrixWorld)) / camera.projectionMatrix.elements[5];
-      hairs.material.opacity = THREE.MathUtils.clamp((1.2 - wide) / 0.75, 0, 1);
-    };
-  }
+  if (hairs) softWhiskers(hairs);
   const marks = GAIT_MARKS[kind], mix = [0, 0, 0], gaits = ['walk', 'trot', 'run'].map(n => clips[n]), layers = [];
   const fit = { lift: 0, pitch: 0 }, along = new Float32Array(legs.length), under = new Float32Array(legs.length), fitG = new Float32Array(legs.length);
   const S = { gp: 0, moveK: 0, hopK: 0, lastFacing: null, spinK: 0 };

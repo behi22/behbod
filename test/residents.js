@@ -279,6 +279,31 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
         return res;
       });
       check('pets: the shine lies over the whole eye, sunk into it nowhere (mm: the eye, the shine)', Object.values(over).every(([ball, layer]) => ball > 9 && ball < 13 && layer > ball), JSON.stringify(over));
+      // Pishi's whiskers, drawn alone from 1 and from 6 m: each is one unbroken line, and far away they are all but gone
+      // (failed before: dots and dashes).
+      const hairs = await C(async () => {
+        const T = await import('three'), L = __loft, R = L.renderer, b = L.creatures.pishi.body, m = b.meshes.find(x => x.material.name === 'whisker'), N = 400;
+        const cam = new T.PerspectiveCamera(20, 1, 0.05, 50), to = new T.WebGLRenderTarget(N, N), head = b.mouth.getWorldPosition(new T.Vector3()), px = new Uint8Array(N * N * 4), was = [R.getRenderTarget(), L.scene.background, m.layers.mask], out = {};
+        cam.layers.set(9); m.layers.set(9); L.scene.background = null;
+        for (const d of [1, 6]) {
+          cam.position.copy(head).add(new T.Vector3(0.8, 0.5, 0.33).setLength(d)); cam.fov = 20 / d; cam.lookAt(head); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+          // As fine as a laptop's whole picture (1080 pixels tall, 55 degrees) shows them.
+          const tall = Math.round(1080 * Math.tan(cam.fov * Math.PI / 360) / Math.tan(27.5 * Math.PI / 180));
+          to.setSize(tall, tall); R.setRenderTarget(to); R.setClearColor(0, 0); R.clear(); R.render(L.scene, cam);
+          const buf = px.subarray(0, tall * tall * 4); R.readRenderTargetPixels(to, 0, 0, tall, tall, buf);
+          const on = Array.from({ length: tall * tall }, (_, i) => Math.max(buf[i * 4], buf[i * 4 + 1], buf[i * 4 + 2])), seen = new Set();
+          let pieces = 0;
+          for (let i = 0; i < on.length; i++) {
+            if (!on[i] || seen.has(i)) continue;
+            pieces++; const todo = [i]; seen.add(i);
+            while (todo.length) { const k = todo.pop(), x = k % tall, y = (k - x) / tall; for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) { const q = (y + dy) * tall + x + dx; if (x + dx >= 0 && x + dx < tall && on[q] && !seen.has(q)) { seen.add(q); todo.push(q); } } }
+          }
+          out[d] = { pieces, drawn: on.filter(Boolean).length, brightest: on.reduce((x, y) => Math.max(x, y)) };
+        }
+        R.setRenderTarget(was[0]); L.scene.background = was[1]; m.layers.mask = was[2]; to.dispose();
+        return out;
+      });
+      check('pets: Pishi\'s whiskers are unbroken lines from 1 m, and soft from 6 m', hairs[1].pieces > 0 && hairs[1].pieces <= 30 && hairs[1].drawn > 200 && hairs[6].brightest < hairs[1].brightest / 2, JSON.stringify(hairs));
       // Shut, an eye is fur with the dark line of its lids across it, seen from in front with fur over and under it (failed
       // before: a blank disc, and on Pishi the line there but hidden under the eye's rim).
       const shut = await C(async () => {
