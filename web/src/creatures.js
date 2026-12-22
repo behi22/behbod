@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { piece, mesh, glow, sph, cyl, box, rbox, torus, PAINT } from './shapes.js';
 import { b2t } from './engine.js';
 import { firesideAt, byFire } from './pure/shahnameh.js';
-import { MOODS, heart, arch, cross, holoNow, HOLO_TIME, HOLO_TEXT, NUDGE, makeNudge } from './pure/bh22.js';
+import { JOINTS, MOODS, heart, arch, cross, holoNow, HOLO_TIME, HOLO_TEXT, NUDGE, makeNudge } from './pure/bh22.js';
 import { makeMoments, MOMENTS, pickMoment, zoomiesBoost, lowPower } from './pure/moments.js';
 import { TREE, inPocket, PIANO, SEATS, PEN, PLANTS, SCOPE, TOY, HOWL, STALK_HIT, SUN_SPOTS, STILL, AWAY, atTea, sunSpot, pawNotes } from './pure/residents.js';
 import { vanTime } from './pure/calendar.js';
@@ -27,10 +27,10 @@ const light = (r, g, b) => { const m = glow(r, g, b); m.userData.lamp = 'glow'; 
 function buildBH22() {
   const root = new THREE.Group(), body = new THREE.Group(), dome = new THREE.Group(), eye = new THREE.Group(), tip = new THREE.Group();
   root.add(body); body.add(dome); dome.add(eye, tip);
-  dome.position.y = 0.17;
-  eye.position.set(0, 0.075, 0.0725);
-  tip.position.set(0.066, 0.206, -0.01);
-  const wheels = [1, -1].map(s => { const w = new THREE.Group(); w.position.set(s * 0.083, 0.045, 0.004); root.add(w); return w; });
+  dome.position.y = JOINTS.dome;
+  eye.position.set(...JOINTS.eye);
+  tip.position.set(...JOINTS.tip);
+  const wheels = [1, -1].map(s => { const w = new THREE.Group(), [x, y, z] = JOINTS.wheel; w.position.set(s * x, y, z); root.add(w); return w; });
   const eyeMat = light(0.2, 1.03, 0.94);
   // The glass of tea it carries on its head.
   const cup = mesh([piece(cyl(0.025, 0.02, 0.06, 14), '#c7902f', [0, 0.034, 0]), piece(cyl(0.038, 0.038, 0.005, 16), '#cdb77d')], PAINT, dome);
@@ -648,7 +648,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     r2.body.rotation.x += ((r2.moving ? 0.07 : 0) - r2.body.rotation.x) * Math.min(1, dt * 5);
     // Wheels roll with the ground covered; the body bobs a little on its legs; the LED eyes blink.
     if (r2.moving) for (const w of r2.wheels) w.rotation.x += dt * r2.speed / 0.045;
-    r2.dome.position.y = 0.17 + (r2.moving ? Math.abs(Math.sin(now * 11)) * 0.006 : Math.sin(now * 2) * 0.002);
+    r2.dome.position.y = JOINTS.dome + (r2.moving ? Math.abs(Math.sin(now * 11)) * 0.006 : Math.sin(now * 2) * 0.002);
     r2.eye.scale.y = (now % 3.1) < 0.12 ? 0.15 : 1;
     // In goal for penalties: square to the spot, sliding and hopping across the goal mouth to where it guessed.
     if (r2.state === 'keeper' && r2.keep) {

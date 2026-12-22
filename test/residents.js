@@ -304,6 +304,23 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
         return out;
       });
       check('pets: Pishi\'s whiskers are unbroken lines from 1 m, and soft from 6 m', hairs[1].pieces > 0 && hairs[1].pieces <= 30 && hairs[1].drawn > 200 && hairs[6].brightest < hairs[1].brightest / 2, JSON.stringify(hairs));
+      // BH-22's legs end on its wheels however its body stands (failed before: up to 8 cm off them), and its eyes and its
+      // bulb sit where they were built (failed before: wherever the dome bobbed as they came in).
+      const bot = await C(async () => {
+        const T = await import('three'), { JOINTS: F } = await import('./src/pure/bh22.js'), r = __loft.creatures.bh22, was = [r.body.position.clone(), r.body.rotation.clone()], p = new T.Vector3(), w = new T.Vector3(), gaps = {};
+        const thighs = r.body.children.filter(o => o.isGroup && Math.abs(o.position.y - F.hip[1]) < 1e-6), foot = F.axle.map((v, k) => v - F.knee[k]);
+        for (const [n, y, x, z] of [['standing', 0, 0, 0], ['squat', -0.03, 0, 0], ['leaning', 0, 0.12, 0], ['reeling', 0, 0, 0.2], ['dive', 0.02, 0, 0.9]]) {
+          r.body.position.y = y; r.body.rotation.set(x, 0, z); r.legs.stand(); r.root.updateMatrixWorld(true);
+          gaps[n] = +Math.max(...thighs.map(t => {
+            const s = Math.sign(t.position.x), shin = t.children.find(c => Math.abs(c.position.z - F.knee[2]) < 1e-6);
+            return shin.localToWorld(p.set(...foot).setX(s * foot[0])).distanceTo(r.wheels[s > 0 ? 0 : 1].localToWorld(w.set(s * (F.axle[0] - F.wheel[0]), 0, 0))) * 1000;
+          })).toFixed(2);
+        }
+        r.body.position.copy(was[0]); r.body.rotation.copy(was[1]);
+        return { legs: thighs.length, gaps, off: Math.max(...[...r.eye.children, ...r.tip.children].filter(o => o.isGroup).map(o => Math.abs(o.position.y) * 1000)) };
+      });
+      check('bodies: BH-22\'s legs end on its wheels however it stands (mm)', bot.legs === 2 && Object.values(bot.gaps).every(g => g < 0.1), JSON.stringify(bot.gaps));
+      check('bodies: BH-22\'s eyes and bulb sit where they were built (mm off)', bot.off < 0.1, bot.off.toFixed(2));
       // Shut, an eye is fur with the dark line of its lids across it, seen from in front with fur over and under it (failed
       // before: a blank disc, and on Pishi the line there but hidden under the eye's rim).
       const shut = await C(async () => {
