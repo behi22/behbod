@@ -251,7 +251,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     a.route = []; a.hop = null; a.then = null;
     const epoch = ++a.epoch;
     a.pending = true;
-    if (a === r2) Object.assign(r2, { goal: target, reach, aside: false, detour: false });
+    if (a === r2) Object.assign(r2, { goal: target, reach, aside: false, detour: false, lost: null });
     findPath(tb(a.pos), target, a === r2 ? { avoid: discs(room), reach } : undefined).then(p => {
       if (a.epoch !== epoch) return;
       a.pending = null;
@@ -283,7 +283,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     const dx = next.x - a.pos.x, dz = next.z - a.pos.z, len = Math.hypot(dx, dz), s = (a.aside ? ASIDE : a.speed) * dt;
     let there = len <= s;
     if (a === r2) {
-      const on = rollOn(room, r2.pos, next, s, r2.aside ? 'aside' : r2.detour ? 'round' : 'errand', STEP);
+      const on = !r2.lost && rollOn(room, r2.pos, next, s, r2.aside ? 'aside' : r2.detour ? 'round' : 'errand', STEP);
       if (!on) { heldUp(dt); return; }
       there = on === 2;
       r2.held = Math.max(0, r2.held - dt);
@@ -324,13 +324,14 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
 
   // ---------- BH-22 and I give each other room ----------
   // Held up by me: it waits a moment, then finds a way round, and when there is none gives the errand up. In my room, or
-  // walked into for a while: it rolls aside, then goes on with what it was doing.
+  // walked into for a while: it rolls aside, then goes on with what it was doing once it has found a way there from where
+  // it now stands (`lost`: the place it left its way at, until then).
   const ASIDE = 1.6, WAIT = 0.6, GIVE_UP = 8, STEP = new THREE.Vector3();
-  // Standing at something that only works from there.
-  const POSED = ['dock', 'fanOn', 'dance', 'pen', 'water', 'scope', 'petted', 'play', 'startle'];
-  Object.assign(r2, { goal: null, reach: 0, aside: false, detour: false, held: 0, pushed: 0, asking: false, askAt: 0 });
+  // Standing at something that only works from there (still rolling to it, it makes way as ever).
+  const POSED = ['dock', 'fanOn', 'dance', 'pen', 'water', 'scope', 'petted', 'play', 'startle'], posed = () => POSED.includes(r2.state) && !r2.route.length;
+  Object.assign(r2, { goal: null, reach: 0, aside: false, detour: false, lost: null, held: 0, pushed: 0, asking: false, askAt: 0 });
   // The last bit of an errand, straight on where the walk grid does not go. `then(false)`: I never made way.
-  function lastLeg(points, then) { r2.goal = null; r2.aside = r2.detour = false; r2.route = points; r2.then = then; }
+  function lastLeg(points, then) { r2.goal = r2.lost = null; r2.aside = r2.detour = false; r2.route = points; r2.then = then; }
   function ask(to, opts, then) {
     if (r2.asking || now < r2.askAt) return;
     r2.asking = true; r2.askAt = now + 0.5;
@@ -345,35 +346,37 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     r2.held += dt;
     if (r2.held > GIVE_UP) {
       const then = r2.then;
-      r2.held = 0; r2.route = []; r2.then = null;
+      r2.held = 0; r2.route = []; r2.then = r2.lost = null;
       then?.(false);
-    } else if (r2.held > WAIT && r2.goal) {
-      ask(r2.goal, { avoid: discs(room), reach: r2.reach }, way => { if (r2.route.length && way.length) { r2.route = way; r2.detour = true; } });
+    } else if (r2.lost || (r2.held > WAIT && r2.goal)) {
+      ask(r2.goal || r2.lost, { avoid: discs(room), reach: r2.goal ? r2.reach : 0 }, way => {
+        if (!r2.route.length || !(way.length || r2.lost)) return;
+        r2.route = r2.goal ? (way.length ? way : [r2.pos.clone()]) : [...way, ...r2.route];
+        r2.lost = null; r2.detour = true;
+      });
     }
   }
   function stepAside(lane) {
     if (r2.aside && r2.route.length) return;
     ask(null, { avoid: discs([...room, ...lane], undefined, true) }, way => {
       if (!way.length) return;
-      const { route, then, goal, reach } = r2;
-      r2.aside = true; r2.route = way;
+      const { route, then } = r2, left = r2.lost || tb(r2.pos);
+      r2.aside = true; r2.lost = null; r2.route = way;
       r2.then = () => {
         r2.aside = false;
-        if (!route.length) return;
-        r2.route = route; r2.then = then;
-        if (goal) { r2.askAt = 0; ask(goal, { avoid: discs(room), reach }, w => { if (r2.route === route && w.length) { r2.route = w; r2.detour = true; } }); }
+        if (route.length) Object.assign(r2, { route, then, lost: left, held: 0, askAt: 0 });
       };
     });
   }
   function tickRoom(dt, ctx) {
     if (r2.hop || r2.state.startsWith('keeper')) return;
     if (gap(room, r2.pos) < TOUCH - 0.005) {
-      if (POSED.includes(r2.state)) { r2Fresh(); r2.state = 'pause'; r2.timer = 2; }
+      if (posed()) { r2Fresh(); r2.state = 'pause'; r2.timer = 2; }
       stepAside([]);
       return;
     }
     const bx = r2.pos.x - ctx.player.x, bz = r2.pos.z - ctx.player.z;
-    const into = gap(room, r2.pos, true) < BUMP && ctx.going.x * bx + ctx.going.z * bz > 0.5 * Math.hypot(bx, bz) && !POSED.includes(r2.state);
+    const into = gap(room, r2.pos, true) < BUMP && ctx.going.x * bx + ctx.going.z * bz > 0.5 * Math.hypot(bx, bz) && !posed();
     r2.pushed = into ? r2.pushed + dt : 0;
     if (r2.pushed > WAIT) stepAside(ahead(ctx.player, ctx.going));
   }

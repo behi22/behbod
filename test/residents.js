@@ -10,8 +10,10 @@
 //   bh22     dancing, vacuuming, watering, the telescope, low power at night
 //   solid    BH-22 is solid: walked and run into it stops me, then rolls out of my way; it never rolls into me or pushes me,
 //            whatever is at my back; jumped onto it I slip off
+//   pass     in the narrow place beside the glass case it makes way and goes on, never through the case
 //   way      it makes way: at seats and the desk, on walks by click; a click on it always walks me up to it
-//   rugs     on every rug and mat my feet, the pets and BH-22 stand on its top and their shadows lie clear over it
+//   rugs     on every rug and mat my feet, the pets and BH-22 stand on its top and their shadows lie clear over it;
+//            my shadow as light on the low setting as on high
 //   nudge    BH-22 comes over once to point me to the about page: never during a game, a panel, a seat or its own
 //            errand, and only once
 //   set      what sets them off: the piano, standing still, the tea bar
@@ -22,7 +24,7 @@ const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const OUT = process.argv[2] || 'test-output/residents';
-const ONLY = process.argv[3] || 'tree,one,pishi,edges,jessi,bh22,solid,way,rugs,nudge,set,phone';
+const ONLY = process.argv[3] || 'tree,one,pishi,edges,jessi,bh22,solid,pass,way,rugs,nudge,set,phone';
 fs.mkdirSync(OUT, { recursive: true });
 const want = part => ONLY === 'all' || ONLY.split(',').includes(part);
 let fails = 0;
@@ -54,7 +56,7 @@ async function open(b, opts, engine = true) {
     const L = __loft, C = L.creatures;
     window.__put = (who, at, state, extra = {}) => {
       const a = C[who];
-      Object.assign(a, { route: [], goal: null, aside: false, detour: false, hop: null, then: null, pending: null, moving: false, state, timer: 999, onFloor: true }, extra);
+      Object.assign(a, { route: [], goal: null, aside: false, detour: false, lost: null, hop: null, then: null, pending: null, moving: false, state, timer: 999, onFloor: true }, extra);
       a.epoch++;
       a.pos.set(at[0], at[2], -at[1]);
     };
@@ -78,16 +80,16 @@ async function open(b, opts, engine = true) {
 const follow = p => p.evaluate(async () => {
   __calm();
   const G = await import('/src/pure/giveway.js'), L = __loft, bot = L.creatures.bh22;
-  window.__roll = (to, state = 'patrol') => Object.assign(bot, { state, goal: to, reach: 0, held: 0, aside: false, detour: false, route: [L.pos.clone().set(to[0], to[2], -to[1])], then: () => { window.__there = true; } });
+  window.__roll = (to, state = 'patrol') => Object.assign(bot, { state, goal: to, reach: 0, held: 0, aside: false, detour: false, lost: null, route: [L.pos.clone().set(to[0], to[2], -to[1])], then: () => { window.__there = true; } });
   // Every frame while it watches: the nearest the two of us come, whether we are ever inside each other, and how far
-  // I am moved in one frame beyond what 3 m/s makes of that frame's time.
+  // I am moved in one frame beyond what 3 m/s makes of that frame's time (the house counts 50 ms of a frame at most).
   window.__eye = null;
   (function frame() {
     if (window.__eye) {
       const e = __eye, m = L.pos, b = bot.pos, now = performance.now();
       if (Math.abs(m.y - b.y) < 0.3) e.near = Math.min(e.near, Math.hypot(m.x - b.x, m.z - b.z));
       if (G.inside(m, b)) e.inside++;
-      if (e.last) e.jump = Math.max(e.jump, Math.hypot(m.x - e.last.x, m.z - e.last.z) - 3 * (now - e.at) / 1000);
+      if (e.last) e.jump = Math.max(e.jump, Math.hypot(m.x - e.last.x, m.z - e.last.z) - 3 * Math.min(now - e.at, 50) / 1000);
       e.last = m.clone(); e.at = now; e.n++;
     }
     requestAnimationFrame(frame);
@@ -96,12 +98,13 @@ const follow = p => p.evaluate(async () => {
   window.__seen = () => { const { near, inside, jump, n } = __eye; window.__eye = null; const m = L.pos, b = bot.pos; return { near: +near.toFixed(3), inside, jump: +jump.toFixed(3), n, me: [m.x, -m.z, m.y].map(v => +v.toFixed(2)), bot: [b.x, -b.z, b.y].map(v => +v.toFixed(2)), apart: +Math.hypot(m.x - b.x, m.z - b.z).toFixed(2), state: bot.state, there: window.__there, mode: L.mode }; };
 });
 const until = (p, fn, arg, ms) => p.waitForFunction(fn, arg, { timeout: ms }).then(() => true, () => false);
-// Nobody walking inside a piece of furniture or a wall: every sample on the floor, its body clear of every box.
+// Nobody walking inside a piece of furniture or a wall: every sample on the floor, its body clear of every box (the
+// balcony door slides open for whoever comes).
 function clipped(walks) {
   const bad = [];
   for (const [who, state, x, y, z] of walks) {
     for (const c of W.colliders) {
-      if (c.max[2] < z + 0.08 || c.min[2] > z + 0.25) continue;
+      if (c.name === 'slider_slide' || c.max[2] < z + 0.08 || c.min[2] > z + 0.25) continue;
       if (x > c.min[0] + 0.03 && x < c.max[0] - 0.03 && y > c.min[1] + 0.03 && y < c.max[1] - 0.03) { bad.push(`${who} ${state} in ${c.name} at ${x.toFixed(2)},${y.toFixed(2)}`); break; }
     }
   }
@@ -373,7 +376,7 @@ const solid = async (p, how) => {
     }
 
     // ---------- BH-22 is solid, and gives way: nobody is ever inside anybody, and nobody is pushed ----------
-    if (want('solid') || want('way')) await follow(p);
+    if (want('solid') || want('pass') || want('way')) await follow(p);
     if (want('solid')) {
       await solid(p, '');
       // With a rail, a wall or a step at my back, right across its way: I am not moved, and it goes round me.
@@ -390,14 +393,41 @@ const solid = async (p, how) => {
         const r = await C(() => __seen());
         check(`solid: rolling across ${name} where I stand, it never touches me, I do not move, and it is done in the end`, r.near >= TOUCH && !r.inside && away(r.me, was) < 0.03 && r.there, JSON.stringify(r));
       }
+      const bad = clipped(await walksOf(p));
+      check('solid: no furniture rolled through', bad.length === 0, bad.slice(0, 3).join(' | '));
       check('solid: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
+    }
+    // ---------- the narrow place beside the glass case ----------
+    if (want('pass')) {
+      await walksOf(p);
+      // Head on with it on its way home, I walk into it for a while and stop there: what it left its way for, it finds a way back to.
+      for (const [y, push] of [[6.4, 800], [6.6, 1500], [6.5, 2500], [6.6, 4000]]) {
+        await C(y => { __put('bh22', [7.0, 6.5, 0], 'pause'); __me([5.0, y, 0], -Math.PI / 2); }, y);
+        await p.waitForTimeout(400);
+        await C(() => { __see(); __roll([3.2, 6.5, 0]); });
+        await p.keyboard.down('w'); await p.waitForTimeout(push); await p.keyboard.up('w');
+        const done = await until(p, () => window.__there, null, 20000);
+        const r = await C(() => __seen()), bad = clipped(await walksOf(p));
+        check(`pass: BH-22 on its way past the glass case, walked into for ${push / 1000} s: it goes on or gives up, never through the case`, done && !bad.length && !r.inside, bad[0] || JSON.stringify(r));
+      }
+      // The same head on while it is off to look through the telescope: it rolls aside for me there too.
+      await C(() => { __put('bh22', [3.6, 6.5, 0], 'pause'); __me([7.2, 6.5, 0], Math.PI / 2); });
+      await p.waitForTimeout(400);
+      await C(() => { __see(); __loft.creatures.force('scope'); });
+      await p.keyboard.down('w');
+      const t0 = Date.now(), past = await until(p, () => __loft.pos.x < 4.2, null, 12000), took = (Date.now() - t0) / 1000;
+      await p.keyboard.up('w');
+      const met = await C(() => __seen());
+      check('pass: met on its way to the telescope it makes way, and I am past it in a few seconds', past && took < 5 && !met.inside, `${took.toFixed(1)} s ${JSON.stringify(met)}`);
+      const there = await until(p, () => __loft.creatures.bh22.atScope, null, 30000), bad = clipped(await walksOf(p));
+      check('pass: and it still gets to the telescope, through no furniture', there && !bad.length, bad[0] || '');
     }
     // ---------- BH-22 makes way: seats, the desk, walks by click, and clicks on it ----------
     if (want('way')) {
       const seat = id => W.interact.find(i => i.id === id);
-      for (const id of ['stool', 'couch_east', 'mezz_bean1']) {
+      for (const [id, side] of [['stool'], ['couch_east'], ['mezz_bean1'], ['couch_south', [3.9, 9.6, -0.45]]]) {
         const { at } = seat(id);
-        await C(at => { __put('bh22', [14.6, 9.0, 0], 'pause'); __me(at); window.__rand = Math.random; Math.random = () => 0.1; }, at);
+        await C(at => { __put('bh22', [14.6, 9.0, 0], 'pause'); __me(at); window.__rand = Math.random; Math.random = () => 0.1; }, side || at);
         await p.waitForTimeout(400);
         await C(id => __loft.act(id), id);
         const pours = await until(p, () => __loft.creatures.bh22.state === 'tea', null, 4000);
@@ -407,7 +437,7 @@ const solid = async (p, how) => {
         await until(p, () => __loft.mode === 'walk', null, 5000);
         await p.waitForTimeout(500);
         const r = await C(() => __seen());
-        check(`way: BH-22's tea at the ${id} comes beside me, and I stand up onto clear floor`, came && !r.inside && r.near >= TOUCH && away(r.me, at) < 0.05 && r.mode === 'walk', JSON.stringify(r));
+        check(`way: BH-22's tea at the ${id}${side ? ', sat down on from its end,' : ''} comes beside me, and I stand up onto clear floor`, came && !r.inside && r.near >= TOUCH && away(r.me, at) < 0.05 && r.mode === 'walk', JSON.stringify(r));
       }
       // It stands right where I sit down from and stand up to: it rolls clear first, then I sit; and the same leaving the desk.
       for (const id of ['window_seat', 'couch_north', 'read_chair']) {
@@ -469,6 +499,8 @@ const solid = async (p, how) => {
         await p.keyboard.press('w');
         await C(() => __calm());
       }
+      const bad = clipped(await walksOf(p));
+      check('way: no furniture rolled through', bad.length === 0, bad.slice(0, 3).join(' | '));
       check('way: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
     }
 
@@ -492,6 +524,8 @@ const solid = async (p, how) => {
           const foot = who === 'me' ? Math.min(...['foot_l', 'foot_r'].map(n => L.me.bones[n].getWorldPosition(v).y)) : root.position.y;
           return { top: topAt(x, y, z), foot, shadow: Math.min(...clear) };
         };
+        // Every such shadow drawn or not, and where the one under me is on the screen.
+        window.__shown = on => { for (const b of blobs) b.layers.mask = on ? 1 : 0; const v = L.me.root.position.clone().project(L.camera); return { x: Math.round((v.x + 1) / 2 * innerWidth), y: Math.round((1 - v.y) / 2 * innerHeight) }; };
         window.__shadesAt = p => blobs.filter(b => b.visible && b.material.opacity > 0 && Math.hypot(b.position.x - p.x, b.position.z - p.z) < 0.6).length;
       });
       const flat = {}, off = { me: [6.4, 6.0, 0], pishi: [6.4, 6.0, 0], jessi: [6.4, 6.0, 0], bh22: [6.4, 6.0, 0] };
@@ -515,6 +549,25 @@ const solid = async (p, how) => {
       await p.waitForTimeout(300);
       const left = await C(() => __shadesAt(__loft.me.root.position));
       check('rugs: sat at the desk, my body out of sight, my shadow is gone with it', sat && left === 0, `${left} left`);
+      // The same black on low, drawn straight to the screen, and on high: how much light my shadow takes in its middle.
+      await C(() => __loft.leaveDesk());
+      await until(p, () => __loft.mode === 'walk', null, 6000);
+      await C(() => { const s = document.createElement('style'); s.id = 'bare'; s.textContent = 'body > *:not(canvas):not(:has(canvas)) { visibility: hidden !important }'; document.head.append(s); __me([6.4, 6.0, 0], 0); __loft.me.root.traverse(o => { if (o.isMesh) { o.userData.was = o.layers.mask; o.layers.mask = 0; } }); });
+      const takes = {};
+      for (const q of ['low', 'high']) {
+        await C(q => __loft.setQuality(q), q);
+        await p.waitForTimeout(2500);
+        const lit = [];
+        for (const on of [true, false]) {
+          const at = await C(on => __shown(on), on);
+          await p.waitForTimeout(300);
+          const png = (await p.screenshot({ clip: { x: at.x - 5, y: at.y - 5, width: 10, height: 10 } })).toString('base64');
+          lit.push(await C(async s => { const i = new Image(); i.src = `data:image/png;base64,${s}`; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); return g.getImageData(0, 0, c.width, c.height).data.reduce((t, v, k) => t + (k % 4 < 3 ? v : 0), 0); }, png));
+        }
+        takes[q] = +(lit[0] / lit[1]).toFixed(3);
+      }
+      await C(() => { __shown(true); document.getElementById('bare').remove(); __loft.me.root.traverse(o => { if (o.isMesh) o.layers.mask = o.userData.was; }); });
+      check('rugs: my shadow takes as much light on the low setting as on high', takes.high < 0.9 && Math.abs(takes.low - takes.high) < 0.1, JSON.stringify(takes));
       check('rugs: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
     }
 

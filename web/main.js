@@ -67,6 +67,7 @@ import { makeShellFinish } from './src/shellfinish.js';
 import { makeLantern } from './src/lantern.js';
 import { makeHearth } from './src/hearth.js';
 import { makeHoloBoard } from './src/holoboard.js';
+import { blendsOnScreen } from './src/softshadow.js';
 import { tierStep, ease, makeQualityNotice, refreshFrom } from './src/pure/tier.js';
 import { dayCard } from './src/pure/calendar.js';
 import { lastMoved, waits } from './src/pure/still.js';
@@ -428,6 +429,7 @@ const lantern = makeLantern(scene, { force: params.get('holiday') }); window.__l
 const hearth = makeHearth(scene, meta.fire); window.__hearth = hearth;
 const holo = makeHoloBoard(scene, renderer, { disc: world.holoDisc, light: coarse, calm: matchMedia('(prefers-reduced-motion: reduce)').matches });
 engine.onTier(name => holo.setLight(name === 'low'));
+engine.onTier(name => blendsOnScreen(name === 'low'));
 window.__holo = holo;
 things.items.push(deskBits.spot, jar.spot); window.__desk = deskBits; window.__jar = jar;
 
@@ -506,7 +508,12 @@ function sit(it) {
   const place = seatPlace(it);
   mode = 'sit'; seat = { ...it, ...place }; route = null; vel.set(0, 0, 0);
   makeRoom(along(pos, place.root), along(place.root, b2t(...it.at)));
-  sitMove = { clip: place.clips[0], from: pos.clone(), to: place.root, f0: facing, f1: place.face, t: 0, settle: 0.45, then: () => { if (mode === 'sit') me.holdPose(place.clips[1]); } };
+  sitMove = { clip: place.clips[0], from: pos.clone(), to: place.root, f0: facing, f1: place.face, t: 0, settle: 0.45, then: () => {
+    if (mode !== 'sit') return;
+    // Sat down, the way I came in is free again; only the way out is kept.
+    makeRoom(along(place.root, b2t(...it.at)));
+    me.holdPose(place.clips[1]);
+  } };
   // The camera swings round to a three-quarter front view, so I can see myself sit, whichever way the seat faces.
   const sideA = place.face + 0.85, sideB = place.face - 0.85, gap = a => Math.abs(Math.atan2(Math.sin(a - yaw), Math.cos(a - yaw)));
   yawGoal = gap(sideA) < gap(sideB) ? sideA : sideB;
