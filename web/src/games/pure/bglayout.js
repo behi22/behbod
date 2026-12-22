@@ -87,9 +87,12 @@ export const diceArea = side => {
   return side === 0 ? [S.FX0 + m, S.FX1 - m, -z, z] : [-S.FX1 + m, -S.FX0 - m, -z, z];
 };
 
+// How far the table's middle is to the right of the board's: the board stands a little to the left, so the cup has room
+// beside it.
+export const ASIDE = 0.014;
 // The cup: a wide leather one. `in0`, `in1`: its inside radius at the floor and at the mouth, `floor` how high its
 // inside floor is; `rest`: where it stands, on the table by your right hand, past the board's end.
-export const CUP = { r: 0.044, h: 0.072, floor: 0.008, in0: 0.0375, in1: 0.041, rest: [0.392, 0, 0.06] };
+export const CUP = { r: 0.044, h: 0.072, floor: 0.008, in0: 0.0375, in1: 0.041, rest: [0.409, 0, 0.02] };
 // How the bot's dice leave its hand: tossed from its side, over its rail, into its half (`n` dice).
 export function tossSpec(n) {
   const a = [-0.155, 0.17, -0.45], b = [-0.195, 0.173, -0.453];

@@ -2,31 +2,14 @@
 // three levels. You play ivory from the near side, moving round to your home by the tray; you roll from the cup, the
 // bot tosses its dice in. Wins on Normal and Hard count for the achievement, unless a hint was used.
 import * as B from './pure/backgammon.js';
-import { LEVELS, LEVEL_IDS, counts, botPlay, makeNet, hint as bestRest } from './pure/bgbot.js';
+import { LEVELS, counts, botPlay, makeNet, hint as bestRest } from './pure/bgbot.js';
 import { findThrow, quickThrow } from './pure/bgdice.js';
 import { findPour, HOLD } from './pure/bgcup.js';
 import { diceWorld, diceArea, tossSpec } from './pure/bglayout.js';
 import { makeView } from './bgview.js';
+import { startBar, helpCard, CARDS } from './bgcards.js';
 import { h, button, injectStyles, ACCENT, DIM, INK, PURPLE, BAD, reducedMotion } from './ui.js';
 
-const ICON = (d, extra = '') => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="${ACCENT}" stroke-width="1.6" aria-hidden="true">${d}${extra}</svg>`;
-const HELP = [
-  ['The goal', ICON('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.2"/>'),
-    'Bring all 15 of your ivory checkers round into your home, the six points by the tray, then bear them off into the tray. Do it before the bot does.'],
-  ['Rolling', ICON('<rect x="4" y="4" width="16" height="16" rx="3.5"/>', `<circle cx="9" cy="9" r="1.2" fill="${ACCENT}"/><circle cx="15" cy="15" r="1.2" fill="${ACCENT}"/><circle cx="12" cy="12" r="1.2" fill="${ACCENT}"/>`),
-    'Press Roll and the cup throws two dice. Each die is one move: 6 and 3 moves one checker 6 and another 3, or one checker 9. A double plays four times. The first roll is one die each, and the higher one starts with both.'],
-  ['Moving', ICON('<circle cx="6.5" cy="16" r="3.5"/><path d="M10 13c3-6 7-7 9-6M16 5.5l3 1.5-1.5 3"/>'),
-    'The checkers that can move glow. Pick one, or drag it, and the places it can land light up with how far each is. You cannot land where the bot has two or more. Undo takes a move back until you press Done.'],
-  ['Hitting and the bar', ICON('<circle cx="8" cy="15" r="3.5"/><circle cx="16.5" cy="9" r="3.5" stroke-dasharray="2.5 2"/><path d="M11 12.5l2.5-1.5"/>'),
-    'Land on a single bot checker to hit it: it goes to the bar in the middle and must come back in through your home before the bot moves anything else. It works the same on you.'],
-  ['Bearing off', ICON('<rect x="15" y="4" width="5" height="16" rx="1.5"/><path d="M4 12h8M9 9l3 3-3 3"/>'),
-    'Once all 15 are in your home, each die takes a checker off from its point. A bigger die can take one from a lower point when no checker sits higher.'],
-  ['Winning', ICON('<path d="M7 4h10v4a5 5 0 0 1-10 0z"/><path d="M12 13v4M8 20h8"/>'),
-    'All 15 off wins 1 point. A gammon, 2 points: the bot has none off. A backgammon, 3 points: the bot also still has one on the bar or in your home.'],
-  ['Hint, to go and moves', ICON('<circle cx="12" cy="10" r="5"/><path d="M10 18h4M10.5 21h3"/>'),
-    'Hint shows the best play for your roll, numbered in order; a game where you used it does not count for the achievement. TO GO is how far each side still has to travel, and the smaller number leads the race. MOVES lists every turn.'],
-];
-const KEYS = [['Space', 'roll, done'], ['Arrows', 'pick'], ['Enter', 'move'], ['U', 'undo'], ['H', 'hint'], ['Esc', 'close']];
 const COUNT = ['No moves left', 'One move left', 'Two moves left', 'Three moves left', 'Four moves left'];
 const KIND = { 1: 'SINGLE GAME, 1 POINT', 2: 'GAMMON, 2 POINTS', 3: 'BACKGAMMON, 3 POINTS' };
 const LEVEL_KEY = 'backgammon.level';
@@ -34,16 +17,14 @@ const tally = { you: 0, them: 0 };
 const savedLevel = () => { let v = null; try { v = localStorage.getItem(LEVEL_KEY); } catch (e) { v = null; } return Object.hasOwn(LEVELS, v) ? v : 'normal'; };
 const rolled = ([a, b]) => (a === b ? `double ${a}` : `${Math.max(a, b)} and ${Math.min(a, b)}`);
 
-const STYLE = { id: 'backgammon', css: `
-.g-overlay.g-bgx-on { background: transparent; }
-body:has(.g-overlay.g-bgx-on) .hud, body:has(.g-overlay.g-bgx-on) .hud * { visibility: hidden !important; }
-.g-overlay.g-bgx-on .g-head { position: relative; z-index: 2; background: rgba(5,7,11,.8); }
-.g-bgx-c { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; display: block; z-index: 0; touch-action: none; }
-.g-bgx-veil { position: fixed; inset: 0; z-index: 0; background: rgb(5,7,11); transition: opacity .4s; pointer-events: none; }
-.g-bgx-veil.g-off { opacity: 0; }
+const STYLE = { id: 'backgammon', css: `${CARDS}
+.g-bgx-c, .g-bgx-soft { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; display: block; z-index: 0; opacity: 0; }
+.g-bgx-c { touch-action: none; }
+.g-bgx-soft { transition: opacity .6s; filter: brightness(1.68); pointer-events: none; }
+.g-bgx, .g-bgx-nums { transition: opacity .35s; } .g-bgx.g-wait, .g-bgx-nums.g-wait { opacity: 0; visibility: hidden; }
 .g-bgx { position: absolute; inset: 0; z-index: 1; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; padding: 12px 16px 14px; }
 .g-bgx-top { display: grid; grid-template-columns: minmax(0, 330px) minmax(max-content, 1fr) minmax(0, 330px); grid-template-areas: "you turn bot"; gap: 12px; align-items: start; }
-.g-bgx-top > *, .g-bgx-bottom > *, .g-bgx-tab, .g-bgx-drawer, .g-bgx .g-card-wrap, .g-bgx-fail { pointer-events: auto; }
+.g-bgx-top > *, .g-bgx-bottom > *, .g-bgx-tab, .g-bgx-drawer, .g-bgx .g-card-wrap { pointer-events: auto; }
 .g-bgx-turn { grid-area: turn; justify-self: center; display: flex; flex-direction: column; justify-content: center; min-height: 50px; max-width: 100%;
   padding: 7px 16px 7px 30px; position: relative; border-radius: 12px; border: 1px solid rgba(62,230,196,.35); background: rgba(8,16,18,.86);
   color: ${ACCENT}; font-weight: 700; font-size: 13px; text-align: left; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
@@ -119,46 +100,15 @@ ${[[1, [5]], [2, [3, 7]], [3, [3, 5, 7]], [4, [1, 3, 7, 9]], [5, [1, 3, 5, 7, 9]
 .g-bgx-drawer li { padding: 4px 12px; color: ${INK}; }
 .g-bgx-drawer li.g-b { color: ${PURPLE}; } .g-bgx-drawer li.g-o { color: ${DIM}; }
 .g-bgx-drawer li.g-last { background: rgba(62,230,196,.1); }
+@media (hover: hover) { .g-bgx-tab:hover { color: ${ACCENT}; } }
 .g-bgx-nums span { position: fixed; z-index: 0; transform: translate(-50%, -50%); font-size: 10px; color: rgba(240,232,214,.62); text-shadow: 0 1px 3px #000, 0 0 6px #000; pointer-events: none; }
-.g-bgx-pick { width: min(720px, 100%); text-align: left; padding: 24px 22px 20px; }
-.g-bgx-pick h2 { text-align: center; margin-bottom: 4px; }
-.g-bgx-pick .g-sub { text-align: center; font-size: 12px; color: ${DIM}; margin: 6px 0 0; }
-.g-bgx-levels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 18px 0 12px; }
-.g-bgx-levels label { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 14px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.1);
-  background: rgba(255,255,255,.02); cursor: pointer; transition: border-color .15s, background .15s; }
-@media (hover: hover) { .g-bgx-levels label:hover { border-color: rgba(62,230,196,.45); } .g-bgx-tab:hover { color: ${ACCENT}; } }
-.g-bgx-levels label:has(input:checked) { border-color: ${ACCENT}; background: rgba(62,230,196,.09); box-shadow: 0 0 18px rgba(62,230,196,.15); }
-.g-bgx-levels label:has(input:focus-visible) { outline: 2px solid ${ACCENT}; outline-offset: 2px; }
-.g-bgx-levels input { position: absolute; opacity: 0; pointer-events: none; }
-.g-bgx-levels b { color: ${INK}; font-size: 13px; }
-.g-bgx-levels b::after { content: ''; display: block; margin-top: 8px; height: 6px; width: 100%;
-  background: linear-gradient(90deg, ${ACCENT} calc(var(--n) * 33.34%), rgba(255,255,255,.12) 0);
-  -webkit-mask: repeating-linear-gradient(90deg, #000 0 calc(33.34% - 3px), transparent 0 33.34%); mask: repeating-linear-gradient(90deg, #000 0 calc(33.34% - 3px), transparent 0 33.34%); }
-.g-bgx-levels label:nth-child(3) b::after { background: linear-gradient(90deg, ${BAD}, ${PURPLE}); }
-.g-bgx-levels span { color: ${DIM}; font-size: 11px; line-height: 1.5; }
-.g-bgx-levels small { color: ${INK}; font-size: 10px; letter-spacing: .08em; opacity: .75; }
-.g-bgx-pick .g-note { text-align: center; font-size: 11px; color: ${DIM}; margin: 0 0 16px; }
-.g-bgx-pick .g-row, .g-bgx-end .g-row { justify-content: center; }
-.g-bgx-pick .g-main { min-width: 160px; }
-.g-bgx-help { width: min(900px, 100%); max-height: 100%; overflow-y: auto; text-align: left; padding: 22px 24px 18px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; align-content: start; }
-.g-bgx-help h2, .g-bgx-help .g-row { grid-column: 1 / -1; }
-.g-bgx-help h2 { text-align: center; margin-bottom: 8px; }
-.g-bgx-help section { display: grid; grid-template-columns: 40px 1fr; align-content: start; gap: 4px 12px; padding: 10px 0; border-top: 1px solid rgba(255,255,255,.06); }
-.g-bgx-help section:nth-of-type(-n+2) { border-top: 0; }
-.g-bgx-help .g-ic { grid-row: 1 / span 2; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; border: 1px solid rgba(62,230,196,.3); background: rgba(62,230,196,.06); }
-.g-bgx-help h3 { margin: 0; font-size: 11px; color: ${ACCENT}; letter-spacing: .12em; }
-.g-bgx-help p { margin: 0; color: ${INK}; font-size: 12px; line-height: 1.55; }
-.g-bgx-help .g-keys { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 2px; font-size: 11px; color: ${DIM}; }
-.g-bgx-help kbd { font-family: inherit; font-weight: 700; font-size: 10px; padding: 2px 6px; margin-right: 4px; border-radius: 5px; border: 1px solid rgba(62,230,196,.5); background: rgba(62,230,196,.06); color: ${ACCENT}; }
-.g-bgx-help .g-row { margin-top: 14px; }
-.g-bgx-end { width: min(400px, 100%); }
+.g-bgx-end { width: min(400px, 100%); } .g-bgx-end .g-row { justify-content: center; }
 .g-bgx-end .g-kind { display: inline-block; margin-bottom: 10px; padding: 3px 10px; border-radius: 99px; font-size: 11px; letter-spacing: .12em; color: #05070b; background: ${ACCENT}; font-weight: 700; }
 .g-bgx-end.g-bad .g-kind { background: ${BAD}; }
 .g-bgx-end .g-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 16px; }
 .g-bgx-end .g-stats div { padding: 8px 6px; border-radius: 8px; border: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.02); }
 .g-bgx-end .g-stats b { display: block; font-size: 16px; color: ${INK}; }
 .g-bgx-end .g-stats small { font-size: 10px; color: ${DIM}; letter-spacing: .06em; }
-.g-bgx-fail { margin: auto; padding: 20px; text-align: center; color: ${DIM}; }
 @keyframes g-bgx-blink { from { opacity: .25; } }
 @media (max-width: 640px) {
   .g-bgx { padding: 8px 8px 10px; }
@@ -177,12 +127,6 @@ ${[[1, [5]], [2, [3, 7]], [3, [3, 5, 7]], [4, [1, 3, 7, 9]], [5, [1, 3, 5, 7, 9]
   .g-bgx-dock .g-quiet { flex: 0 1 auto; }
   .g-bgx-chip { font-size: 11px; }
   .g-bgx-say { min-height: 44px; }
-  .g-bgx-levels { grid-template-columns: 1fr; gap: 6px; margin: 12px 0; }
-  .g-bgx-levels label { display: grid; grid-template-columns: 86px 1fr; gap: 2px 10px; padding: 9px 10px; }
-  .g-bgx-levels span { grid-column: 2; grid-row: 1 / span 2; }
-  .g-bgx-help { padding: 16px 14px 14px; grid-template-columns: 1fr; } .g-bgx-help section:nth-of-type(2) { border-top: 1px solid rgba(255,255,255,.06); }
-  .g-bgx-help section { grid-template-columns: 30px 1fr; padding: 7px 0; } .g-bgx-help .g-ic { width: 30px; height: 30px; }
-  .g-bgx-help p { font-size: 11px; line-height: 1.45; }
 }
 /* A phone on its side: the panel down both sides, the board between. */
 @media (max-height: 520px) and (min-width: 641px) {
@@ -200,8 +144,6 @@ ${[[1, [5]], [2, [3, 7]], [3, [3, 5, 7]], [4, [1, 3, 7, 9]], [5, [1, 3, 5, 7, 9]
   .g-bgx-tab { left: 8px; right: auto; top: auto; bottom: 8px; transform: none; width: 176px; height: 36px; padding: 0; writing-mode: horizontal-tb; border: 1px solid rgba(255,255,255,.12); border-radius: 12px; }
   .g-bgx-drawer { left: 192px; right: auto; top: auto; bottom: 8px; transform: none; max-height: calc(100% - 16px); background: rgb(8,12,18); }
   .g-bgx-dl { font-size: 0; white-space: normal; } .g-bgx-dl b { font-size: 11px; line-height: 1.3; }
-  .g-bgx-pick { padding: 12px 18px; } .g-bgx-pick .g-sub { display: none; } .g-bgx-pick .g-note { margin: 0 0 10px; }
-  .g-bgx-levels { margin: 8px 0; } .g-bgx-levels label { padding: 9px 10px; gap: 5px; } .g-bgx-levels span { line-height: 1.35; }
 }
 @media (max-width: 640px), (max-height: 520px) {
   .g-bgx-who { flex-direction: column; min-height: 38px; justify-content: center; } .g-bgx-tag span { display: none; } .g-bgx-tag:not(:empty) { padding: 1px 4px; }
@@ -210,7 +152,7 @@ ${[[1, [5]], [2, [3, 7]], [3, [3, 5, 7]], [4, [1, 3, 7, 9]], [5, [1, 3, 5, 7, 9]
   .g-bgx-pb em { font-size: 13px; } .g-bgx-pb em i { display: none; }
   .g-bgx-dock .g-btn kbd { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { .g-bgx-turn.g-bot::before, .g-bgx-pop, .g-bgx-drawer { animation: none; } .g-bgx-veil { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .g-bgx-turn.g-bot::before, .g-bgx-pop, .g-bgx-drawer { animation: none; } .g-bgx, .g-bgx-nums, .g-bgx-soft { transition: none; } }
 ` };
 
 // The bot's helper: the dice's paths, Hard's moves and the hint, worked out off the page. `undefined` back means the
@@ -234,14 +176,13 @@ function makeHelper() {
   };
 }
 
-export function mount(body, api) {
+export function mount(body, api, cover) {
   injectStyles(STYLE);
   const calm = reducedMotion(), coarse = matchMedia('(pointer: coarse)').matches;
-  const room = api.room || null, overlay = body.closest('.g-overlay');
-  if (room) overlay?.classList.add('g-bgx-on');
+  const { room } = api, overlay = body.closest('.g-overlay');
   const canvas = h('canvas', { class: 'g-bgx-c', 'aria-label': 'The backgammon board. Pick a glowing checker, then where it goes. Arrow keys and Enter work too.' });
-  const veil = h('div', { class: 'g-bgx-veil' });
-  const nums = h('div', { class: 'g-bgx-nums', 'aria-hidden': 'true' });
+  const soft = h('canvas', { class: 'g-bgx-soft', 'aria-hidden': 'true' });
+  const nums = h('div', { class: 'g-bgx-nums g-wait', 'aria-hidden': 'true' });
 
   // ---------- the panel ----------
   const turn = h('div', { class: 'g-bgx-turn', 'aria-live': 'polite' });
@@ -278,8 +219,8 @@ export function mount(body, api) {
   const drawer = h('div', { class: 'g-bgx-drawer', id: 'g-bgx-moves', role: 'region', 'aria-label': 'Moves so far', hidden: true }, h('h3', { text: 'MOVES' }), list);
   const tab = h('button', { class: 'g-bgx-tab', type: 'button', 'aria-expanded': 'false', 'aria-controls': drawer.id, text: 'MOVES', onclick: () => showMoves(drawer.hidden) });
   const top = h('div', { class: 'g-bgx-top' }, you.el, turn, them.el), say = h('div', { class: 'g-bgx-say' }, chip), bottom = h('div', { class: 'g-bgx-bottom' }, say, dock);
-  const wrap = h('div', { class: 'g-bgx' }, top, bottom, tab, drawer);
-  body.append(veil, canvas, nums, wrap);
+  const wrap = h('div', { class: 'g-bgx g-wait' }, top, bottom, tab, drawer);
+  body.append(soft, canvas, nums, wrap);
   function showMoves(open) {
     drawer.hidden = !open;
     tab.setAttribute('aria-expanded', String(open));
@@ -325,18 +266,22 @@ export function mount(body, api) {
   }
 
   // ---------- the board in 3D ----------
-  makeView({ canvas, phone: coarse || Math.min(innerWidth, innerHeight) < 600, calm, room }).then(v => {
+  // Built while the house stands still; then the camera comes to the table, and the panel and the levels come up.
+  makeView({ canvas, soft, phone: coarse || Math.min(innerWidth, innerHeight) < 600, calm, room }).then(async v => {
     if (!alive) { v?.destroy(); return; }
     if (!v) return;
     view = v;
     view.place(st);
     layout();
-    veil.classList.add('g-off');
     refresh();
+    cover.el.remove();
+    await view.arrive();
+    if (!alive) return;
+    for (const e of [wrap, nums]) e.classList.remove('g-wait');
+    pickLevel();
   }, err => {
     console.error(err);
-    if (!alive) return;
-    wrap.replaceChildren(h('p', { class: 'g-bgx-fail', text: 'This game needs 3D graphics, which this browser could not start. Close it and try again.' }));
+    if (alive) cover.fail('This game needs 3D graphics, which this browser could not start. Close it and try again.');
   });
 
   // The camera fits the board into the space the panel leaves free, and the room is drawn behind from there; each
@@ -389,7 +334,26 @@ export function mount(body, api) {
     if (mine !== gen) return;
     if (a === b) { phase = 'open'; readyPour(1); said = `You both rolled ${a}. Roll again.`; return refresh(); }
     log.push({ open: true, a, b });
-    if (a > b) startMoves([a, b]); else botTurn([b, a]);
+    if (b > a) return pass(`The bot rolled ${b}, you ${a}. The bot goes first.`, botTurn);
+    said = `You rolled ${a}, the bot ${b}. You go first: roll again.`;
+    yourTurn();
+  }
+  // A short wait on a line that says why there is nothing to do.
+  function pass(line, next) {
+    const mine = gen;
+    phase = 'pass'; said = line;
+    refresh();
+    later(() => { if (mine === gen) next(); }, 2200);
+  }
+  // On the bar against a closed home no roll could bring a checker in, so none is asked for.
+  function yourTurn() {
+    if (B.shutOut(st, 0)) {
+      log.push({ side: 0, shut: true });
+      return pass("The bot's home is closed, so you cannot come in. The bot plays again.", botTurn);
+    }
+    phase = 'roll';
+    readyPour(2);
+    refresh();
   }
   async function yourRoll() {
     if (phase !== 'roll' || !view) return;
@@ -474,13 +438,18 @@ export function mount(body, api) {
     if (w) return finish(w);
     botTurn();
   }
-  async function botTurn(given) {
-    phase = 'bot'; said = ''; roll = { side: 1, d: given || B.rollDice().sort((x, y) => y - x) };
+  async function botTurn() {
+    if (B.shutOut(st, 1)) {
+      log.push({ side: 1, shut: true });
+      said = 'Your home is closed, so the bot cannot come in. You roll again.';
+      return yourTurn();
+    }
+    phase = 'bot'; said = ''; roll = { side: 1, d: B.rollDice().sort((x, y) => y - x) };
     refresh();
     const mine = gen, [d1, d2] = roll.d, at = st;
     view.used([false, false]);
     const plan = botChoice(at, d1, d2);
-    if (!given) await view.toss(roll.d, tossOf(at, 2), quick(at, 1, 2));
+    await view.toss(roll.d, tossOf(at, 2), quick(at, 1, 2));
     if (mine !== gen) return;
     const seq = await plan;
     if (mine !== gen) return;
@@ -494,9 +463,7 @@ export function mount(body, api) {
     log.push({ side: 1, d: roll.d, moves: seq });
     const w = B.winner(st);
     if (w) return finish(w);
-    phase = 'roll';
-    readyPour(2);
-    refresh();
+    yourTurn();
   }
 
   // ---------- the hint ----------
@@ -543,8 +510,7 @@ export function mount(body, api) {
   }
   function endCard(w) {
     const won = w.side === 0;
-    const note = !won ? '' : counts(level, hinted) ? ' It counts for the achievement.'
-      : LEVELS[level].counts ? ' A hint was used, so it does not count for the achievement.' : ' Win on Normal or Hard for the achievement.';
+    const note = won && !LEVELS[level].counts ? ' Win on Normal or Hard for the achievement.' : '';
     const text = w.resigned ? 'You resigned. The bot takes this one.' : `${won ? 'You won' : 'The bot won'} on ${LEVELS[level].name}.${note}`;
     const close = () => { card?.remove(); card = null; };
     const again = button('Play again', () => { close(); newGame(); }, 'g-main');
@@ -565,43 +531,33 @@ export function mount(body, api) {
   function pickLevel() {
     cancel();
     phase = 'pick';
-    const rows = LEVEL_IDS.map((id, i) => h('label', { style: `--n: ${i + 1}` }, h('input', { type: 'radio', name: 'g-bgx-lv', value: id, checked: id === level }),
-      h('b', { text: LEVELS[id].name }), h('span', { text: LEVELS[id].line }), h('small', { text: LEVELS[id].counts ? 'COUNTS FOR THE ACHIEVEMENT' : 'PRACTICE' })));
-    const go = () => {
-      level = card.querySelector('input:checked')?.value || level;
+    const bar = startBar({ level, help: showHelp, play(picked) {
+      level = picked;
       try { localStorage.setItem(LEVEL_KEY, level); } catch (e) { /* remembered for this visit only */ }
       card.remove(); card = null;
       newGame();
-    };
+    } });
     card?.remove();
-    card = h('div', { class: 'g-card-wrap' }, h('div', { class: 'g-card g-bgx-pick', role: 'dialog', 'aria-label': 'Pick a level' },
-      h('h2', { text: 'PICK A LEVEL' }), h('p', { class: 'g-sub', text: 'You play ivory, moving round to your home by the tray, then bearing off.' }),
-      h('div', { class: 'g-bgx-levels' }, rows),
-      h('p', { class: 'g-note', text: 'A win on Normal or Hard counts for the achievement, as long as you did not use a hint that game.' }),
-      h('div', { class: 'g-row' }, button('Play', go, 'g-main'), button('How to play', () => showHelp()))));
+    card = bar;
     wrap.append(card);
     card.querySelector('.g-main').focus({ preventScroll: true });
     refresh();
   }
   function showHelp() {
-    const back = h('div', { class: 'g-card-wrap', style: 'z-index: 4' });
-    const icon = svg => { const i = h('span', { class: 'g-ic' }); i.innerHTML = svg; return i; };
-    back.append(h('div', { class: 'g-card g-bgx-help', role: 'dialog', 'aria-label': 'How to play' },
-      h('h2', { text: 'HOW TO PLAY' }),
-      HELP.map(([t, ic, p]) => h('section', {}, icon(ic), h('h3', { text: t.toUpperCase() }), h('p', { text: p }))),
-      coarse ? null : h('section', {}, icon(ICON('<rect x="3" y="7" width="18" height="11" rx="2"/><path d="M7 11h.01M11 11h.01M15 11h.01M8 14.5h8"/>')),
-        h('h3', { text: 'KEYS' }), h('div', { class: 'g-keys' }, KEYS.map(([k, w]) => h('span', {}, h('kbd', { text: k }), w)))),
-      h('div', { class: 'g-row' }, button('Back to the game', () => { back.remove(); refresh(); }, 'g-main'))));
-    wrap.append(back);
-    back.querySelector('.g-main').focus({ preventScroll: true });
+    const help = helpCard({ coarse, view: () => view, close() { help.el.remove(); refresh(); } });
+    wrap.append(help.el);
+    help.el.querySelector('.g-main').focus({ preventScroll: true });
     refresh();
+    help.draw();
   }
+  // One line of the game so far, in plain words.
+  const words = l => (l.open ? `Opening roll: you ${l.a}, bot ${l.b}` : l.shut ? `${l.side ? 'Bot' : 'You'} could not come in: no roll` : B.turnWords(l.side, ...l.d, l.moves));
   const helpOpen = () => !!wrap.querySelector('.g-bgx-help');
 
   // ---------- what the panel and the board show ----------
   function instruction() {
     if (said) return said;
-    if (phase === 'open') return 'Roll one die each. The higher one starts, playing both.';
+    if (phase === 'open') return 'Both sides roll, and the higher number goes first.';
     if (phase === 'roll') return coarse ? 'Tap Roll to throw the dice from the cup.' : 'Press Roll, or Space, to throw the dice from the cup.';
     if (phase !== 'move') return '';
     if (B.turnDone(seqs, played)) return 'All played. Press Done, or Undo to change it.';
@@ -620,12 +576,13 @@ export function mount(body, api) {
     if (phase === 'pick') head = 'Pick a level';
     else if (phase === 'open') head = 'Opening roll';
     else if (phase === 'rolling') head = log.length ? 'Rolling' : 'Opening roll';
-    else if (phase === 'roll') { head = 'Your roll'; if (lastBot) sub = B.turnWords(1, ...lastBot.d, lastBot.moves); }
+    else if (phase === 'roll') { head = 'Your roll'; if (lastBot) sub = words(lastBot); }
+    else if (phase === 'pass') head = log.at(-1).open ? 'The bot goes first' : 'No roll this time';
     else if (phase === 'move' || phase === 'stuck') { head = 'Your move'; sub = `You rolled ${rolled(roll.d)}`; }
     else if (phase === 'bot') head = 'Bot is rolling';
     else if (phase === 'botmove') { head = 'Bot is moving'; sub = `Bot rolled ${rolled(roll.d)}`; }
     else if (phase === 'over') head = over.side === 0 ? 'You win' : 'The bot wins';
-    if (log.length === 1 && log[0].open && (phase === 'move' || phase === 'botmove')) sub = `Opening roll: you ${log[0].a}, bot ${log[0].b}`;
+    if (log.length === 1 && (phase === 'roll' || phase === 'pass')) sub = `Opening roll: you ${log[0].a}, bot ${log[0].b}`;
     turn.replaceChildren(head, sub ? h('small', { text: sub }) : '');
 
     // The cards: how far each side has to go, the lead, the borne off meter, anyone on the bar.
@@ -664,8 +621,8 @@ export function mount(body, api) {
       : phase === 'roll' && roll?.side === 1 ? [h('b', { text: 'Your roll' }), `the bot had ${rolled(roll.d)}`]
         : phase === 'botmove' ? [h('b', { text: "The bot's roll" }), rolled(roll.d)]
           : phase === 'stuck' ? [h('b', { text: 'No move' }), rolled(roll.d)]
-            : [h('b', { text: phase === 'open' ? 'Opening roll' : phase === 'over' ? 'Game over' : phase === 'pick' ? 'Backgammon' : 'Rolling' }), phase === 'open' ? 'one die each' : '']));
-    const rollNow = phase === 'open' || phase === 'roll' || phase === 'rolling' || phase === 'pick';
+            : [h('b', { text: phase === 'open' ? 'Opening roll' : phase === 'over' ? 'Game over' : phase === 'pick' ? 'Backgammon' : phase === 'roll' ? 'Your roll' : phase === 'pass' ? 'No roll' : 'Rolling' }), phase === 'open' ? 'the higher goes first' : '']));
+    const rollNow = ['open', 'roll', 'rolling', 'pass', 'pick'].includes(phase);
     mainBtn.replaceChildren(...label(rollNow ? 'Roll' : 'Done', 'Space'));
     mainBtn.disabled = !view || !(phase === 'open' || phase === 'roll' || (phase === 'move' && B.turnDone(seqs, played)));
     undoBtn.disabled = phase !== 'move' || !played.length;
@@ -680,7 +637,7 @@ export function mount(body, api) {
 
     // The moves so far, in plain words.
     list.replaceChildren(...(log.length ? log.map((l, i) => h('li', { class: `${l.open ? 'g-o' : l.side ? 'g-b' : ''}${i === log.length - 1 ? ' g-last' : ''}`,
-      text: l.open ? `Opening roll: you ${l.a}, bot ${l.b}` : B.turnWords(l.side, ...l.d, l.moves) })) : [h('li', { class: 'g-o', text: 'No moves yet.' })]));
+      text: words(l) })) : [h('li', { class: 'g-o', text: 'No moves yet.' })]));
     if (!drawer.hidden) list.lastElementChild?.scrollIntoView({ block: 'nearest' });
 
     // The board: what can move, what is picked, where it can go, the hint.
@@ -772,7 +729,6 @@ export function mount(body, api) {
   }
 
   api.score(tally.you, tally.them);
-  pickLevel();
 
   return {
     key,
@@ -784,7 +740,7 @@ export function mount(body, api) {
       document.removeEventListener('pointerdown', outside, true);
       view?.destroy();
       view = null;
-      room?.free();
+      room.free();
     },
   };
 }

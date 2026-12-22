@@ -3,9 +3,9 @@
 import * as B from './backgammon.js';
 
 export const LEVELS = {
-  easy: { name: 'Easy', line: 'Learning the game. Leaves checkers open and rarely builds a wall.', counts: false },
-  normal: { name: 'Normal', line: 'Plays sensibly: hits, makes points, runs when it is ahead.', counts: true },
-  hard: { name: 'Hard', line: 'Learned from 80,000 games against itself and looks a roll ahead. Punishes loose checkers.', counts: true },
+  easy: { name: 'Easy', line: 'Still learning. Leaves checkers open.', counts: false },
+  normal: { name: 'Normal', line: 'Plays sensibly. Hits when it can.', counts: true },
+  hard: { name: 'Hard', line: 'Looks a roll ahead. Builds a wall.', counts: true },
 };
 export const LEVEL_IDS = Object.keys(LEVELS);
 // A win counts for the achievement on Normal or Hard, in a game played without the hint.

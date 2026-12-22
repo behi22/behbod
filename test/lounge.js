@@ -447,7 +447,7 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       const { p, errs } = await open(b, DESK);
       await standAt(p, [15, 15.65, 0]);
       await p.keyboard.press('KeyE');
-      await p.waitForSelector('.g-bgx-veil.g-off', { timeout: 30000 });
+      await p.waitForSelector('.g-bgx-pick', { timeout: 30000 });
       await p.waitForTimeout(700);
       // The game's own 3D board, built as the game builds it: the bands inlaid on its rail tops are khatam.
       const m = await p.evaluate(async mats => {

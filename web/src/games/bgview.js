@@ -1,15 +1,15 @@
 // The backgammon table in 3D: the board, its checkers, the dice and the cup on their walnut table, seen from your seat
-// (from straight above on a tall screen, the board turned a quarter). In the house the balcony is drawn once from this
-// same camera and held behind the table, a little out of focus. Checkers go their way round the board point by point
+// (from straight above on a tall screen, the board turned a quarter). The house's camera comes to the table, and its last
+// picture is held behind the board, a little out of focus. Checkers go their way round the board point by point
 // (pure/bgpath.js), a hit one is lifted to the bar, borne off ones stand on edge in the tray; the dice are thrown from
 // the cup or tossed in, their paths worked out beforehand (pure/bgdice.js, pure/bgcup.js).
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildBoard, LOOK } from './bgboard.js';
-import { S, CUP, BAR, OFF, BADGE, slot, column, badges, landing } from './pure/bglayout.js';
+import { S, CUP, ASIDE, BAR, OFF, BADGE, slot, column, badges, landing } from './pure/bglayout.js';
 import { playOut } from './pure/bgpath.js';
 import { faceTurn } from './pure/bgdice.js';
-import { HOLD, TIME, cupPath, nest } from './pure/bgcup.js';
+import { HOLD, TIME, carry, cupPath, nest } from './pure/bgcup.js';
 import { inSlices } from '../pure/slices.js';
 import { useAhead } from '../useahead.js';
 import { readyBlur } from '../range/room.js';
@@ -41,7 +41,8 @@ async function readyRoom(renderer, pmrem, room) {
   room.remove(box); box.geometry.dispose(); picture.dispose();
 }
 
-export async function makeView({ canvas, phone, calm, room }) {
+// `canvas`: the board's; `soft`: the one under it, for the room behind; `room`: the house (main.js gameRoom).
+export async function makeView({ canvas, soft, phone, calm, room }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -58,7 +59,7 @@ export async function makeView({ canvas, phone, calm, room }) {
   let alive = true, dirty = true, shadowsDirty = true;
 
   // ---------- light: a lamp's warm pool over the board, the sky by day, the lit house on your left ----------
-  const day = Math.max(0, Math.min(1, room?.day() ?? 1));
+  const day = Math.max(0, Math.min(1, room.day()));
   const hemi = new THREE.HemisphereLight(0xd3deee, 0x4a3020, 0.4 + 0.3 * day);
   const key = new THREE.DirectionalLight(new THREE.Color().lerpColors(new THREE.Color(1, 0.82, 0.6), new THREE.Color(1, 0.93, 0.82), day), 2.7);
   key.castShadow = true;
@@ -80,29 +81,23 @@ export async function makeView({ canvas, phone, calm, room }) {
   await nextFrame();
 
   // ---------- the balcony behind the table: the house's own picture, softened as an eye on the board sees it ----------
-  // Halved twice and doubled back, which every browser does smoothly (a canvas blur is missing from Safari).
-  const halves = [0, 1, 2].map(() => document.createElement('canvas')), backdrop = new THREE.CanvasTexture(halves[0]);
-  backdrop.colorSpace = THREE.SRGBColorSpace; backdrop.generateMipmaps = false; backdrop.minFilter = THREE.LinearFilter;
-  scene.background = room ? backdrop : new THREE.Color(0x14100d);
-  scene.backgroundIntensity = room ? 3 : 1;
-  // Its shader is only built by drawing it, and waits for all the graphics card has been asked for: drawn once now, while
-  // that is little.
-  renderer.render(scene, camera);
+  // On a canvas of its own under the board's (`soft`). Halved twice and doubled back, which every browser does smoothly
+  // (a canvas blur is missing from Safari).
+  const halves = [soft, document.createElement('canvas'), document.createElement('canvas')];
   function paintRoom(house) {
     const w = Math.min(1280, innerWidth), h = Math.round((w * innerHeight) / innerWidth);
-    if (halves[0].width !== w || halves[0].height !== h) backdrop.dispose();
     halves.forEach((c, i) => { c.width = w >> i; c.height = h >> i; });
     const draw = (from, to) => { const g = to.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(from, 0, 0, to.width, to.height); };
     draw(house, halves[0]);
     for (let i = 1; i < 3; i++) draw(halves[i - 1], halves[i]);
     for (let i = 2; i > 0; i--) draw(halves[i], halves[i - 1]);
-    backdrop.needsUpdate = true;
   }
 
   const steps = buildBoard({ phone, maxAniso: renderer.capabilities.getMaxAnisotropy() });
   let built;
   for (;;) { const r = steps.next(); if (r.done) { built = r.value; break; } await nextFrame(); if (!alive) return null; }
   const { group: board, checker, die, cup } = built;
+  built.table.position.x = ASIDE;
   scene.add(board, built.table);
 
   // ---------- the checkers ----------
@@ -189,8 +184,8 @@ export async function makeView({ canvas, phone, calm, room }) {
   const dice = [die(), die()];
   dice.forEach(d => scene.add(d));
   scene.add(cup);
-  const cupRest = V(...CUP.rest), upright = new THREE.Quaternion(), P0 = V(), P1 = V(), Q0 = new THREE.Quaternion(), Q1 = new THREE.Quaternion();
-  cup.position.copy(cupRest);
+  const cupRest = [...CUP.rest, 0, 0, 0, 1], P0 = V(), P1 = V(), Q0 = new THREE.Quaternion(), Q1 = new THREE.Quaternion();
+  cup.position.set(...CUP.rest);
   const setPose = (o, p) => { o.position.set(p[0], p[1], p[2]); o.quaternion.set(p[3], p[4], p[5], p[6]); };
   // An object where a path (a pose every 1/60 s) has it `el` seconds in, between two of its poses.
   function along(o, path, el) {
@@ -246,10 +241,8 @@ export async function makeView({ canvas, phone, calm, room }) {
       free = playThrow(fr, ids, values, after());
       return task(free, 0, () => {});
     }
-    const t = after(), hold = HOLD[shape], start = cupPath({ hold })(0), lift = 0.44;
-    const over = V().fromArray(start), leant = new THREE.Quaternion().fromArray(start, 3);
-    const swingIn = u => { const e = ease(u); cup.position.lerpVectors(cupRest, over, e); cup.position.y += Math.sin(Math.PI * e) * 0.03; cup.quaternion.slerpQuaternions(upright, leant, e); shadowsDirty = true; };
-    task(t, lift, swingIn);
+    const t = after(), hold = HOLD[shape], start = cupPath({ hold })(0), lift = 0.5;
+    task(t, lift, u => { setPose(cup, carry(cupRest, start, u)); shadowsDirty = true; });
     gather(t, spare);
     const places = {};
     nest(n, S.DS).forEach((p, k) => { places[ids[k]] = p; });
@@ -276,15 +269,9 @@ export async function makeView({ canvas, phone, calm, room }) {
       end = playThrow(frames, ids, values, leave + fall);
     }
     // Back to its place on the table, set down softly.
-    const from = V(), turned = new THREE.Quaternion();
-    task(emptied, 0, () => { from.copy(cup.position); turned.copy(cup.quaternion); });
-    task(emptied, 0.6, u => {
-      const e = ease(u);
-      cup.position.lerpVectors(from, cupRest, e); cup.position.y += Math.sin(Math.PI * e) * 0.05;
-      cup.quaternion.slerpQuaternions(turned, upright, Math.min(1, e * 1.15));
-      shadowsDirty = true;
-    });
-    free = Math.max(end, emptied + 0.6);
+    let from = null;
+    task(emptied, 0.7, u => { from ||= [...cup.position, ...cup.quaternion]; setPose(cup, carry(cupRest, from, 1 - u)); shadowsDirty = true; });
+    free = Math.max(end, emptied + 0.7);
     return task(end, 0, () => {});
   }
   // The bot's roll: the dice on the board are picked up off its side, then its throw comes in over its rail.
@@ -459,9 +446,45 @@ export async function makeView({ canvas, phone, calm, room }) {
   }
 
   // ---------- the camera ----------
-  const tableQ = new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), TABLE.yaw), tableP = V(...TABLE.at);
-  // `unit`: how many pixels a metre is at the board's middle.
-  let shape = null, unit = 1;
+  const tableQ = new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), TABLE.yaw), tableP = V(-ASIDE, 0, 0).applyQuaternion(tableQ).add(V(...TABLE.at));
+  // `unit`: how many pixels a metre is at the board's middle; `seat`: the camera at the table ({ p, q, fov, x, y }, in the
+  // board's axes, x and y how far the picture is slid), `there` once it has come to it.
+  let shape = null, unit = 1, seat = null, there = false;
+  function look({ p, q, fov, x, y }) {
+    const W = innerWidth, H = innerHeight;
+    camera.position.copy(p); camera.quaternion.copy(q);
+    camera.fov = fov; camera.aspect = W / H;
+    camera.setViewOffset(W, H, x, y, W, H);
+    camera.updateMatrixWorld();
+  }
+  // The house drawn from the same place, on its own canvas under the board's.
+  const house = ({ p, q, fov, x, y }, last) => room.show({ position: p.clone().applyQuaternion(tableQ).add(tableP).toArray(), quaternion: tableQ.clone().multiply(q).toArray(), fov, offset: [x, y] }, last);
+  // The way in: from where the house was being looked at round to your side of the table in one go, the table in the
+  // middle of it all the way, the board taking the place of the house's own in a short dissolve halfway; then the house's
+  // last picture is held behind it.
+  function arrive() {
+    const eye = room.eye(), back = tableQ.clone().invert(), mid = V(0, S.TOP / 2, 0), up = V(0, 1, 0), facing = new THREE.Matrix4();
+    const p0 = V(...eye.position).sub(tableP).applyQuaternion(back).sub(mid), q0 = back.clone().multiply(new THREE.Quaternion(...eye.quaternion));
+    const from = [Math.atan2(p0.x, p0.z), Math.hypot(p0.x, p0.z), p0.y];
+    const round = to => Math.atan2(Math.sin(to - from[0]), Math.cos(to - from[0]));
+    const long = () => 1.5 + 0.25 * Math.abs(round(Math.atan2(seat.p.x, seat.p.z)));
+    return task(T + 0.05, calm ? 0 : long(), u => {
+      const s = ease(u), mix = (a, b) => a + (b - a) * s, end = seat.p.clone().sub(mid);
+      if (u < 1) {
+        const a = from[0] + round(Math.atan2(end.x, end.z)) * s, far = mix(from[1], Math.hypot(end.x, end.z));
+        const p = V(Math.sin(a) * far, mix(from[2], end.y), Math.cos(a) * far).add(mid), q = q0.clone().slerp(Q1.setFromRotationMatrix(facing.lookAt(p, mid, up)), ease(Math.min(1, u * 2))).slerp(seat.q, ease(Math.max(0, u * 2 - 1)));
+        const step = { p, q, fov: mix(eye.fov, seat.fov), x: mix(0, seat.x), y: mix(0, seat.y) };
+        look(step); house(step);
+      } else { there = true; settle(); }
+      canvas.style.opacity = Math.min(1, Math.max(0, (u - 0.48) / 0.16));
+      dirty = true;
+    });
+  }
+  function settle() {
+    look(seat);
+    paintRoom(house(seat, true));
+    soft.style.opacity = 1;
+  }
   // Seats the camera so the whole board, its numbers and the cup beside it fill `free` ({ left, top, right, bottom },
   // screen pixels), the balcony drawn behind from the same place. Tall spaces look down on the board turned a quarter.
   function fit(free) {
@@ -470,7 +493,6 @@ export async function makeView({ canvas, phone, calm, room }) {
     shape = tall ? 'top' : 'seat';
     const { pitch, fov, key: from } = VIEWS[shape];
     key.position.set(...from); shadowsDirty = true;
-    camera.aspect = W / H; camera.fov = fov;
     const dir = tall ? V(-Math.cos(pitch), -Math.sin(pitch), 0) : V(0, -Math.sin(pitch), -Math.cos(pitch));
     const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(V(), dir, V(0, 1, 0)));
     // What must show: the board's corners, the cup, and each number with room for its figures (`pad` pixels).
@@ -483,7 +505,7 @@ export async function makeView({ canvas, phone, calm, room }) {
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
       for (const { p, pad } of pts) {
         const v = p.clone().sub(eye).applyQuaternion(inv), z = -v.z;
-        const sx = (v.x / z / (th * camera.aspect)) * W / 2, sy = -(v.y / z / th) * H / 2;
+        const sx = (v.x / z / th) * H / 2, sy = -(v.y / z / th) * H / 2;
         x0 = Math.min(x0, sx - pad); x1 = Math.max(x1, sx + pad); y0 = Math.min(y0, sy - pad); y1 = Math.max(y1, sy + pad);
       }
       return { eye, x0, x1, y0, y1 };
@@ -493,15 +515,11 @@ export async function makeView({ canvas, phone, calm, room }) {
     const b = box(hi);
     unit = H / (2 * hi * th);
     const sx = (free.left + free.right) / 2 - W / 2 - (b.x0 + b.x1) / 2, sy = (free.top + free.bottom) / 2 - H / 2 - (b.y0 + b.y1) / 2;
-    camera.position.copy(b.eye); camera.quaternion.copy(q);
-    camera.setViewOffset(W, H, -sx, -sy, W, H);
-    camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+    seat = { p: b.eye, q, fov, x: -sx, y: -sy };
+    look(seat);
     if (size.x !== W || size.y !== H) renderer.setSize(size.x = W, size.y = H, false);
     marks();
-    if (room) {
-      const position = b.eye.clone().applyQuaternion(tableQ).add(tableP), quaternion = tableQ.clone().multiply(q);
-      paintRoom(room.show({ position: position.toArray(), quaternion: quaternion.toArray(), fov, offset: [-sx, -sy] }));
-    }
+    if (there) settle();
     return shape;
   }
 
@@ -515,25 +533,60 @@ export async function makeView({ canvas, phone, calm, room }) {
 
   // ---------- each side's checker for the cards: the board's own, in its light and from the same side ----------
   // Drawn alone, high over the table in the same scene (another scene's lights would build its shaders anew), in the
-  // corner of the canvas the next frame draws over, and copied into `cv`.
+  // corner of the canvas, copied into `cv`, and the board drawn over it again.
   const lone = new THREE.OrthographicCamera(-S.CR * 1.02, S.CR * 1.02, S.CR * 1.02, -S.CR * 1.02, 0.01, 1);
   lone.layers.set(1);
   for (const l of [hemi, key, fill, glint]) l.layers.enable(1);
   function swatch(side, cv) {
-    const px = cv.width, c = checker(side), ratio = renderer.getPixelRatio(), back = scene.background, up = 9;
+    const px = cv.width, c = checker(side), ratio = renderer.getPixelRatio(), up = 9;
     c.position.y = up;
     c.traverse(o => o.layers.set(1));
     lone.quaternion.copy(camera.quaternion);
     lone.position.set(0, 0, 0.3).applyQuaternion(camera.quaternion).add(V(0, up + S.CT / 2, 0));
-    scene.add(c); scene.background = null;
+    scene.add(c);
     renderer.setViewport(0, 0, px / ratio, px / ratio);
     renderer.render(scene, lone);
     renderer.setViewport(0, 0, innerWidth, innerHeight);
-    scene.remove(c); scene.background = back;
+    scene.remove(c);
     const g = cv.getContext('2d');
     g.clearRect(0, 0, px, px);
     g.drawImage(canvas, 0, canvas.height - px, px, px, 0, 0, px, px);
-    dirty = true;
+    renderer.render(scene, camera);
+  }
+
+  // ---------- pictures of the board for the cards ----------
+  // A position ({ b }) as it lies on this board, seen from straight above: `area` ([x0, x1, z0, z1], metres) fills `cv`;
+  // `faces`: the dice lying in it ([x, z, number, turn]). Drawn in the corner of the canvas, then everything goes back
+  // where it was and is drawn again, so nothing of it is ever seen there.
+  const over = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 3);
+  over.up.set(0, 0, -1);
+  function picture(cv, st, [x0, x1, z0, z1], faces = []) {
+    const things = [...all, ...dice], was = things.map(o => [o, o.parent, o.position.clone(), o.quaternion.clone(), o.visible, o.scale.clone()]), pics = dice.map(d => [d.userData.mesh, d.userData.mesh.quaternion.clone(), d.userData.mesh.material]);
+    const n = [0, 15];
+    for (const side of [0, 1]) for (let i = 0; i <= BAR; i++) for (let k = 0; k < st.b[side][i]; k++) { const c = all[n[side]++]; c.position.copy(at(side, i, k)); c.rotation.set(0, i + k, 0); }
+    for (const side of [0, 1]) for (let k = 0; n[side] < (side + 1) * 15; k++) { const c = all[n[side]++]; c.position.copy(at(side, OFF, k)); c.rotation.copy(OFF_ROT[side]); }
+    dice.forEach((d, i) => {
+      const f = faces[i];
+      scene.attach(d); d.visible = !!f; d.scale.setScalar(1);
+      if (!f) return;
+      d.position.set(f[0], S.FIELD + S.DS / 2, f[1]); d.rotation.set(0, f[3], 0);
+      d.userData.mesh.material = built.dieMat; d.userData.mesh.quaternion.fromArray(faceTurn(d.quaternion.toArray(), f[2]));
+    });
+    const w = cv.width, h = cv.height, ratio = renderer.getPixelRatio(), marked = marksGroup.visible, shine = scene.environmentIntensity;
+    // From straight above, the full reflections would wash the wood and leather out.
+    marksGroup.visible = false; scene.environmentIntensity = shine * 0.35;
+    Object.assign(over, { left: (x0 - x1) / 2, right: (x1 - x0) / 2, top: (z1 - z0) / 2, bottom: (z0 - z1) / 2 });
+    over.position.set((x0 + x1) / 2, 1.5, (z0 + z1) / 2); over.lookAt(over.position.x, 0, over.position.z); over.updateProjectionMatrix();
+    renderer.shadowMap.needsUpdate = true;
+    renderer.setViewport(0, 0, w / ratio, h / ratio);
+    renderer.render(scene, over);
+    renderer.setViewport(0, 0, innerWidth, innerHeight);
+    cv.getContext('2d').drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, w, h);
+    for (const [o, parent, p, q, seen, size] of was) { parent.attach(o); o.position.copy(p); o.quaternion.copy(q); o.scale.copy(size); o.visible = seen; }
+    for (const [m, q, mat] of pics) { m.quaternion.copy(q); m.material = mat; }
+    marksGroup.visible = marked; scene.environmentIntensity = shine;
+    renderer.shadowMap.needsUpdate = true;
+    renderer.render(scene, camera);
   }
 
   // ---------- drawing ----------
@@ -580,7 +633,7 @@ export async function makeView({ canvas, phone, calm, room }) {
   raf = requestAnimationFrame(frame);
 
   return {
-    place, play, light, pick, hold, follow, letGo, spots, fit, cheer, rollCup, toss, opening, shrug, used, swatch,
+    place, play, light, pick, hold, follow, letGo, spots, fit, arrive, cheer, rollCup, toss, opening, shrug, used, swatch, picture,
     get busy() { return tasks.length > 0 || free > T; },
     get shape() { return shape; },
     // The dice off the board: `n` of them lie in the cup for your next roll.
@@ -593,7 +646,7 @@ export async function makeView({ canvas, phone, calm, room }) {
       for (const z of zones) z.geometry.dispose();
       for (const m of labels.values()) { m.map.dispose(); m.dispose(); }
       [ringGeo, haloGeo, lineGeo, discGeo, rimGeo, trayGeo].forEach(g => g.dispose());
-      [glow, edge, hinted, zoneMat, dimDie, backdrop].forEach(m => m.dispose());
+      [glow, edge, hinted, zoneMat, dimDie].forEach(m => m.dispose());
       scene.environment?.dispose();
       renderer.dispose(); renderer.forceContextLoss();
     },

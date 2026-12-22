@@ -1,11 +1,12 @@
 // The loft's mini games as full-screen overlays. Each game loads only when it is first opened.
-import { injectStyles, h, button } from './ui.js';
+import { injectStyles, h, button, waiting } from './ui.js';
 import { kitRow } from './kit.js';
 import { tvMenu } from './tvmenu.js';
 import { makeLoader } from './matchscreens.js';
 
 // The 3D match opens on its own loading screen (`cover`), up while the game itself is fetched and built.
 const match = (title, mode) => ({ title, sound: true, cover: () => makeLoader(mode), load: () => import('./match3d.js').then(m => ({ mount: (b, api, cover) => m.mount(b, api, mode, cover) })) });
+// `inRoom`: played on its table in the house, which stays in sight behind it from the first moment.
 const GAMES = {
   // The arcade cabinet's own menu: its two games side by side.
   arcade: { title: 'ARCADE', menu: [['skills', 'Skills Shooter', 'The Claude game. Shoot the skills, dodge the bugs, catch Claude.'], ['striker', 'Striker 22', 'Five penalties to take, five to save, then sudden death.', 'kit']] },
@@ -17,7 +18,7 @@ const GAMES = {
   skills: { title: 'SKILLS SHOOTER', load: () => import('./skills.js') },
   striker: { title: 'STRIKER 22', load: () => import('./striker.js') },
   holochess: { title: 'HOLOCHESS', load: () => import('./holochess.js') },
-  backgammon: { title: 'BACKGAMMON', load: () => import('./backgammon.js') },
+  backgammon: { title: 'BACKGAMMON', inRoom: true, cover: () => waiting('Setting up the board'), load: () => import('./backgammon.js') },
 };
 
 let current = null;
@@ -41,7 +42,7 @@ export function openGame(name, opts = {}) {
   if (mute) showMute();
   const cover = def.cover?.();
   const body = h('div', { class: 'g-body' }, cover ? cover.el : h('div', { class: 'g-stage' }, h('p', { class: 'g-dim', style: 'text-align:center;margin-top:30vh', text: 'Loading' })));
-  const root = h('div', { class: 'g-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': def.title, tabindex: '-1', oncontextmenu: e => e.preventDefault() },
+  const root = h('div', { class: `g-overlay${def.inRoom ? ' g-room' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': def.title, tabindex: '-1', oncontextmenu: e => e.preventDefault() },
     h('div', { class: 'g-head' }, h('div', { class: 'g-title', text: def.title }), score, mute, button('Close', () => handle.close())),
     body);
 

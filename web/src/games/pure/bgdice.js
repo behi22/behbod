@@ -32,7 +32,7 @@ function qfromUnit(u, v) {
   else q = [...cross(u, v), r];
   return qnorm(q);
 }
-function qslerp(a, b, t) {
+export function qslerp(a, b, t) {
   let c = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3], s = 1;
   if (c < 0) { c = -c; s = -1; }
   if (c > 0.9995) return qnorm(a.map((x, i) => x + (s * b[i] - x) * t));

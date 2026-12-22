@@ -43,6 +43,8 @@ export function applyMove(st, side, m) {
   return n;
 }
 
+// On the bar with every point of the other side's home closed: no roll could bring a checker in.
+export const shutOut = (st, side) => st.b[side][BAR] > 0 && st.b[1 - side].slice(0, 6).every(n => n > 1);
 export const applySeq = (st, side, seq) => seq.reduce((s, m) => applyMove(s, side, m), st);
 export const diceList = (d1, d2) => (d1 === d2 ? [d1, d1, d1, d1] : [d1, d2]);
 const posKey = st => st.b[0].join(',') + '|' + st.b[1].join(',');

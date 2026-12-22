@@ -1,7 +1,7 @@
 // Your roll, from the cup: it is shaken with its mouth toward you, the dice tumbling about inside, drawn back, and
 // swung over so they pour out and run across your half of the board. The cup's path is drawn by hand; the dice are
 // simulated all the way through it (bgdice.js), so what rattles in the cup is what lands on the board.
-import { qmul, qrot, rng, add, simulate, landedWell } from './bgdice.js';
+import { qmul, qrot, qslerp, rng, add, simulate, landedWell } from './bgdice.js';
 import { CUP } from './bglayout.js';
 
 const X = a => [Math.sin(a / 2), 0, 0, Math.cos(a / 2)], Y = a => [0, Math.sin(a / 2), 0, Math.cos(a / 2)], Z = a => [0, 0, Math.sin(a / 2), Math.cos(a / 2)];
@@ -37,6 +37,13 @@ export function cupPath({ hold = HOLD.seat, way = 1, rate = 4.2, phase = 0, aim 
     const x = mix(lz + 0.3 * u, TIP, s) + 0.17 * e * Math.sin(a + 0.8), z = -lx * (1 - s) + 0.2 * e * Math.cos(a), q = qmul(qmul(Z(z), X(x)), Y(0.5 * way * Math.sin(1.9 * t)));
     return [...add(c, qrot(q, [0, -CUP.h / 2, 0])), ...q];
   };
+}
+
+// The cup carried between where it stands (`low`) and where it is held (`high`), u from 0 to 1: up from the table first,
+// then across, so it never touches the board's edge; run from 1 to 0 it is set down again.
+export function carry(low, high, u) {
+  const up = smooth(u / 0.65), over = smooth((u - 0.25) / 0.75);
+  return [mix(low[0], high[0], over), mix(low[1], high[1], up) + 0.02 * Math.sin(Math.PI * up), mix(low[2], high[2], over), ...qslerp(low.slice(3), high.slice(3), over)];
 }
 
 // A whole roll that lands well: `frames` (a pose per die) and `cup` (its pose) every 1/60 s from the start of the shake

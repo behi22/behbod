@@ -569,14 +569,15 @@ const SAY = {
 // The arcade, the mini goal and the console all play the shootout; the boards play their own games.
 const GAME_AT = { arcade: 'arcade', holochess: 'holochess', backgammon: 'backgammon' };
 const GAME_WIN = { striker: 'striker', holochess: 'chess', backgammon: 'backgammon' };
-// A game played on a table in the room (backgammon on the balcony) shows the house around it: drawn once from the game's
-// own camera, with me out of the picture and no darkened corners, and handed over as the canvas it is on; the camera
-// goes back where it was when the game closes.
+// A game played on a table in the room (backgammon on the balcony) shows the house around it: the camera goes from
+// where it is (`eye`) to the table, me out of the picture, and the last picture is held behind the game, with no
+// darkened corners, handed over as the canvas it is on. The camera goes back where it was when the game closes.
 const gameRoom = (() => {
   let was = null;
   return {
     day: () => out3d?.light.dayK ?? 1,
-    show({ position, quaternion, fov, offset }) {
+    eye: () => ({ position: camera.position.toArray(), quaternion: camera.quaternion.toArray(), fov: camera.fov }),
+    show({ position, quaternion, fov, offset }, last) {
       was ||= { p: camera.position.clone(), q: camera.quaternion.clone(), fov: camera.fov, seen: me.root.visible };
       me.root.visible = false;
       camera.position.fromArray(position); camera.quaternion.fromArray(quaternion);
@@ -584,7 +585,9 @@ const gameRoom = (() => {
       camera.setViewOffset(innerWidth, innerHeight, offset[0], offset[1], innerWidth, innerHeight);
       camera.updateMatrixWorld();
       out3d?.follow(camera); me.tickMosaic(performance.now(), camera, engine.mosaicU);
-      engine.vignette(false); engine.render(0); engine.vignette(true);
+      if (last) engine.vignette(false);
+      engine.render(0);
+      if (last) engine.vignette(true);
       return renderer.domElement;
     },
     free() {

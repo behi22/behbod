@@ -87,9 +87,10 @@ test('the bar holds each side on its own half, the tray holds all fifteen on edg
 });
 
 test('the cup stands on the table beside the board, and the dice land only in the open field', () => {
-  const [x, , z] = L.CUP.rest;
-  assert.ok(Math.hypot(x, z) + L.CUP.r < 0.45, 'on the table top');
-  assert.ok(x - L.CUP.r > S.L / 2, 'clear of the board');
+  const [x, , z] = L.CUP.rest, air = x - L.CUP.r - S.L / 2;
+  assert.ok(Math.hypot(x - L.ASIDE, z) + L.CUP.r < 0.445, 'on the table top');
+  assert.ok(Math.hypot(S.L / 2 + L.ASIDE, S.W / 2) < 0.445, 'and so is the board');
+  assert.ok(air > 0.018, `${(air * 1000).toFixed(0)} mm between the two`);
   for (const side of [0, 1]) {
     const [x0, x1, z0, z1] = L.diceArea(side);
     assert.ok(x0 < x1 && z0 < z1 && Math.abs(z0) < S.FY && Math.abs(z1) < S.FY);
@@ -185,6 +186,19 @@ test('the cup: the dice rest inside it, it starts where it is held and never tou
       for (let a = 0; a < 6.28; a += 0.4) for (const y of [0, L.CUP.h]) assert.ok(D.add(D.qrot(cup.slice(3), [L.CUP.r * Math.cos(a), y, L.CUP.r * Math.sin(a)]), cup)[1] > tall + 0.007, `${t.toFixed(2)} s`);
     }
   }
+});
+
+test('the cup goes up and over the board\'s edge and comes back the same way, never touching it', () => {
+  const rest = [...L.CUP.rest, 0, 0, 0, 1];
+  for (const hold of Object.values(C.HOLD)) for (const aim of [-0.05, 0.05]) for (const high of [C.cupPath({ hold })(0), C.cupPath({ hold, aim })(1.6)]) for (let u = 0; u <= 1; u += 0.01) {
+    const cup = C.carry(rest, high, u);
+    for (let a = 0; a < 6.28; a += 0.2) for (const y of [0, L.CUP.h]) {
+      const p = D.add(D.qrot(cup.slice(3), [L.CUP.r * Math.cos(a), y, L.CUP.r * Math.sin(a)]), cup);
+      assert.ok(p[1] > S.TOP + 0.001 || p[0] > S.L / 2 + 0.001, `${u.toFixed(2)}: ${p.map(v => v.toFixed(3))}`);
+      assert.ok(p[1] > -1e-9, 'never through the table');
+    }
+  }
+  assert.deepEqual(C.carry(rest, C.cupPath()(0), 0).map(v => +v.toFixed(9)), rest);
 });
 
 test('a roll from the cup: the dice tumble inside it through the shake, pour out and land well, never through anything', () => {
