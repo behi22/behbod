@@ -129,7 +129,7 @@ const NAVS = {
   open: makeNav(meta, { off: n => n === 'slider_slide' || n === 'secret_door' }),
 };
 const buildNav = () => { nav = world.doors.secret?.open ? NAVS.open : NAVS.shut; };
-const audio = makeAudio(sound);
+const audio = makeAudio(sound, meta.rugs);
 let doorsReady = false;
 // Doors tell the collision, the physics and the walk grid when they stop or start being solid.
 world = makeWorld(scene, zoneGltfs.map(g => g.scene), meta, screens, (name, on) => {
@@ -196,7 +196,7 @@ function dressing(on) {
 }
 wardrobe = makeWardrobe(me, { unlocked: () => progress.unlocked(), onOpen: () => { dressing(true); me.warm(renderer, camera, scene); }, onClose: () => dressing(false) });
 addEventListener('resize', wardrobeView);
-const legs = window.__legs = makeLegs(me, col, { onStep: () => sound.burst(250 + Math.random() * 90, 1.2, 0.07, 0.1) });
+const legs = window.__legs = makeLegs(me, col, { onStep: () => audio.feet.shuffle(pos) });
 const creatures = makeCreatures(scene, meta, {
   findPath, clear: (a, b) => nav.clear(a, b), groundAt: col.groundAt, fx: audio.sfx, toast,
   fan: world.fanAt && { spot: FAN_SPOT, at: world.fanAt }, holo: params.has('holo'),
@@ -704,7 +704,7 @@ addEventListener('keydown', e => {
   if (!e.repeat && e.code === 'KeyC' && mode === 'walk') {
     const now = performance.now();
     // Double tap C to roll; hold it to crouch. (Ctrl is avoided on purpose: Ctrl+W closes the tab.)
-    if (now - lastCrouchTap < 300 && grounded && rollT <= 0) { rollT = 0.85; me.playOnce('Roll'); }
+    if (now - lastCrouchTap < 300 && grounded && rollT <= 0) { rollT = 0.85; me.playOnce('Roll'); audio.feet.roll(pos); }
     lastCrouchTap = now;
   }
   keys.add(e.code);
@@ -905,7 +905,7 @@ function walk(dt, now) {
   const k = grounded ? 10 : 2.5;
   vel.x += (target.x - vel.x) * Math.min(1, k * dt);
   vel.z += (target.z - vel.z) * Math.min(1, k * dt);
-  if (keys.has('Space') && grounded && rollT <= 0) { vy = 5.1; grounded = false; airT = 0; me.playOnce('Jump_Start'); sound.jump(); keys.delete('Space'); }
+  if (keys.has('Space') && grounded && rollT <= 0) { vy = 5.1; grounded = false; airT = 0; me.playOnce('Jump_Start'); audio.feet.jump(pos); keys.delete('Space'); }
   vy -= 18 * dt;
   const wasGrounded = grounded;
   if (phys) {
@@ -926,7 +926,7 @@ function walk(dt, now) {
   }
   physAt.copy(pos);
   // Landing on the run, the landing's first moment and then the run again; standing, the whole of it.
-  if (grounded && !wasGrounded && airT > 0.25) { me.playOnce('Jump_Land', false, Math.hypot(vel.x, vel.z) > 1.5 ? LAND_ON_THE_RUN : 0); sound.land(); }
+  if (grounded && !wasGrounded && airT > 0.25) { me.playOnce('Jump_Land', false, Math.hypot(vel.x, vel.z) > 1.5 ? LAND_ON_THE_RUN : 0); audio.feet.land(pos); }
   // Safety net: if anything ever lets me slip out of the world, put me back where I last stood.
   if (grounded) { lastSafe.copy(pos); airT = 0; }
   else if (pos.y < -2) { pos.copy(lastSafe); vy = 0; vel.set(0, 0, 0); }
@@ -946,8 +946,8 @@ function walk(dt, now) {
   else if (hs > 0.3 && me.oneShot === me.acts.Interact) me.endOneShot();
   me.root.position.copy(pos);
   me.root.rotation.set(0, facing, lean, 'YXZ');
-  if (grounded && rollT <= 0 && !me.oneShot && hs > 0.3) sound.stepTick(hs > 4.5 ? me.acts.Sprint_Loop : hs > 2.6 ? me.acts.Jog_Fwd_Loop : me.acts.Walk_Loop, hs);
-  else sound.stepRest();
+  if (grounded && rollT <= 0 && !me.oneShot && hs > 0.3) audio.feet.tick(hs > 4.5 ? me.acts.Sprint_Loop : hs > 2.6 ? me.acts.Jog_Fwd_Loop : me.acts.Walk_Loop, hs, pos);
+  else audio.feet.rest();
   // Let the camera drift back behind me while I move and nobody is steering it.
   if (hs > 0.5 && now - lastLook > 1600 && !coarse) { let d = (facing + Math.PI) - yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); yaw += d * Math.min(1, 1.2 * dt); }
   if (-pos.z > meta.regions[1].min[1]) earn('balcony');

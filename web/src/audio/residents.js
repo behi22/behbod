@@ -1,30 +1,11 @@
 import { shot, makePanner, setPos, stats } from './core.js';
+import { recordings } from './recordings.js';
 import { SOUNDS, PISHI, JESSI, PEN, PURR, JAR_FIRST, vary } from './pure/residentsound.js';
-
-// Seconds before a recording that did not come is asked for again.
-const RETRY = 30;
 
 // Pishi, Jessi, BH-22's fan, the pen and the treat jar, as recordings. One that has not arrived, or never does, is silence.
 export function residentSounds(env) {
-  const made = new Map(), mouths = {};
-  let tries = 0, next = 0, purring = null;
-
-  // One file at a time, so they never crowd out what the house itself is fetching. Those that did not come (a signal lost for
-  // a moment) are asked for once more, RETRY s of sound later.
-  async function load() {
-    const e = env.ready();
-    if (!e || tries === 2 || e.ctx.currentTime < next) return;
-    tries++; next = Infinity;
-    for (const name of Object.keys(SOUNDS)) {
-      if (made.has(name)) continue;
-      try {
-        const r = await fetch(`assets/residents/${name}.mp3`);
-        if (r.ok) made.set(name, await e.ctx.decodeAudioData(await r.arrayBuffer()));
-      } catch { /* no sound for this one */ }
-    }
-    if (made.size === Object.keys(SOUNDS).length) tries = 2;
-    next = e.ctx.currentTime + RETRY;
-  }
+  const { made, load } = recordings(env, Object.keys(SOUNDS), 'assets/residents'), mouths = {};
+  let purring = null;
 
   // Her purr let go of within a fifth of a second: any other sound from her, or her getting up and off.
   function hushPurr(at) {

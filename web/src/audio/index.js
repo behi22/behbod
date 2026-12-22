@@ -3,11 +3,12 @@ import { makeMusic } from './music.js';
 import { makePiano } from './piano.js';
 import { makeSfx } from './sfx.js';
 import { makeBackground } from './background.js';
+import { makeFeet } from './feet.js';
 import { makeSaberAudio } from './saber.js';
 import { makeRunMusic } from './runmusic.js';
 
 // Rides on the Sound's own context and master gain, and stays silent until sound.start() has made them.
-export function makeAudio(sound) {
+export function makeAudio(sound, rugs) {
   let eng = null;
   const env = {
     sound,
@@ -27,10 +28,10 @@ export function makeAudio(sound) {
     },
   };
   const ducks = { house: 1, run: 1 };
-  const music = makeMusic(env), piano = makePiano(env), sfx = makeSfx(env), background = makeBackground(env), saber = makeSaberAudio(env), runMusic = makeRunMusic(env);
+  const music = makeMusic(env), piano = makePiano(env), sfx = makeSfx(env), background = makeBackground(env), feet = makeFeet(env, rugs), saber = makeSaberAudio(env), runMusic = makeRunMusic(env);
 
   return {
-    music, piano, sfx, saber, runMusic, background,
+    music, piano, sfx, saber, runMusic, background, feet,
     setListener(pos, forward) {
       const e = env.eng(), p = vec(pos);
       if (!e || !p) return;
@@ -53,6 +54,7 @@ export function makeAudio(sound) {
     duckMusic(level, seconds = 1.2) { env.duck('house', level, seconds); },
     tick() {
       if (!env.eng()) return;
+      feet.load();
       sfx.loadResidents();
       env.clock.run();
     },

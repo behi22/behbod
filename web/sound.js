@@ -5,7 +5,7 @@ export class Sound {
   // `store` keeps the switch from one visit to the next: on, until a visitor turns it off. `onShown(on)`: what the
   // switch should say has changed.
   constructor(store = null, onShown = null) {
-    Object.assign(this, { ctx: null, on: false, lastPhase: null, holding: false, waiting: false, store, switches: new Set(onShown ? [onShown] : []) });
+    Object.assign(this, { ctx: null, on: false, holding: false, waiting: false, store, switches: new Set(onShown ? [onShown] : []) });
     this.wanted = store?.get(KEEP) !== 'off';
     this.press = e => this.pressed(e);
   }
@@ -107,16 +107,6 @@ export class Sound {
     s.connect(f).connect(g).connect(this.master);
     s.start(t, Math.random()); s.stop(t + dur + 0.05);
   }
-  stepTick(action, speed) {
-    if (!action) return;
-    const clip = action.getClip(), ph = (action.time / clip.duration) % 1;
-    if (this.lastPhase !== null) for (const at of [0.08, 0.58]) if ((this.lastPhase < at && ph >= at) || (this.lastPhase > ph && ph >= at)) this.burst(260 + Math.random() * 120, 1.2, 0.09, Math.min(0.5, 0.18 + speed * 0.05));
-    this.lastPhase = ph;
-  }
-  // Steps paused (standing, in the air, landing, rolling): the next walk counts its steps from where its stride is then.
-  stepRest() { this.lastPhase = null; }
-  jump() { this.burst(500, 0.8, 0.07, 0.15); }
-  land() { this.burst(180, 1.0, 0.16, 0.5); }
   chair() { this.burst(900, 4, 0.2, 0.08); this.burst(300, 1, 0.12, 0.2, 0.05); }
   key() { this.burst(2400, 6, 0.03, 0.05); }
 }
