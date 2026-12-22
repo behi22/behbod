@@ -5,6 +5,8 @@ import { midiToFreq, noteToMidi, MODES, degree, inMode, CHORDS, voiceChord, make
 import { RECORDS, generateRecord } from '../../web/src/audio/pure/records.js';
 import { SONGS, parsePart, buildSong } from '../../web/src/audio/pure/songs.js';
 import { TEXTURES, seamLoop, reverbIR } from '../../web/src/audio/pure/textures.js';
+import { makeAudio } from '../../web/src/audio/index.js';
+import { stats } from '../../web/src/audio/core.js';
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} vs ${b}`);
 const KNOWN = new Set(['lkick', 'lsnare', 'lhat', 'rim', 'skick', 'gsnare', 'shat', 'sohat', 'tom', 'bak', 'tik', 'rhodes', 'keys', 'lbass', 'sbass', 'pad', 'arp', 'lead', 'santur', 'drone', 'piano']);
@@ -199,6 +201,37 @@ test('the seam fold makes the last sample flow into the first', () => {
   assert.equal(out[0], 100);
   assert.equal(out[99], 99);
   assert.equal(out[50], 50);
+});
+
+// A sound engine of nothing but nodes that remember what they are connected to and what their gains were told.
+function wires() {
+  const sources = [], param = () => ({ value: 0, told: [], setTargetAtTime(v) { this.told.push(v); }, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, cancelScheduledValues() {} });
+  const node = () => new Proxy({ outs: [], onended: null, connect(n) { this.outs.push(n); return n; }, disconnect() { this.outs.length = 0; }, start() {}, stop() {}, setPeriodicWave() {} }, { get: (t, k) => (k in t ? t[k] : (t[k] = param())) });
+  const ctx = new Proxy({ currentTime: 0, sampleRate: 8000, createBuffer: (c, n, sr) => ({ duration: n / sr, copyToChannel() {}, getChannelData: () => new Float32Array(n) }), createPeriodicWave: () => ({}) }, {
+    get: (t, k) => (k in t ? t[k] : () => { const n = node(); if (/Source|Oscillator/.test(k)) sources.push(n); return n; }),
+  });
+  const speakers = node(), through = n => n === speakers || (n.outs?.length > 0 && n.gain.told.at(-1) !== 0 && n.outs.some(through));
+  return { ctx, speakers, heard: () => sources.some(through) };
+}
+
+test('while the piano plays, nothing of a record is heard, its echo neither, and both come back after', { timeout: 20000 }, async () => {
+  const { ctx, speakers, heard } = wires(), audio = makeAudio({ ctx, master: speakers, on: true }), moment = () => new Promise(r => setTimeout(r, 120));
+  try {
+    assert.ok(audio.music.play('dastgah'));
+    ctx.currentTime = 0.4;
+    await moment();
+    assert.equal(heard(), true, 'the record plays');
+    audio.duckMusic(0, 0.9);
+    assert.equal(heard(), false, 'silent under the piano');
+    audio.duckMusic(1, 3);
+    assert.equal(heard(), true, 'and back');
+  } finally {
+    // Stopped and faded out, or its timer would keep the tests from ending.
+    audio.music.stop();
+    ctx.currentTime = 100;
+    await moment();
+  }
+  assert.equal(stats.clock, 0, 'nothing left running');
 });
 
 test('the room reverb decays to silence', () => {

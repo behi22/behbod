@@ -242,11 +242,11 @@ function pitch(buf, from = 0.08, len = 0.25) {
 const fakeEnv = e => ({ sound: { on: true }, eng: () => e, ready: () => e, clock: makeClock() });
 
 window.audioCheck = {
-  async records(seconds, noCrackle = false) {
+  async records(seconds) {
     const out = [];
     for (const r of RECORDS) {
       const seq = sequence(r.id), secs = seconds || seq.duration, t0 = performance.now();
-      const buf = await offline(secs, (e, ctx) => { const rec = offlineRecord(e, r.id, { crackle: !noCrackle }); rec.window(0, 0.5); for (let t = 0.25; t < secs; t += 0.25) ctx.suspend(t).then(() => { rec.window(t + 0.25, t + 0.5); ctx.resume(); }); });
+      const buf = await offline(secs, (e, ctx) => { const rec = offlineRecord(e, r.id); rec.window(0, 0.5); for (let t = 0.25; t < secs; t += 0.25) ctx.suspend(t).then(() => { rec.window(t + 0.25, t + 0.5); ctx.resume(); }); });
       out.push({ id: r.id, bpm: r.bpm, seconds: +secs.toFixed(1), renderMs: Math.round(performance.now() - t0), beatsInLoop: seq.bars * seq.beatsPerBar, expectedBeat: +seq.beatDur.toFixed(3), ...beatPeriod(buf, seq.beatDur), ...measure(buf) });
     }
     return out;

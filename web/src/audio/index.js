@@ -23,7 +23,8 @@ export function makeAudio(sound, rugs) {
       ducks[who] = Math.max(0, Math.min(1, level));
       const e = env.eng();
       if (!e) return;
-      e.musicIn.gain.setTargetAtTime(Math.min(ducks.house, ducks.run), e.ctx.currentTime, seconds / 3);
+      // Their echo fades with them.
+      for (const n of [e.musicIn, e.musicSend]) n.gain.setTargetAtTime(Math.min(ducks.house, ducks.run), e.ctx.currentTime, seconds / 3);
       if (who === 'run') e.pianoIn.gain.setTargetAtTime(ducks.run, e.ctx.currentTime, seconds / 3);
     },
   };

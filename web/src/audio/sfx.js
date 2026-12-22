@@ -5,6 +5,10 @@ import { rangeSounds } from './range.js';
 import { foeSounds } from './foes.js';
 import { residentSounds } from './residents.js';
 
+// The terrace door slides by itself all day, so even beside it it stays 24 dB under my story, as the background does. The
+// achievement's chime is a treat and is heard, but never over anything.
+const DOOR = 0.4, CHIME = 0.32;
+
 const V = { a: [750, 1200], e: [550, 1850], i: [300, 2300], o: [480, 880], u: [350, 750], ae: [650, 1700] };
 const pt = (x, v) => [x, ...v];
 
@@ -164,10 +168,10 @@ function netSwish(S, t) {
 }
 
 export function makeSfx(env) {
-  const go = (pos, wet = 0) => {
+  const go = (pos, wet = 0, loud = 1) => {
     const e = env.ready();
     if (!e) return null;
-    const S = shot(e, e.sfxIn, pos), bus = S.gain(1);
+    const S = shot(e, e.sfxIn, pos), bus = S.gain(loud);
     bus.connect(S.out);
     if (wet) bus.connect(S.gain(wet)).connect(e.sfxSend);
     S.out = bus;
@@ -223,7 +227,7 @@ export function makeSfx(env) {
       S.play(S.t, S.t + 0.75);
     },
     door(kind, pos) {
-      const S = go(pos);
+      const S = go(pos, 0, kind === 'glass' ? DOOR : 1);
       if (!S) return;
       const t = S.t;
       let end;
@@ -282,7 +286,7 @@ export function makeSfx(env) {
       S.play(t, t + 0.45);
     },
     achievement(pos) {
-      const S = go(pos, 0.5);
+      const S = go(pos, 0.5, CHIME);
       if (!S) return;
       const t = S.t;
       [84, 88, 91, 96].forEach((m, k) => bell(S, t + k * 0.09, m, 0.12));
