@@ -191,6 +191,9 @@ const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { m
       await r2At(p, [19.9, 2.6, 0.45]);
       const spot = await p.evaluate(() => __desk.spot.at);
       await standAt(p, spot, yawTo(spot, W.points.deploy));
+      // By the desk my own hands are readied for it, with shaders of theirs: that is done before the button's are counted.
+      await p.waitForFunction(() => __deskHands.loaded, null, { timeout: 30000 });
+      await p.waitForTimeout(1000);
       const near = await p.evaluate(() => [__loft.near, document.getElementById('prompt').lastChild.nodeValue, document.getElementById('prompt').classList.contains('on')]);
       check('beside the desk the prompt offers DEPLOY', near[0] === 'deploy' && near[1] === 'Press DEPLOY' && near[2], JSON.stringify(near));
       // BH-22's speech bubble has been seen once (its shader is the house's, built the first time anything says a word).

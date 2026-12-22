@@ -42,8 +42,9 @@ export function makeBH(el) {
 }
 
 // The door itself. progress(f) as the files arrive, ready(onIn) once the room is warmed up; any key or a tap on the
-// press plays the story (its sound starting once it is on screen), Enter goes straight in once home is ready.
-export function makeDoor({ gate, loading, film, coarse, startSound }) {
+// press plays the story (its sound starting once it is on screen; without any where `muted()`, the visitor having turned
+// the house's off), Enter goes straight in once home is ready.
+export function makeDoor({ gate, loading, film, coarse, muted, startSound }) {
   gate.querySelector('.i-house').innerHTML = HOUSE;
   loading.innerHTML = '<div class="i-gauge"><div class="base"></div><div class="done"></div><div class="ticks">'
     + Array.from({ length: 11 }, (_, i) => `<i style="left:${i * 10}%"${i % 10 ? '' : ' class="cap"'}></i>`).join('')
@@ -107,7 +108,7 @@ export function makeDoor({ gate, loading, film, coarse, startSound }) {
     if (soundFirst) startSound();
     // The house holds its loading till the story is on screen, which needs the page as it starts, or has had 3 s to.
     setTimeout(() => { on = true; }, 3000);
-    film.open({ door: { ready: () => isReady, whenReady }, started: () => { on = true; if (!soundFirst) startSound(); } }).then(how => { if (how === 'in') { gate.classList.add('instant'); goIn(); } else if (how === 'wait') { going = true; gate.classList.add('going'); } });
+    film.open({ muted: muted(), door: { ready: () => isReady, whenReady }, started: () => { on = true; if (!soundFirst) startSound(); } }).then(how => { if (how === 'in') { gate.classList.add('instant'); goIn(); } else if (how === 'wait') { going = true; gate.classList.add('going'); } });
   }
   // A click or a tap anywhere on the door plays it, bar the way straight in (which waits for home, never plays it).
   gate.addEventListener('click', e => { if (!e.target.closest('#enter')) play(); });

@@ -14,17 +14,18 @@ function falloff() {
 
 // The low setting draws straight to the screen, where the same black takes far more light than in the other settings'
 // linear picture: there it is eased to look the same.
-function toScreen(shader) {
-  shader.fragmentShader = shader.fragmentShader.replace('#include <colorspace_fragment>', `#include <colorspace_fragment>
-    #ifdef TONE_MAPPING
-      gl_FragColor.a = 1.0 - pow(1.0 - gl_FragColor.a, 0.4545);
-    #endif`);
+const onScreen = { value: 0 };
+export const blendsOnScreen = on => { onScreen.value = on ? 1 : 0; };
+function ease(shader) {
+  shader.uniforms.onScreen = onScreen;
+  shader.fragmentShader = 'uniform float onScreen;\n' + shader.fragmentShader.replace('#include <colorspace_fragment>', `#include <colorspace_fragment>
+    gl_FragColor.a = mix(gl_FragColor.a, 1.0 - pow(1.0 - gl_FragColor.a, 0.4545), onScreen);`);
 }
 
 // `r`: where it is gone; `dark`: how much light it takes in the middle.
 export function softShadow(r, dark) {
   const m = new THREE.Mesh(new THREE.CircleGeometry(r, 32), new THREE.MeshBasicMaterial({ map: falloff(), transparent: true, depthWrite: false, opacity: dark }));
-  m.material.onBeforeCompile = toScreen;
+  m.material.onBeforeCompile = ease;
   m.rotation.x = -Math.PI / 2; m.renderOrder = 1;
   return m;
 }

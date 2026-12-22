@@ -67,6 +67,7 @@ import { makeShellFinish } from './src/shellfinish.js';
 import { makeLantern } from './src/lantern.js';
 import { makeHearth } from './src/hearth.js';
 import { makeHoloBoard } from './src/holoboard.js';
+import { blendsOnScreen } from './src/softshadow.js';
 import { tierStep, ease, makeQualityNotice, refreshFrom } from './src/pure/tier.js';
 import { dayCard } from './src/pure/calendar.js';
 import { lastMoved, waits } from './src/pure/still.js';
@@ -98,9 +99,9 @@ engine.onTier(name => { world?.setGloss(name === 'high' || name === 'ultra'); wo
 // ---------- loading ----------
 // The door: my story on any key while the house loads behind it. The house's sound starts once the story is on screen
 // (browsers allow sound only after a key or a tap) and stays silent until I go in.
-const sound = new Sound();
+const sound = new Sound(store, soundShown);
 const film = makeFilm();
-const door = makeDoor({ gate: $('gate'), loading: $('loading'), film, coarse, startSound: () => { sound.start(); hush(true); } });
+const door = makeDoor({ gate: $('gate'), loading: $('loading'), film, coarse, muted: () => !sound.wanted, startSound: () => { sound.start(); hush(true); } });
 $('film').classList.add('ready');
 // While it plays, the house waits for it to come on screen, then hands its graphics work over a piece at a time.
 paceWith(renderer, () => door.story);
@@ -254,7 +255,7 @@ const scope = makeTelescope(scene, camera, meta, {
 const metronome = makeMetronome({ scene, arm: world.pianoParts.arm, sound, audio, store });
 const pianoLamp = makePianoLamp({ scene, bulb: world.pianoParts.lamp });
 const sheetMusic = makeSheetMusic({ scene, meta, sheet: world.pianoParts.sheet, texture: screens.textures.sheet, leaf: screens.textures.sheet_leaf });
-const pianoMode = makePianoMode(audio.piano, { onExit: () => stand(), onPlay: () => earn('piano'), onLearned: title => toast(`You played ${title} all the way through.`), metronome, store });
+const pianoMode = makePianoMode(audio.piano, { onExit: () => stand(), onPlay: () => earn('piano'), onSilent: () => toast('Turn the sound on (top right) to hear a song.'), onLearned: title => toast(`You played ${title} all the way through.`), metronome, store });
 window.__piano = { metronome, lamp: pianoLamp, sheet: sheetMusic };
 const panels = makePanels(store);
 const fleet = makeFleet(scene, meta);
@@ -416,7 +417,7 @@ const aquarium = makeAquarium(scene); window.__aquarium = aquarium;
 // out of all of it (see giveway.js).
 const room = [pos], going = new THREE.Vector3(), bot = creatures.bh22.pos;
 const makeRoom = (...ways) => { room.length = 1; room.push(...ways.flat()); };
-const cctx = { player: pos, mode: 'walk', facing, stand: null, free: false, room, going };
+const cctx = { player: pos, mode: 'walk', facing, stand: null, seated: false, free: false, room, going };
 me.root.position.copy(pos);
 me.root.rotation.set(0, facing, 0);
 phys?.place(pos);
@@ -428,6 +429,7 @@ const lantern = makeLantern(scene, { force: params.get('holiday') }); window.__l
 const hearth = makeHearth(scene, meta.fire); window.__hearth = hearth;
 const holo = makeHoloBoard(scene, renderer, { disc: world.holoDisc, light: coarse, calm: matchMedia('(prefers-reduced-motion: reduce)').matches });
 engine.onTier(name => holo.setLight(name === 'low'));
+engine.onTier(name => blendsOnScreen(name === 'low'));
 window.__holo = holo;
 things.items.push(deskBits.spot, jar.spot); window.__desk = deskBits; window.__jar = jar;
 
@@ -438,7 +440,7 @@ const deskHands = makeDeskHands({ scene, world, me, renderer, camera, lamp: () =
 window.__deskMouse = makeDeskMouse({ scene, world });
 // The computer's desktop, laid over the monitor while I sit at it.
 const deskView = makeDesktopView({ camera, meta, screens, act: deskAct, coarse, sfx: audio.sfx, tapTerminal: () => { if (coarse) $('cmd').focus(); } });
-const deskCtx = () => ({ records: audio.music.records, playing: audio.music.current, sound: sound.on, quality: autoTier ? 'auto' : tierName, hood: me.hoodUp,
+const deskCtx = () => ({ records: audio.music.records, playing: audio.music.current, sound: sound.shownOn, quality: autoTier ? 'auto' : tierName, hood: me.hoodUp,
   scenes: world.scenes, scene: world.sceneName, coolant: world.coolantName, projects: meta.projects });
 let deskCtxKey = '', deskCtxAt = 0;
 function refreshDeskCtx() {
@@ -451,7 +453,7 @@ function deskAct({ kind, arg }) {
     if (arg === 'off') { audio.music.stop(); world.setRecord(false); }
     else if (!sound.on) toast('Turn the sound on to play a record.');
     else if (audio.music.play(arg)) { world.setRecord(true); earn('record'); }
-  } else if (kind === 'sound') $('snd').click();
+  } else if (kind === 'sound') { if (sound.shownOn !== (arg === 'on')) $('snd').click(); }
   else if (kind === 'quality') setQuality(arg);
   else if (kind === 'hood') { if (me.hoodUp !== (arg === 'up')) me.toggleHood(); }
   else if (kind === 'scene') world.scene(arg);
@@ -506,7 +508,12 @@ function sit(it) {
   const place = seatPlace(it);
   mode = 'sit'; seat = { ...it, ...place }; route = null; vel.set(0, 0, 0);
   makeRoom(along(pos, place.root), along(place.root, b2t(...it.at)));
-  sitMove = { clip: place.clips[0], from: pos.clone(), to: place.root, f0: facing, f1: place.face, t: 0, settle: 0.45, then: () => { if (mode === 'sit') me.holdPose(place.clips[1]); } };
+  sitMove = { clip: place.clips[0], from: pos.clone(), to: place.root, f0: facing, f1: place.face, t: 0, settle: 0.45, then: () => {
+    if (mode !== 'sit') return;
+    // Sat down, the way I came in is free again; only the way out is kept.
+    makeRoom(along(place.root, b2t(...it.at)));
+    me.holdPose(place.clips[1]);
+  } };
   // The camera swings round to a three-quarter front view, so I can see myself sit, whichever way the seat faces.
   const sideA = place.face + 0.85, sideB = place.face - 0.85, gap = a => Math.abs(Math.atan2(Math.sin(a - yaw), Math.cos(a - yaw)));
   yawGoal = gap(sideA) < gap(sideB) ? sideA : sideB;
@@ -573,7 +580,7 @@ function playGame(name) {
   keys.clear(); route = null;
   restJudge();
   openGame(name, {
-    onClose: restJudge, sound, toggleSound: () => soundShown(sound.toggle()),
+    onClose: restJudge, sound, toggleSound: () => sound.toggle(),
     onEvent: (type, d) => {
       if (type === 'win' && GAME_WIN[d.game]) { earn(GAME_WIN[d.game]); creatures.feel('happy'); }
       if (type === 'goal' && d.by === 'you') { earn('goal'); world.goal(performance.now() / 1000); if (!hasOwnSound(d.game)) audio.sfx.goalHorn(); creatures.feel('happy'); }
@@ -1092,7 +1099,7 @@ function step() {
   world.tick(dt, t, mode === 'desk', camera.position, pos, creatures.positions);
   deskBits.tick(dt, t, cctx); jar.tick(t); lantern.tick(dt); hearth.tick(dt); holo.tick(dt, camera);
   if (mode !== 'walk') going.set(0, 0, 0);
-  cctx.mode = mode; cctx.facing = facing; cctx.stand = seat ? seat.at : null; cctx.free = mode === 'walk' && door.inside && !panels.open && !wardrobe.open;
+  cctx.mode = mode; cctx.facing = facing; cctx.stand = seat ? seat.at : null; cctx.seated = mode === 'sit' && !sitMove; cctx.free = mode === 'walk' && door.inside && !panels.open && !wardrobe.open;
   // The page knows the mode, so the walking controls strip can step aside while a game or the desk has the screen.
   if (document.body.dataset.mode !== mode) document.body.dataset.mode = mode;
   creatures.tick(dt, t, cctx);
@@ -1152,7 +1159,7 @@ function setQuality(next) {
 }
 // The sound button is an icon; its words are for screen readers (and say which way it is set).
 function soundShown(on) { const b = $('snd'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.querySelector('.sr').textContent = on ? 'Sound on' : 'Sound off'; }
-$('snd').addEventListener('click', () => soundShown(sound.toggle()));
+$('snd').addEventListener('click', () => sound.toggle());
 if (showStats) $('stats').style.display = 'block';
 
 // Full sharpness on a capable computer; weaker machines and phones start lower instead of stuttering through the first
@@ -1178,12 +1185,12 @@ door.progress(0.95); $('gate').dataset.stage = 'warming';
 lights.adopt();
 await engine.warmUp();
 screens.contrib.start(() => !film.playing && !screening.isOpen);
-function goIn() { $('gate').classList.add('gone'); qualityNotice.opened(); sound.start(); soundShown(true); earn('welcome'); controls.start(); rangeLater(); }
+function goIn() { $('gate').classList.add('gone'); qualityNotice.opened(); sound.start(); earn('welcome'); controls.start(); rangeLater(); }
 $('enter').classList.add('ready');
 const matchday = makeMatchday({ world, store, clock: () => (out3d ? out3d.clock() : new Date()) }); matchday.start(); window.__matchday = matchday;
 // In through the door: straight from Enter, or from my story's end; the sound comes up as I step in.
 door.ready(() => { hush(false); goIn(); });
-if (params.has('auto')) { door.skip(); $('gate').classList.add('gone'); qualityNotice.opened(); controls.start(); rangeLater(); }
+if (params.has('auto')) { door.skip(); $('gate').classList.add('gone'); qualityNotice.opened(); sound.startOnInput(); controls.start(); rangeLater(); }
 window.__loft = { pos, keys, useDesk, leaveDesk, nextHead: () => me.nextHead(), renderer, camera, scene, meta, world, me, progress, creatures, range, scope, audio, out3d, pianoMode, wall, screening, printer, rubik, act: id => act(things.items.find(i => i.id === id)), stand,
   walkTo: (x, y, z) => walkTo(b2t(x, y, z)), goTo, chair, get route() { return route ? route.points.length : 0; }, wardrobe,
   get near() { return near?.id ?? null; }, get facing() { return facing; }, get dressing() { return dressCam ? (dressCam.closing ? 'closing' : 'open') : null; },
