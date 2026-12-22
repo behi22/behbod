@@ -7,7 +7,7 @@ import { findThrow, quickThrow } from './pure/bgdice.js';
 import { findPour, HOLD } from './pure/bgcup.js';
 import { diceWorld, diceArea, tossSpec } from './pure/bglayout.js';
 import { makeView } from './bgview.js';
-import { startBar, helpCard, CARDS } from './bgcards.js';
+import { startCard, helpCard, CARDS } from './bgcards.js';
 import { h, button, injectStyles, ACCENT, DIM, INK, PURPLE, BAD, reducedMotion } from './ui.js';
 
 const COUNT = ['No moves left', 'One move left', 'Two moves left', 'Three moves left', 'Four moves left'];
@@ -29,6 +29,8 @@ const STYLE = { id: 'backgammon', css: `${CARDS}
   padding: 7px 16px 7px 30px; position: relative; border-radius: 12px; border: 1px solid rgba(62,230,196,.35); background: rgba(8,16,18,.86);
   color: ${ACCENT}; font-weight: 700; font-size: 13px; text-align: left; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
 .g-bgx-turn::before { content: ''; position: absolute; left: 12px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
+/* Nothing behind the start screen repeats it: these two come in with the opening roll, in the space kept for them. */
+.g-bgx-turn, .g-bgx-dock { transition: opacity .25s; } .g-bgx-turn:empty, .g-bgx[data-phase="pick"] .g-bgx-dock { visibility: hidden; opacity: 0; }
 .g-bgx-turn.g-bot { border-color: rgba(180,156,255,.4); background: rgba(16,12,26,.86); color: ${PURPLE}; }
 .g-bgx-turn.g-bot::before { animation: g-bgx-blink .7s infinite alternate; }
 .g-bgx-turn small { display: block; font-weight: 400; color: ${DIM}; font-size: 11px; margin-top: 2px; }
@@ -152,7 +154,7 @@ ${[[1, [5]], [2, [3, 7]], [3, [3, 5, 7]], [4, [1, 3, 7, 9]], [5, [1, 3, 5, 7, 9]
   .g-bgx-pb em { font-size: 13px; } .g-bgx-pb em i { display: none; }
   .g-bgx-dock .g-btn kbd { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { .g-bgx-turn.g-bot::before, .g-bgx-pop, .g-bgx-drawer { animation: none; } .g-bgx, .g-bgx-nums, .g-bgx-soft { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .g-bgx-turn.g-bot::before, .g-bgx-pop, .g-bgx-drawer { animation: none; } .g-bgx, .g-bgx-nums, .g-bgx-soft, .g-bgx-turn, .g-bgx-dock { transition: none; } }
 ` };
 
 // The bot's helper: the dice's paths, Hard's moves and the hint, worked out off the page. `undefined` back means the
@@ -228,7 +230,7 @@ export function mount(body, api, cover) {
   }
 
   // ---------- the game's state ----------
-  let level = savedLevel(), phase = 'pick', st = B.newGame(), view = null, card = null, help = null, alive = true;
+  let level = savedLevel(), phase = 'pick', st = B.newGame(), view = null, card = null, start = null, help = null, alive = true;
   // The roll in play ({ side, d: [d1, d2] }), the ways to play it, the moves made so far this turn and where it began;
   // the checker picked, the landing picked with the keys, the hint's moves.
   let roll = null, seqs = [], played = [], startSt = st, sel = null, aim = null, hintMoves = [], hinted = false;
@@ -304,7 +306,7 @@ export function mount(body, api, cover) {
     sp.labels.forEach(([x, y], i) => { const s = nums.children[i].style; s.left = x + 'px'; s.top = y + 'px'; });
     wrap.dataset.spots = JSON.stringify({ points: sp.points, bar: sp.bar, off: sp.off, frame: sp.frame, badges: sp.badges });
   }
-  const onResize = () => { layout(); help?.draw(); };
+  const onResize = () => { layout(); start?.draw(); help?.draw(); };
   addEventListener('resize', onResize);
 
   // ---------- turns ----------
@@ -531,20 +533,21 @@ export function mount(body, api, cover) {
   function pickLevel() {
     cancel();
     phase = 'pick';
-    const bar = startBar({ level, help: showHelp, play(picked) {
+    start = startCard({ level, view: () => view, help: showHelp, play(picked) {
       level = picked;
       try { localStorage.setItem(LEVEL_KEY, level); } catch (e) { /* remembered for this visit only */ }
       card.remove(); card = null;
       newGame();
     } });
     card?.remove();
-    card = bar;
+    card = start.el;
     wrap.append(card);
     card.querySelector('.g-main').focus({ preventScroll: true });
     refresh();
+    start.draw();
   }
   function showHelp() {
-    help = helpCard({ coarse, view: () => view, close() { help.el.remove(); help = null; refresh(); } });
+    help = helpCard({ coarse, view: () => view, close() { help.el.remove(); help = null; card?.querySelector('.g-main').focus({ preventScroll: true }); refresh(); } });
     wrap.append(help.el);
     help.el.querySelector('.g-main').focus({ preventScroll: true });
     refresh();
@@ -568,12 +571,13 @@ export function mount(body, api, cover) {
   }
   function refresh() {
     if (!alive) return;
+    // A card covers the rest, for the keys as for the pointer.
+    for (const e of [top, bottom, tab, drawer]) e.inert = !!(card || help);
     const botNow = phase === 'bot' || phase === 'botmove';
     turn.classList.toggle('g-bot', botNow);
     let head = '', sub = '';
     const lastBot = [...log].reverse().find(l => l.side === 1);
-    if (phase === 'pick') head = 'Pick a level';
-    else if (phase === 'open') head = 'Opening roll';
+    if (phase === 'open') head = 'Opening roll';
     else if (phase === 'rolling') head = log.length ? 'Rolling' : 'Opening roll';
     else if (phase === 'roll') { head = 'Your roll'; if (lastBot) sub = words(lastBot); }
     else if (phase === 'pass') head = log.at(-1).open ? 'The bot goes first' : 'No roll this time';
@@ -620,14 +624,14 @@ export function mount(body, api, cover) {
       : phase === 'roll' && roll?.side === 1 ? [h('b', { text: 'Your roll' }), `the bot had ${rolled(roll.d)}`]
         : phase === 'botmove' ? [h('b', { text: "The bot's roll" }), rolled(roll.d)]
           : phase === 'stuck' ? [h('b', { text: 'No move' }), rolled(roll.d)]
-            : [h('b', { text: phase === 'open' ? 'Opening roll' : phase === 'over' ? 'Game over' : phase === 'pick' ? 'Backgammon' : phase === 'roll' ? 'Your roll' : phase === 'pass' ? 'No roll' : 'Rolling' }), phase === 'open' ? 'the higher goes first' : '']));
-    const rollNow = ['open', 'roll', 'rolling', 'pass', 'pick'].includes(phase);
+            : [h('b', { text: phase === 'open' ? 'Opening roll' : phase === 'over' ? 'Game over' : phase === 'roll' ? 'Your roll' : phase === 'pass' ? 'No roll' : 'Rolling' }), phase === 'open' ? 'the higher goes first' : '']));
+    const rollNow = ['open', 'roll', 'rolling', 'pass'].includes(phase);
     mainBtn.replaceChildren(...label(rollNow ? 'Roll' : 'Done', 'Space'));
     mainBtn.disabled = !view || !(phase === 'open' || phase === 'roll' || (phase === 'move' && B.turnDone(seqs, played)));
     undoBtn.disabled = phase !== 'move' || !played.length;
     hintBtn.disabled = phase !== 'move' || B.turnDone(seqs, played);
     hintBtn.firstChild.textContent = performance.now() - hintSure < 4000 ? 'Show hint' : 'Hint';
-    resignBtn.disabled = !!over || phase === 'pick' || phase === 'open';
+    resignBtn.disabled = !!over || phase === 'open';
     const sureNow = !over && performance.now() - sure < 3000;
     resignBtn.textContent = sureNow ? 'Really resign?' : 'Resign';
     resignBtn.classList.toggle('g-sure', sureNow);

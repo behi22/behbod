@@ -1,5 +1,5 @@
-// The start of a game of backgammon, a slim bar under the board where you pick how well the bot plays, and How to play,
-// whose pictures are of the board itself, drawn by the game's own view, with a few marks over them.
+// The cards round a game of backgammon: the start screen, where you pick how well the bot plays, and How to play. Their
+// pictures are of the board itself, drawn by the game's own view, with a few marks over them.
 import { h, button, ACCENT, BAD, DIM, INK } from './ui.js';
 import { S, BAR, slot } from './pure/bglayout.js';
 import { LEVELS, LEVEL_IDS } from './pure/bgbot.js';
@@ -44,6 +44,11 @@ export const HELP = [
 ];
 const KEYS = [['Space', 'roll, done'], ['U', 'undo'], ['H', 'hint'], ['Arrows, Enter', 'pick and move']];
 
+// How the bot plays, seen in its home: checkers left alone, points made, a wall. The rest of its fifteen are out of the
+// picture, on 12, so that none lies in the tray where a wide picture shows it.
+const LOOKS = { easy: { 19: 1, 21: 1, 22: 1, 24: 1, 12: 11 }, normal: { 19: 3, 20: 2, 22: 1, 12: 9 }, hard: { 19: 3, 20: 2, 21: 2, 22: 2, 23: 2, 24: 2, 12: 2 } };
+const THEIRS = [0.0215, 0.2645, -0.2312, -0.1097];
+
 // A picture of the board: the space for it, and `draw`, called once it is on the page. In a space wider than `area` more
 // of the board shows at both ends, the marks staying where they are.
 function figure({ st, area, faces, over }) {
@@ -65,16 +70,18 @@ async function drawAll(figs, view) {
   }
 }
 
-// The start: `play(level)` starts the game, `help()` opens How to play.
-export function startBar({ level, play, help }) {
-  const say = h('p', { 'aria-live': 'polite', text: LEVELS[level].line });
-  const rows = LEVEL_IDS.map(id => h('label', {}, h('input', { type: 'radio', name: 'g-bgx-lv', value: id, checked: id === level, onchange: () => { say.textContent = LEVELS[id].line; } }), h('b', { text: LEVELS[id].name })));
-  const bar = h('div', { class: 'g-card-wrap g-bgx-start' }, h('div', { class: 'g-card g-bgx-pick', role: 'dialog', 'aria-label': 'Pick a level' },
-    h('div', { class: 'g-bgx-levels' }, rows), say,
-    button('Play', () => play(bar.querySelector('input:checked').value), 'g-main'), button('How to play', help)));
-  return bar;
+// Each card gives its element and `draw`, called once it is on the page; `view()` is the board's view.
+// The start screen: `play(level)` starts the game, `help()` opens How to play.
+export function startCard({ level, play, help, view }) {
+  const figs = LEVEL_IDS.map(id => figure({ st: on({}, LOOKS[id]), area: THEIRS }));
+  const rows = LEVEL_IDS.map((id, i) => h('label', {}, h('input', { type: 'radio', name: 'g-bgx-lv', value: id, checked: id === level }), figs[i].el,
+    h('b', { text: LEVELS[id].name }), h('span', { text: LEVELS[id].line })));
+  const card = h('div', { class: 'g-card-wrap' }, h('div', { class: 'g-card g-bgx-pick', role: 'dialog', 'aria-label': 'Pick a level' },
+    h('h2', { text: 'PICK A LEVEL' }), h('p', { class: 'g-sub', text: 'You play ivory.' }), h('div', { class: 'g-bgx-levels' }, rows),
+    h('div', { class: 'g-bgx-two' }, button('Play', () => play(card.querySelector('input:checked').value), 'g-main'), button('How to play', help))));
+  return { el: card, draw: () => drawAll(figs, view) };
 }
-// How to play, open: its element, and `draw`, called once it is on the page.
+// How to play.
 export function helpCard({ coarse, close, view }) {
   const figs = HELP.map(figure);
   const card = h('div', { class: 'g-card-wrap', style: 'z-index: 4' }, h('div', { class: 'g-card g-bgx-help', role: 'dialog', 'aria-label': 'How to play' },
@@ -89,18 +96,21 @@ export const CARDS = `
 .g-bgx-fig canvas, .g-bgx-fig svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .25s; }
 .g-bgx-fig.g-in canvas, .g-bgx-fig.g-in svg { opacity: 1; }
 .g-bgx-fig text { font-family: inherit; }
-.g-bgx-start { background: transparent; place-items: end center; padding: 0 16px 14px; animation: none; }
-.g-bgx:has(.g-bgx-start) :is(.g-bgx-dock, .g-bgx-tab, .g-bgx-p) { visibility: hidden; }
-.g-bgx-pick { width: min(850px, 100%); display: grid; grid-template-columns: auto minmax(0, 1fr) 146px 146px; align-items: center; gap: 8px; padding: 12px 14px; border-radius: 14px; background: rgba(8,12,18,.92); }
-.g-bgx-pick p { margin: 0 10px; text-align: left; font-size: 12px; line-height: 1.5; color: ${INK}; } .g-bgx-pick .g-btn { min-height: 42px; }
+.g-bgx-pick { width: min(760px, 100%); padding: 26px 24px 24px; }
 /* The ring inside the button: Play has it from the start, and is no bigger for it than the one beside it. */
 .g-bgx-pick .g-btn:focus-visible { outline-offset: -5px; } .g-bgx-pick .g-main:focus-visible { outline-color: #06231c; }
-.g-bgx-levels { display: flex; padding: 3px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); }
-.g-bgx-levels label { position: relative; flex: 1; padding: 9px 18px; border-radius: 8px; text-align: center; cursor: pointer; transition: background .15s; }
-.g-bgx-levels input { position: absolute; opacity: 0; pointer-events: none; } .g-bgx-levels b { font-size: 13px; color: ${DIM}; }
-.g-bgx-levels label:has(input:checked) { background: rgba(62,230,196,.16); box-shadow: inset 0 0 0 1px ${ACCENT}; } .g-bgx-levels input:checked + b { color: ${ACCENT}; }
+.g-bgx-pick h2 { margin: 0; }
+.g-bgx-pick .g-sub { margin: 6px 0 0; font-size: 12px; color: ${DIM}; }
+.g-bgx-levels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 20px 0; text-align: left; }
+.g-bgx-levels label { position: relative; padding: 8px 8px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.02); cursor: pointer; transition: border-color .15s, background .15s; }
+@media (hover: hover) { .g-bgx-levels label:hover { border-color: rgba(62,230,196,.45); } }
+.g-bgx-levels label:has(input:checked) { border-color: ${ACCENT}; background: rgba(62,230,196,.09); box-shadow: 0 0 18px rgba(62,230,196,.15); }
 .g-bgx-levels label:has(input:focus-visible) { outline: 2px solid ${ACCENT}; outline-offset: 2px; }
-@media (hover: hover) { .g-bgx-levels label:hover b { color: ${INK}; } .g-bgx-levels label:hover input:checked + b { color: ${ACCENT}; } }
+.g-bgx-levels input { position: absolute; opacity: 0; pointer-events: none; }
+.g-bgx-levels b { display: block; margin: 12px 6px 4px; color: ${INK}; font-size: 14px; }
+.g-bgx-levels b + span { display: block; margin: 0 6px; color: ${DIM}; font-size: 12px; line-height: 1.5; }
+.g-bgx-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(360px, 100%); margin: 0 auto; }
+.g-bgx-two .g-btn { min-height: 40px; }
 .g-card-wrap:has(+ .g-card-wrap .g-bgx-help) { visibility: hidden; }
 .g-bgx-help { width: min(980px, 100%); max-height: 100%; overflow-y: auto; padding: 20px 24px; }
 .g-bgx-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px 20px; margin: 18px 0 20px; text-align: left; }
@@ -119,11 +129,16 @@ export const CARDS = `
   .g-bgx-help .g-keys { margin-bottom: 14px; }
 }
 @media (max-width: 640px) {
-  .g-bgx-start { padding: 0 8px 10px; } .g-bgx-pick { width: 100%; grid-template-columns: 1fr 1fr; gap: 10px; } .g-bgx-pick p { grid-column: 1 / -1; margin: 0; text-align: center; }
-  .g-bgx-levels { grid-column: 1 / -1; } .g-bgx-levels label { padding: 10px 6px; }
+  .g-bgx-pick { padding: 18px 14px 16px; }
+  .g-bgx-levels { grid-template-columns: 1fr; gap: 8px; margin: 14px 0; }
+  .g-bgx-levels label { display: grid; grid-template-columns: 116px 1fr; grid-template-rows: 1fr auto auto 1fr; column-gap: 12px; padding: 7px; }
+  .g-bgx-levels .g-bgx-fig { grid-row: 1 / -1; } .g-bgx-levels b { grid-area: 2 / 2; margin: 0 0 2px; } .g-bgx-levels b + span { grid-area: 3 / 2; margin: 0; font-size: 11px; }
   .g-bgx-help { padding: 12px 14px 10px; }
   .g-bgx-tiles { grid-template-columns: 1fr; gap: 10px; margin: 12px 0; }
   .g-bgx-tiles section { display: grid; grid-template-columns: 132px 1fr; grid-template-rows: 1fr auto auto 1fr; column-gap: 12px; }
   .g-bgx-tiles .g-bgx-fig { grid-row: 1 / -1; align-self: center; } .g-bgx-tiles h3 { grid-area: 2 / 2; margin: 0 0 3px; } .g-bgx-tiles p { grid-area: 3 / 2; font-size: 11px; line-height: 1.45; }
 }
-@media (max-width: 880px) and (min-width: 641px) { .g-bgx-pick { grid-template-columns: auto minmax(0, 1fr) 120px 120px; } .g-bgx-levels label { padding: 9px 13px; } }`;
+@media (max-height: 520px) and (min-width: 641px) {
+  .g-bgx-pick { padding: 12px 16px; } .g-bgx-levels { margin: 10px 0; } .g-bgx-levels b { margin: 8px 4px 2px; } .g-bgx-levels b + span { font-size: 11px; line-height: 1.35; margin: 0 4px; }
+  .g-bgx-levels .g-bgx-fig { aspect-ratio: 2.7; }
+}`;
