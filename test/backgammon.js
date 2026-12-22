@@ -153,14 +153,15 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
 
   {
     const { ctx, p } = await open(b, DESK, src, 'desk');
-    await p.evaluate(() => __loft.pos.set(15, 0.1, -15.6));
+    // Coming along the balcony from the west: the longest way round, past the glass wall.
+    await p.evaluate(() => { __loft.pos.set(14.5, 0.1, -15.6); __loft.yaw = -1.1; });
     await p.waitForTimeout(1500);
     const before = await p.evaluate(() => { const c = __loft.camera; return { p: c.position.toArray(), fov: c.fov, view: !!c.view?.enabled, hud: getComputedStyle(document.getElementById('ctl')).visibility }; });
     // Every frame from the press of E: the overlay's own colour, how far the camera still has to go, the board, the levels.
     await p.evaluate(() => {
       window.__way = [];
       const watch = () => { const o = document.querySelector('.g-overlay'), c = document.querySelector('.g-bgx-c');
-        if (o) __way.push({ dark: getComputedStyle(o).backgroundColor !== 'rgba(0, 0, 0, 0)', at: __loft.camera.position.toArray(), board: c ? +getComputedStyle(c).opacity : 0, card: !!document.querySelector('.g-card') });
+        if (o) __way.push({ t: performance.now(), dark: getComputedStyle(o).backgroundColor !== 'rgba(0, 0, 0, 0)', at: __loft.camera.position.toArray(), board: c ? +getComputedStyle(c).opacity : 0, card: !!document.querySelector('.g-card') });
         if (__way.length < 3000 && !__way.at(-1)?.card) requestAnimationFrame(watch); };
       watch();
       __loft.act('backgammon');
@@ -169,6 +170,9 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     const way = await p.evaluate(() => __way), stop = way.at(-1).at, off = way.map(w => Math.hypot(...w.at.map((v, k) => v - stop[k])));
     check('the house stays in sight from the first moment, never a black screen', way.every(w => !w.dark), `${way.length} frames`);
     check('the camera goes to the table in one move, never back', off.every((d, i) => !i || d <= off[i - 1] + 1e-6) && off[0] > 0.8 && off.filter((d, i) => i && d < off[i - 1]).length > 8, `${off[0].toFixed(2)} m`);
+    check('and stays on the balcony, in front of the glass wall', way.every(w => w.at[2] < -15.15), `z ${Math.max(...way.map(w => w.at[2])).toFixed(2)}`);
+    const half = way.filter(w => w.board > 0 && w.board < 1).map(w => w.t);
+    check('the board takes the place of the house\'s own in a blink, never one long seen through the other', !half.length || half.at(-1) - half[0] < 200, `${half.length} frames, ${half.length ? Math.round(half.at(-1) - half[0]) : 0} ms`);
     check('the board is there before the levels come up', way.every(w => !w.card || w.board === 1) && way.at(-2).board === 1);
     await p.waitForTimeout(700);
     const room = await p.evaluate(() => {

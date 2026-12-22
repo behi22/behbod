@@ -10,6 +10,7 @@ import { S, CUP, ASIDE, BAR, OFF, BADGE, slot, column, badges, landing } from '.
 import { playOut } from './pure/bgpath.js';
 import { faceTurn } from './pure/bgdice.js';
 import { HOLD, TIME, carry, cupPath, nest } from './pure/bgcup.js';
+import { ease, turnTo, wayIn, shows } from './pure/bgway.js';
 import { inSlices } from '../pure/slices.js';
 import { useAhead } from '../useahead.js';
 import { readyBlur } from '../range/room.js';
@@ -21,7 +22,6 @@ const TABLE = { at: [15.0, 0.755, -16.6], yaw: Math.PI / 2 };
 // above its far end, turned a quarter so it runs down the screen. `pitch`: how steeply the camera looks down; `key`:
 // where the light comes from, over your shoulder and never mirrored straight into the eye.
 const VIEWS = { seat: { pitch: 0.8, fov: 46, key: [-0.5, 1.45, 0.4] }, top: { pitch: 1.25, fov: 30, key: [0.7, 1.3, 0.45] } };
-const ease = u => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
 
@@ -448,8 +448,8 @@ export async function makeView({ canvas, soft, phone, calm, room }) {
   // ---------- the camera ----------
   const tableQ = new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), TABLE.yaw), tableP = V(-ASIDE, 0, 0).applyQuaternion(tableQ).add(V(...TABLE.at));
   // `unit`: how many pixels a metre is at the board's middle; `seat`: the camera at the table ({ p, q, fov, x, y }, in the
-  // board's axes, x and y how far the picture is slid), `there` once it has come to it.
-  let shape = null, unit = 1, seat = null, there = false;
+  // board's axes, x and y how far the picture is slid), `coming` on its way there, `there` once it has come to it.
+  let shape = null, unit = 1, seat = null, coming = false, there = false;
   function look({ p, q, fov, x, y }) {
     const W = innerWidth, H = innerHeight;
     camera.position.copy(p); camera.quaternion.copy(q);
@@ -459,24 +459,23 @@ export async function makeView({ canvas, soft, phone, calm, room }) {
   }
   // The house drawn from the same place, on its own canvas under the board's.
   const house = ({ p, q, fov, x, y }, last) => room.show({ position: p.clone().applyQuaternion(tableQ).add(tableP).toArray(), quaternion: tableQ.clone().multiply(q).toArray(), fov, offset: [x, y] }, last);
-  // The way in: from where the house was being looked at round to your side of the table in one go, the table in the
-  // middle of it all the way, the board taking the place of the house's own in a short dissolve halfway; then the house's
-  // last picture is held behind it.
+  // The way in: from where the house was being looked at round to your side of the table in one go (pure/bgway.js), the
+  // table in the middle of it all the way, the board taking the place of the house's own halfway; then the house's last
+  // picture is held behind it. It takes its time by the clock, however few pictures the machine manages.
   function arrive() {
     const eye = room.eye(), back = tableQ.clone().invert(), mid = V(0, S.TOP / 2, 0), up = V(0, 1, 0), facing = new THREE.Matrix4();
-    const p0 = V(...eye.position).sub(tableP).applyQuaternion(back).sub(mid), q0 = back.clone().multiply(new THREE.Quaternion(...eye.quaternion));
-    const from = [Math.atan2(p0.x, p0.z), Math.hypot(p0.x, p0.z), p0.y];
-    const round = to => Math.atan2(Math.sin(to - from[0]), Math.cos(to - from[0]));
-    const long = () => 1.5 + 0.25 * Math.abs(round(Math.atan2(seat.p.x, seat.p.z)));
-    return task(T + 0.05, calm ? 0 : long(), u => {
-      const s = ease(u), mix = (a, b) => a + (b - a) * s, end = seat.p.clone().sub(mid);
+    const p0 = V(...eye.position).sub(tableP).applyQuaternion(back).sub(mid).toArray(), q0 = back.clone().multiply(new THREE.Quaternion(...eye.quaternion));
+    const seatAt = () => seat.p.clone().sub(mid).toArray();
+    let shown = 0;
+    coming = true;
+    return task(T + 0.05, calm ? 0 : 1.5 + 0.25 * Math.abs(turnTo(p0, seatAt())), u => {
+      const s = ease(u), mix = (a, b) => a + (b - a) * s;
       if (u < 1) {
-        const a = from[0] + round(Math.atan2(end.x, end.z)) * s, far = mix(from[1], Math.hypot(end.x, end.z));
-        const p = V(Math.sin(a) * far, mix(from[2], end.y), Math.cos(a) * far).add(mid), q = q0.clone().slerp(Q1.setFromRotationMatrix(facing.lookAt(p, mid, up)), ease(Math.min(1, u * 2))).slerp(seat.q, ease(Math.max(0, u * 2 - 1)));
+        const p = V(...wayIn(p0, seatAt(), u)).add(mid), q = q0.clone().slerp(Q1.setFromRotationMatrix(facing.lookAt(p, mid, up)), ease(Math.min(1, u * 2))).slerp(seat.q, ease(Math.max(0, u * 2 - 1)));
         const step = { p, q, fov: mix(eye.fov, seat.fov), x: mix(0, seat.x), y: mix(0, seat.y) };
         look(step); house(step);
-      } else { there = true; settle(); }
-      canvas.style.opacity = Math.min(1, Math.max(0, (u - 0.48) / 0.16));
+      } else { there = true; coming = false; settle(); }
+      canvas.style.opacity = shown = shows(u, slow, shown);
       dirty = true;
     });
   }
@@ -592,19 +591,19 @@ export async function makeView({ canvas, soft, phone, calm, room }) {
   }
 
   // ---------- drawing ----------
-  let raf = 0, last = 0;
+  let raf = 0, last = 0, slow = false;
   function frame(now) {
     if (!alive) return;
-    const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
-    last = now;
-    const moving = tick(dt);
+    const took = last ? (now - last) / 1000 : 0;
+    last = now; slow = took > 0.05;
+    const moving = tick(Math.min(took, coming ? 0.25 : 0.05));
     const pulsing = marksGroup.children.length > 0;
     if (pulsing) {
       const k = calm ? 0.85 : 0.75 + 0.2 * Math.sin(now / 260);
       glow.opacity = hinted.opacity = k;
     }
     if (moving || pulsing || dirty) {
-      if (shadowsDirty || moving) { renderer.shadowMap.needsUpdate = true; shadowsDirty = false; }
+      if (shadowsDirty || (moving && !coming)) { renderer.shadowMap.needsUpdate = true; shadowsDirty = false; }
       renderer.render(scene, camera);
       dirty = false;
     }
