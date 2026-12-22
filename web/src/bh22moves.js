@@ -1,0 +1,218 @@
+import { TRACK, WHEEL, HOP, makeBot, roll, swing, follow, backUp, spring, sprung, ledge, landing, makeHop, hopOver, hopAt, wrap } from './pure/drive.js';
+
+// BH-22 on the move: its route and its turns become two wheels on the floor (pure/drive.js), and its weight follows. It
+// leans into speeding up, back into braking and over into a turn, its head goes first and stays level, it hops up a step and
+// drops off one, and everything settles when it stops.
+//
+// The behaviours (creatures.js) say where to go in `r2.route` as before, whom to face with face(), and how to hold itself
+// in `act`, wiped every frame: y (down, metres), pitch, roll, yaw (radians: forward, to its left, round), head (`yaw`
+// null: looks about by itself), eyes (`gaze`, and `lids`: held this open, null: it blinks), `hz` how quick, and `v`, `w` to roll about freely.
+// `ground(x, z, y)`: the floor for its wheels. `solid`: the boxes it keeps out of. `others()`: the pets on the floor.
+const PIVOT = 0.045, LOW = -0.06, HIGH = 0.004, GAP = 0.38, PET = 0.3;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+export function makeMoves(r2, { ground, solid = [], others = () => [] }) {
+  const b = makeBot(r2.pos.x, r2.pos.z, r2.facing), from = { x: b.x, z: b.z };
+  const act = {}, rest = { y: 0, pitch: 0, roll: 0, yaw: 0, headYaw: null, headPitch: 0, headRoll: 0, gazeX: 0, gazeY: 0, lids: null, hz: 2.6, v: null, w: 0, free: false };
+  const s = { y: spring(), pitch: spring(), roll: spring(), yaw: spring(), headYaw: spring(), headPitch: spring(), headRoll: spring(), gazeX: spring(), gazeY: spring() };
+  const lift = [0, 0], air = { s: 0, y: 0, tuck: 0 };
+  let last = null, facing = null, square = false, turning = false, hop = null, hopFrom = null, held = 0, noHop = -1, now = 0;
+  let look = { yaw: 0, pitch: 0, until: 0 }, blinkAt = 2;
+  const wipe = () => Object.assign(act, rest);
+  wipe();
+
+  // Boxes near its own height; a door's box does not count, it opens for it.
+  function clearOf(x, z, y, room) {
+    let g = Infinity;
+    for (const c of solid) if (c.y0 < y + 0.36 && c.y1 > y + 0.05) g = Math.min(g, Math.hypot(Math.max(0, c.x0 - x, x - c.x1), Math.max(0, c.z0 - z, z - c.z1)));
+    return g - room;
+  }
+  function may(x, z) {
+    for (const p of others()) { const d = Math.hypot(p.x - x, p.z - z); if (d < PET && d < Math.hypot(p.x - b.x, p.z - b.z)) return false; }
+    const g = clearOf(x, z, r2.pos.y, 0.115);
+    return g >= 0 || g >= clearOf(b.x, b.z, r2.pos.y, 0.115) - 1e-6;
+  }
+  // A pet in its way: it takes a point beside it on the side with more room, and slows going by. With no room on either side,
+  // or the pet right where it is going, it stops short and waits.
+  function round() {
+    const route = r2.route, first = route[0], pets = others();
+    let cap = Infinity;
+    if (first.by && !pets.some(p => Math.hypot(p.x - first.by.x, p.z - first.by.z) < 0.12)) { route.shift(); from.x = b.x; from.z = b.z; if (!route.length) return cap; }
+    const to = route[0], dx = to.x - b.x, dz = to.z - b.z, len = Math.hypot(dx, dz);
+    for (const p of pets) {
+      const px = p.x - b.x, pz = p.z - b.z, d = Math.hypot(px, pz);
+      if (d < 0.9 && px * Math.sin(b.yaw) + pz * Math.cos(b.yaw) > 0) cap = Math.min(cap, 0.22 + 0.6 * Math.max(0, d - PET));
+      if (to.by || len < 0.05) continue;
+      const on = (px * dx + pz * dz) / len, side = (px * dz - pz * dx) / len;
+      if (on < 0 || on > Math.min(len, 1.6) || Math.abs(side) > (d < GAP + 0.1 ? PET : GAP) || Math.hypot(p.x - to.x, p.z - to.z) < GAP) continue;
+      for (const k of side > 0 ? [-1, 1] : [1, -1]) {
+        const w = { x: p.x + k * dz / len * (GAP + 0.08), y: r2.pos.y, z: p.z - k * dx / len * (GAP + 0.08), by: { x: p.x, z: p.z } };
+        if (Math.hypot(w.x - b.x, w.z - b.z) < 0.1 || clearOf(w.x, w.z, r2.pos.y, 0.14) < 0 || Math.abs(ground(w.x, w.z, r2.pos.y) - r2.pos.y) > 0.02) continue;
+        route.unshift(w); from.x = b.x; from.z = b.z;
+        return cap;
+      }
+    }
+    return cap;
+  }
+
+  // Someone has put it somewhere else: it starts from there, at rest.
+  function sync() {
+    if (last && last.x === r2.pos.x && last.z === r2.pos.z && last.yaw === r2.facing) return;
+    const far = !last || Math.hypot(last.x - r2.pos.x, last.z - r2.pos.z) > 0.2;
+    Object.assign(b, { x: r2.pos.x, z: r2.pos.z, yaw: r2.facing, ...(far && { v: 0, w: 0, a: 0, way: 0 }) });
+    if (far) hop = null;
+    put();
+  }
+  function put() { r2.pos.x = b.x; r2.pos.z = b.z; r2.facing = b.yaw; last = { x: b.x, z: b.z, yaw: b.yaw }; }
+
+  function arrived() {
+    r2.route.length = 0; hopFrom = null;
+    const then = r2.then;
+    r2.then = null;
+    then?.(true);
+  }
+  const wayLeft = () => { let d = 0, p = b; for (const q of r2.route) { d += Math.hypot(q.x - p.x, q.z - p.z); p = q; } return d; };
+  let on = null;
+  function drive(dt) {
+    const route = r2.route;
+    if (on !== route) { on = route; from.x = b.x; from.z = b.z; b.way = held = 0; b.off = 9; }
+    let limit = round();
+    if (!route.length) { arrived(); return; }
+    const e = Math.abs(ground(b.x, b.z, r2.pos.y) - r2.pos.y) < 0.02 && now > noHop ? ledge(b, r2.pos.y, ground, 0.5) : null;
+    // Only a ledge its way goes over: the next height on the route is the ledge's side of here.
+    const next = e && route.find(q => Math.abs(q.y - r2.pos.y) > 0.03);
+    if (next && (next.y > r2.pos.y) === (e.h > r2.pos.y) && wayLeft() > e.d + 0.04) {
+      const at = e.h > r2.pos.y ? 0.105 : WHEEL + 0.008;
+      limit = Math.min(limit, Math.sqrt(0.12 + 2.2 * Math.max(0, e.d - at)));
+      if (e.d < at + HOP.crouch * Math.max(0, b.v) + 0.012 && Math.abs(b.off) < 0.6 && landing(b, e.h, e.d, ground, r2.pos.y)) { hop = { t: -HOP.crouch, up: e.h > r2.pos.y, at }; return; }
+    }
+    const there = follow(b, route, from, dt, { speed: r2.speed, may, cap: limit });
+    // A pet that will not move, right where it is going: near enough counts.
+    held = route.length && Math.abs(b.v) < 0.01 && Math.abs(b.w) < 0.05 ? held + dt : 0;
+    put();
+    if (there || (held > 2.5 && wayLeft() < 0.6)) arrived();
+    else if (held > 6) { r2.route.length = 0; const then = r2.then; r2.then = null; then?.(false); }
+  }
+  // Down on its knees, off the floor with the wheels tucked up, and down onto the next tread, soft in the knees.
+  function hopping(dt) {
+    const h = hop;
+    h.t += dt;
+    if (!h.go) {
+      act.y = -0.045; act.pitch = h.up ? 0.13 : -0.06; act.hz = 6;
+      const e = ledge(b, r2.pos.y, ground, 0.5, 0.01);
+      roll(b, e && e.d > h.at ? 0.32 : 0, 0, dt, may);
+      put();
+      if (h.t < 0) return;
+      const to = h.dist ?? (e && landing(b, e.h, e.d, ground, r2.pos.y));
+      if (!to) { hop = null; noHop = now + 0.6; return; }
+      if (h.dist) {
+        // Onto or off something low, backwards too: over its edge if there is one.
+        const way = Math.sign(to), back = { x: b.x, z: b.z, yaw: way > 0 ? b.yaw : b.yaw + Math.PI }, edge = ledge(back, r2.pos.y, ground, Math.abs(to), 0.01);
+        h.go = edge ? hopOver(Math.abs(to), edge.h - r2.pos.y, edge.each) : makeHop(Math.abs(to), 0, h.over);
+        h.go.way = way;
+      } else h.go = hopOver(to, e.h - r2.pos.y, e.each);
+      Object.assign(h, { t: 0, x: b.x, z: b.z, y: r2.pos.y });
+      s.y.v = 0.7; s.pitch.v = h.up ? -0.9 : 0.4;
+    }
+    hopAt(h.go, h.t, air);
+    const way = h.go.way ?? 1;
+    b.x = h.x + Math.sin(b.yaw) * air.s * way; b.z = h.z + Math.cos(b.yaw) * air.s * way;
+    r2.pos.y = h.y + air.y;
+    const v = way * h.go.dist / h.go.T;
+    b.left += v * dt / WHEEL * 0.6; b.right += v * dt / WHEEL * 0.6;
+    b.v = v;
+    put();
+    if (h.t < h.go.T) { act.y = HIGH; act.pitch = 0.05; return; }
+    r2.pos.y = h.y + h.go.rise;
+    b.v = Math.min(0.4, Math.max(0, v)) * (h.dist ? 0 : 1); b.a = 0; b.w = 0;
+    s.y.v = -0.75; s.pitch.v += h.go.rise < 0 ? 1.1 : 0.7;
+    hop = null; air.tuck = 0;
+    h.then?.();
+  }
+
+  // One frame of wheels: whatever the behaviour asked for this frame.
+  function tick(dt, t) {
+    now = t;
+    sync();
+    if (act.free) { put(); return; }
+    if (hop) hopping(dt);
+    else if (r2.route.length) { turning = false; drive(dt); }
+    else if (act.v !== null) { roll(b, act.v, act.w, dt, may); put(); }
+    else if (facing !== null) {
+      // Its head turns to you first; its wheels follow once that is a stretch.
+      const off = wrap(facing - b.yaw);
+      if (square || Math.abs(off) > 0.5) turning = true;
+      if (turning && swing(b, facing, dt, may)) turning = false;
+      else if (!turning) roll(b, 0, 0, dt, may);
+      put();
+    } else { b.way = 0; roll(b, r2.pending ? b.v * 0.98 : 0, 0, dt, may); put(); }
+    r2.moving = r2.route.length > 0 || !!hop;
+    if (hop) return;
+    // The floor under it: a step it could not hop, or a rug's edge, is eased over.
+    const g = ground(b.x, b.z, r2.pos.y);
+    r2.pos.y += Math.abs(g - r2.pos.y) < 0.02 ? g - r2.pos.y : clamp(g - r2.pos.y, -1.2 * dt, 1.2 * dt);
+  }
+
+  // Now and then it looks at something else, eyes first.
+  function glance(dt) {
+    if (now > look.until) {
+      const front = Math.random() < 0.4;
+      look = { yaw: front ? 0 : (Math.random() * 2 - 1) * 0.85, pitch: (Math.random() - 0.6) * 0.2, until: now + 1.1 + Math.random() * 2.8 };
+    }
+    return look;
+  }
+  function pose(dt) {
+    const lean = clamp(0.085 * b.a, -0.17, 0.15) + 0.045 * clamp(b.v, -1, 1.5), bank = -clamp(0.15 * b.v * b.w + 0.018 * b.w, -0.2, 0.2);
+    const busy = r2.route.length || hop, off = facing !== null ? wrap(facing - b.yaw) : 0;
+    let hy = act.headYaw, hp = act.headPitch, gx = act.gazeX;
+    if (hy === null) {
+      if (r2.route.length) hy = clamp(b.off * 0.9, -0.7, 0.7);
+      else if (facing !== null) hy = clamp(off, -0.75, 0.75);
+      else if (hop || act.v !== null) hy = clamp(b.w * 0.18, -0.5, 0.5);
+      else { const l = glance(dt); hy = l.yaw; hp += l.pitch; }
+      gx = clamp((hy - s.headYaw.x) * 0.02 + hy * 0.004, -0.012, 0.012);
+    }
+    // Standing, it keeps its balance: never quite still.
+    const sway = busy ? 0 : 1;
+    const pitch = sprung(s.pitch, act.pitch + lean + sway * (Math.sin(now * 1.7) * 0.006 + Math.sin(now * 2.9 + 1) * 0.004), dt, act.hz, 0.42);
+    const bodyRoll = sprung(s.roll, act.roll + bank + sway * Math.sin(now * 1.1 + 2) * 0.004, dt, act.hz, 0.45);
+    const yaw = sprung(s.yaw, act.yaw, dt, act.hz, 0.6);
+    const y = clamp(sprung(s.y, act.y - (busy && !hop ? 0.01 : 0) - Math.abs(b.a) * 0.004 + sway * Math.sin(now * 1.9) * 0.0012, dt, Math.max(3.4, act.hz), 0.5), LOW, HIGH);
+    r2.body.rotation.set(pitch, yaw, bodyRoll);
+    // It tips over its wheels' middle, not over a point on the floor.
+    r2.body.position.set(PIVOT * Math.sin(bodyRoll), y + PIVOT * (1 - Math.cos(pitch) * Math.cos(bodyRoll)), -PIVOT * Math.sin(pitch));
+    const h = r2.dome;
+    h.rotation.y = sprung(s.headYaw, hy, dt, Math.max(1.8, act.hz * 0.9), 0.75);
+    // Its face stays level as its body leans.
+    h.rotation.x = sprung(s.headPitch, hp, dt, act.hz, 0.6) - pitch * 0.6;
+    h.rotation.z = sprung(s.headRoll, act.headRoll, dt, act.hz, 0.5) - bodyRoll * 0.45;
+    r2.eye.position.x = sprung(s.gazeX, gx, dt, 6, 1); r2.eye.position.y = 0.075 + sprung(s.gazeY, act.gazeY - hp * 0.02, dt, 6, 1);
+    if (now > blinkAt + 0.13) blinkAt = now + (Math.random() < 0.2 ? 0.16 : 2 + Math.random() * 3.6);
+    r2.eye.scale.y = act.lids ?? (now > blinkAt ? 0.12 : 1);
+    r2.wheels[0].rotation.x = b.left; r2.wheels[1].rotation.x = b.right;
+    // Each wheel on its own bit of floor.
+    const cx = Math.cos(b.yaw), sz = Math.sin(b.yaw);
+    for (const [i, o] of [[0, TRACK], [1, -TRACK]]) {
+      const g = hop?.go ? 0 : ground(b.x + cx * o, b.z - sz * o, r2.pos.y) - r2.pos.y;
+      lift[i] = hop?.go ? air.tuck : Math.abs(g) < 0.03 ? g : 0;
+    }
+    r2.legs?.stand(lift);
+    facing = null; square = false;
+    wipe();
+  }
+
+  return {
+    act, tick, pose, bot: b,
+    // Backing up to a point, facing `yaw` (pure/drive.js); true once there.
+    backUp: (to, yaw) => backUp(b, to, yaw, act),
+    // Toward a point (or, `now`, squarely at once): its head, then its wheels.
+    face(p, all = false) { if (Math.hypot(p.x - r2.pos.x, p.z - r2.pos.z) < 0.02) return; facing = Math.atan2(p.x - r2.pos.x, p.z - r2.pos.z); square ||= all; },
+    head(yaw) { facing = yaw; square = true; },
+    // How far it still has to turn to face a point.
+    off: p => Math.abs(wrap(Math.atan2(p.x - r2.pos.x, p.z - r2.pos.z) - b.yaw)),
+    // A jump on the spot, or `dist` metres on (back, below zero).
+    jump(dist = 0, over = HOP.clear, then = null) { if (!hop) hop = { t: -HOP.crouch * 0.7, up: true, at: -1, dist: dist || 1e-4, over, then }; },
+    get hopping() { return !!hop; },
+    clearOf,
+  };
+}

@@ -9,6 +9,10 @@ import { TREE, inPocket, PIANO, SEATS, PEN, PLANTS, SCOPE, TOY, HOWL, STALK_HIT,
 import { vanTime } from './pure/calendar.js';
 import { whenIdle } from './pure/slices.js';
 import { prepare } from './range/room.js';
+import { makeMoves } from './bh22moves.js';
+import { wrap } from './pure/drive.js';
+import { DANCE, JOY, PET, dance as danceAt, joy, petted } from './pure/bh22acts.js';
+import { makeCharge } from './bh22charge.js';
 
 // The loft's residents: BH-22 the droid, the mouse droid it chases, Pishi the tabby and white cat and Jessi the white
 // Shih Tzu. They walk the same path grid I do and run small daily routines. BH-22's and the pets' bodies are models
@@ -223,6 +227,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     a.facing += d * Math.min(1, dt * k);
   }
   function move(a, dt) {
+    if (a === r2) { moves.tick(dt, now); return; }
     if (a.hop) {
       const h = a.hop;
       h.k = Math.min(1, h.k + dt / h.dur);
@@ -243,7 +248,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     a.pos.y = groundAt(a.pos.x, a.pos.z, a.pos.y);
     a.moving = true;
   }
-  const faceTo = (a, p, dt) => turn(a, p.x - a.pos.x, p.z - a.pos.z, dt, 6);
+  const faceTo = (a, p, dt) => (a === r2 ? moves.face(p) : turn(a, p.x - a.pos.x, p.z - a.pos.z, dt, 6));
 
   // Hearts that float up when someone is happy.
   const heartTex = (() => {
@@ -263,9 +268,19 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   }
 
   // ---------- BH-22 ----------
+  const DOCK_R = 0.302, DOCK_TOP = 0.0396;
   const r2 = agent(buildBH22(), 0.9, 0.5, 0.15);
   const dock = b2t(...P.bh22_dock);
-  place(r2, dock); r2.facing = Math.PI / 2; r2.state = 'dock'; r2.timer = rnd(12, 22); r2.chaseCool = 20; r2.stops = 0;
+  place(r2, dock); r2.facing = Math.PI / 2; r2.state = 'dock'; r2.timer = rnd(12, 22); r2.chaseCool = 20; r2.stops = 0; r2.dockT = 5;
+  // How it drives and holds itself. Its dock's plate is a little higher than the floor; the doors open for it.
+  const doors = new Set(meta.doors.map(d => d.collider));
+  const onPets = [];
+  const moves = makeMoves(r2, {
+    ground: (x, z, y) => (Math.hypot(x - dock.x, z - dock.z) < DOCK_R ? Math.max(DOCK_TOP, groundAt(x, z, y)) : groundAt(x, z, y)),
+    solid: meta.colliders.filter(c => !doors.has(c.name)).map(c => ({ x0: c.min[0], x1: c.max[0], z0: -c.max[1], z1: -c.min[1], y0: c.min[2], y1: c.max[2] })),
+    others: () => { onPets.length = 0; for (const a of [pishi, jessi]) if (a.onFloor && Math.abs(a.pos.y - r2.pos.y) < 0.3) onPets.push(a.pos); return onPets; },
+  });
+  const charge = makeCharge(r2, scene, new THREE.Vector3(dock.x, DOCK_TOP, dock.z));
   let tipAt = 0;
   const nudge = makeNudge();
 
@@ -298,9 +313,9 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     for (const [k, e] of Object.entries(moodEyes)) e.visible = !!m && k === m.eyes;
     if (!m) return;
     eyesFor(m.eyes).visible = true;
+    moves.act.lids = 1;
     if (m.colour) r2.eyeMat.color.setRGB(...m.colour);
     else if (r2.state !== 'petted' && r2.state !== 'play') r2.eyeMat.color.copy(r2.eyeLit);
-    r2.eye.scale.y = 1;
   }
 
   // Now and then, instead of a tip, it plays a recorded message as a small hologram over its head (see pure/bh22.js).
@@ -382,12 +397,38 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     r2.tip.scale.setScalar(1);
     r2.state = 'pause'; r2.timer = 2; r2.stops = Math.min(r2.stops, 1);
   }
+  // Home: in front of its dock it turns its back to it, looks over its shoulder, backs up to the plate, hops on and sits down.
+  const DOCK_EDGE = DOCK_R + 0.055;
+  function tickHome(dt) {
+    const act = moves.act;
+    // Something in its way behind it: it leaves it for now and tries again in a moment.
+    if (r2.docking && r2.docking !== 'on' && (r2.timer -= dt) < 0) { r2.state = 'pause'; r2.timer = 3; return; }
+    if (r2.docking === 'round') {
+      moves.head(Math.PI / 2);
+      if (Math.abs(wrap(r2.facing - Math.PI / 2)) < 0.05) r2.docking = 'back';
+    } else if (r2.docking === 'back') {
+      act.headYaw = 0.75; act.headPitch = 0.1; act.pitch = 0.04;
+      if (moves.backUp({ x: dock.x + DOCK_EDGE, z: dock.z }, Math.PI / 2) && Math.abs(moves.bot.v) < 0.03) {
+        r2.docking = 'on';
+        moves.jump(-(r2.pos.x - dock.x), 0.03, () => { if (r2.state !== 'home') return; r2.state = 'dock'; r2.timer = rnd(30, 50); r2.dockT = 0; blip(sfx.chirp, r2, lastPlayer); });
+      }
+    }
+  }
+  // On its dock: down onto its contacts with a little shuffle, then still, breathing with the charge.
+  function tickDock(dt) {
+    const act = moves.act, t = (r2.dockT += dt), down = Math.min(1, t / 0.9), night = lowPower(hourNow());
+    moves.head(Math.PI / 2);
+    act.y = -0.034 * down * down * (3 - 2 * down) + 0.0016 * Math.sin(t * (night ? 1.37 : 1.96));
+    act.pitch = -0.05 * down; act.hz = 2.2;
+    if (t < 1.1) act.roll = 0.05 * Math.sin(t * 17) * (1 - t / 1.1);
+    if (night) act.headPitch = 0.14;
+  }
   const STOPS = [meta.spots.lounge, meta.spots.window, meta.spots.desk, [14.6, 9.4, 0], [16.0, 8.9, 0], [9.0, 3.6, 0], [2.6, 2.4, 0], [12.0, 12.0, 0]].filter(Boolean);
   function r2Next() {
     if (r2.stops-- <= 0) {
       r2.state = 'home';
-      // The walk grid keeps clear of the dock's post, so it rolls the last bit straight on.
-      goTo(r2, P.bh22_dock, () => { r2.route = [dock.clone()]; r2.then = () => { r2.state = 'dock'; r2.timer = rnd(30, 50); }; });
+      r2.docking = '';
+      goTo(r2, [P.bh22_dock[0] + 0.8, P.bh22_dock[1], 0], ok => { r2.timer = ok ? 15 : 3; if (ok) r2.docking = 'round'; else r2.state = 'pause'; });
       return;
     }
     r2.state = 'patrol';
@@ -460,33 +501,34 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     }
     if ((r2.repath -= dt) < 0) { r2.repath = 1; goTo(r2, tb(ctx.player), null); }
   }
-  // Ends a pet or a play early or on time: its eye colour, dome tilt and hop height go back to normal.
+  // Ends a pet or a play early or on time: its eye colour goes back to normal.
   function endR2Fun() {
     if (r2.eyeWas !== undefined) { r2.eyeMat.color.copy(r2.eyeLit); r2.eyeWas = undefined; }
-    r2.dome.rotation.z = 0; r2.tip.scale.setScalar(1);
-    if ((r2.state === 'play' || r2.state === 'petted' || r2.state === 'dance') && r2.baseY !== undefined) r2.pos.y = r2.baseY;
+    r2.tip.scale.setScalar(1);
   }
   function r2Fun(kind) {
     endR2Fun();
     r2.route = []; r2.pending = null; r2.epoch++;
     r2.cup.visible = false; r2.speed = r2.base;
-    Object.assign(r2, { state: kind === 'pet' ? 'petted' : 'play', timer: kind === 'pet' ? 2.6 : 3.6, funT: 0, baseY: r2.pos.y, eyeWas: true });
-    feel(kind === 'pet' ? 'love' : 'happy', r2.timer);
+    Object.assign(r2, { state: kind === 'pet' ? 'petted' : 'play', timer: kind === 'pet' ? PET.time : JOY.time, funT: 0, jumps: 0, eyeWas: true });
+    feel('happy', kind === 'pet' ? PET.shiver : r2.timer);
     r2.bub.say(kind === 'pet' ? '<3' : 'dance!', now);
     sfx.word(kind === 'pet' ? 'yay' : pick(['yay', 'behbod']), r2.pos);
-    if (kind === 'pet') love(r2.pos.clone().add(new THREE.Vector3(0, 0.45, 0)));
   }
   function tickR2Fun(dt, ctx) {
-    r2.funT += dt;
+    const t = (r2.funT += dt);
     if (r2.state === 'petted') {
+      // Its eyes shut happily under the hand, then hearts.
       faceTo(r2, ctx.player, dt);
+      petted(t, moves.act);
       r2.eyeMat.color.set('#ff5a9a');
-      r2.dome.rotation.z = Math.sin(r2.funT * 3) * 0.18;
+      if (t > PET.shiver && mood !== 'love') { feel('love', 2); love(V.copy(r2.pos).setY(r2.pos.y + 0.45)); }
     } else {
-      // Two hops, a spin, and its lights running through the colours.
-      if (r2.funT > 1.2 && r2.funT < 2.4) r2.facing += dt * 5.2; else faceTo(r2, ctx.player, dt);
-      r2.pos.y = r2.baseY + (r2.funT < 1.2 || r2.funT > 2.6 ? Math.abs(Math.sin(r2.funT * 5.2)) * 0.07 : 0);
-      r2.eyeMat.color.setHSL((r2.funT * 0.8) % 1, 0.9, 0.6);
+      // Its lights run through the colours.
+      faceTo(r2, ctx.player, dt);
+      joy(t, moves.act);
+      if (t > JOY.jumps[r2.jumps]) { r2.jumps++; moves.jump(0, r2.jumps > 2 ? 0.05 : 0.09); }
+      r2.eyeMat.color.setHSL((t * 0.8) % 1, 0.9, 0.6);
     }
     if ((r2.timer -= dt) > 0) return;
     endR2Fun();
@@ -496,17 +538,17 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   // ---------- BH-22's moments ----------
   // Every errand starts clean: no pet or play left over, no walk or tea in hand.
   function r2Fresh() { endR2Fun(); r2.route = []; r2.then = null; r2.pending = null; r2.epoch++; r2.cup.visible = false; r2.speed = r2.base; }
-  // Music on: it dances, a sway in time, a hop on each beat and one spin, its eyes running through the colours.
+  // Music on: it dances (pure/bh22acts.js), its eyes running through the colours.
   function dance() {
     r2Fresh();
-    Object.assign(r2, { state: 'dance', timer: 6, funT: 0, baseY: r2.pos.y, eyeWas: true });
+    Object.assign(r2, { state: 'dance', timer: DANCE.time, funT: 0, jumps: 0, eyeWas: true });
     r2.bub.say('dance!', now); blip(p => sfx.word('yay', p), r2, lastPlayer);
   }
   function tickDance(dt) {
     const f = (r2.funT += dt);
-    r2.dome.rotation.z = Math.sin(f * 6.3) * 0.22;
-    if (f > 2.4 && f < 3.6) r2.facing += dt * 5.2;
-    r2.pos.y = r2.baseY + Math.abs(Math.sin(f * 6.3)) * 0.04;
+    faceTo(r2, lastPlayer, dt);
+    danceAt(f, moves.act);
+    if (f > DANCE.jumps[r2.jumps]) { r2.jumps++; moves.jump(0, 0.05); }
     r2.eyeMat.color.setHSL((f * 0.5) % 1, 0.9, 0.6);
     if ((r2.timer -= dt) > 0) return;
     endR2Fun(); r2.state = 'pause'; r2.timer = 1.5;
@@ -516,9 +558,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     r2Fresh();
     r2.state = 'startle'; r2.timer = 1.6; feel('dizzy', 1.6);
     r2.bub.say('!?', now); blip(sfx.alert, r2, lastPlayer);
-    const away = r2.pos.clone().sub(pishi.pos).setY(0).normalize().multiplyScalar(0.25).add(r2.pos);
-    away.y = groundAt(away.x, away.z, r2.pos.y + 0.1);
-    if (Math.abs(away.y - r2.pos.y) < 0.05 && clear(tb(r2.pos), tb(away))) hop(r2, away, null, 0.3, 0.1);
+    const back = V.set(-Math.sin(r2.facing), 0, -Math.cos(r2.facing)).multiplyScalar(0.18).add(r2.pos);
+    moves.jump(Math.abs(groundAt(back.x, back.z, r2.pos.y) - r2.pos.y) < 0.02 && moves.clearOf(back.x, back.z, r2.pos.y, 0.14) > 0 ? -0.18 : 0, 0.07);
   }
   // Vacuuming: a slow zig-zag over the floor nearby, a brush spinning under it and a soft hum.
   let brush = null;
@@ -643,30 +684,25 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   function tickR2(dt, ctx) {
     if (storyEarn && r2.state !== 'story') { storyEarn = false; onEvent('bh22'); }
     r2.chaseCool -= dt;
-    const look = r2.moving || r2.state === 'fanOn' || r2.atScope ? 0 : r2.state === 'talk' ? null : Math.sin(now * (r2.state === 'dock' ? 0.4 : 1.3)) * 0.9;
-    if (look !== null) r2.dome.rotation.y += (look - r2.dome.rotation.y) * Math.min(1, dt * 3);
-    r2.body.rotation.x += ((r2.moving ? 0.07 : 0) - r2.body.rotation.x) * Math.min(1, dt * 5);
-    // Wheels roll with the ground covered; the body bobs a little on its legs; the LED eyes blink.
-    if (r2.moving) for (const w of r2.wheels) w.rotation.x += dt * r2.speed / 0.045;
-    r2.dome.position.y = 0.17 + (r2.moving ? Math.abs(Math.sin(now * 11)) * 0.006 : Math.sin(now * 2) * 0.002);
-    r2.eye.scale.y = (now % 3.1) < 0.12 ? 0.15 : 1;
     // In goal for penalties: square to the spot, sliding and hopping across the goal mouth to where it guessed.
     if (r2.state === 'keeper' && r2.keep) {
       const k = r2.keep;
-      faceTo(r2, k.face, dt);
+      moves.act.free = true;
+      turn(r2, k.face.x - r2.pos.x, k.face.z - r2.pos.z, dt, 6);
       r2.pos.x = k.at.x;
       r2.pos.z += (k.at.z - k.dy - r2.pos.z) * Math.min(1, dt * (k.dive ? 12 : 4));
       k.dive = Math.max(0, k.dive - dt);
       r2.pos.y = k.at.y + Math.sin(Math.PI * Math.min(1, k.dive ? (0.45 - k.dive) / 0.45 : 1)) * k.hop;
-      r2.body.rotation.z += ((k.dive ? Math.sign(k.dy) * 0.45 : 0) - r2.body.rotation.z) * Math.min(1, dt * 10);
+      moves.act.roll = k.dive ? Math.sign(k.dy) * 0.45 : 0; moves.act.hz = 4;
       return;
     }
     // It looks up at the fan while it switches it on, and at the sky through the telescope; it reels for a moment when
     // walked into.
-    r2.dome.rotation.x += ((r2.state === 'fanOn' || r2.atScope ? -0.42 : 0) - r2.dome.rotation.x) * Math.min(1, dt * 5);
+    if (r2.state === 'fanOn' || r2.atScope) moves.act.headPitch = -0.42;
     const reel = now - bumpAt;
-    r2.body.rotation.z = reel < 0.7 ? Math.sin(reel * 20) * 0.22 * (1 - reel / 0.7) : 0;
-    if (r2.state === 'dock' && !r2.moving) turn(r2, 1, 0, dt, 3);
+    if (reel < 0.7) { moves.act.roll = Math.sin(reel * 20) * 0.22 * (1 - reel / 0.7); moves.act.hz = 8; }
+    if (r2.state === 'dock' && !r2.moving) tickDock(dt); else r2.dockT = 0;
+    if (r2.state === 'home') tickHome(dt);
     if (r2.state === 'dock' && (r2.timer -= dt) < 0) {
       // Low on power at night, it mostly stays docked.
       if (lowPower(hourNow()) && Math.random() < 0.8) r2.timer = rnd(40, 70);
@@ -1501,7 +1537,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     // Docked at night, BH-22 runs low on power: dim, half-closed eyes and a soft z z.
     const sleepy = r2.state === 'dock' && !r2.moving && lowPower(hourNow());
     if (sleepy) {
-      if (!mood) { r2.eyeMat.color.copy(r2.eyeLit).multiplyScalar(0.28); r2.eye.scale.y = 0.35; }
+      if (!mood) { r2.eyeMat.color.copy(r2.eyeLit).multiplyScalar(0.28); moves.act.lids = 0.35; }
       if ((r2.zz = (r2.zz || 0) - dt) < 0) { r2.zz = 9; r2.bub.say('z z', now, 2.2, true); }
     } else if (r2.sleepy && !mood && r2.eyeWas === undefined) r2.eyeMat.color.copy(r2.eyeLit);
     r2.sleepy = sleepy;
@@ -1590,7 +1626,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     keeperHush() { r2.bub.hide(); moodUntil = 0; },
     keeperRelease() {
       // Drop the walk to the goal too, or arriving after I left would put it back in goal for good.
-      r2.keep = null; r2.body.rotation.z = 0;
+      r2.keep = null;
       r2.route = []; r2.then = null; r2.pending = null; r2.epoch++; r2.speed = r2.base;
       if (r2.state.startsWith('keeper')) { r2.state = 'pause'; r2.timer = 1.5; r2.stops = 2; r2.bub.say('good game', now); }
     },
@@ -1637,7 +1673,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         a.shadow.scale.setScalar(1 + 0.4 * a.sleepK);
       }
       tickPen(dt);
-      r2.legs?.stand();
+      moves.pose(dt);
+      charge.tick(dt, r2.state === 'dock' && !r2.moving && r2.dockT > 0.6, lowPower(hourNow()));
       // Her tail goes up and fluffs out for the zoomies.
       pishi.puffK += ((pishi.state === 'zoomies' ? 1 : 0) - pishi.puffK) * Math.min(1, dt * 5);
       animatePet(pishi, dt);

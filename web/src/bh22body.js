@@ -55,8 +55,9 @@ export async function loadBH22Body(r2) {
 
   const A = new THREE.Vector3(), K = new THREE.Vector3(), q = new THREE.Quaternion(), qi = new THREE.Quaternion(), qt = new THREE.Quaternion(), v = new THREE.Vector3();
   const a = [0, 0, 0], k = [0, 0, 0], c = [0, 0, 0], t = [0, 0, 0], pole = [0, 0, -1];
-  // The wheels stay where they stand on the floor; the hips go where the body puts them; the knees bend to join them.
-  function stand() {
+  // The wheels stay where they stand on the floor (`lift`: each one's height over it, left then right); the hips go where the
+  // body puts them; the knees bend to join them.
+  function stand(lift) {
     r2.body.updateMatrix();
     q.setFromRotationMatrix(r2.body.matrix);
     for (const L of legs) {
@@ -64,7 +65,7 @@ export async function loadBH22Body(r2) {
       K.set(L.s * KNEE[0], KNEE[1], KNEE[2]).applyMatrix4(r2.body.matrix);
       A.toArray(a); K.toArray(k);
       c[0] = L.s * AXLE[0]; c[1] = AXLE[1]; c[2] = AXLE[2];
-      t[0] = c[0]; t[1] = c[1]; t[2] = c[2];
+      t[0] = c[0]; t[1] = c[1] + lift[L.s > 0 ? 0 : 1]; t[2] = c[2];
       reach(a, k, c, t, pole, L.sol);
       // The thigh's turn on the body, then the shin's on the thigh, from their rest directions.
       qi.copy(q).invert();
