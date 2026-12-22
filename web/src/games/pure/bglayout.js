@@ -3,7 +3,7 @@
 // board, big enough to cover the old board's box on the balcony table from any side.
 export const S = {
   L: 0.6871, W: 0.51, TOP: 0.034, FLOOR: 0.0134, RAIL: 0.0242, BAR: 0.0215, TRAY: 0.0456, DIV: 0.0107, PLEN: 0.1879,
-  CR: 0.018, CT: 0.0099, DS: 0.021,
+  CR: 0.018, CT: 0.0099, DS: 0.03,
 };
 S.FX0 = 0.0005 + S.BAR;
 S.FX1 = S.L / 2 - S.RAIL - S.TRAY - S.DIV;
@@ -30,6 +30,27 @@ export function slot(side, idx, k) {
   if (idx === OFF) return [S.TRAY_X, FIELD + 0.0001 + CR, (side === 0 ? 1 : -1) * (FY - CT / 2 - 0.0015 - k * (CT + 0.0006))];
   const [x, e] = column(side === 0 ? idx : 23 - idx), layer = Math.floor(k / 5), row = (k % 5) + layer * 0.5;
   return [x, FIELD + 0.0003 + layer * CT, e * (FY - CR - 0.0004 - row * (2 * CR + 0.0003))];
+}
+
+// Where a checker of yours lands on `to` when `before` more land there first: on top of its pile, or over the lone
+// checker it hits. In the tray each has its own place along your half.
+export function landing(st, to, { hit = false, before = 0 } = {}) {
+  if (to === OFF) return [S.TRAY_X, S.FIELD, S.FY - 0.035 - before * 0.042];
+  const [x, y, z] = slot(0, to, hit ? 0 : st.b[0][to] + before);
+  return [x, hit ? y + S.CT : y, z];
+}
+// The numbered badges: how far each landing place is (`targets`: [{ to, hit, text }]) or, while a hint shows, its moves
+// in order (`hint`: [{ to, hit }]) and nothing else. `at`: its landing place; `over`: where the badge stands. Never two
+// in one place, so a badge up to BADGE wide never covers another; on one point they stand a little further apart than the
+// checkers will, as the far side is seen at a slant.
+export const BADGE = 0.034;
+export function badges(st, targets, hint) {
+  const badge = (to, text, at, before = 0) => ({ to, text, at, over: [at[0], at[1] + 0.026, at[2] - Math.sign(at[2]) * before * 0.007] });
+  if (!hint.length) return targets.filter(t => t.text).map(t => badge(t.to, t.text, landing(st, t.to, t)));
+  return hint.map((h, i) => {
+    const before = hint.slice(0, i).filter(m => m.to === h.to).length;
+    return badge(h.to, String(i + 1), landing(st, h.to, { hit: h.hit, before }), before);
+  });
 }
 
 // The parts of the board a die can strike, as boxes [[min], [max]]: the table, the field, the rails, the bar, the
@@ -60,13 +81,11 @@ export const diceArea = side => {
   return side === 0 ? [S.FX0 + m, S.FX1 - m, -z, z] : [-S.FX1 + m, -S.FX0 - m, -z, z];
 };
 
-// The cup: where it rests on the table by your right hand, past the board's end, and where it tips the dice out over
-// your board.
-export const CUP = { r: 0.04, h: 0.088, rest: [0.39, 0, 0.1], over: [0.165, 0.1, 0.27], tip: -1.95 };
-// How each throw leaves the hand: out of the tipped cup over your board, away from you (`n` dice), or tossed in by the bot
-// from its side, over its rail, into its half.
-export function throwSpec(style, n) {
-  const pick = (a, b) => (n === 2 ? [a, b] : [[(a[0] + b[0]) / 2, a[1], (a[2] + b[2]) / 2]]);
-  if (style === 'cup') return { from: pick([0.155, 0.114, 0.228], [0.171, 0.112, 0.222]), vel: [0, -0.17, -1.36], spread: [0.35, 0.23, 0.52], spin: 78 };
-  return { from: pick([-0.16, 0.17, -0.45], [-0.186, 0.172, -0.452]), vel: [0.12, 0.2, 1.24], spread: [0.17, 0.14, 0.35], spin: 62 };
+// The cup: a wide leather one. `in0`, `in1`: its inside radius at the floor and at the mouth, `floor` how high its
+// inside floor is; `rest`: where it stands, on the table by your right hand, past the board's end.
+export const CUP = { r: 0.044, h: 0.072, floor: 0.008, in0: 0.0375, in1: 0.041, rest: [0.392, 0, 0.06] };
+// How the bot's dice leave its hand: tossed from its side, over its rail, into its half (`n` dice).
+export function tossSpec(n) {
+  const a = [-0.155, 0.17, -0.45], b = [-0.195, 0.173, -0.453];
+  return { from: n === 2 ? [a, b] : [[-0.175, 0.171, -0.45]], vel: [0.12, 0.3, 1.36], spread: [0.17, 0.14, 0.3], spin: 50 };
 }

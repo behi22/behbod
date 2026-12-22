@@ -2,7 +2,8 @@
 // held, the house's own buttons out of the way, the camera put back on close), the level picker, the opening roll,
 // moves by click, by drag and by keys, undo, the plain-words MOVES tab, TO GO and the lead, the hint and what it costs,
 // the achievement (Normal and Hard only, never after a hint), a gammon, resigning, the bot winning, Hard answering in
-// its worker without stalling the page, the phone's top-down board clear of the panel, and reduced motion.
+// its worker without stalling the page, the board big and never under the panel on a laptop, a phone and a phone on its
+// side, the cards' checkers matching the board's, closing or resizing in the middle of a roll, and reduced motion.
 //   LOFT_URL=http://127.0.0.1:8870 node test/backgammon.js [outdir]
 const http = require('http');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
@@ -68,6 +69,45 @@ async function setRoll(p, you, them, dice) {
   await p.click('.g-bgx-dock .g-main');
   return phaseIs(p, 'move', 'stuck');
 }
+// The board against everything drawn over it: how much of the free width or height it fills, and what covers any of it,
+// its numbers included.
+const space = p => p.evaluate(() => {
+  const [l, t, r, b] = JSON.parse(document.querySelector('.g-bgx').dataset.spots).frame, box = q => document.querySelector(q).getBoundingClientRect();
+  const over = ['.g-head', '.g-bgx-turn', '.g-you', '.g-them', '.g-bgx-chip', '.g-bgx-dock', '.g-bgx-tab'].filter(q => { const e = box(q); return [[l, t, r, b], ...[...document.querySelectorAll('.g-bgx-nums span')].map(n => { const c = n.getBoundingClientRect(); return [c.left, c.top + 2, c.right, c.bottom - 2]; })].some(([x0, y0, x1, y1]) => e.left < x1 && e.right > x0 && e.top < y1 && e.bottom > y0); });
+  const inside = l >= 0 && r <= innerWidth && t >= 0 && b <= innerHeight, side = box('.g-bgx-top').right < box('.g-bgx-say').left;
+  const w = side ? box('.g-bgx-say').left - box('.g-bgx-top').right : innerWidth, h = (side ? innerHeight : box('.g-bgx-say').top) - (side ? box('.g-head') : box('.g-bgx-top')).bottom;
+  return { over, inside, fills: +Math.max((r - l) / w, (b - t) / h).toFixed(2) };
+});
+// The hint's numbered badges once they show: how many, and the closest two's distance over a badge's width.
+async function hintApart(p) {
+  await p.waitForFunction(() => /^Hint: /.test(document.querySelector('.g-bgx-chip').textContent), null, { timeout: 8000 }).catch(() => {});
+  const { badges } = (await ds(p)).spots, gaps = badges.flatMap(([x, y, w], i) => badges.slice(i + 1).map(([u, v]) => Math.hypot(x - u, y - v) / w));
+  return { n: badges.length, gap: +Math.min(...gaps).toFixed(2) };
+}
+const big = r => !r.over.length && r.inside && r.fills > 0.8;
+// The mean colour of an oval on the screen, `d` wide round [x, y]: a checker's whole top.
+async function colour(p, [x, y], d) {
+  const png = (await p.screenshot({ clip: { x: x - d / 2, y: y - d / 2, width: d, height: d } })).toString('base64');
+  return p.evaluate(async src => {
+    const i = new Image(); i.src = 'data:image/png;base64,' + src; await i.decode();
+    const c = document.createElement('canvas'), w = c.width = i.width, h = c.height = i.height, g = c.getContext('2d'); g.drawImage(i, 0, 0);
+    const px = g.getImageData(0, 0, w, h).data, sum = [0, 0, 0]; let n = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (Math.hypot(x - w / 2, (y - h / 2) / 0.7) < w * 0.47) { n++; for (let k = 0; k < 3; k++) sum[k] += px[(y * w + x) * 4 + k]; }
+    return sum.map(v => Math.round(v / n));
+  }, png);
+}
+// Each card's checker beside the same side's on the board: the largest difference of any colour channel.
+async function swatches(p) {
+  const { spots } = await ds(p), out = [];
+  for (const [card, i] of [['.g-you', 5], ['.g-them', 18]]) {
+    const e = await p.evaluate(q => { const r = document.querySelector(`${q} .g-bgx-ck`).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * 0.41, r.width]; }, card);
+    // The points run across the screen, or down it on a phone; the other way is how far up its point each spot is.
+    const [q, r] = [spots.points[i], spots.points[i === 5 ? 4 : 19]], step = Math.min(Math.abs(q[0] - r[0]), Math.abs(q[1] - r[1]));
+    const a = await colour(p, spots.points[i], step * 0.8), b = await colour(p, e, e[2] * 0.86);
+    out.push({ board: a, card: b, off: Math.max(...a.map((v, k) => Math.abs(v - b[k]))) });
+  }
+  return out;
+}
 const won = p => p.evaluate(() => __loft.progress.list().map(a => a.id).includes('backgammon'));
 const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20000 }); return p.evaluate(() => { const c = document.querySelector('.g-bgx-end'); return { title: c.querySelector('h2').textContent, kind: c.querySelector('.g-kind')?.textContent || '', text: c.querySelector('p').textContent, score: document.querySelector('.g-score').textContent }; }); };
 
@@ -104,6 +144,9 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     // ---------- the opening roll: one die each, the higher starts with both ----------
     await p.evaluate(() => { window.__bgxOpen = [[4, 4], [5, 3]]; });
     check('Play starts on the opening roll', await start(p, 'normal'));
+    await p.waitForTimeout(600);
+    const sw = await swatches(p);
+    check('the cards\' checkers are the board\'s own colours', sw.every(s => s.off <= 16), JSON.stringify(sw));
     check('the bot\'s card shows its level', (await text(p, '.g-them .g-bgx-lv')) === 'Normal');
     await p.keyboard.press('Space');
     await phaseIs(p, 'open');
@@ -118,6 +161,8 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     check('the instruction says what to do', /Pick a glowing checker/.test(await text(p, '.g-bgx-chip')), await text(p, '.g-bgx-chip'));
 
     // ---------- moving: a click, a drag, undo, the keys ----------
+    const fit = await space(p);
+    check('the board fills the space, nothing drawn over it or its numbers', big(fit), JSON.stringify(fit));
     await tapAt(p, await spot(p, 12));
     check('a picked checker shows where it can go', /^Pick where it goes: 3, 5 or both for 8$/.test(await text(p, '.g-bgx-chip')), await text(p, '.g-bgx-chip'));
     await tapAt(p, await spot(p, 7));
@@ -155,6 +200,11 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     await p.waitForFunction(() => /^Hint: /.test(document.querySelector('.g-bgx-chip').textContent), null, { timeout: 8000 }).catch(() => {});
     check('the second shows the best play, in plain words', /^Hint: (8 to 5, 6 to 5|6 to 5, 8 to 5)$/.test(await text(p, '.g-bgx-chip')) && (await ds(p)).hinted === 'true', await text(p, '.g-bgx-chip'));
     await p.screenshot({ path: `${OUT}/hint.png` });
+    await setRoll(p, { 24: 2, 13: 5, 8: 3, 6: 5 }, { 24: 2, 13: 5, 8: 3, 6: 5 }, [3, 3]);
+    await p.keyboard.press('h');
+    const apart = await hintApart(p);
+    check('a double\'s four numbers stand apart, none over another', apart.n === 4 && apart.gap >= 1, JSON.stringify(apart));
+    await p.screenshot({ path: `${OUT}/hint-double.png` });
 
     // A gammon won after that hint: two points, and no achievement.
     await setRoll(p, { 1: 1 }, { 6: 15 }, [6, 5]);
@@ -218,6 +268,22 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     check('Esc closes it: the camera back where it was, me back, the house\'s buttons back', Math.hypot(...after.p.map((v, i) => v - before.p[i])) < 0.3 && after.fov === before.fov && !after.view && after.me && after.hud === before.hud, JSON.stringify([before, after]));
     const g1 = await frames(p); await p.waitForTimeout(500);
     check('and the room moves again', (await frames(p)) > g1);
+
+    // Closed with the dice still in the cup, then opened again.
+    await p.evaluate(() => __loft.act('backgammon'));
+    await start(p, 'normal');
+    await p.keyboard.press('Space'); await p.waitForTimeout(700);
+    await p.keyboard.press('Escape'); await p.waitForTimeout(1500);
+    await p.evaluate(() => __loft.act('backgammon'));
+    const fresh = await start(p, 'normal');
+    await p.evaluate(() => { window.__bgxOpen = [[6, 1]]; });
+    await p.keyboard.press('Space'); await p.waitForTimeout(700);
+    await p.setViewportSize({ width: 1100, height: 700 });
+    const on = await phaseIs(p, 'move');
+    await p.waitForTimeout(300);
+    const small = await space(p);
+    check('closed in the middle of a roll it opens fresh, and a window resized in one keeps the board in view', fresh && on && big(small), JSON.stringify({ fresh, on, ...small }));
+    await p.keyboard.press('Escape');
     await ctx.close();
   }
 
@@ -229,19 +295,35 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     check('phone: the level picker fits the screen', fits);
     await p.tap('.g-bgx-levels label:nth-child(2)');
     await p.tap('.g-bgx-pick .g-main');
+    await p.waitForTimeout(600);
+    const sw = await swatches(p);
+    check('phone: the cards\' checkers are the board\'s own colours', sw.every(s => s.off <= 16), JSON.stringify(sw));
     await p.evaluate(() => { window.__bgxOpen = [[6, 1]]; });
     await p.tap('.g-bgx-dock .g-main');
     await phaseIs(p, 'move');
     await p.waitForTimeout(1000);
-    const lay = await p.evaluate(() => {
-      const s = JSON.parse(document.querySelector('.g-bgx').dataset.spots), top = document.querySelector('.g-bgx-top').getBoundingClientRect().bottom, chip = document.querySelector('.g-bgx-chip').getBoundingClientRect().top;
-      const ys = s.points.map(q => q[1]), xs = s.points.map(q => q[0]);
-      return { top, chip, y: [Math.min(...ys), Math.max(...ys)], x: [Math.min(...xs), Math.max(...xs)], w: innerWidth };
-    });
-    check('phone: the board, seen from above, sits between the cards and the buttons', lay.y[0] > lay.top && lay.y[1] < lay.chip && lay.x[0] > 0 && lay.x[1] < lay.w, JSON.stringify(lay));
+    let fit = await space(p);
+    check('phone: the board, seen from above, fills the space between the cards and the buttons, nothing over it', big(fit), JSON.stringify(fit));
+    await setRoll(p, { 25: 1, 24: 1, 13: 5, 8: 3, 6: 5 }, { 25: 1, 24: 1, 13: 5, 8: 3, 6: 5 }, [3, 1]);
+    fit = await space(p);
+    check('phone: nor with a checker on each side\'s bar and more to say', big(fit), JSON.stringify(fit));
+    await setRoll(p, { 24: 2, 13: 5, 8: 3, 6: 5 }, { 24: 2, 13: 5, 8: 3, 6: 5 }, [6, 1]);
     await move(p, 12, 6, true);
     check('phone: a tap and a tap move a checker: 13 to 7', (await ds(p)).board.b[0][6] === 1, JSON.stringify((await ds(p)).board.b[0]));
     await p.screenshot({ path: `${OUT}/phone.png` });
+    await ctx.close();
+  }
+
+  {
+    const { ctx, p } = await open(b, { ...PHONE, viewport: { width: 844, height: 390 } }, src, 'side');
+    await p.evaluate(() => __loft.act('backgammon'));
+    await p.waitForSelector('.g-bgx-veil.g-off', { timeout: 30000 });
+    const play = await p.evaluate(() => { const r = document.querySelector('.g-bgx-pick .g-main').getBoundingClientRect(); return r.bottom <= innerHeight; });
+    await start(p, 'normal');
+    await setRoll(p, { 25: 1, 24: 1, 13: 5, 8: 3, 6: 5 }, { 25: 1, 24: 1, 13: 5, 8: 3, 6: 5 }, [3, 1]);
+    const fit = await space(p);
+    check('a phone on its side: the panel down both sides, the board as big as the height allows between them', play && big(fit), JSON.stringify(fit));
+    await p.screenshot({ path: `${OUT}/phone-side.png` });
     await ctx.close();
   }
 

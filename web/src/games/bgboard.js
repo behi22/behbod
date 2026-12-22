@@ -1,6 +1,7 @@
 // The backgammon board in 3D, walnut and bone: a two-halved case with rails, a raised bar and a bear-off tray, leather
 // fields with inlaid bone and oxblood points edged in brass, the khatam as a thin inlaid frame round each half, brass
-// corner caps, hinges and latches; 30 turned checkers with brass centres, two bone dice and the leather cup.
+// corner caps, hinges and latches; 30 turned checkers with brass centres, two bone dice, the leather cup, and the round
+// walnut table they stand on.
 // Built as steps (a generator) so a page can spread the painting over several frames.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -9,8 +10,8 @@ import { S, CUP } from './pure/bglayout.js';
 import { FACES } from './pure/bgdice.js';
 
 export const LOOK = {
-  case: ['#5a3920', '#2a170c', '#7d5537'], field: '#2c1d14', pts: ['#e4d8bd', '#6a1d16'], brass: '#c9a25a',
-  you: '#efe6cf', bot: '#1f1510', die: ['#f1e9d6', '#17110d'], cup: '#4a1712', felt: '#16231f', glow: '#3ee6c4', hint: '#b49cff',
+  case: ['#5a3920', '#2a170c', '#7d5537'], table: ['#4c2f1c', '#24130a', '#74492c'], field: '#2c1d14', pts: ['#e4d8bd', '#6a1d16'], brass: '#c9a25a',
+  you: '#e9dcbf', bot: '#1f1510', die: ['#efe3c8', '#0e0a08'], cup: '#5a1c15', felt: '#234a41', glow: '#3ee6c4', hint: '#b49cff',
 };
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 function rng(seed) { let s = seed; return () => ((s = (s * 16807) % 2147483647) / 2147483647); }
@@ -88,11 +89,10 @@ function diceTex(s) {
     // Bone's own faint grain.
     for (let i = 0; i < 40; i++) { g.strokeStyle = `rgba(150,120,80,${0.03 + r() * 0.05})`; g.lineWidth = 1; const y = oy + r() * s; g.beginPath(); g.moveTo(ox, y); g.lineTo(ox + s, y + (r() - 0.5) * 8); g.stroke(); }
     for (const [a, b] of SP[v]) {
-      const x = ox + s / 2 + a * s * 0.25, y = oy + s / 2 + b * s * 0.25, rr = s * (v === 1 ? 0.12 : 0.092);
-      const gr = g.createRadialGradient(x - rr * 0.25, y - rr * 0.3, rr * 0.1, x, y, rr);
-      gr.addColorStop(0, '#000'); gr.addColorStop(0.75, LOOK.die[1]); gr.addColorStop(1, 'rgba(80,60,40,.9)');
-      g.fillStyle = gr; g.beginPath(); g.arc(x, y, rr, 0, 7); g.fill();
-      g.strokeStyle = 'rgba(255,255,255,.4)'; g.lineWidth = s / 128; g.beginPath(); g.arc(x, y, rr + s / 160, 0.3, 2.5); g.stroke();
+      const x = ox + s / 2 + a * s * 0.25, y = oy + s / 2 + b * s * 0.25, rr = s * (v === 1 ? 0.14 : 0.105);
+      g.fillStyle = LOOK.die[1]; g.beginPath(); g.arc(x, y, rr, 0, 7); g.fill();
+      // The dimple's lit lower edge.
+      g.strokeStyle = 'rgba(120,96,70,.55)'; g.lineWidth = s / 90; g.beginPath(); g.arc(x, y, rr - s / 180, 0.4, 2.7); g.stroke();
     }
   });
   return c;
@@ -106,9 +106,9 @@ function leatherTex(w, h) {
   g.translate(0, h * 0.18);
   strip(g, w, h * 0.12, false);
   g.restore();
-  // Stitches down the seam and round the foot.
+  // Stitches down the seam.
   g.strokeStyle = 'rgba(226,190,120,.75)'; g.lineWidth = 2; g.setLineDash([7, 6]);
-  g.beginPath(); g.moveTo(8, 0); g.lineTo(8, h); g.moveTo(0, h * 0.9); g.lineTo(w, h * 0.9); g.stroke();
+  g.beginPath(); g.moveTo(8, 0); g.lineTo(8, h); g.stroke();
   return c;
 }
 
@@ -202,22 +202,20 @@ export function* buildBoard({ phone = false, maxAniso = 8 } = {}) {
   }
   yield;
 
-  // ---------- checkers: turned, a lip round the top, a brass ring and centre inlaid ----------
+  // ---------- checkers: turned, a groove round the top, a brass centre inlaid ----------
   const { CR, CT } = S;
   const prof = [[0, 0], [CR - 0.0009, 0], [CR, 0.0009], [CR, CT - 0.0014], [CR - 0.0004, CT - 0.0004], [CR - 0.0014, CT], [CR * 0.8, CT], [CR * 0.785, CT - 0.0008],
     [CR * 0.7, CT - 0.0008], [CR * 0.685, CT], [CR * 0.44, CT], [CR * 0.43, CT - 0.0006], [0, CT - 0.0006]].map(([r, y]) => new THREE.Vector2(r, y));
   const ckGeo = new THREE.LatheGeometry(prof, phone ? 40 : 64), inGeo = new THREE.CylinderGeometry(CR * 0.42, CR * 0.42, 0.0003, phone ? 28 : 48);
-  const ringGeo = new THREE.RingGeometry(CR * 0.7, CR * 0.785, phone ? 40 : 64);
-  geos.add(ckGeo); geos.add(inGeo); geos.add(ringGeo);
+  geos.add(ckGeo); geos.add(inGeo);
   const ckMat = [LOOK.you, LOOK.bot].map((c, side) => new Phys({ color: c, roughness: side ? 0.3 : 0.36, ...(phone ? {} : { clearcoat: side ? 0.7 : 0.45, clearcoatRoughness: 0.12 }) }));
   const inlay = new THREE.MeshStandardMaterial({ color: LOOK.brass, metalness: 1, roughness: 0.32 });
   ckMat.forEach(m => mats.add(m)); mats.add(inlay);
   function checker(side) {
-    const g = new THREE.Group(), b = new THREE.Mesh(ckGeo, ckMat[side]), i = new THREE.Mesh(inGeo, inlay), ring = new THREE.Mesh(ringGeo, inlay);
+    const g = new THREE.Group(), b = new THREE.Mesh(ckGeo, ckMat[side]), i = new THREE.Mesh(inGeo, inlay);
     b.castShadow = b.receiveShadow = true;
     i.position.y = CT - 0.0006 + 0.00015;
-    ring.rotation.x = -Math.PI / 2; ring.position.y = CT - 0.0008 + 0.0001;
-    g.add(b, i, ring);
+    g.add(b, i);
     g.userData.side = side;
     g.rotation.y = Math.random() * 6.28;
     return g;
@@ -227,20 +225,18 @@ export function* buildBoard({ phone = false, maxAniso = 8 } = {}) {
   // ---------- dice: rounded bone cubes, the atlas wrapped face by face ----------
   const DS = S.DS, dieGeo = new RoundedBoxGeometry(DS, DS, DS, 4, DS * 0.15);
   {
-    // Each vertex takes the face of its strongest normal axis, so the atlas wraps the rounded cube.
-    const p = dieGeo.attributes.position, n = dieGeo.attributes.normal, uv = dieGeo.attributes.uv;
+    // The cube's corners come side by side, +x, -x, +y, -y, +z, -z, each side with its own rounded edges.
+    const p = dieGeo.attributes.position, uv = dieGeo.attributes.uv;
     for (let i = 0; i < p.count; i++) {
-      const nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i), ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
-      let f, u, v;
-      if (ax >= ay && ax >= az) { f = nx > 0 ? 0 : 1; u = nx > 0 ? -p.getZ(i) : p.getZ(i); v = p.getY(i); }
-      else if (ay >= az) { f = ny > 0 ? 2 : 3; u = p.getX(i); v = ny > 0 ? -p.getZ(i) : p.getZ(i); }
-      else { f = nz > 0 ? 4 : 5; u = nz > 0 ? p.getX(i) : -p.getX(i); v = p.getY(i); }
+      const f = Math.floor((i * 6) / p.count), x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      let [u, v] = [[-z, y], [z, y], [x, -z], [x, z], [x, y], [-x, y]][f];
       u = Math.min(1, Math.max(0, u / DS + 0.5)); v = Math.min(1, Math.max(0, v / DS + 0.5));
       uv.setXY(i, ((f % 3) + u) / 3, 1 - (Math.floor(f / 3) + 1 - v) / 2);
     }
   }
   geos.add(dieGeo);
-  const dieMat = new Phys({ map: keep(diceTex(phone ? 192 : 256)), roughness: 0.32, ...(phone ? {} : { clearcoat: 0.5, clearcoatRoughness: 0.12 }) });
+  // Satin, not glossy: a shine over the top face would wash its pips out.
+  const dieMat = new THREE.MeshStandardMaterial({ map: keep(diceTex(phone ? 192 : 256)), roughness: 0.55 });
   mats.add(dieMat);
   const die = () => {
     const g = new THREE.Group(), m = new THREE.Mesh(dieGeo, dieMat);
@@ -258,17 +254,34 @@ export function* buildBoard({ phone = false, maxAniso = 8 } = {}) {
   // Its profile runs down the wall and in across the floor, so its front faces look inward and up.
   const lining = new THREE.MeshStandardMaterial({ color: LOOK.felt, roughness: 1 });
   mats.add(leather); mats.add(lining);
-  const lathe = (pts, mat, seg = 64) => { const geo = new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg); geos.add(geo); const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; cup.add(m); return m; };
-  lathe([[R * 0.93, 0.004], [R * 0.95, 0.012], [R, H - 0.006]], leather);
-  lathe([[R - 0.0026, H - 0.004], [R * 0.9 - 0.0022, 0.009], [0.0001, 0.009]], lining);
-  lathe([[R * 0.9, 0], [R * 0.97, 0], [R * 0.985, 0.0015], [R * 0.985, 0.0055], [R * 0.95, 0.0062], [R * 0.93, 0.0062]], M.brass);
-  lathe([[R - 0.0026, H - 0.0055], [R + 0.0012, H - 0.0055], [R + 0.0016, H - 0.0035], [R + 0.0012, H], [R - 0.0005, H + 0.0008], [R - 0.0026, H]], M.brass);
+  const lathe = (into, pts, mat, seg = 72) => { const geo = new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg); geos.add(geo); const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; into.add(m); return m; };
+  const wall = lathe(cup, [[R * 0.93, 0.004], [R * 0.95, 0.012], [R, H - 0.005]], leather).geometry.attributes.uv;
+  // The leather's picture carries on to the foot at the size it has above.
+  for (let i = 0; i < wall.count; i += 3) wall.setY(i, 0.43);
+  lathe(cup, [[CUP.in1, H - 0.004], [CUP.in0, CUP.floor], [0.0001, CUP.floor]], lining);
+  lathe(cup, [[R * 0.9, 0.0024], [R * 0.9, 0], [R * 0.97, 0], [R * 0.985, 0.0015], [R * 0.985, 0.0055], [R * 0.95, 0.0062], [R * 0.93, 0.0062]], M.brass);
+  // Its underside, seen as it tips over: leather with a brass boss.
+  lathe(cup, [[0.0001, 0.0024], [R * 0.9, 0.0024]], leather);
+  lathe(cup, [[0.0001, 0.0009], [R * 0.24, 0.0012], [R * 0.27, 0.0024]], M.brass);
+  lathe(cup, [[CUP.in1, H - 0.0055], [R + 0.0012, H - 0.0055], [R + 0.0016, H - 0.0035], [R + 0.0012, H], [R - 0.0005, H + 0.0008], [CUP.in1, H], [CUP.in1, H - 0.0055]], M.brass);
+  yield;
+
+  // ---------- the table: the balcony's round walnut top, its edge softly rounded ----------
+  const table = new THREE.Group(), TR = 0.45, top = keep(woodTex(...LOOK.table, 11, 2048 * k, 2048 * k));
+  const wood = new Phys({ map: top, roughness: 0.5, ...(phone ? {} : { clearcoat: 0.25, clearcoatRoughness: 0.35 }) });
+  mats.add(wood);
+  const face = new THREE.CircleGeometry(TR - 0.004, 128);
+  geos.add(face);
+  const lid = new THREE.Mesh(face, wood);
+  lid.rotation.x = -Math.PI / 2; lid.receiveShadow = true;
+  table.add(lid);
+  lathe(table, [[TR - 0.012, -0.03], [TR - 0.004, -0.03], [TR, -0.026], [TR, -0.004], [TR - 0.0012, -0.0012], [TR - 0.004, 0]], wood, 160);
   yield;
 
   for (const m of Object.values(M)) mats.add(m);
   group.traverse(o => { if (o.isMesh) geos.add(o.geometry); });
   return {
-    group, checker, die, cup, dieMat, ckMat,
+    group, checker, die, cup, table, dieMat,
     dispose() { textures.forEach(t => t.dispose()); geos.forEach(g => g.dispose()); mats.forEach(m => m.dispose()); },
   };
 }
