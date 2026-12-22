@@ -26,7 +26,7 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
       hips: a.facing, chest: a.facing, hipsY: a.pos.y, chestY: a.pos.y, roll: 0, ahead: 0, k: 0, busy: false, stepping: true,
       // What is left of the last pose where one way of moving hands over to the next, fading out.
       left: { x: 0, z: 0, hips: 0, chest: 0, hipsY: 0, chestY: 0 },
-      goal: null, turnV: 0, pivot: [0, 0], onPaw: null, jump: null, pitch: 0, flex: 0, nod: 0, toNod: 0, clips: null, clip: null, past: null, look: null, lookAt: 0, looked: null, want: 'stand', t: 0,
+      goal: null, turnV: 0, pivot: [0, 0], onPaw: null, jump: null, pitch: 0, flex: 0, nod: 0, toNod: 0, clips: null, clip: null, past: null, overs: [], look: null, lookAt: 0, looked: null, want: 'stand', t: 0,
       px: a.pos.x, py: a.pos.y, pz: a.pos.z, at: [a.pos.x, a.pos.z], was: null, toRoll: 0, toAhead: 0, steep: false, offTo: false, pace: 0, low: [0, 0], edges: [], onStairs: 0, turned: null,
     };
     // On a stair her body climbs away from a paw she has left on the step below.
@@ -357,6 +357,7 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
     if (Math.hypot(a.pos.x - m.px, a.pos.z - m.pz) > 0.12 || Math.abs(a.pos.y - m.py) > 0.12) stand(a);
     m.toRoll = m.toAhead = 0;
     m.toNod = 0;
+    overs(m, dt);
     if (m.jump) { jumping(a, dt); after(a, dt); return; }
     posture(a, dt);
     if (a.hop && m.mode === 'rest' && (!m.busy || set(a)) && up(a) && !m.clip) { leap(a); if (m.jump) { jumping(a, 0); after(a, dt); return; } }
@@ -401,17 +402,31 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
   const rest = (a, how) => { a.m.want = how; };
   function posture(a, dt) {
     const m = a.m, far = m.look !== null && Math.abs(wrap(m.look - a.facing)) > (m.looked ? 0.06 : 1.0);
-    const how = m.mode !== 'rest' || a.route.length || a.pending || a.hop || far || (m.want !== 'stand' && m.busy && up(a)) ? 'stand' : m.clip ? m.clips?.[m.clip.name]?.at || 'stand' : m.want;
+    const how = m.mode !== 'rest' || a.route.length || a.pending || a.hop || far || (m.want !== 'stand' && m.busy && up(a)) ? 'stand' : m.clip ? m.clips?.[m.clip.name]?.[m.clip.w < 1 ? 'at' : 'to'] || 'stand' : m.want;
     a.sitK += ((how === 'sit' ? 1 : 0) - a.sitK) * Math.min(1, dt * (how === 'sit' ? 4 : 7));
     a.sleepK += ((how === 'curl' ? 1 : 0) - a.sleepK) * Math.min(1, dt * (how === 'curl' ? 2 : 4));
   }
   // Plays one of her clips from its beginning, on its own clock: she stops, gets into the pose it starts from (the
   // clip's `at`), and `then` is called as it ends. `last`: for a clip that goes round, how many seconds of it; `marks`:
   // { seconds: call } as it passes them. A new clip, or somewhere to go, ends it early, without `then`.
+  // What the clip itself says (its Clip in blender/pets): `over`: it only adds a few bones' turns to whatever she does (a
+  // head tilt, a bark), and nothing ends it; `hold`, [from, to] in seconds: its middle goes round for `last` seconds or
+  // until finish(), then it plays on to its end; `to`: how she is once it covers her, and as it ends; `ends`, [left,
+  // ahead] in metres: it leaves her that far from where she began it.
   function play(a, name, { then = null, last = 0, marks = null, speed = 1 } = {}) {
-    const m = a.m;
+    const m = a.m, c = { name, t: 0, w: 0, then, last, speed, left: last, marks: marks ? Object.entries(marks).map(([t, f]) => [+t, f]).sort((p, q) => p[0] - q[0]) : [] };
+    if (m.clips?.[name]?.over) { m.overs.push(c); return; }
     if (m.clip) m.past = m.clip;
-    m.clip = { name, t: 0, w: 0, then, last, speed, marks: marks ? Object.entries(marks).map(([t, f]) => [+t, f]).sort((p, q) => p[0] - q[0]) : [] };
+    m.clip = c;
+  }
+  const finish = a => { if (a.m.clip) a.m.clip.left = 0; };
+  function overs(m, dt) {
+    for (const o of [...m.overs]) {
+      const end = m.clips[o.name].frames / 30;
+      o.t += dt * o.speed; o.w = Math.min(1, o.t * 8, Math.max(0, (end - o.t) * 8));
+      while (o.marks.length && o.t >= o.marks[0][0]) o.marks.shift()[1]();
+      if (o.t >= end) { m.overs.splice(m.overs.indexOf(o), 1); o.then?.(); }
+    }
   }
   const stop = a => { if (a.m.clip) { a.m.past = a.m.clip; a.m.clip = null; } };
   function playing(a, dt) {
@@ -423,8 +438,16 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
     if (c.t === 0 && (m.mode !== 'rest' || (at === 'stand' && m.busy) || !near(a.sitK, at === 'sit') || !near(a.sleepK, at === 'curl'))) return;
     c.t += dt * c.speed; c.w = Math.min(1, c.w + dt * 5);
     while (c.marks.length && c.t >= c.marks[0][0]) c.marks.shift()[1]();
-    if (m.clip !== c || c.t < (c.last || (info ? info.frames / 30 : 0))) return;
-    stop(a); c.then?.();
+    const h = info?.hold;
+    if (h && c.t >= h[0]) { c.left -= dt; if (c.t >= h[1] && c.left > 0) c.t -= h[1] - h[0]; }
+    if (m.clip !== c || c.t < ((!h && c.last) || (info ? info.frames / 30 : 0))) return;
+    stop(a);
+    if (info?.ends) {
+      const [x, z] = info.ends, sin = Math.sin(a.facing), cos = Math.cos(a.facing);
+      a.pos.x += cos * x + sin * z; a.pos.z += cos * z - sin * x; stand(a);
+      c.from = [x, z, 0];
+    }
+    c.then?.();
   }
   // Round in a small circle, on her feet: `turns` times, to her left (1) or right (-1), at a speed of `pace`.
   function circle(a, turns, left, radius, pace, then = null) {
@@ -436,5 +459,5 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
     for (const [r, way] of [[1, 1], [1, -1], [0.7, 1], [0.7, -1]]) { path = circlePath(from, radius * r, turns, left * way); if (!a.onFloor || clearWay(a, path, m.build.wide)) break; }
     start(a, path, pace);
   }
-  return { join, stand, tick, face, circle, along, jump, rest, play, stop };
+  return { join, stand, tick, face, circle, along, jump, rest, play, finish, stop };
 }

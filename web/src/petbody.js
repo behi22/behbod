@@ -71,7 +71,7 @@ function makePetBody(kind, gltf) {
   gltf.animations.forEach(clip => {
     const ex = gltf.parser.json.animations.find(a => a.name === clip.name)?.extras || {};
     const frames = ex.planted.length, loop = !!ex.loop, n = frames + (loop ? 1 : 0);
-    const c = { name: clip.name, frames, loop, at: ex.at, to: ex.to, planted: ex.planted, q: new Array(nb).fill(null), hips: null, partial: clip.name === 'blink' };
+    const c = { name: clip.name, frames, loop, at: ex.at, to: ex.to, planted: ex.planted, q: new Array(nb).fill(null), hips: null, partial: clip.name === 'blink', over: !!ex.over, hold: ex.hold, ends: ex.ends };
     for (const tr of clip.tracks) {
       const [node, prop] = tr.name.split('.'), b = at[node];
       if (b === undefined) continue;
@@ -134,7 +134,7 @@ function makePetBody(kind, gltf) {
   const Q = new Float32Array(nb * 4), T = new Float32Array(4), H = new Float32Array(3), F = [0, 0, 0], P = new Float32Array(legs.length);
   const plantedOf = (c, f, l) => (c.planted[Math.min(f, c.frames - 1)] >> l) & 1;
   // Lays clip c at time t over the pose so far, by weight w; `legs` false leaves the legs to what is under.
-  function layer(c, t, w, withLegs = true) {
+  function layer(c, t, w, withLegs = true, from = null) {
     if (!c || w <= 0.002) return;
     frameAt(t, c.frames, FPS, c.loop, F);
     const [i0, i1, f] = F;
@@ -148,10 +148,24 @@ function makePetBody(kind, gltf) {
     if (!c.partial) {
       for (let k = 0; k < 3; k++) {
         const src = c.hips ? c.hips[i0 * 3 + k] + (c.hips[i1 * 3 + k] - c.hips[i0 * 3 + k]) * f : restHips[k];
-        H[k] += (src - H[k]) * w;
+        H[k] += (src - (from ? from[k] : 0) - H[k]) * w;
       }
     }
     if (withLegs && !c.partial) { const fr = f < 0.5 ? i0 : i1; for (let l = 0; l < legs.length; l++) P[l] += (plantedOf(c, fr, l) - P[l]) * w; }
+  }
+
+  // A clip that only adds to what she is doing (a head tilt, a bark): the turn of each bone it moves, from rest, on top.
+  function over(c, t, w) {
+    if (!c || w <= 0.002) return;
+    frameAt(t, c.frames, FPS, c.loop, F);
+    for (let b = 0; b < nb; b++) {
+      const tr = c.q[b];
+      if (!tr) continue;
+      nlerp(T, 0, tr, F[0] * 4, tr, F[1] * 4, F[2]);
+      _q.fromArray(rest, b * 4).invert().multiply(_q2.fromArray(T));
+      if (_q.w < 0) _q.set(-_q.x, -_q.y, -_q.z, -_q.w);
+      _q2.identity().slerp(_q, w); _q.fromArray(Q, b * 4).multiply(_q2).toArray(Q, b * 4);
+    }
   }
 
   // Small turns laid on top, each about one of the model's axes as the bone saw it at rest.
@@ -205,8 +219,9 @@ function makePetBody(kind, gltf) {
       const c = clips[layers[i]];
       layer(c, now, layers[i + 1], !(a.moving && layers[i] === 'bow'));
     }
-    if (g.past) layer(clips[g.past.name], g.past.t, g.past.w);
+    if (g.past) layer(clips[g.past.name], g.past.t, g.past.w, true, g.past.from);
     if (g.clip) layer(clips[g.clip.name], g.clip.t, g.clip.w);
+    for (const o of g.overs) over(clips[o.name], o.t, o.w);
     // A happy blink (0.65 and up) shuts them too: a lid stopped halfway shows its line across the eye.
     layer(clips.blink, 0, Math.min(1, a.pose.blink / 0.65), false);
 
@@ -215,12 +230,13 @@ function makePetBody(kind, gltf) {
 
     // On top: where she looks, a head tilt, the head up (a howl, a stretch), the chatter, the wiggle before a pounce,
     // and the tail.
-    const q = a.pose, awake = 1 - a.sleepK;
+    // A clip has its own head and tail: no looking about and no wagging on top of it.
+    const q = a.pose, own = 1 - Math.max(g.clip ? g.clip.w : 0, g.past ? g.past.w : 0), awake = (1 - a.sleepK) * own;
     const bent = wrap(g.chest - g.hips);
     spin(add.hipsBend, -bent / 2);
     for (const t of add.bend) spin(t, bent / 3);
     if (g.flex) for (const t of add.curl) spin(t, g.flex / 3);
-    const look = g.ahead + (a.moving || g.look !== null ? 0 : Math.sin(now * 0.33 + (kind === 'jessi' ? 2 : 1.8)) * 0.4 * awake) + (a.turnHead || 0);
+    const look = g.ahead * own + (a.moving || g.look !== null ? 0 : Math.sin(now * 0.33 + (kind === 'jessi' ? 2 : 1.8)) * 0.4 * awake) + (a.turnHead || 0);
     spin(add.neckYaw, look * 0.4); spin(add.headYaw, look * 0.6);
     spin(add.headRoll, q.lean * 0.35);
     const chatter = a.state === 'chatter' ? Math.sin(now * 34) * 0.04 + 0.15 : 0;
@@ -233,7 +249,7 @@ function makePetBody(kind, gltf) {
       const wag = Math.sin(now * (a.wag > 1 ? 24 : 14)) * 0.5 * Math.min(a.wag || 0, 1.7) * awake;
       add.tailYaw.forEach((t, i) => spin(t, wag * (i < 3 ? 0.4 : 0.25)));
     } else {
-      const chat = a.state === 'chatter', sway = chat ? Math.sin(now * 17) * 0.3 : Math.sin(now * (a.sleepK > 0.5 ? 0.6 : 2.2)) * 0.35;
+      const chat = a.state === 'chatter', sway = (chat ? Math.sin(now * 17) * 0.3 : Math.sin(now * (a.sleepK > 0.5 ? 0.6 : 2.2)) * 0.35) * own;
       const free = Math.max(0, 1 - a.sitK - a.sleepK), end = chat ? 0.6 : 0.25;
       add.tailYaw.forEach((t, i) => spin(t, sway * (free * (i < 3 ? 0.4 : 0.25) + (1 - free) * (i >= n - 2 ? end : 0))));
     }

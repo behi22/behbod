@@ -227,23 +227,33 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
         await C(w => { for (const k of ['lean', 'roll', 'blink']) __loft.creatures[w].want[k] = 0; }, who);
       }
       check('pets: petted, on their side and asleep, never under the floor and never above it', Object.values(seen).every(v => v > -2 && v < 5), JSON.stringify(seen));
-      // Up from her nap and off, two metres over the flat floor, every frame: nothing of her under it, and a paw always
-      // on it (failed before: rising out of the curl, a folded leg went 9 mm under).
+      // Up from her nap and off, two metres over the flat floor, every frame until she is there: nothing of her under it,
+      // a paw always on it, each paw taking its steps, and none moving while it bears on the floor (a glide or a slide).
       const walk = {};
       for (const [who, y] of [['jessi', 1.0], ['pishi', 1.75]]) {
         walk[who] = await C(async ([w, y]) => {
           __calm();
-          const a = __loft.creatures[w];
+          const a = __loft.creatures[w], toes = ['paw.L', 'paw.R', 'foot.L', 'foot.R'].map(b => a.body.bone(b)), v = a.pos.clone();
           __put(w, [6.0, y, 0], 'wander', { timer: 999, speed: a.base });
           a.route = [a.pos.clone().set(8.0, 0, -y)];
-          const lows = [];
-          await new Promise(done => { const t0 = performance.now(); (function frame() { if (a.moving) lows.push((a.body.lowest() - a.pos.y) * 1000); if (performance.now() - t0 < 1800) requestAnimationFrame(frame); else done(); })(); });
-          const at = lows.indexOf(Math.min(...lows));
+          const paws = a.m.paws.paws, lows = [], from = [], steps = [0, 0, 0, 0]; let slid = 0;
+          await new Promise(done => { const t0 = performance.now(); (function frame() {
+            if (a.moving) {
+              lows.push((a.body.lowest() - a.pos.y) * 1000);
+              toes.forEach((b, i) => {
+                b.getWorldPosition(v);
+                if (!paws[i].down) { from[i] = null; return; }
+                if (from[i]) slid = Math.max(slid, Math.hypot(v.x - from[i][0], v.z - from[i][1])); else { if (from[i] === null) steps[i]++; from[i] = [v.x, v.z]; }
+              });
+            }
+            if (a.route.length && performance.now() - t0 < 30000) requestAnimationFrame(frame); else done();
+          })(); });
+          const at = lows.indexOf(Math.min(...lows)), there = +Math.hypot(a.pos.x - 8, a.pos.z + y).toFixed(2);
           lows.sort((m, n) => m - n);
-          return { n: lows.length, min: +lows[0].toFixed(1), at, p90: +lows[Math.floor(lows.length * 0.9)].toFixed(1) };
+          return { n: lows.length, min: +lows[0].toFixed(1), at, p90: +lows[Math.floor(lows.length * 0.9)].toFixed(1), steps, slid: +(slid * 1000).toFixed(1), there };
         }, [who, y]);
       }
-      check('pets: walking, nothing under the floor and a paw always on it', Object.values(walk).every(v => v.n > 20 && v.min > -2 && v.p90 < 5), JSON.stringify(walk));
+      check('pets: walking, nothing under the floor, a paw always on it, step by step and no paw sliding', Object.values(walk).every(v => v.there < 0.05 && Math.min(...v.steps) >= 3 && v.slid < 8 && v.min > -2 && v.p90 < 5), JSON.stringify(walk));
       // A ball drawn from its inside shows the far half of the eye and no glint: every face of the eyes, and of what
       // shines on them, looks out.
       const out = await C(() => ['jessi', 'pishi'].map(w => ['eye', 'wet'].map(part => {

@@ -139,9 +139,11 @@ class Skeleton:
         foot = np.asarray(t['foot'], float)
         W = foot - unit(t['meta']) * m
         J, W2 = two_bone(S, W, a, b, np.asarray(t['pole'], float))
-        out = {up: frame(J - S, lateral), low: frame(W2 - J, lateral)}
-        out[meta] = frame(foot - W2 if np.linalg.norm(W2 - W) > 1e-6 else t['meta'], lateral)
-        out[toe] = frame(t['toe'], lateral)
+        # `across`: which way the paw's x points when it is turned over (a paw at her own face); the forearm takes half.
+        turned = np.asarray(t.get('across', lateral), float)
+        out = {up: frame(J - S, lateral), low: frame(W2 - J, unit(lateral) + unit(turned) if 'across' in t else lateral)}
+        out[meta] = frame(foot - W2 if np.linalg.norm(W2 - W) > 1e-6 else t['meta'], turned)
+        out[toe] = frame(t['toe'], turned)
         return out
 
 

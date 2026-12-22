@@ -195,3 +195,33 @@ for (const [kind, speed] of [['pishi', 2.8], ['jessi', 1.4], ['jessi', 2.6]]) fo
   }
   assert.ok(most < 0.09, `a leg ${most} m longer than it is`);
 });
+
+const player = clips => {
+  const moves = makeMoves({ groundAt: flat }), a = pet(); moves.join(a, 'jessi'); a.m.clips = clips;
+  return [moves, a, s => { for (let i = 0; i < Math.round(s * 60); i++) moves.tick(a, 1 / 60); }];
+};
+
+test('a held clip goes round in its middle for as long as it is asked to, or until it is let go, then plays on to its end', () => {
+  const clips = { beg: { frames: 90, at: 'stand', to: 'stand', hold: [1, 2] } };
+  for (const [last, letGo, ends] of [[4, 0, 6], [0, 0, 3], [99, 2.5, 3.5]]) {
+    const [moves, a, run] = player(clips); let t = 0, told = 0, most = 0, marks = 0; run(0.2);
+    moves.play(a, 'beg', { last, then: () => { told = t; }, marks: { 1.5: () => { marks++; } } });
+    for (; !told && t < 20; t += 1 / 60) { if (letGo && t > letGo) moves.finish(a); run(1 / 60); if (a.m.clip && !letGo && t < 1 + last) most = Math.max(most, a.m.clip.t); }
+    assert.ok(told && Math.abs(told - ends) < 1.05 && told >= ends - 0.1, `${last} s asked, over at ${told}`); assert.equal(marks, 1);
+    if (last === 4) assert.ok(most < 2.02, `out of its middle at ${most}`);
+  }
+});
+
+test('a clip laid over what she does ends nothing, keeps its own time in the air too, and two of them do not cut each other off', () => {
+  const [moves, a, run] = player({ bark: { frames: 45, over: true }, tilt: { frames: 60, over: true } }); let barked = 0, tilted = 0;
+  a.route = [{ x: 0, z: 3 }]; run(0.5); moves.play(a, 'tilt', { then: () => { tilted++; } }); run(0.3); moves.play(a, 'bark', { then: () => { barked++; } }); run(0.3);
+  assert.equal(a.m.mode, 'walk'); assert.equal(a.m.clip, null); assert.deepEqual(a.m.overs.map(o => [o.name, o.w]), [['tilt', 1], ['bark', 1]]);
+  moves.jump(a, { x: a.pos.x, y: 0.4, z: a.pos.z + 0.6 }); run(2); assert.equal(barked, 1); assert.equal(tilted, 1); assert.equal(a.m.overs.length, 0);
+});
+
+test('a clip that takes her from standing to sitting, and one that leaves her beside where she began', () => {
+  const [moves, a, run] = player({ down: { frames: 45, at: 'stand', to: 'sit' }, roll: { frames: 45, at: 'stand', to: 'stand', ends: [0.3, 0.1] } });
+  a.facing = Math.PI / 2; moves.stand(a); run(0.2); moves.play(a, 'roll'); run(1.4); assert.ok(Math.hypot(a.pos.x, a.pos.z) < 1e-6); run(0.4);
+  assert.ok(Math.hypot(a.pos.x - 0.1, a.pos.z + 0.3) < 1e-6, `at ${a.pos.x}, ${a.pos.z}`); assert.ok(a.m.paws.paws.every(p => Math.hypot(p.x - a.pos.x, p.z - a.pos.z) < 0.2));
+  let sat = 0; moves.play(a, 'down', { then: () => { sat = a.sitK; moves.rest(a, 'sit'); } }); run(0.1); assert.ok(a.sitK < 0.01); run(1.6); assert.ok(sat > 0.95, `sat only ${sat}`); run(1); assert.ok(a.sitK > 0.95);
+});
