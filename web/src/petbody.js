@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { loadModel } from './model.js';
 import { reach } from './pure/ik.js';
 import { GAIT_MARKS, gaitMix, nlerp, rowTime, frameAt, bodyFit, pawFloor, support, postures } from './pure/petpose.js';
-import { lit } from './matcap.js';
+import { stepsInSlices } from './pure/slices.js';
+import { lit, paintAhead } from './matcap.js';
 import { softWhiskers } from './whiskers.js';
 
 // A picture's pixels at a size that reads quickly, to take colours from: at(u, v, colour) in linear light.
@@ -27,12 +27,50 @@ const name3 = n => THREE.PropertyBinding.sanitizeNodeName(n);
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
 
-export async function loadPetBody(kind) {
-  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`assets/pets/${kind}.glb`);
-  return makePetBody(kind, gltf);
+// Built a piece at a time, waiting on `rest()` between: the visitor is already walking about.
+export async function loadPetBody(kind, rest) {
+  const gltf = await loadModel(`assets/pets/${kind}.glb`);
+  await paintAhead(['coat', 'wet'], rest);
+  await rest();
+  return stepsInSlices(makePetBody(kind, gltf), { rest });
 }
 
-function makePetBody(kind, gltf) {
+// The skin read at a few vertices, posed exactly as the graphics card poses them: for each bone, the furthest in
+// 26 directions of the vertices it moves most. `at` holds each one's place (the skin's own space), `bone` its four
+// bones and `weight` their shares, `owner` the bone that moves it most.
+function* findProbes(meshes, bones) {
+  const near = bones.map(() => []);
+  for (const [m, { geometry: g }] of meshes.entries()) {
+    const I = g.attributes.skinIndex, W = g.attributes.skinWeight;
+    for (let v = 0; v < I.count; v++) {
+      let best = 0, bw = 0;
+      for (let k = 0; k < 4; k++) { const w = W.getComponent(v, k); if (w > bw) { bw = w; best = I.getComponent(v, k); } }
+      near[best].push(m, v);
+      if (v % 500 === 0) yield;
+    }
+  }
+  const picked = [], local = new THREE.Matrix4();
+  for (const [b, list] of near.entries()) {
+    const xyz = new Float64Array(list.length / 2 * 3);
+    for (let i = 0; i < list.length; i += 2) {
+      const { geometry, skeleton, bindMatrix } = meshes[list[i]];
+      if (!i || list[i] !== list[i - 2]) local.multiplyMatrices(skeleton.boneInverses[b], bindMatrix);
+      _v.fromBufferAttribute(geometry.attributes.position, list[i + 1]).applyMatrix4(local).toArray(xyz, i / 2 * 3);
+    }
+    for (const i of support(xyz)) picked.push([meshes[list[i * 2]], list[i * 2 + 1], b]);
+    yield;
+  }
+  const n = picked.length, out = { n, at: new Float32Array(n * 3), bone: new Uint8Array(n * 4), weight: new Float32Array(n * 4), owner: new Uint8Array(n) };
+  picked.forEach(([mesh, v, b], j) => {
+    const { position: P, skinIndex: I, skinWeight: W } = mesh.geometry.attributes;
+    _v.fromBufferAttribute(P, v).applyMatrix4(mesh.bindMatrix).toArray(out.at, j * 3);
+    for (let k = 0; k < 4; k++) { out.bone[j * 4 + k] = I.getComponent(v, k); out.weight[j * 4 + k] = W.getComponent(v, k); }
+    out.owner[j] = b;
+  });
+  return out;
+}
+
+function* makePetBody(kind, gltf) {
   const model = gltf.scene, meshes = [], small = [];
   // One skin in four parts (coat, eyes, Jessi's bow or Pishi's whiskers, and what shines: a thin wet layer over the
   // eyes, the nose and the bow), all on the same bones; and a light copy of it, never drawn, for the desk shelf's
@@ -66,7 +104,7 @@ function makePetBody(kind, gltf) {
   // The clips, read once into a table per bone: frame by frame, the turn of each bone that moves (others rest), and the
   // hips' place. A loop's table ends with its first frame again.
   const clips = {};
-  gltf.animations.forEach(clip => {
+  for (const clip of gltf.animations) {
     const ex = gltf.parser.json.animations.find(a => a.name === clip.name)?.extras || {};
     const frames = ex.planted.length, loop = !!ex.loop, n = frames + (loop ? 1 : 0);
     const c = { name: clip.name, frames, loop, stride: ex.stride || 0, planted: ex.planted, q: new Array(nb).fill(null), hips: null, partial: clip.name === 'blink' };
@@ -79,34 +117,10 @@ function makePetBody(kind, gltf) {
       else if (prop === 'position' && node === 'hips') c.hips = out;
     }
     clips[clip.name] = c;
-  });
+    yield;
+  }
 
-  // The skin read at a few vertices, posed exactly as the graphics card poses them: for each bone, the furthest in
-  // 26 directions of the vertices it moves most. `at` holds each one's place (the skin's own space), `bone` its four
-  // bones and `weight` their shares, `owner` the bone that moves it most.
-  const probes = (() => {
-    const near = bones.map(() => []), all = [];
-    for (const mesh of meshes) {
-      const g = mesh.geometry, Pa = g.attributes.position, I = g.attributes.skinIndex, W = g.attributes.skinWeight;
-      const local = bones.map((b, i) => new THREE.Matrix4().multiplyMatrices(mesh.skeleton.boneInverses[i], mesh.bindMatrix));
-      for (let v = 0; v < Pa.count; v++) {
-        let best = 0, bw = 0;
-        for (let k = 0; k < 4; k++) { const w = W.getComponent(v, k); if (w > bw) { bw = w; best = I.getComponent(v, k); } }
-        _v.fromBufferAttribute(Pa, v);
-        const p = _v.clone().applyMatrix4(mesh.bindMatrix), q = _v.applyMatrix4(local[best]);
-        near[best].push(q.x, q.y, q.z);
-        all.push({ p, i: [0, 1, 2, 3].map(k => I.getComponent(v, k)), w: [0, 1, 2, 3].map(k => W.getComponent(v, k)), owner: best });
-      }
-    }
-    const picked = [];
-    near.forEach((list, b) => {
-      const ids = all.filter(x => x.owner === b);
-      for (const i of support(list)) picked.push(ids[i]);
-    });
-    const n = picked.length, out = { n, at: new Float32Array(n * 3), bone: new Uint8Array(n * 4), weight: new Float32Array(n * 4), owner: new Uint8Array(n) };
-    picked.forEach((x, j) => { x.p.toArray(out.at, j * 3); out.bone.set(x.i, j * 4); out.weight.set(x.w, j * 4); out.owner[j] = x.owner; });
-    return out;
-  })();
+  const probes = yield* findProbes(meshes, bones);
   // Each bone's skinning matrix this frame (as the graphics card has it), filled before the probes are read.
   const skinM = new Float32Array(nb * 16), boneInv = meshes[0].skeleton.boneInverses, _sm = new THREE.Matrix4();
   function skinning() { for (let b = 0; b < nb; b++) _sm.multiplyMatrices(bones[b].matrixWorld, boneInv[b]).toArray(skinM, b * 16); }
@@ -197,7 +211,7 @@ function makePetBody(kind, gltf) {
     // Two gaits at the same point in the stride: the first by m(1-k)/(1-mk), then the second by mk, makes
     // stand(1-m) + first m(1-k) + second mk.
     const wb = m * k, wa = wb < 0.999 ? (m * (1 - k)) / (1 - wb) : 0;
-    if (w0 + w1 + w2 > 0) { layer(gaits[A], S.gp * gaits[A].frames / FPS, wa); layer(gaits[B], S.gp * gaits[B].frames / FPS, wb); }
+    layer(gaits[A], S.gp * gaits[A].frames / FPS, wa); layer(gaits[B], S.gp * gaits[B].frames / FPS, wb);
     postures(a, kind, layers);
     for (let i = 0; i < layers.length; i += 2) {
       const c = clips[layers[i]];

@@ -1,17 +1,18 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { loadModel } from './model.js';
 import { JOINTS } from './pure/bh22.js';
 import { reach } from './pure/ik.js';
-import { lit } from './matcap.js';
+import { lit, paintAhead } from './matcap.js';
 
 // BH-22's body (built by blender/build_bh22.py), put into the parts the house already moves (see buildBH22 in
 // creatures.js): the body, the dome, the eyes, the antenna's tip and the wheels, plus its legs, whose hips and knees
 // bend every frame so the wheels stay on the floor however the body tips, leans or reels.
 const { hip: [HIP, HIP_Y], knee: KNEE, axle: AXLE } = JOINTS, WHEEL_OUT = JOINTS.wheel[0] - AXLE[0];
 
-export async function loadBH22Body(r2) {
-  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('assets/bh22.glb');
+export async function loadBH22Body(r2, rest) {
+  const gltf = await loadModel('assets/bh22.glb');
+  await paintAhead(['plastic', 'rubber', 'metal', 'chrome', 'glass'], rest);
+  await rest();
   const mats = {
     ...Object.fromEntries(['plastic', 'rubber', 'metal', 'chrome'].map(k => ['bh_' + k, lit(k, { vertexColors: true })])), bh_glass: lit('glass', { shine: true }),
     bh_eye: r2.eyeMat, bh_line: r2.rgb, bh_tip: r2.tipMat, bh_status: r2.statusMat,

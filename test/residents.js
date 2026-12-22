@@ -304,12 +304,13 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
         return out;
       });
       check('pets: Pishi\'s whiskers are unbroken lines from 1 m, and soft from 6 m', hairs[1].pieces > 0 && hairs[1].pieces <= 30 && hairs[1].drawn > 200 && hairs[6].brightest < hairs[1].brightest / 2, JSON.stringify(hairs));
-      // Each body once more, built here and put through its poses by hand: no leg jumps where a stride begins again; every
-      // part stays inside what the camera looks for; a tap asks only the light copy.
+      // Each body once more, built here and put through its poses by hand: it comes a piece at a time; no leg jumps where a
+      // stride begins again; every part stays inside what the camera looks for; a tap asks only the light copy.
       const own = await C(async () => {
         const T = await import('three'), { loadPetBody } = await import('./src/petbody.js'), res = {}, v = new T.Vector3(), none = { bow: 0, paw: 0, roll: 0, beg: 0, groom: 0, lean: 0, blink: 0, up: 0 };
         for (const kind of ['jessi', 'pishi']) {
-          const b = await loadPetBody(kind), root = new T.Group();
+          let rests = 0;
+          const b = await loadPetBody(kind, () => { rests++; return new Promise(r => setTimeout(r)); }), root = new T.Group();
           root.add(b.group);
           const a = { root, pos: new T.Vector3(), facing: 0, moving: true, speed: 0.6, hop: null, sitK: 0, sleepK: 0, state: 'sit', pose: { ...none } };
           const legs = b.bones.filter(x => /arm|wrist|paw|thigh|shin|hock|foot/.test(x.name)), was = legs.map(() => new T.Quaternion());
@@ -332,10 +333,11 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
           ray.camera = __loft.camera;
           const hit = __loft.creatures.hit(ray);
           S.applyBoneTransform = turn;
-          res[kind] = { jump: +jump.toFixed(1), out: Math.round(out * 1000), hit, asked };
+          res[kind] = { rests, jump: +jump.toFixed(1), out: Math.round(out * 1000), hit, asked };
         }
         return res;
       });
+      check('pets: their bodies are built a piece at a time', own.jessi.rests > 1 && own.pishi.rests > 1, JSON.stringify(own));
       check('pets: no leg jumps where a stride begins again (degrees in 1/240 s)', own.jessi.jump < 16 && own.pishi.jump < 26, `${own.jessi.jump} ${own.pishi.jump}`);
       check('pets: in every pose, every part is inside what the camera looks for (mm outside it)', own.jessi.out < 0 && own.pishi.out < 0, `${own.jessi.out} ${own.pishi.out}`);
       check('pets: a tap finds her, asking only her light copy', own.jessi.hit === 'jessi' && own.pishi.hit === 'pishi' && own.jessi.asked < 12000 && own.pishi.asked < 12000, `${own.jessi.asked} ${own.pishi.asked}`);
@@ -377,14 +379,40 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
         return res;
       });
       check('pets: a shut eye shows the line where its lids meet, fur over and under it', Object.values(shut).every(k => k.line > 0 && k.line < 7 && k.over > 2 && k.under > 0), JSON.stringify(shut));
-      // Their models never arrive: the house stands, and the desk shelf's figures of them wait without working (failed
-      // before: their build went round and round in every spare moment).
+      // Their models late, once lost, or never there: the house stands, the desk shelf's figures of them wait without
+      // working (failed before: their build went round and round in every spare moment), and nobody meets one who is not
+      // drawn (failed before: shadows gliding about, prompts to pet nothing, a robot of two eyes).
       const q = await ctx.newPage(), threw = [];
       q.on('pageerror', e => threw.push(e.message));
-      await q.route('**/assets/pets/*.glb', r => r.abort());
+      let asked = 0, send;
+      const held = new Promise(done => { send = done; });
+      await q.route('**/assets/bh22.glb', async r => { await held; await r.continue(); });
+      await q.route('**/assets/pets/pishi.glb', r => r.abort());
+      await q.route('**/assets/pets/jessi.glb', r => (asked++ ? r.continue() : r.abort()));
       await q.goto(`${BASE}/?auto&q=low`);
       await q.waitForFunction(() => window.__loft && window.__keeper && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
-      await q.waitForTimeout(8000);
+      const met = () => q.evaluate(() => Object.fromEntries(['bh22', 'pishi', 'jessi'].map(w => {
+        const a = __loft.creatures[w];
+        let drawn = 0;
+        a.bub.say('!', performance.now() / 1000 + 9);
+        a.root.traverseVisible(o => { drawn += o.isMesh || o.isSprite ? 1 : 0; });
+        return [w, { drawn, shadow: a.shadow.visible, offered: __loft.creatures.nearest(a.pos)?.id ?? null }];
+      })));
+      await q.waitForTimeout(2000);
+      const before = await met();
+      check('bodies: until its body is in, nothing of a resident is drawn or offered', Object.values(before).every(m => !m.drawn && !m.shadow && !m.offered), JSON.stringify(before));
+      // Each of their shaders is drawn with once, out of sight, before they show (failed before: the picture stood still for
+      // a quarter of a second as Pishi came).
+      await q.evaluate(() => {
+        const R = __loft.renderer, C = __loft.creatures, draw = R.render;
+        window.__ahead = { bh22: 0, jessi: 0 };
+        R.render = function (scene, cam) { if (cam.layers.mask === 1 << 30) __ahead[C.bh22.here ? 'jessi' : 'bh22']++; return draw.call(this, scene, cam); };
+      });
+      send();
+      const came = await until(q, () => __loft.creatures.bh22.legs && __loft.creatures.jessi.body, null, 45000), after = await met();
+      check('bodies: BH-22 late and Jessi lost once still come, and Pishi not coming keeps neither away', came && after.bh22.drawn > 5 && after.jessi.drawn > 3 && !after.pishi.drawn && !after.pishi.shadow, JSON.stringify(after));
+      const ahead = await q.evaluate(() => __ahead);
+      check('bodies: every shader of theirs is drawn with once before they show', ahead.bh22 >= 2 && ahead.jessi >= 4, JSON.stringify(ahead));
       const none = await q.evaluate(() => ({ body: !!__loft.creatures.pishi.body, built: __keeper.figures.built, steps: __keeper.figures.times.length }));
       check('pets: their models not arriving breaks nothing and keeps nothing busy', !threw.length && !none.body && !none.built && none.steps === 0, JSON.stringify({ ...none, threw }));
       await q.close();
