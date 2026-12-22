@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { reach } from './pure/ik.js';
-import { GAIT_MARKS, gaitMix, nlerp, frameAt, bodyFit, pawFloor, support, postures } from './pure/petpose.js';
+import { GAIT_MARKS, gaitMix, nlerp, rowTime, frameAt, bodyFit, pawFloor, support, postures } from './pure/petpose.js';
 import { lit } from './matcap.js';
 import { softWhiskers } from './whiskers.js';
 
@@ -74,7 +74,7 @@ function makePetBody(kind, gltf) {
       const [node, prop] = tr.name.split('.'), b = at[node];
       if (b === undefined) continue;
       const size = prop === 'quaternion' ? 4 : 3, out = new Float32Array(n * size), interp = tr.createInterpolant();
-      for (let k = 0; k < n; k++) out.set(interp.evaluate(Math.min(k / FPS, tr.times[tr.times.length - 1])), k * size);
+      for (let k = 0; k < n; k++) out.set(interp.evaluate(rowTime(k, tr.times, FPS)), k * size);
       if (prop === 'quaternion') c.q[b] = out;
       else if (prop === 'position' && node === 'hips') c.hips = out;
     }

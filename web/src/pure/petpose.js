@@ -26,6 +26,9 @@ export function nlerp(out, o, a, ao, b, bo, w) {
   return out;
 }
 
+// Which of a clip's times its table's row k is read at: from its first key on, a frame at a time, up to its last.
+export const rowTime = (k, times, fps) => Math.min(times[0] + k / fps, times[times.length - 1]);
+
 // Where time t (seconds) falls in a clip of `frames` frames at `fps`: the frame before it, the one after, and how
 // far between. A loop wraps (its table holds the first frame again at the end); a one-off holds its last frame.
 export function frameAt(t, frames, fps, loop, out = [0, 0, 0]) {

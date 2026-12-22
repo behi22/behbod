@@ -304,6 +304,21 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
         return out;
       });
       check('pets: Pishi\'s whiskers are unbroken lines from 1 m, and soft from 6 m', hairs[1].pieces > 0 && hairs[1].pieces <= 30 && hairs[1].drawn > 200 && hairs[6].brightest < hairs[1].brightest / 2, JSON.stringify(hairs));
+      // Each body once more, built here and put through its poses by hand: no leg jumps where a stride begins again.
+      const own = await C(async () => {
+        const T = await import('three'), { loadPetBody } = await import('./src/petbody.js'), res = {}, none = { bow: 0, paw: 0, roll: 0, beg: 0, groom: 0, lean: 0, blink: 0, up: 0 };
+        for (const kind of ['jessi', 'pishi']) {
+          const b = await loadPetBody(kind), root = new T.Group();
+          root.add(b.group);
+          const a = { root, pos: new T.Vector3(), facing: 0, moving: true, speed: 0.6, hop: null, sitK: 0, sleepK: 0, state: 'sit', pose: { ...none } };
+          const legs = b.bones.filter(x => /arm|wrist|paw|thigh|shin|hock|foot/.test(x.name)), was = legs.map(() => new T.Quaternion());
+          let jump = 0;
+          for (let i = 0; i < 960; i++) { b.pose(a, 1 / 240, i / 240, () => 0); legs.forEach((x, k) => { if (i > 480) jump = Math.max(jump, x.quaternion.angleTo(was[k]) * 57.3); was[k].copy(x.quaternion); }); }
+          res[kind] = { jump: +jump.toFixed(1) };
+        }
+        return res;
+      });
+      check('pets: no leg jumps where a stride begins again (degrees in 1/240 s)', own.jessi.jump < 16 && own.pishi.jump < 26, `${own.jessi.jump} ${own.pishi.jump}`);
       // BH-22's legs end on its wheels however its body stands (failed before: up to 8 cm off them), and its eyes and its
       // bulb sit where they were built (failed before: wherever the dome bobbed as they came in).
       const bot = await C(async () => {
