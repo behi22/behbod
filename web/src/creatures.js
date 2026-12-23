@@ -5,7 +5,7 @@ import { b2t } from './engine.js';
 import { firesideAt, byFire } from './pure/shahnameh.js';
 import { JOINTS, MOODS, heart, arch, cross, holoNow, HOLO_TIME, HOLO_TEXT, NUDGE, makeNudge } from './pure/bh22.js';
 import { makeMoments, MOMENTS, pickMoment, zoomiesBoost, lowPower } from './pure/moments.js';
-import { TREE, inPocket, airBoxes, PEN, PLANTS, SCOPE, TOY, HOWL, STILL, AWAY, atTea } from './pure/residents.js';
+import { TREE, inPocket, airBoxes, sightBoxes, PEN, PLANTS, SCOPE, TOY, HOWL, STILL, AWAY, atTea } from './pure/residents.js';
 import { vanTime } from './pure/calendar.js';
 import { whenIdle } from './pure/slices.js';
 import { makeMoves } from './petmoves.js';
@@ -192,7 +192,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
 
   // How the pets get about (petmoves.js); the doors open for them.
   const opens = n => n === 'slider_slide' || n === 'secret_door';
-  const room = makeRoom(meta.colliders, opens), moves = makeMoves({ groundAt, room, air: makeRoom(airBoxes(meta.colliders), opens), others: () => about });
+  const room = makeRoom(meta.colliders, opens), moves = makeMoves({ groundAt, room, air: makeRoom(airBoxes(meta.colliders), opens), solid: makeRoom(sightBoxes(meta), opens).near, others: () => about });
   // Whom the pets mind on their way: me (on my feet; seated, the seat is in the way already) and BH-22, and how each moves.
   const walkers = [0.2, 0.18].map(r => ({ x: 0, y: 0, z: 0, vx: 0, vz: 0, r })), about = [];
   function watch(o, p, dt) {

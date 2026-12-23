@@ -116,9 +116,11 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
         __calm(); __me([6, 9, 0]);
         // All the way up and down, how far her front legs fold: under about 45 degrees at the elbow the coat tears away from
         // her ribs (it did, 29, at the bottom of a landing).
-        const c = __loft.creatures.pishi, at = n => c.body.bone(n).getWorldPosition(c.pos.clone()), log = window.__fold = { n: 0, least: 180 };
+        const c = __loft.creatures.pishi, at = n => c.body.bone(n).getWorldPosition(c.pos.clone()), log = window.__fold = { n: 0, least: 180 }, tail = window.__tail = { n: 0, deep: 0 }, bones = c.body.bones.filter(b => /^tail/.test(b.name));
         (function frame() {
           const j = c.m.jump; if (log.done) return;
+          // Her tail against the wall the shelves hang on (x 0).
+          const wall = Math.max(...bones.map(b => -b.getWorldPosition(c.pos.clone()).x)); tail.deep = Math.max(tail.deep, Math.round(wall * 1000)); if (wall > 0.02) tail.n++;
           if (j && (j.t < j.plan.set || j.t > j.plan.on)) for (const s of ['.L', '.R']) { const e = at('forearm' + s), d = at('arm' + s).sub(e).angleTo(at('wrist' + s).sub(e)) * 180 / Math.PI; log.n++; if (d < log.least) log.least = Math.round(d); }
           requestAnimationFrame(frame);
         })();
@@ -135,6 +137,8 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       check('tree: after her nap she stretches, climbs down and walks back out past the console shelf', stretched && out, `stretch ${stretched}, out ${out}`);
       const fold = await C(() => { __fold.done = true; return __fold; });
       check('tree: gathering herself and landing, her front legs bend and never fold', fold.n > 40 && fold.least > 45, JSON.stringify(fold));
+      const tail = await C(() => __tail);
+      check('tree: along her wall shelves, up and down, her tail stays out of the wall', tail.n < 4 && tail.deep < 60, JSON.stringify(tail));
       const bad = clipped(await walksOf(p));
       check('tree: no furniture walked through', bad.length === 0, bad.slice(0, 3).join(' | '));
     }

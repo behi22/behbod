@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadModel } from './model.js';
 import { reach } from './pure/ik.js';
+import { clearTail, makeTail } from './pure/pettail.js';
 import { nlerp, frameAt, lacking, bodyFit, pawFloor, support, postures } from './pure/petpose.js';
 import { wrap } from './pure/petpath.js';
 import { stepsInSlices } from './pure/slices.js';
@@ -336,6 +337,7 @@ function* makePetBody(kind, gltf, book) {
   }
   // Her tail lies on the floor (its height `floor` under the middle, rising ahead by `slope`), never in it: each bone
   // that would go under tips up just enough, and the rest of the tail keeps its line.
+  const _root = [0, 0, 0], lines = tails.map(() => [0, 0, 0]), lens = tails.map(() => 0.03), tailDid = makeTail(tails.length);
   const tailBones = tails.map((n, k) => ({ b: bone(n), i: at[n], own: [...probes.owner.keys()].filter(j => probes.owner[j] === at[n] || probes.owner[j] === at[tails[k + 1]]) }));
   function tailOn(floor, root, fx, fz, slope) {
     for (let k = 0; k < tailBones.length; k++) {
@@ -352,11 +354,32 @@ function* makePetBody(kind, gltf, book) {
       if (up < 1e-4) continue;
       _x.set(-_y.z / flat, 0, _y.x / flat);
       qSwing.setFromAxisAngle(_x, Math.asin(Math.min(1, (_y.y + up) / len)) - Math.asin(_y.y / len));
-      b.parent.getWorldQuaternion(_q); _q2.copy(_q).invert();
-      b.quaternion.premultiply(_q).premultiply(qSwing).premultiply(_q2);
-      if (next) { b.updateWorldMatrix(false, false); b.getWorldQuaternion(_q); _q2.copy(_q).invert(); next.quaternion.premultiply(_q).premultiply(qSwing.invert()).premultiply(_q2); }
-      b.updateMatrixWorld(true);
-      for (let n = k; n < tailBones.length; n++) { const { i } = tailBones[n]; _sm.multiplyMatrices(bones[i].matrixWorld, boneInv[i]).toArray(skinM, i * 16); }
+      swing(k);
+    }
+  }
+  // Bone k of her tail turned by qSwing in the world, the rest of it keeping its line.
+  function swing(k) {
+    const { b } = tailBones[k], next = tailBones[k + 1]?.b;
+    b.parent.getWorldQuaternion(_q); _q2.copy(_q).invert();
+    b.quaternion.premultiply(_q).premultiply(qSwing).premultiply(_q2);
+    if (next) { b.updateWorldMatrix(false, false); b.getWorldQuaternion(_q); _q2.copy(_q).invert(); next.quaternion.premultiply(_q).premultiply(qSwing.invert()).premultiply(_q2); }
+    b.updateMatrixWorld(true);
+    for (let n = k; n < tailBones.length; n++) { const { i } = tailBones[n]; _sm.multiplyMatrices(bones[i].matrixWorld, boneInv[i]).toArray(skinM, i * 16); }
+  }
+  // And out of what stands round her (`solid`).
+  function tailPast(solid, dt) {
+    _v.setFromMatrixPosition(tail0.matrixWorld).toArray(_root);
+    tailBones.forEach(({ b }, k) => {
+      const next = tailBones[k + 1]?.b;
+      if (next) { _y.setFromMatrixPosition(next.matrixWorld).sub(_v.setFromMatrixPosition(b.matrixWorld)); lens[k] = _y.length(); } else _y.setFromMatrixColumn(b.matrixWorld, 1);
+      _y.normalize().toArray(lines[k]);
+    });
+    if (!clearTail(_root, lines, lens, solid, tailDid, dt)) return;
+    for (let k = 0; k < tailBones.length; k++) {
+      const { b } = tailBones[k], next = tailBones[k + 1]?.b;
+      if (next) _y.setFromMatrixPosition(next.matrixWorld).sub(_v.setFromMatrixPosition(b.matrixWorld)); else _y.setFromMatrixColumn(b.matrixWorld, 1);
+      qSwing.setFromUnitVectors(_y.normalize(), _x.fromArray(lines[k]));
+      if (Math.abs(qSwing.w) < 1 - 1e-9) swing(k);
     }
   }
   // The body's lift and pitch with the hips and the chest at these heights.
@@ -437,6 +460,7 @@ function* makePetBody(kind, gltf, book) {
     if (lo < floor) { lean.position.y += floor - lo; a.root.updateMatrixWorld(true); skinning(); }
     // Twice: what one bone's tip leaves in the floor (half over on her side, in the air) the second look finds.
     if (!banked) for (let n = 2; n--;) tailOn(floor - g.below, root, fx, fz, g.jump ? 0 : slope);
+    if (!banked) tailPast(g.solid, dt);
     // Each planted paw on the floor under it: the leg reaches (two bones), the paw keeps its own turn. A paw half
     // planted (between two clips) comes down only partway, but never stays under the floor.
     for (let l = 0; l < legs.length; l++) {
