@@ -16,6 +16,8 @@ export const LOOKS = {
     const d = wrap(x, y, z, 0.55) ** 0.9, fuzz = (1 - z) ** 2.5 * 0.22 * smooth(-0.7, 0.3, y), v = 0.37 + 0.63 * d + fuzz * (1 - d);
     return [v, v * (0.965 + 0.03 * d), v * (0.915 + 0.075 * d + fuzz * 0.2)];
   },
+  // The inside of a mouth: soft and moist, a small blurred glint from above.
+  flesh: (x, y, z) => { const v = 0.42 + 0.5 * wrap(x, y, z, 0.6) + 0.35 * bump(x, -0.24, 0.17) * bump(y, 0.46, 0.15); return [v, v * 0.98, v * 0.97]; },
   // Only what glints on something wet or silky (added over the eyes, the nose and the bow).
   wet: (x, y, z) => grey(0.95 * pane(x, y, -0.3, 0.42, 0.075, 0.05) + 0.05 * pane(x, y, -0.2, 0.35, 0.2, 0.35) + 0.07 * smooth(-0.35, -0.8, y) * smooth(1, 0.8, Math.hypot(x, y)) + 0.05 * (1 - z) ** 2),
   // BH-22's satin black shell: near black where it faces you, a soft bright line over its shoulders, a cool rim.

@@ -315,6 +315,11 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
           const a = { root, pos: new T.Vector3(), facing: 0, moving: true, speed: 0.6, hop: null, sitK: 0, sleepK: 0, state: 'sit', pose: { ...none } };
           const legs = b.bones.filter(x => /arm|wrist|paw|thigh|shin|hock|foot/.test(x.name)), was = legs.map(() => new T.Quaternion());
           let jump = 0, out = -9;
+          b.pose(a, 1 / 240, 0, () => 0);
+          const inner = b.meshes.find(m => m.material.name === 'mouth'), unseen = [inner.visible];
+          a.here = true; b.pose(a, 1 / 240, 0, () => 0); unseen.push(inner.visible);
+          const jaw = b.bone('jaw'), shut = jaw.quaternion.clone(), side = b.bones.find(x => x.name === 'corners');
+          const lips = side && [10, 20, 34].map(d => { jaw.quaternion.copy(shut).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), d / 57.3)); b.lips(a); return Math.round(side.quaternion.angleTo(shut) * 57.3); });
           for (let i = 0; i < 960; i++) { b.pose(a, 1 / 240, i / 240, () => 0); legs.forEach((x, k) => { if (i > 480) jump = Math.max(jump, x.quaternion.angleTo(was[k]) * 57.3); was[k].copy(x.quaternion); }); }
           a.moving = false;
           for (const set of [{ sitK: 1 }, { sleepK: 1 }, { roll: 1 }, { beg: 1 }, { groom: 1 }, { bow: 1 }, { paw: 1 }, { state: 'treat', sitK: 1, bow: 0.55 }]) {
@@ -333,11 +338,13 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
           ray.camera = __loft.camera;
           const hit = __loft.creatures.hit(ray);
           S.applyBoneTransform = turn;
-          res[kind] = { rests, jump: +jump.toFixed(1), out: Math.round(out * 1000), hit, asked };
+          res[kind] = { rests, unseen, lips, jump: +jump.toFixed(1), out: Math.round(out * 1000), hit, asked };
         }
         return res;
       });
       check('pets: their bodies are built a piece at a time', own.jessi.rests > 1 && own.pishi.rests > 1, JSON.stringify(own));
+      check('pets: the inside of her mouth is made ready before she shows, and with her mouth shut it is not drawn', own.jessi.unseen.join() === 'true,false' && own.pishi.unseen.join() === 'true,false', `${own.jessi.unseen} ${own.pishi.unseen}`);
+      check('pets: the corners of Pishi\'s mouth stay shut at a small opening and go all the way along with a wide one', own.pishi.lips.join() === '0,0,34', String(own.pishi.lips));
       check('pets: no leg jumps where a stride begins again (degrees in 1/240 s)', own.jessi.jump < 16 && own.pishi.jump < 26, `${own.jessi.jump} ${own.pishi.jump}`);
       check('pets: in every pose, every part is inside what the camera looks for (mm outside it)', own.jessi.out < 0 && own.pishi.out < 0, `${own.jessi.out} ${own.pishi.out}`);
       check('pets: a tap finds her, asking only her light copy', own.jessi.hit === 'jessi' && own.pishi.hit === 'pishi' && own.jessi.asked < 12000 && own.pishi.asked < 12000, `${own.jessi.asked} ${own.pishi.asked}`);

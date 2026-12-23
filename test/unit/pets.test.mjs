@@ -36,11 +36,24 @@ for (const pet of ['jessi', 'pishi']) {
     assert.deepEqual(doc.extras.legs, ['front.L', 'front.R', 'rear.L', 'rear.R']);
     // No back sleep: the curl is how they sleep, and stood up it is not.
     assert.ok(!names.includes('back'));
-    assert.deepEqual(doc.materials.map(m => m.name).sort(), [`${pet}_coat`, `${pet}_eye`, pet === 'jessi' ? 'bow' : 'whisker', 'wet'].sort());
+    assert.deepEqual(doc.materials.map(m => m.name).sort(), [`${pet}_coat`, `${pet}_eye`, pet === 'jessi' ? 'bow' : 'whisker', 'wet', 'mouth'].sort());
     const bytes = readFileSync(new URL(`web/assets/pets/${pet}.glb`, ROOT)).length;
     assert.ok(bytes < 900 * 1024, `${bytes} bytes`);
-    const tris = doc.meshes.flatMap(m => m.primitives).reduce((n, p) => n + doc.accessors[p.indices].count / 3, 0);
-    assert.ok(tris > 10000 && tris < 20000, `${tris} triangles`);
+    // What is drawn, and the light copy that never is (the desk shelf's figure and the taps read it).
+    const tris = name => doc.meshes.find(m => m.name === name).primitives.reduce((n, p) => n + doc.accessors[p.indices].count / 3, 0);
+    assert.deepEqual(doc.meshes.map(m => m.name).sort(), [pet, `${pet}_figure`]);
+    assert.ok(tris(pet) > 10000 && tris(pet) < 20000, `${tris(pet)} triangles`);
+    assert.ok(tris(`${pet}_figure`) < 2500, `${tris(`${pet}_figure`)} in the light copy`);
+  });
+
+  test(`${pet}: a jaw on her head, a tongue on it, and an inside of the mouth that her light copy does without`, () => {
+    const doc = glbJson(pet), parent = n => doc.nodes.find(o => o.children?.includes(doc.nodes.findIndex(c => c.name === n)))?.name;
+    assert.deepEqual(['jaw', 'tongue1', 'tongue2', 'mouth'].map(parent), ['head', 'jaw', 'tongue1', 'head']);
+    // A cat's mouth has corners that open last (petbody.js), turning where the jaw turns.
+    const at = n => { const o = doc.nodes.find(c => c.name === n); return o && [parent(n), o.translation, o.rotation]; };
+    assert.deepEqual(at('corners'), pet === 'pishi' ? at('jaw') : undefined);
+    const parts = doc.meshes.flatMap(m => m.primitives.map(p => ({ mesh: m.name, material: doc.materials[p.material].name, coloured: 'COLOR_0' in p.attributes })));
+    assert.deepEqual(parts.filter(p => p.material === 'mouth' || p.coloured), [{ mesh: pet, material: 'mouth', coloured: true }]);
   });
 
   test(`${pet}: the page reads every clip from its first key to its last, a frame at a time`, () => {

@@ -119,6 +119,8 @@ class Skeleton:
             B[:3, :3] = R
             if n in p.move:
                 B[:3, 3] = base[:3, :3].T @ np.asarray(p.move[n], float)
+            if n in p.slides:
+                B[:3, 3] = Rr.T @ p.slides[n]
             basis[n] = B
             M[n] = base @ B
         return M, basis
@@ -148,8 +150,14 @@ class Skeleton:
 class Pose:
     def __init__(self):
         # local: bone -> its own rotation, in its own axes (the lids, which close about their own x).
-        self.turns, self.move, self.legs, self.aim, self.local = {}, {}, {}, {}, {}
+        # slides: bone -> how far it slid out of its place, in the body's axes at rest, carried along by its parent (the
+        # tongue, out over the lip).
+        self.turns, self.move, self.legs, self.aim, self.local, self.slides = {}, {}, {}, {}, {}, {}
 
     def turn(self, bone, **k):
         self.turns[bone] = turn(**k) @ self.turns.get(bone, np.eye(3))
+        return self
+
+    def slide(self, bone, ahead=0.0, up=0.0, left=0.0):
+        self.slides[bone] = np.array((left, -ahead, up))
         return self

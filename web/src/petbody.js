@@ -42,7 +42,7 @@ const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.
 export async function loadPetBody(kind, rest, small = false) {
   const gltf = await loadModel(`assets/pets/${kind}.glb`);
   if (small) await halvePictures(gltf.scene, rest);
-  await paintAhead(['coat', 'wet'], rest);
+  await paintAhead(['coat', 'wet', 'flesh'], rest);
   await rest();
   return stepsInSlices(makePetBody(kind, gltf), { rest });
 }
@@ -84,21 +84,23 @@ function* findProbes(meshes, bones) {
 
 function* makePetBody(kind, gltf) {
   const model = gltf.scene, meshes = [], small = [];
-  // One skin in four parts (coat, eyes, Jessi's bow or Pishi's whiskers, and what shines: a thin wet layer over the
-  // eyes, the nose and the bow), all on the same bones; and a light copy of it, never drawn, for the desk shelf's
-  // little figure of her.
+  // One skin in five parts (coat, eyes, Jessi's bow or Pishi's whiskers, the inside of her mouth, and what shines: a thin
+  // wet layer over the eyes, the nose and the bow), all on the same bones; and a light copy of it, never drawn, for the
+  // desk shelf's little figure of her.
   model.traverse(o => { if (o.isSkinnedMesh) (/_figure/.test(o.name + o.parent.name) ? small : meshes).push(o); });
   for (const o of small) o.visible = false;
   for (const o of [...meshes, ...small]) {
     const { name, map, normalMap, normalScale, color } = o.material;
     o.material.dispose();
-    o.material = name === 'wet' ? lit('wet', { name, shine: true }) : lit('coat', { name, map, normalMap, normalScale, color });
+    o.material = name === 'wet' ? lit('wet', { name, shine: true }) : name === 'mouth' ? lit('flesh', { name, vertexColors: true }) : lit('coat', { name, map, normalMap, normalScale, color });
   }
   model.updateMatrixWorld(true);
   const bones = meshes[0].skeleton.bones, nb = bones.length, at = {};
   bones.forEach((b, i) => { at[b.name] = i; });
   const bone = n => bones[at[name3(n)]];
-  const rest = new Float32Array(nb * 4), restHips = bone('hips').position.toArray();
+  // The two that also move out of their place: the hips, and the tongue out of her mouth.
+  const movers = ['hips', 'tongue1'].filter(n => n in at), restPlace = movers.flatMap(n => bone(n).position.toArray());
+  const rest = new Float32Array(nb * 4);
   bones.forEach((b, i) => b.quaternion.toArray(rest, i * 4));
   // Each bone's rest turn in the model, to read the model's axes (left, up, forward) in the bone's own.
   const restWorld = bones.map(b => new THREE.Quaternion().setFromRotationMatrix(b.matrixWorld));
@@ -114,19 +116,19 @@ function* makePetBody(kind, gltf) {
   for (const s of ['L', 'R']) legBone[at[name3('shoulder.' + s)]] = 1;
 
   // The clips, read once into a table per bone: frame by frame, the turn of each bone that moves (others rest), and the
-  // hips' place. A loop's table ends with its first frame again.
+  // place of the hips and the tongue. A loop's table ends with its first frame again.
   const clips = {};
   for (const clip of gltf.animations) {
     const ex = gltf.parser.json.animations.find(a => a.name === clip.name)?.extras || {};
     const frames = ex.planted.length, loop = !!ex.loop, n = frames + (loop ? 1 : 0);
-    const c = { name: clip.name, frames, loop, stride: ex.stride || 0, planted: ex.planted, q: new Array(nb).fill(null), hips: null, partial: clip.name === 'blink' };
+    const c = { name: clip.name, frames, loop, stride: ex.stride || 0, planted: ex.planted, q: new Array(nb).fill(null), place: movers.map(() => null), partial: clip.name === 'blink' };
     for (const tr of clip.tracks) {
       const [node, prop] = tr.name.split('.'), b = at[node];
       if (b === undefined) continue;
       const size = prop === 'quaternion' ? 4 : 3, out = new Float32Array(n * size), interp = tr.createInterpolant();
       for (let k = 0; k < n; k++) out.set(interp.evaluate(rowTime(k, tr.times, FPS)), k * size);
       if (prop === 'quaternion') c.q[b] = out;
-      else if (prop === 'position' && node === 'hips') c.hips = out;
+      else if (movers.includes(node)) c.place[movers.indexOf(node)] = out;
     }
     clips[clip.name] = c;
     yield;
@@ -156,7 +158,7 @@ function* makePetBody(kind, gltf) {
   const whole = meshes.find(m => m.material.name.endsWith('_coat')).geometry.boundingSphere;
   for (const mesh of [...meshes, ...small]) { mesh.boundingSphere = whole.clone(); mesh.boundingSphere.radius *= 1.6; }
 
-  const Q = new Float32Array(nb * 4), T = new Float32Array(4), H = new Float32Array(3), F = [0, 0, 0], P = new Float32Array(legs.length);
+  const Q = new Float32Array(nb * 4), T = new Float32Array(4), H = new Float32Array(restPlace.length), F = [0, 0, 0], P = new Float32Array(legs.length);
   const plantedOf = (c, f, l) => (c.planted[Math.min(f, c.frames - 1)] >> l) & 1;
   // Lays clip c at time t over the pose so far, by weight w; `legs` false leaves the legs to what is under.
   function layer(c, t, w, withLegs = true) {
@@ -171,8 +173,8 @@ function* makePetBody(kind, gltf) {
       nlerp(Q, b * 4, Q, b * 4, T, 0, w);
     }
     if (!c.partial) {
-      for (let k = 0; k < 3; k++) {
-        const src = c.hips ? c.hips[i0 * 3 + k] + (c.hips[i1 * 3 + k] - c.hips[i0 * 3 + k]) * f : restHips[k];
+      for (let k = 0; k < H.length; k++) {
+        const tr = c.place[(k / 3) | 0], e = k % 3, src = tr ? tr[i0 * 3 + e] + (tr[i1 * 3 + e] - tr[i0 * 3 + e]) * f : restPlace[k];
         H[k] += (src - H[k]) * w;
       }
     }
@@ -194,7 +196,7 @@ function* makePetBody(kind, gltf) {
   const lean = new THREE.Group();
   lean.add(model);
   const mouth = bone('mouth');
-  const hairs = meshes.find(m => m.material.name === 'whisker');
+  const hairs = meshes.find(m => m.material.name === 'whisker'), inner = meshes.find(m => m.material.name === 'mouth');
   if (hairs) softWhiskers(hairs);
   const marks = GAIT_MARKS[kind], mix = [0, 0, 0], gaits = ['walk', 'trot', 'run'].map(n => clips[n]), layers = [];
   const fit = { lift: 0, pitch: 0 }, along = new Float32Array(legs.length), under = new Float32Array(legs.length), fitG = new Float32Array(legs.length);
@@ -217,7 +219,7 @@ function* makePetBody(kind, gltf) {
     S.gp = (S.gp + dt * rate) % 1;
     const m = Math.max(S.moveK, S.spinK);
 
-    Q.set(rest); H.set(restHips); P.fill(0);
+    Q.set(rest); H.set(restPlace); P.fill(0);
     layer(clips.stand, 0, 1);
     const A = w2 > 0 ? 1 : 0, B = A + 1, k = A ? w2 : w1;
     // Two gaits at the same point in the stride: the first by m(1-k)/(1-mk), then the second by mk, makes
@@ -235,7 +237,7 @@ function* makePetBody(kind, gltf) {
     layer(clips.blink, 0, Math.min(1, a.pose.blink / 0.65), false);
 
     for (let b = 0; b < nb; b++) bones[b].quaternion.fromArray(Q, b * 4);
-    bones[at.hips].position.fromArray(H);
+    movers.forEach((n, i) => bones[at[n]].position.fromArray(H, i * 3));
 
     // On top: where she looks, a head tilt, the head up (a howl, a stretch), the chatter, the wiggle before a pounce,
     // and the tail.
@@ -260,8 +262,19 @@ function* makePetBody(kind, gltf) {
     const puff = a.puffK || 0;
     spin(add.tailUp, -puff * 0.7);
     tail0.scale.set(1 + puff * 0.35, 1, 1 + puff * 0.35);
+    lips(a);
 
     ground(a, groundAt, hopping);
+  }
+
+  // What follows from how far her jaw is open. Shut, the inside of her mouth is not drawn (until she is here it is, so
+  // that its shader is ready). A cat's lips part in front first; the corners go along only when she opens wide.
+  const jaw = bones[at.jaw], corners = bones[at.corners], shut = jaw && new THREE.Quaternion().fromArray(rest, at.jaw * 4);
+  function lips(a) {
+    if (!inner) return;
+    const open = jaw.quaternion.angleTo(shut);
+    inner.visible = !a.here || open > 0.01;
+    corners?.quaternion.slerpQuaternions(shut, jaw.quaternion, THREE.MathUtils.smootherstep(open, 0.38, 0.52));
   }
 
   const _pa = [0, 0, 0], _pb = [0, 0, 0], _pc = [0, 0, 0], _pt = [0, 0, 0], _pole = [0, 0, 0], sol = { mid: [0, 0, 0], end: [0, 0, 0], short: 0 };
@@ -332,10 +345,10 @@ function* makePetBody(kind, gltf) {
   // One held pose (a clip's first frame) as a plain shape in the model's own space, coloured from her pictures and
   // shaded as the house's painted pieces are: for the desk shelf's little figures.
   function still(name) {
-    Q.set(rest); H.set(restHips);
+    Q.set(rest); H.set(restPlace);
     layer(clips[name], 0, 1);
     for (let b = 0; b < nb; b++) bones[b].quaternion.fromArray(Q, b * 4);
-    bones[at.hips].position.fromArray(H);
+    movers.forEach((n, i) => bones[at[n]].position.fromArray(H, i * 3));
     model.updateMatrixWorld(true);
     const into = new THREE.Matrix4().copy(model.matrixWorld).invert(), parts = [], c = new THREE.Color(), n = new THREE.Vector3();
     for (const mesh of small) {
@@ -366,5 +379,5 @@ function* makePetBody(kind, gltf) {
   const lowestNow = () => { skinning(); return lowest(every, null, 0, 0, 0); };
   // Whether a tap lands on her: asked of the light copy, posed on the same bones and seven times quicker to go through.
   const touched = ray => ray.intersectObjects(small, false).length > 0;
-  return { group: lean, meshes, mouth, pose, still, touched, bones, bone, lowest: lowestNow };
+  return { group: lean, meshes, mouth, pose, lips, still, touched, bones, bone, lowest: lowestNow };
 }

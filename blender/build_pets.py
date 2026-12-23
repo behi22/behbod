@@ -1,7 +1,8 @@
 # Jessi and Pishi for the house, from their sculpts (his picks: Jessi A, the puppy cut; Pishi B, tabby and white):
 #   model   the sculpt (high), the game mesh cut from it, its UVs, and its pictures: the coat drawn hair by hair from
 #           the sculpt's shape and the way its fur lies, and the normal map
-#   rig     the skeleton, its weights, the eyes, lids and trimmings, and the skin table the clips are posed with
+#   rig     the skeleton, its weights, the eyes, lids and trimmings, the mouth that opens (pets/mouth.py), and the skin
+#           table the clips are posed with
 #   export  the clips (pets/clips.py) keyed on the skeleton, and the glTF the page loads (web/assets/pets)
 #   blender -b --factory-startup --python blender/build_pets.py -- <jessi|pishi> <model|rig|export|all> <scratch dir>
 # Built with Blender 5.2; an older one stops at the export, whose small-file option it does not have.
@@ -13,7 +14,7 @@ import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.geometry import barycentric_transform
-import kit, fur, jessi, pishi, motion, clips
+import kit, fur, jessi, pishi, mouth, motion, clips
 
 kit.below_normal()
 
@@ -204,6 +205,13 @@ def armature():
         sg = 1 if c[0] > 0 else -1
         add('lid.' + ('L' if sg > 0 else 'R'), 'head', tuple(c), tuple(c + MOD.look_of(sg) * MOD.EYE_R * 1.5), deform=False)
     add('mouth', 'head', tuple(MOD.MOUTH), tuple(MOD.MOUTH + np.array((0, -0.03, 0))), deform=False)
+    # The jaw turns about its hinge at the back of the lips, and the corners of the mouth about the same (see mouth.py); the
+    # tongue lies on the jaw, its tip a bone of its own.
+    lip, (root, bend, tip) = MOD.JAW['lip'][0], [MOD.JAW['tongue'][k] for k in ('root', 'bend', 'tip')]
+    for b in ('jaw', 'corners') if 'corners' in MOD.JAW else ('jaw',):
+        add(b, 'head', MOD.JAW['hinge'], (0, lip[1], lip[2] - 0.004), deform=False)
+    add('tongue1', 'jaw', root, bend, deform=False)
+    add('tongue2', 'tongue1', bend, tip, deform=False)
     bpy.ops.object.mode_set(mode='OBJECT')
     return arm
 
@@ -415,6 +423,81 @@ def weigh(body, arm):
     groups(body, dict(zip(names, W.T)))
 
 
+def figure(body):
+    # A light copy of her skin on the same skeleton, its mouth shut, for the desk shelf's little figure of her and for a
+    # tap to land on (it has no glints).
+    fig = body.copy()
+    fig.data = body.data.copy()
+    shine = [i for i, m in enumerate(fig.data.materials) if m.name.startswith('wet')]
+    bm = bmesh.new(); bm.from_mesh(fig.data)
+    bmesh.ops.delete(bm, geom=[p for p in bm.faces if p.material_index in shine], context='FACES')
+    bm.to_mesh(fig.data); bm.free()
+    fig.name = fig.data.name = PET + '_figure'
+    body.users_collection[0].objects.link(fig)
+    bpy.context.view_layer.objects.active = fig
+    dec = fig.modifiers.new('dec', 'DECIMATE')
+    dec.ratio = 0.15
+    bpy.ops.object.modifier_move_to_index(modifier='dec', index=0)
+    bpy.ops.object.modifier_apply(modifier='dec')
+    log('figure', len(fig.data.polygons), 'faces')
+
+
+def open_mouth(body):
+    # Her skin parted along the lips, with the jaw's share of it and what is seen inside (pets/mouth.py). Everything else
+    # of her stays as it is, point for point.
+    me, J = body.data, MOD.JAW
+    names, mats = [g.name for g in body.vertex_groups], [m.name for m in me.materials]
+    V, W = kit.verts(body), np.zeros((len(me.vertices), len(names)))
+    for v in me.vertices:
+        for g in v.groups:
+            W[v.index, g.group] = g.weight
+    N = np.array([n.vector[:] for n in me.vertex_normals])
+    me.calc_loop_triangles()
+    F, L = [np.array([getattr(t, k)[:] for t in me.loop_triangles]) for k in ('vertices', 'loops')]
+    mat = np.array([t.material_index for t in me.loop_triangles])
+    uv = np.empty(len(me.loops) * 2, dtype=np.float32); me.uv_layers.active.data.foreach_get('uv', uv)
+    uv = uv.reshape(-1, 2).astype(float)[L]
+    coat = mat == mats.index(PET + '_coat')
+    skin, side, line = mouth.part(J, (V, F[coat], uv[coat], N, W))
+    share = mouth.jaw_share(J, skin[0], side)
+    share[np.setdiff1d(np.arange(len(V)), F[coat])] = 0
+    held = np.array([[share[p[k]] for p in line] for k in (0, 1)])
+    W, names = mouth.give_jaw(J, skin[0], skin[4], names, share), names + ['jaw', 'corners', 'tongue1', 'tongue2']
+    skin, inner, inward = mouth.band(J, (*skin[:4], W), line)
+    iV, iF, iN, col, iW = mouth.inside(J, inner, inward, held)
+    V, cF, cuv, N, W = skin
+    n = len(V)
+    V, N, F = np.concatenate([V, iV]), np.concatenate([N, iN]), np.concatenate([cF, F[~coat], iF + n])
+    uv = np.concatenate([cuv, uv[~coat], np.zeros((len(iF), 3, 2))])
+    mat = np.concatenate([np.full(len(cF), mats.index(PET + '_coat')), mat[~coat], np.full(len(iF), len(mats))])
+    W = np.pad(W, ((0, len(iV)), (0, 2)))
+    for b, w in iW.items():
+        W[n:, names.index(b)] = w
+    new = kit.make_mesh('new', V, F, mats=[*me.materials, mouth_material()])
+    out = new.data
+    assert len(out.polygons) == len(F), f'{len(F) - len(out.polygons)} faces were lost'
+    out.polygons.foreach_set('material_index', mat.astype(np.int32))
+    out.uv_layers.new(name='UVMap').data.foreach_set('uv', uv.astype(np.float32).ravel())
+    kit.color_attr(new, 'mouth', np.concatenate([np.ones((n, 3)), col]))
+    # Her own normals kept, or the light would break along the lips.
+    out.normals_split_custom_set_from_vertices(N.astype(np.float32))
+    body.vertex_groups.clear()
+    body.data = out
+    bpy.data.objects.remove(new)
+    groups(body, {b: w for b, w in zip(names, W.T) if w.any()})
+    got = np.array([out.corner_normals[i].vector[:] for i in range(len(out.loops))])
+    log('mouth', len(line), 'points a lip,', len(F) - len(coat), 'faces more, normals off by', round(float(np.abs(got - N[F.ravel()]).max()), 5))
+
+
+def mouth_material():
+    m = kit.principled('mouth', (1, 1, 1))
+    N, L = m.node_tree.nodes, m.node_tree.links
+    c = N.new('ShaderNodeVertexColor')
+    c.layer_name = 'mouth'
+    L.new(c.outputs['Color'], next(n for n in N if n.type == 'BSDF_PRINCIPLED').inputs['Base Color'])
+    return m
+
+
 def rig():
     kit.reset()
     bpy.ops.wm.open_mainfile(filepath=f'{OUT}/{PET}_model.blend')
@@ -424,9 +507,10 @@ def rig():
     body.data.materials.append(kit.textured(PET + '_coat', imgs['col'], imgs['nrm']))
     arm = armature()
     weigh(body, arm)
-    # The lids were left out of the skin's weights; only the lid shells follow them.
-    for side in ('L', 'R'):
-        arm.data.bones['lid.' + side].use_deform = True
+    # The lids and the mouth were left out of the skin's weights; what follows them is given to them one by one.
+    for b in arm.data.bones:
+        if b.name in ('lid.L', 'lid.R', 'jaw', 'corners', 'tongue1', 'tongue2'):
+            b.use_deform = True
     trims = trimmings()
     extra = eyes_and_lids() + trims + [wet(next((ob for ob in trims if ob.name.startswith('bow')), None))]
     # The lids take their fur from the coat beside each eye and their line from its dark margin, the nose its own colour.
@@ -474,6 +558,8 @@ def rig():
     body.select_set(True)
     bpy.context.view_layer.objects.active = body
     bpy.ops.object.join()
+    figure(body)
+    open_mouth(body)
     log('rigged', len(body.data.vertices), 'vertices', len(body.data.polygons), 'faces', len(arm.data.bones), 'bones')
     return body, arm
 
@@ -497,13 +583,14 @@ def skin_table(body, arm):
 
 def keyed(arm, name, frames, loops, sk):
     # One clip as an action on the skeleton: every bone that moves keyed on every frame (a loop gets its first frame
-    # again at the end), as rotations, and the hips' place.
+    # again at the end), as rotations, and the places of the hips and of a tongue that comes out.
     poses = [sk.pose(p)[1] for p, _ in frames]
     if loops and len(poses) > 1:
         poses.append(poses[0])
     act = bpy.data.actions.new(name)
     arm.animation_data.action = act
     moving = [n for n in sk.names if any(not np.allclose(b[n], np.eye(4), atol=1e-6) for b in poses)]
+    slid = {n for n in sk.names if n == 'hips' or any(np.abs(b[n][:3, 3]).max() > 1e-7 for b in poses)}
     last = {}
     for f, basis in enumerate(poses):
         for n in moving:
@@ -515,7 +602,7 @@ def keyed(arm, name, frames, loops, sk):
             last[n] = q
             pb.rotation_quaternion = q
             pb.keyframe_insert('rotation_quaternion', frame=f + 1, group=n)
-            if np.abs(basis[n][:3, 3]).max() > 1e-7 or n == 'hips':
+            if n in slid:
                 pb.location = basis[n][:3, 3]
                 pb.keyframe_insert('location', frame=f + 1, group=n)
     track = arm.animation_data.nla_tracks.new()
@@ -604,7 +691,7 @@ def finish_glb(path, extras, moving):
         keep = []
         for c in a['channels']:
             node, path_ = doc['nodes'][c['target']['node']], c['target']['path']
-            if path_ == 'scale' or (path_ == 'translation' and node['name'] != 'hips') or node['name'] not in moving[a['name']]:
+            if path_ == 'scale' or (path_ == 'translation' and node['name'] not in ('hips', 'tongue1')) or node['name'] not in moving[a['name']]:
                 continue
             keep.append(c)
         used = sorted({c['sampler'] for c in keep})
@@ -613,6 +700,10 @@ def finish_glb(path, extras, moving):
         a['channels'] = [dict(c, sampler=remap[c['sampler']]) for c in keep]
         if a['name'] in extras:
             a['extras'] = extras[a['name']]
+    # The exporter gives every part a colour a point; only the inside of her mouth has any.
+    for pr in (pr for m in doc['meshes'] for pr in m['primitives']):
+        if doc['materials'][pr['material']]['name'] != 'mouth':
+            pr['attributes'].pop('COLOR_0', None)
     compact(doc, rest)
     doc.setdefault('extras', {})['legs'] = clips.LEGS
     data = doc.pop('_bin')
@@ -621,24 +712,6 @@ def finish_glb(path, extras, moving):
     chunk = len(data).to_bytes(4, 'little') + b'BIN\0' + data
     head = b[:8] + (12 + 8 + len(js) + len(chunk)).to_bytes(4, 'little')
     open(path, 'wb').write(head + len(js).to_bytes(4, 'little') + b'JSON' + js + chunk)
-
-
-def figure(body):
-    # A light copy of her skin on the same skeleton, for the desk shelf's little figure of her (it has no glints).
-    fig = body.copy()
-    fig.data = body.data.copy()
-    shine = [i for i, m in enumerate(fig.data.materials) if m.name.startswith('wet')]
-    bm = bmesh.new(); bm.from_mesh(fig.data)
-    bmesh.ops.delete(bm, geom=[p for p in bm.faces if p.material_index in shine], context='FACES')
-    bm.to_mesh(fig.data); bm.free()
-    fig.name = fig.data.name = PET + '_figure'
-    body.users_collection[0].objects.link(fig)
-    bpy.context.view_layer.objects.active = fig
-    dec = fig.modifiers.new('dec', 'DECIMATE')
-    dec.ratio = 0.15
-    bpy.ops.object.modifier_move_to_index(modifier='dec', index=0)
-    bpy.ops.object.modifier_apply(modifier='dec')
-    log('figure', len(fig.data.polygons), 'faces')
 
 
 def export():
@@ -650,7 +723,6 @@ def export():
     body.data.validate()
     # The eye's picture lives only in memory (a saved blend keeps its size, not its pixels), so it is drawn again.
     bpy.data.images[PET + '_eye'].pixels.foreach_set(eye_picture().astype(np.float32).ravel())
-    figure(body)
     bpy.context.scene.render.fps = clips.FPS
     B = clips.Body(clips.Rig(f'{OUT}/{PET}_skin.npz'), clips.SPEC[PET])
     sk = B.sk
