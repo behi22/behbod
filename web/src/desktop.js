@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { b2t } from './engine.js';
-import { W, H, BAR, DOCK, TITLE, PAD, STYLE, appById, dock, rows, layout, open, close, move, find, parseAct, termShown, calcLayout, tail, fit } from './pure/desktop.js';
+import { W, H, BAR, DOCK, TITLE, PAD, STYLE, appById, dock, rows, layout, open, close, move, find, parseAct, termShown, calcLayout, tail, fit, wrap } from './pure/desktop.js';
 import { show as calcShow, NAME as CALC_NAME } from './pure/calc.js';
 import { SANDBOX, ALLOW, allowed, siteById, browserLayout, LOCK } from './pure/browser.js';
 import { launcherLayout, playLayout, gameById } from './pure/arcade.js';
 import { homography } from './pure/homography.js';
-import { readerLayout } from './pure/reader.js';
-import { paintStory } from './shah/scenes.js';
-import { storyById } from './pure/shahnameh.js';
+import { DESK_U } from './pure/reader.js';
+import { picFile } from './pure/storybook.js';
+import { makeReaderView, wallOf, WALL_SHADE } from './readerview.js';
 
 // The seated computer: while I sit at the desk, the same desktop the monitor paints is laid out in HTML right on top
 // of the screen, so its windows can be dragged, its buttons clicked and its links followed. On a narrow screen the
@@ -72,15 +72,17 @@ const CSS = `
 .dt-game { position: absolute; touch-action: none; cursor: crosshair; }
 .dt.narrow .dt-title { cursor: default; position: sticky; z-index: 1; }
 .dt.narrow .dt-win { overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.dt.narrow .dt-win[data-app="shahnameh"] { overflow: hidden; }
 .dt.narrow .dt-term { white-space: pre-wrap; word-break: break-word; display: flex; flex-direction: column; justify-content: flex-end; }
 .dt.narrow .dt-term div { height: auto; }
+.dt.reading ~ .hud .cmd, .dt.reading ~ .hud .fill-chip { display: none; }
 `;
 // The narrow layout is designed at least this many desktop pixels wide and tall, then scaled to fit the view; a window
 // whose rows run longer scrolls.
 const NARROW_W = 540, NARROW_H = 360;
 
 // `coarse`: a touch screen, whose command box and buttons along the bottom would cover the monitor, so it always gets
-// the fitted layout between them.
+// the fitted layout between them. While the Shahnameh is read there the command box makes room for it.
 export function makeDesktopView({ camera, meta, screens, act, tapTerminal, coarse = false, sfx = null }) {
   const D = screens.desktop;
   D.sfx = sfx;
@@ -93,8 +95,8 @@ export function makeDesktopView({ camera, meta, screens, act, tapTerminal, coars
   root.setAttribute('aria-label', 'The computer on the desk');
   const hud = document.querySelector('.hud');
   hud ? hud.before(root) : document.body.append(root);
-  // What a screen reader hears when the calculator's line changes. It sits outside the desktop, which is rebuilt on
-  // every change: a line that is made anew each time is never read out.
+  // What a screen reader hears when the calculator's line changes or a page of the Shahnameh turns. It sits outside the
+  // desktop, which is rebuilt on every change: a line that is made anew each time is never read out.
   const live = document.createElement('div');
   live.className = 'dt-live'; live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite');
   root.after(live);
@@ -104,8 +106,11 @@ export function makeDesktopView({ camera, meta, screens, act, tapTerminal, coars
   const corners = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([z, y]) => new THREE.Vector3(c.x, c.y + y * s.h / 2, c.z + z * s.w / 2));
   const v = new THREE.Vector3();
   let shown = false, narrow = false, scale = 1, box = { w: W, h: H }, lastT = '', lastBox = '', drag = null, pending = false, notesEl = null;
-  // A redraw replaces the buttons, so none happens while a finger or the mouse is down, or a click could miss.
-  let down = false, typing = false, topFor = '', topY = 60;
+  // A redraw replaces the buttons, so none happens while a finger or the mouse is down, or a click could miss; `late`:
+  // one was asked for meanwhile. Without one a finger's scroll is left alone: a redraw would stop it.
+  let down = false, late = false, typing = false, topFor = '', topY = 60, foot = 150, drawnAt = 0;
+  // How many real pixels one of the desktop's covers.
+  const sharp = () => scale * (devicePixelRatio || 1);
 
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const px = n => `${Math.round(n * 100) / 100}px`;
@@ -158,9 +163,9 @@ export function makeDesktopView({ camera, meta, screens, act, tapTerminal, coars
 
   // The game being played draws on one canvas that is carried over from redraw to redraw.
   let gameCanvas = null, gameArea = null, scoreEl = null, scoreW = 0, lastTick = 0;
-  // `readerAt`: the story and page last shown, so a new one starts at the top of a scrolled window.
-  let readerPic = null, readerAt = '', wallAt = '';
-  document.fonts?.load("500 40px 'Noto Nastaliq Urdu'", 'زال و سیمرغ').then(() => { readerPic = null; D.changed(); }).catch(() => {});
+  // The reader lives through the redraws too, so its paintings stay up and its page stays where it is scrolled to.
+  let wallAt = '', wallFile = '';
+  const reader = makeReaderView({ state: () => D.reader, go: a => D.readerGo(a), tabs: false, live });
   const G = D.games;
   function gamePoint(ev, kind) {
     if (!gameArea) return;
@@ -211,7 +216,6 @@ export function makeDesktopView({ camera, meta, screens, act, tapTerminal, coars
       else if (what === 'back') G.stop();
       D.changed();
     } else if (a.kind === 'wallpaper') D.setWallpaper(a.arg);
-    else if (a.kind === 'read' || a.kind === 'page') D.readerGo(`${a.kind}:${a.arg}`);
     else act(a);
   }
   // Text pieces and buttons, laid out by the pure layouts in window coordinates.
@@ -290,7 +294,7 @@ export function makeDesktopView({ camera, meta, screens, act, tapTerminal, coars
       const disp = el('div', 'dt-calc'), main = el('div', 'dt-calc-main' + (D.calc.error ? ' err' : ''), d.main);
       // A finished sum is read whole: its answer alone can read the same as the number typed last, and go unheard.
       const say = D.calc.done ? `${d.top} ${d.main}` : d.main;
-      if (live.textContent !== say) live.textContent = say;
+      if (D.st.focus === 'calc' && live.textContent !== say) live.textContent = say;
       const sum = el('div', 'dt-calc-top', tail(d.top, L.topPx, L.display.w - 28));
       main.style.fontSize = px(L.mainPx); sum.style.fontSize = px(L.topPx);
       place(disp, L.display.x, L.display.y, L.display.w, L.display.h);
@@ -333,26 +337,16 @@ export function makeDesktopView({ camera, meta, screens, act, tapTerminal, coars
         bits(e, L);
       }
     } else if (w.app === 'shahnameh') {
-      // On a phone the window scrolls, so the story runs on in one piece under its picture.
-      const L = readerLayout({ x: 0, y: 0, w: r.w, h: r.h }, D.reader, { scroll: narrow }), P = L.pic;
-      const k = scale * Math.min(2, devicePixelRatio || 1), key = `${L.story} ${P.w} ${P.h} ${k}`;
-      if (!readerPic || readerPic.key !== key) {
-        const c = el('canvas', 'dt-pic');
-        c.width = Math.max(1, Math.round(P.w * k)); c.height = Math.max(1, Math.round(P.h * k));
-        const g = c.getContext('2d'); g.scale(c.width / P.w, c.height / P.h); paintStory(g, L.story, P.w, P.h);
-        c.setAttribute('role', 'img'); c.setAttribute('aria-label', storyById(L.story).pic);
-        readerPic = { key, c };
-      }
-      place(readerPic.c, P.x, P.y, P.w, P.h);
-      e.append(readerPic.c);
-      bits(e, L);
-      if (narrow) { const end = el('div'); place(end, 0, L.bottom + PAD, 1, 1); e.append(end); }
+      reader.show({ w: r.w, h: r.h - TITLE }, narrow ? 1 / scale : DESK_U, sharp());
+      place(reader.el, 0, TITLE);
+      e.append(reader.el);
     } else bits(e, layout({ x: 0, y: 0, w: r.w, h: r.h }, rows(w.app, D.ctx)));
     e.addEventListener('pointerdown', () => { if (D.st.focus !== w.app || D.st.wins.at(-1)?.app !== w.app) { open(D.st, w.app); D.changed(); } });
     return e;
   }
 
   function render() {
+    if (shown) fitView();
     pending = false;
     if (!shown || drag) return;
     const keepFocus = document.activeElement === notesEl, sel = keepFocus ? [notesEl.selectionStart, notesEl.selectionEnd] : null;
@@ -372,15 +366,21 @@ export function makeDesktopView({ camera, meta, screens, act, tapTerminal, coars
     if (!list.some(w => w.app === 'notes')) notesEl = null;
     if (!list.some(w => w.app === 'games')) { gameCanvas?.remove(); gameArea = null; scoreEl = null; }
     frameAt = null;
-    const url = D.wallpaperURL() || '';
-    if (url !== wallAt) { wallAt = url; root.style.background = url ? `#070b11 url("${url}") center / cover no-repeat` : ''; }
-    const readerNow = `${D.reader.story} ${D.reader.page}`, readerKept = readerNow === readerAt;
-    readerAt = readerNow;
+    const paper = `${D.wallpaper} ${box.w} ${box.h}`, same = paper === wallAt;
+    if (!same || sharp() > drawnAt) {
+      const wall = wallOf(D.wallpaper, box.w, box.h), at = wall?.at, file = wall && picFile(wall.pic, Math.max(at.w, at.h) * sharp());
+      // Shown larger than before, its sharper file comes in over the one there.
+      const files = same && file !== wallFile ? [file, wallFile] : [file];
+      wallAt = paper; wallFile = file;
+      root.style.background = wall ? `linear-gradient(${WALL_SHADE.map(([k, c]) => `${c} ${k * 100}%`).join(', ')}), ${files.map(f => `url("${f}") ${px(at.x)} ${px(at.y)} / ${px(at.w)} ${px(at.h)} no-repeat`).join(', ')} ${wall.pic.tone}` : '';
+    }
+    drawnAt = sharp();
     list.forEach((w, i) => {
       const e = windowEl(w, w.app === top && w.app === D.st.focus);
       e.style.zIndex = 2 * i + 1;
       root.append(e);
-      if (scrolled[w.app] && (w.app !== 'shahnameh' || readerKept)) e.scrollTop = scrolled[w.app];
+      if (scrolled[w.app]) e.scrollTop = scrolled[w.app];
+      if (w.app === 'shahnameh') reader.settle();
       if (w.app === 'browser') frameHost.style.zIndex = 2 * i + 2;
     });
     // The game's picture is drawn now it is on the page, not a frame later from an old picture.
@@ -410,9 +410,10 @@ export function makeDesktopView({ camera, meta, screens, act, tapTerminal, coars
   // While the notes are being typed in, the page is not rebuilt (that would drop a phone's keyboard); only the clock
   // ticks over, and the rest catches up when they lose focus.
   const want = () => {
-    if (!shown || pending || down) return;
+    if (!shown || pending) return;
+    if (down) { late = true; return; }
     if (notesEl && document.activeElement === notesEl) { const clk = root.querySelector('.clk'); if (clk) clk.textContent = D.ctx.clock || ''; return; }
-    pending = true; requestAnimationFrame(render);
+    late = false; pending = true; requestAnimationFrame(render);
   };
   // Typing in the notes repaints the monitor but leaves the page alone, so the caret stays put.
   D.listen(() => { if (typing) { typing = false; return; } want(); });
@@ -421,7 +422,7 @@ export function makeDesktopView({ camera, meta, screens, act, tapTerminal, coars
   // that kind is still down, so any of that kind still counted was lost along the way and is let go.
   const lift = e => {
     if (fingers.delete(e.pointerId) && !fingers.size) G.point(NaN, NaN, 'up');
-    if (!fingers.size && down) { down = false; want(); }
+    if (!fingers.size && down) { down = false; if (late) want(); }
   };
   addEventListener('pointerdown', e => {
     if (!e.isPrimary) return;
@@ -457,6 +458,11 @@ export function makeDesktopView({ camera, meta, screens, act, tapTerminal, coars
     if (used || e.key.length === 1 || e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
   addEventListener('keyup', e => { G.key(e.code, false); }, true);
+  // With the Shahnameh in front, the keys that turn and scroll a page are its own; letters still go to the terminal.
+  addEventListener('keydown', e => {
+    if (!shown || D.st.focus !== 'shahnameh' || e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;
+    if (reader.key(e)) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
   // Losing the window loses every press with it: none of them will be heard lifting. A window being dragged stays
   // where it got to.
   addEventListener('blur', () => {
@@ -478,9 +484,14 @@ export function makeDesktopView({ camera, meta, screens, act, tapTerminal, coars
       box = { w: W, h: H }; scale = wide / W;
       tf = `matrix3d(${m.map(n => +n.toFixed(9)).join(',')})`;
     } else {
-      // Below the buttons in the corner.
-      if (topFor !== `${innerWidth}x${innerHeight}`) { topFor = `${innerWidth}x${innerHeight}`; topY = Math.max(60, (document.querySelector('.corner')?.getBoundingClientRect().bottom || 52) + 8); }
-      const left = 10, top = topY, w = innerWidth - 20, h = Math.max(200, innerHeight - top - 150);
+      // Below the buttons in the corner, over the command box or, while I read, over the buttons along the bottom.
+      const reading = coarse && D.st.wins.at(-1)?.app === 'shahnameh', view = `${innerWidth}x${innerHeight} ${reading}`;
+      if (topFor !== view) {
+        topFor = view; topY = Math.max(60, (document.querySelector('.corner')?.getBoundingClientRect().bottom || 52) + 8);
+        root.classList.toggle('reading', reading);
+        foot = reading ? innerHeight - (document.querySelector('.touch')?.getBoundingClientRect().top || innerHeight - 52) + 12 : 150;
+      }
+      const left = 10, top = topY, w = innerWidth - 20, h = Math.max(200, innerHeight - top - foot);
       scale = Math.min(w / NARROW_W, h / NARROW_H);
       box = { w: w / scale, h: h / scale };
       tf = `translate(${left}px, ${top}px) scale(${scale})`;
@@ -489,6 +500,7 @@ export function makeDesktopView({ camera, meta, screens, act, tapTerminal, coars
     if (tf !== lastT) { lastT = tf; root.style.transform = tf; }
     const bk = `${narrow} ${box.w} ${box.h}`;
     if (bk !== lastBox) { lastBox = bk; root.style.width = px(box.w); root.style.height = px(box.h); want(); }
+    if (sharp() > drawnAt * 1.05) want();
   }
 
   return {

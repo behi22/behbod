@@ -5,7 +5,7 @@ const BASE = 88;
 
 export function makeSaberAudio(env) {
   const go = (pos, wet = 0) => {
-    const e = env.ready();
+    const e = env.awake();
     if (!e) return null;
     const S = shot(e, e.sfxIn, pos), bus = S.gain(1);
     bus.connect(S.out);

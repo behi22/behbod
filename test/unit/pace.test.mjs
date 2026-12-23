@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 const frames = [];
 globalThis.document = { hidden: false };
 globalThis.requestAnimationFrame = f => frames.push(f);
+// Only frames move the time here: on a busy machine the page's 100 ms rescue for a tab that draws none counted as one.
+globalThis.setTimeout = () => 0;
 const tick = async () => { for (const f of frames.splice(0)) f(); await new Promise(r => setImmediate(r)); };
 const { paceWith, settle, soon, endPacing } = await import('../../web/src/pace.js');
 function rig({ lag = 2, lost = false } = {}) {

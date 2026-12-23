@@ -1,4 +1,4 @@
-// Made by blender/pack_hand.js from blender/build_hand.py (MakeHuman's base mesh, CC0): do not edit by hand.
+// Made by blender/pack_hand.js from blender/build_hand.py: do not edit by hand.
 // The right hand at rest in its own axes (x from the wrist to the middle knuckle, y out of the back, z toward the little
 // finger), in metres: the joints, each digit's nail (its outward normal) and pad, points over the palm, and a spread of
 // points over the hand (p: positions, j: their two strongest bones by number in BONES, w: the first one's share).

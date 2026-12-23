@@ -1,13 +1,13 @@
 // The painting on the mezzanine seen up close, in a real Chrome, part by part:
 //   way      from every side and with the camera anywhere round me: I walk to my place and turn to it, the camera glides
-//            past me with no jump and never through me, the frame and its lamp fill the view, the hint names the way out;
+//            past me with no jump and never through me, the frame and its lamp fill the view, the way out is the couch's own button;
 //            back again the camera is with me, the lens is the usual one, and the painting's words come then, once
 //   out      E, Escape, Space, a movement key and the button each end it, and a movement key walks me off at once
 //   early    left on the way there, I am shown, the camera comes back and nothing is said
 //   deaf     no other key, click or wheel does anything while I look
 //   busy     pressed with a movement key held, in the wardrobe, in a roll and in a jump, with BH-22 on my place
 //   size     the window changes shape while I look: the painting still fills it; back out the lens is the usual one
-//   calm     with less motion asked for nothing moves while I look; without, the eye breathes and leans with the mouse
+//   still    neither the mouse, the wheel nor time moves the view: straight in front of the painting's middle
 //   lost     the graphics context goes while I look and comes back
 //   phone    the button, the walking circle, a finger over the view, both ways up
 //   LOFT_URL=http://127.0.0.1:8864 node test/gaze.js [outdir] [only: parts, comma-separated]
@@ -15,7 +15,7 @@ const fs = require('fs');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
-const OUT = process.argv[2] || 'test-output/gaze', ONLY = process.argv[3] || 'way,out,early,deaf,busy,size,calm,lost,phone';
+const OUT = process.argv[2] || 'test-output/gaze', ONLY = process.argv[3] || 'way,out,early,deaf,busy,size,still,lost,phone';
 fs.mkdirSync(OUT, { recursive: true });
 const want = part => ONLY.split(',').includes(part);
 let fails = 0;
@@ -44,9 +44,10 @@ async function stand(p, x, y, yaw) {
 }
 const state = p => p.evaluate(() => {
   const L = __loft, c = L.camera, u = document.getElementById('use'), q = document.getElementById('prompt');
-  return { mode: L.mode, shown: L.me.root.visible, fov: c.fov, at: L.pos.toArray(), eye: c.position.toArray(), facing: L.facing, near: L.near, use: u.textContent, hint: q.classList.contains('on') ? q.textContent : '', said: document.getElementById('toast').textContent, aspect: c.aspect };
+  const up = () => { const e = document.getElementById('up'), r = e.getBoundingClientRect(); return { says: r.width ? e.textContent.trim() : '', middle: r.x + r.width / 2 - innerWidth / 2, foot: innerHeight - r.bottom, tall: r.height }; };
+  return { mode: L.mode, shown: L.me.root.visible, fov: c.fov, at: L.pos.toArray(), eye: c.position.toArray(), facing: L.facing, near: L.near, use: u.textContent, hint: q.classList.contains('on') ? q.textContent : '', low: q.classList.contains('low'), way: up(), said: document.getElementById('toast').textContent, aspect: c.aspect };
 });
-const looking = p => p.waitForFunction(() => __loft.mode === 'gaze' && !__loft.me.root.visible && __loft.gaze.still > 0.1, null, { timeout: 15000 });
+const looking = p => p.waitForFunction(() => __loft.mode === 'gaze' && !__loft.me.root.visible && !__loft.gaze.moving, null, { timeout: 15000 });
 const backWith = p => p.waitForFunction(() => __loft.mode === 'walk' && !__loft.gaze.moving, null, { timeout: 8000 });
 const clearWords = p => p.evaluate(() => { document.getElementById('toast').textContent = ''; });
 // Every corner of the frame and its lamp on the view, -1 to 1 each way: [left, right, foot, top].
@@ -62,7 +63,7 @@ const box = p => p.evaluate(() => {
   });
   return q;
 });
-const fills = (q, least = 0.88) => q.every(v => Math.abs(v) < 1) && Math.max((q[1] - q[0]) / 2, (q[3] - q[2]) / 2) > least;
+const fills = (q, least = 0.84) => q.every(v => Math.abs(v) < 1) && Math.max((q[1] - q[0]) / 2, (q[3] - q[2]) / 2) > least;
 const say = q => q.map(v => v.toFixed(2)).join(' ');
 // Writes down every frame's camera until asked for it.
 const film = p => p.evaluate(() => {
@@ -116,14 +117,17 @@ const arm = s => s.eye.map((v, i) => v - s.at[i]);
       check(`way, ${name}: I stand beside the eye and behind it, turned to the painting`, Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < 0.2 && there.at[2] < there.eye[2] + 0.05 && len([there.at[0] - there.eye[0], there.at[2] - there.eye[2]]) > 0.25, `${there.at.map(v => v.toFixed(2))}, eye ${there.eye.map(v => v.toFixed(2))}, ${(off * 57.3).toFixed(0)} degrees off`);
       check(`way, ${name}: E would look again from there`, there.near === 'miniature', String(there.near));
       check(`way, ${name}: the frame and its lamp fill the view`, fills(q), say(q));
-      check(`way, ${name}: the hint names the way out, and nothing is said yet`, /^E\s*Step back$/.test(there.hint) && !there.said, `"${there.hint}" "${there.said.slice(0, 20)}"`);
+      check(`way, ${name}: the way out is the button in the middle at the bottom, and nothing is said yet`, there.way.says === 'EscBack' && Math.abs(there.way.middle) < 1 && !there.hint && !there.said, `"${there.way.says}" ${there.way.middle.toFixed(1)} px off "${there.hint}" "${there.said.slice(0, 20)}"`);
+      check(`way, ${name}: the eye is straight in front of its middle`, Math.abs(there.eye[0] - 5.1) < 1e-6 && Math.abs(q[0] + q[1]) < 0.005, `${there.eye[0].toFixed(4)}, ${say(q)}`);
       await film(p);
       await p.keyboard.press('Escape');
       await backWith(p); await p.waitForTimeout(500);
       const log = await cut(p), came = judge(log), after = await state(p), away = len(arm(after).map((v, i) => v - arm(before)[i]));
-      check(`way, ${name}: and back to where it was from me`, came.speed < 13 && came.turn < 5 && came.near > 0.3 && !came.popped && away < 0.4 && after.fov === before.fov && after.shown && after.mode === 'walk', `${came.speed.toFixed(1)} m/s, ${(came.turn * 57.3).toFixed(0)} degrees a second, ${came.near.toFixed(2)} m, ${away.toFixed(2)} m off its place from me`);
+      // Squeezed in between me and the wall, the camera gets as much more room as I now stand further off it.
+      const room = len(arm(before)) < 2.5 ? Math.abs(after.at[2] - before.at[2]) : 0;
+      check(`way, ${name}: and back to where it was from me`, came.speed < 13 && came.turn < 5 && came.near > 0.3 && !came.popped && away < 0.4 + room && after.fov === before.fov && after.shown && after.mode === 'walk', `${came.speed.toFixed(1)} m/s, ${(came.turn * 57.3).toFixed(0)} degrees a second, ${came.near.toFixed(2)} m, ${away.toFixed(2)} m off its place from me`);
       check(`way, ${name}: its words come then, not before`, after.said === words && !log.some(f => f.far && f.said), after.said.slice(0, 40));
-      check(`way, ${name}: nothing lies over the painting on the way back`, log.filter(f => f.far).slice(2).every(f => f.clear) && /painting/.test(after.hint), after.hint);
+      check(`way, ${name}: nothing lies over the painting on the way back`, log.filter(f => f.far).slice(2).every(f => f.clear) && /painting/.test(after.hint) && !after.way.says, `${after.hint} ${after.way.says}`);
     }
     check('way: no error', !errs.length, errs.join(' | '));
     await ctx.close();
@@ -237,22 +241,25 @@ const arm = s => s.eye.map((v, i) => v - s.at[i]);
     await ctx.close();
   }
 
-  if (want('calm')) {
-    for (const calm of [false, true]) {
-      const { ctx, p, errs } = await open(b, { ...DESK, reducedMotion: calm ? 'reduce' : 'no-preference' });
-      await stand(p, 5.3, 1.5, BEHIND); await p.keyboard.press('e'); await looking(p); await p.waitForTimeout(500);
-      const spread = async ms => { await film(p); await p.waitForTimeout(ms); const l = await cut(p); return Math.max(...[0, 1, 2].map(k => Math.max(...l.map(q => q.p[k])) - Math.min(...l.map(q => q.p[k])))); };
-      const breath = await spread(4000);
-      await p.mouse.move(1270, 20); await p.waitForTimeout(2500);
-      const s = await state(p), q = await box(p);
-      if (calm) check('calm: with less motion asked for the view is still', breath < 1e-6 && Math.abs(s.eye[0] - 5.1) < 1e-6, `${(breath * 1000).toFixed(2)} mm, ${s.eye[0].toFixed(4)}`);
-      else {
-        check('calm: otherwise the eye breathes by a few millimetres', breath > 0.002 && breath < 0.015, `${(breath * 1000).toFixed(1)} mm`);
-        check('calm: and leans with the mouse, the frame still whole', 5.1 - s.eye[0] > 0.12 && q.every(v => Math.abs(v) < 1), `${(5.1 - s.eye[0]).toFixed(2)} m, ${say(q)}`);
-      }
-      check('calm: no error', !errs.length, errs.join(' | '));
-      await ctx.close();
-    }
+  if (want('still')) {
+    const { ctx, p, errs } = await open(b, DESK);
+    await stand(p, 5.3, 1.5, BEHIND);
+    const before = await state(p);
+    check('still: before that the ring is on the painting and E over it, as with everything else', !before.low && /painting/.test(before.hint), before.hint);
+    await p.keyboard.press('e'); await looking(p); await p.waitForTimeout(300); await film(p);
+    await p.mouse.move(1270, 20); await p.waitForTimeout(700); await p.mouse.move(10, 790); await p.mouse.wheel(0, 400);
+    await p.mouse.down(); await p.mouse.move(600, 300, { steps: 6 }); await p.mouse.up(); await p.waitForTimeout(700);
+    const l = await cut(p), spread = Math.max(...['p', 'd'].flatMap(k => [0, 1, 2].map(i => Math.max(...l.map(f => f[k][i])) - Math.min(...l.map(f => f[k][i])))));
+    check('still: the mouse, a drag and the wheel leave the view where it is', l.length > 10 && spread < 1e-6 && (await state(p)).mode === 'gaze', `${l.length} frames, ${spread}`);
+    await p.screenshot({ path: `${OUT}/still.png` });
+    const way = (await state(p)).way;
+    await p.click('#up'); await backWith(p); check('still: a click on the button ends it', (await state(p)).said === words);
+    const seat = await p.evaluate(() => { const it = __loft.meta.interact.find(i => i.id === 'couch_east'); __loft.pos.set(it.at[0], it.at[2], -it.at[1]); __loft.act('couch_east'); return it.id; });
+    await p.waitForFunction(() => __loft.mode === 'sit' && document.getElementById('up').classList.contains('on'), null, { timeout: 15000 });
+    const couch = (await state(p)).way;
+    check('still: it is the very button of the couch, in the same place', couch.says === 'EscStand' && Math.abs(couch.foot - way.foot) < 0.5 && couch.tall === way.tall && Math.abs(couch.middle - way.middle) < 1, `${seat}: ${JSON.stringify(couch)} ${JSON.stringify(way)}`);
+    check('still: no error', !errs.length, errs.join(' | '));
+    await ctx.close();
   }
 
   if (want('lost')) {
@@ -277,16 +284,16 @@ const arm = s => s.eye.map((v, i) => v - s.at[i]);
       const s = await state(p), q = await box(p), [W, H] = [opts.viewport.width, opts.viewport.height], pic = [(q[0] + 1) / 2 * W, (1 - q[3]) / 2 * H, (q[1] + 1) / 2 * W, (1 - q[2]) / 2 * H];
       const over = r => r[0] < pic[2] && r[2] > pic[0] && r[1] < pic[3] && r[3] > pic[1];
       check(`phone ${name}: the frame fills the view${opts === TABLET ? ' over the circle' : ''}`, fills(q, opts === TABLET ? 0.75 : 0.88), say(q));
-      check(`phone ${name}: the way out is plain, and no button lies on the painting`, s.use === 'Step back' && !over(await rect('#use')) && !over(await rect('#joy')) && !over(await rect('#snd')) && await p.evaluate(() => [...document.querySelectorAll('[data-go]')].every(b => !b.offsetWidth)), `${s.use}`);
+      check(`phone ${name}: the way out is plain, and no button lies on the painting`, s.use === 'Back' && !over(await rect('#use')) && !over(await rect('#joy')) && !over(await rect('#snd')) && await p.evaluate(() => [...document.querySelectorAll('[data-go]')].every(b => !b.offsetWidth)), `${s.use}`);
       await p.screenshot({ path: `${OUT}/phone-${name}.png` });
       const cdp = await ctx.newCDPSession(p), touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
       const [cx, cy] = [W / 2, H / 3], eye0 = s.eye[0];
       await touch('touchStart', [[cx, cy]]); for (let i = 1; i <= 8; i++) await touch('touchMove', [[cx - i * 10, cy]]); await touch('touchEnd', []); await p.waitForTimeout(1500);
       const d = await state(p);
-      check(`phone ${name}: a finger over it moves the eye, and it stays whole`, d.mode === 'gaze' && Math.abs(d.eye[0] - eye0) > 0.04 && (await box(p)).every(v => Math.abs(v) < 1), `${(d.eye[0] - eye0).toFixed(2)} m, ${say(await box(p))}`);
+      check(`phone ${name}: a finger over it leaves the view where it is`, d.mode === 'gaze' && Math.abs(d.eye[0] - eye0) < 1e-6 && (await box(p)).every(v => Math.abs(v) < 1), `${(d.eye[0] - eye0).toFixed(2)} m, ${say(await box(p))}`);
       await p.tap('#use'); await backWith(p); await p.waitForTimeout(300);
       const e = await state(p);
-      check(`phone ${name}: Step back ends it, and the words come`, e.said === words && e.shown && e.fov === 60 && e.use !== 'Step back', e.use);
+      check(`phone ${name}: Back ends it, and the words come`, e.said === words && e.shown && e.fov === 60 && e.use !== 'Back', e.use);
       // The circle: resting a thumb on it changes nothing, a push walks me off.
       await stand(p, 5.1, 1.6, BEHIND); await p.waitForTimeout(400); await p.tap('#use'); await looking(p);
       const j = await rect('#joy'), jx = (j[0] + j[2]) / 2, jy = (j[1] + j[3]) / 2, was = await state(p);

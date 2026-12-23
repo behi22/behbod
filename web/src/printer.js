@@ -31,7 +31,7 @@ function warmWhenIdle() {
   later(warmWords, 1000);
 }
 
-export function makePrinter({ scene, meta, parts, store, b2t, renderer, sfx = null, coarse = false }) {
+export function makePrinter({ scene, meta, parts, store, b2t, renderer, coarse = false }) {
   if (!meta.points.print_bed || !meta.points.printer) return null;
   const bedTop = b2t(...meta.points.print_bed), headRest = b2t(...meta.points.printer);
   const home = Object.fromEntries(Object.entries(parts).filter(([, o]) => o).map(([k, o]) => [k, o.position.clone()]));
@@ -56,7 +56,7 @@ export function makePrinter({ scene, meta, parts, store, b2t, renderer, sfx = nu
   let p = DEFAULT, mine = false;
   try { const saved = JSON.parse(store.get(KEY) || 'null'); if (saved) { p = cleanPrint(saved); mine = true; } } catch { /* a broken save prints the default */ }
   let built = null, asked = false, failed = false, worker = null, slow = null, job = 0;
-  let clock = 0, start = 0, printFrom = 0, done = mine, sounding = false;
+  let clock = 0, start = 0, printFrom = 0, done = mine;
   // The print's own colour is in its vertices (printbuild.js); the flat cut on top matches a lit face of it.
   const paint = () => { const { base, sheen } = printColour(p.colour); capMat.color.setRGB(...base.map(c => c * 0.9 + sheen * 0.81), THREE.LinearSRGBColorSpace); };
   paint();
@@ -129,7 +129,7 @@ export function makePrinter({ scene, meta, parts, store, b2t, renderer, sfx = nu
     } catch (e) { slow = null; fail(s.id, e.message); }
   }
 
-  const heating = () => mine && !done && !failed && (!built || clock - start < HEAT);
+  const running = () => mine && !done && !failed, heating = () => running() && (!built || clock - start < HEAT);
   function progress() {
     if (done) return 1;
     if (!mine) return (0.45 + clock / SLOW) % 1;
@@ -146,7 +146,6 @@ export function makePrinter({ scene, meta, parts, store, b2t, renderer, sfx = nu
 
   const tmp = new THREE.Vector3(), nz = new THREE.Vector3(), mid = new THREE.Vector3(), right = new THREE.Vector3(), upv = new THREE.Vector3();
   const target = { head: new THREE.Vector3(), gantry: new THREE.Vector3(), bed: new THREE.Vector3() };
-  const lastHead = new THREE.Vector3(), lastBed = new THREE.Vector3(), soundAt = new THREE.Vector3();
   const box = new THREE.Box3().setFromCenterAndSize(bedTop.clone().add(new THREE.Vector3(0, 0.13, 0)), new THREE.Vector3(0.5, 0.42, 0.5));
 
   return {
@@ -156,7 +155,8 @@ export function makePrinter({ scene, meta, parts, store, b2t, renderer, sfx = nu
     get heating() { return heating(); },
     get mine() { return mine; },
     get failed() { return failed; },
-    get sounding() { return sounding; },
+    // Only a print of yours is heard, so the desk stays quiet the rest of the time.
+    get sounding() { return running(); },
     get built() { return built ? { height: built.height, radius: built.radius, layers: built.layers, tris: built.index.length / 3, em: built.em } : null; },
     fits,
     describe: () => describe(p),
@@ -200,8 +200,7 @@ export function makePrinter({ scene, meta, parts, store, b2t, renderer, sfx = nu
       if (mine && k >= 1) done = true;
       const printing = k < 1 && !!built && !warm, layers = built ? built.layers : 1, layer = Math.min(layers, Math.floor(k * layers));
       cutPlane.constant = !built || warm ? bedTop.y - 1 : k < 1 ? bedTop.y + (layer / layers) * built.height + 1e-4 : bedTop.y + 10;
-      const run = mine && !done && !failed;
-      if (!near && !run) { if (sounding) { sounding = false; sfx?.printer(false); } return; }
+      if (!near && !running()) return;
       // The nozzle follows this layer's outline; when nothing is printing the head parks and the bed comes home.
       if (printing) {
         const P = built.path, N = P.length / 2 / layers, f = (k * layers - layer) * N, i = Math.min(N - 1, Math.floor(f)), j = Math.min(N - 1, i + 1), w = f - i, o = layer * N;
@@ -216,14 +215,6 @@ export function makePrinter({ scene, meta, parts, store, b2t, renderer, sfx = nu
       const f = Math.min(1, dt * (printing ? 25 : 4));
       for (const [name, o] of Object.entries(parts)) if (o) o.position.lerp(tmp.copy(home[name]).add(target[name]), f);
       group.position.set(bedTop.x + (parts.bed ? parts.bed.position.x - home.bed.x : 0), bedTop.y, bedTop.z);
-      // Only a print of yours is heard, so the desk stays quiet the rest of the time.
-      if (run && sfx) {
-        const step = Math.max(dt, 1e-3), hv = parts.head ? parts.head.position.distanceTo(lastHead) / step : 0, bv = parts.bed ? parts.bed.position.distanceTo(lastBed) / step : 0;
-        sounding = true;
-        sfx.printer(true, soundAt.copy(bedTop).setY(bedTop.y + 0.12), { a: printing ? Math.min(1, hv / 1.2) : 0, b: printing ? Math.min(1, bv / 1.2) : 0 });
-      } else if (sounding) { sounding = false; sfx?.printer(false); }
-      if (parts.head) lastHead.copy(parts.head.position);
-      if (parts.bed) lastBed.copy(parts.bed.position);
     },
   };
 }

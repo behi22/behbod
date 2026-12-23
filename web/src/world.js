@@ -16,6 +16,22 @@ const DIM = new Set(['paper', 'oak', 'white', 'felt', 'kit_white']);
 const isScreen = n => n.startsWith('screen_') || n === 'backdrop' || n === 'postit' || n === 'onair' || n === 'desk_mat' || n === 'neon';
 const screenKey = n => (n === 'desk_mat' ? 'mat' : n.replace('screen_', '').replace(/_b$/, ''));
 
+// The mirror's plain glass, for when it is not live: a tint over what is behind it, the lamps' glint and the haze. The
+// model's own glass sees through itself (`transmission`), and for one such pane three draws the whole house again.
+function paneMaterial(tint) {
+  const m = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.02, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ConstantColorFactor });
+  const middle = new THREE.Vector3();
+  m.onBeforeRender = (renderer, scene, camera, geometry, pane) => {
+    if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+    const deep = middle.copy(geometry.boundingSphere.center).applyMatrix4(pane.modelViewMatrix).z;
+    m.blendColor.copy(tint).multiplyScalar(0.95);
+    // Straight to the screen, colours mix as the screen shows them.
+    if (!renderer.getRenderTarget()) m.blendColor.convertLinearToSRGB();
+    m.blendColor.multiplyScalar(Math.exp(-((scene.fog.density * deep) ** 2)));
+  };
+  return m;
+}
+
 // Lava lamp glass: slow rising and sinking wax blobs.
 function lavaMaterial(o) {
   o.geometry.computeBoundingBox();
@@ -116,6 +132,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
         o.material = lavaMaterial(o);
         lavas.push(o);
       } else if (name === 'mirror') {
+        o.material = paneMaterial(m.color);
         mirrorMesh = o;
       } else if (isScreen(name)) {
         const key = screenKey(name);
@@ -258,9 +275,11 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
   const gull = meta.points.gull ? gather(scene, named('gull_'), b2t(...meta.points.gull)) : null;
   // The 3D printer's moving parts, which the printer module drives.
   const printParts = { head: named('printer_head')[0], gantry: named('printer_gantry')[0], bed: named('printer_bed')[0] };
-  // The piano lamp's bulb (where its warm glow goes) and the metronome's arm (it swings) are kept out of the merge; the
-  // sheet music's turning page copies the desk sheet's look.
-  const pianoParts = { lamp: named('pianolamp_glow')[0], arm: named('metronome_arm')[0], sheet: named('screen_sheet')[0] };
+  // The piano lamp's bulb (where its warm glow goes) is kept out of the merge; the sheet music's turning page copies the
+  // desk sheet's look.
+  const pianoParts = { lamp: named('pianolamp_glow')[0], sheet: named('screen_sheet')[0] };
+  // There is no metronome any more; the piano's bake still has its arm until it is next made.
+  for (const o of named('metronome_arm')) o.removeFromParent();
   const wardrobeDoors = named('wardrobe_door').concat(named('wardrobe_handle')).map(o => ({ o, x: o.position.x, side: o.name.endsWith('-1') ? -1 : 1 }));
   let wardrobeOpen = 0, wardrobeK = 0;
   const fire = emits.E_fire || [];

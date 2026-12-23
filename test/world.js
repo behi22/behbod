@@ -19,6 +19,8 @@ const VIEWS = { spawn: [2.55, 1.2, 0, 0.15], lounge: [10.6, 11.6, 0, -2.0], stud
   await p.goto(URL);
   await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
   await p.waitForTimeout(1500);
+  // Every scene that is drawn from here on, for the look at see-through things at the end.
+  await p.evaluate(() => { const r = __loft.renderer, was = r.render; window.__drawn = new Set(); r.render = function (scene, camera) { __drawn.add(scene); return was.call(this, scene, camera); }; });
   // The range's rooms are fetched after the house; everything below that goes in there waits for them once, here.
   // (Without them in the world file the range can never be ready: said at once, not after a minute's wait.)
   const rangeBuilt = await p.evaluate(() => __loft.range.built);
@@ -544,6 +546,30 @@ const VIEWS = { spawn: [2.55, 1.2, 0, 0.15], lounge: [10.6, 11.6, 0, -2.0], stud
   const sharp = await p3.evaluate(() => [__loft.tier, __loft.renderer.getPixelRatio()]);
   await p3.close();
   console.log('full sharpness at the start:', sharp.join(' at '), 'x', sharp[0] === 'ultra' && sharp[1] === 2 ? 'PASS' : 'FAIL');
+
+  // Regression: a thing whose material sees through itself (three's `transmission`) has three draw every solid thing once
+  // more, and again in each reflection. One pane did that to the whole house from every room. So nothing in any scene drawn
+  // above may ask for it, hidden or not, and from the piano no solid thing is drawn twice in one look.
+  const see = await p.evaluate(() => {
+    const names = new Set();
+    for (const s of __drawn) s.traverse(o => { for (const m of [o.material].flat()) if (m?.transmission > 0) names.add(o.name || m.name || o.type); });
+    return { scenes: __drawn.size, names: [...names] };
+  });
+  console.log('nothing drawn sees through itself:', see.scenes, 'scenes,', see.names.join(', ') || 'none', see.scenes > 1 && !see.names.length ? 'PASS' : 'FAIL');
+  await p.evaluate(q => { __loft.pos.set(q.x, q.y + 0.05, q.z); __loft.yaw = Math.PI / 2; }, b2t(17, 8, 0));
+  await p.waitForTimeout(1200);
+  const look = await p.evaluate(() => {
+    const { scene, camera, renderer } = __loft, hooks = [], drawn = new Map();
+    scene.traverse(o => {
+      if (!o.isMesh) return;
+      const was = o.onBeforeRender, own = Object.hasOwn(o, 'onBeforeRender'); hooks.push([o, was, own]);
+      o.onBeforeRender = function (r, s, c, g, m, group) { if (!m.transparent) { const k = `${o.uuid} ${c.uuid} ${group?.start}`; drawn.set(k, (drawn.get(k) ?? 0) + 1); } return was.call(this, r, s, c, g, m, group); };
+    });
+    renderer.render(scene, camera);
+    for (const [o, was, own] of hooks) { if (own) o.onBeforeRender = was; else delete o.onBeforeRender; }
+    return { things: drawn.size, twice: [...drawn.values()].filter(n => n > 1).length, west: camera.getWorldDirection(camera.position.clone()).x };
+  });
+  console.log('from the piano, looking west, each solid thing is drawn once a look:', look.things, 'things,', look.twice, 'twice', look.west < -0.7 && look.things > 100 && !look.twice ? 'PASS' : 'FAIL');
 
   console.log('missing screens', warns.length ? warns.join(' | ') : 'none');
   console.log('errors', errs.length ? errs.join(' | ') : 'none');

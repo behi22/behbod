@@ -465,19 +465,41 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       await p.keyboard.press('KeyE'); await p.waitForTimeout(500);
       const r = await p.evaluate(() => {
         const box = document.querySelector('.pn');
-        return box && { title: box.querySelector('h2').firstChild.nodeValue, tabs: [...box.querySelectorAll('.lp-tabs button')].map(b => b.textContent), on: box.querySelector('.lp-tabs button.on')?.textContent, story: box.querySelector('.lp-text h3 span')?.textContent, fa: box.querySelector('.lp-fa')?.textContent, paras: box.querySelectorAll('.lp-text p').length, pic: box.querySelector('canvas.lp-pic')?.getAttribute('aria-label') };
+        return box && { title: box.querySelector('h2').firstChild.nodeValue, part: box.querySelector('.rd h3')?.textContent, fa: box.querySelector('.rd [lang=fa]')?.textContent, words: box.querySelector('.rd p.rd-t')?.textContent.length, where: box.querySelector('[data-id=where]')?.textContent };
       });
-      check('E opens the reader at the story the computer last showed', r?.title === 'SHAHNAMEH' && r.tabs.join() === 'Zal,Seven Labours,Siavash,Sohrab' && r.on === 'Seven Labours' && r.story === 'The Seven Labours of Rostam' && r.paras === 4 && /Rakhsh/.test(r.pic), JSON.stringify(r));
-      const lit = () => p.evaluate(() => { const c = document.querySelector('.pn canvas.lp-pic'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 16) if (d[i] + d[i + 1] + d[i + 2] > 150) n++; return n; });
-      check('its picture is painted', (await lit()) > 2000, `${await lit()}`);
+      check('E opens the reader at the story the computer last showed', r?.title === 'SHAHNAMEH' && r.part === 'A foolish king' && r.fa === 'هفت\u200cخوان رستم' && r.words > 100 && r.where === 'Part 1 of 10', JSON.stringify(r));
+      const painting = () => p.waitForFunction(() => { const i = document.querySelector('.pn .rd-pic[data-main] img'); return i?.complete && i.naturalWidth > 300 && i.classList.contains('here'); }, null, { timeout: 10000 }).then(() => true, () => false);
+      check('its painting is up', await painting());
       await p.screenshot({ path: path.join(OUT, 'reader-desk.png') });
-      await p.click('.pn .lp-tabs button:text-is("Siavash")'); await p.waitForTimeout(400);
-      const s = await p.evaluate(() => [document.querySelector('.pn .lp-text h3 span')?.textContent, __loft.screens.desktop.reader.story, document.querySelector('.pn .lp-tabs button.on')?.getAttribute('aria-pressed')]);
-      check('a tab turns to that story, on the computer too', s[0] === 'Siavash and the Fire' && s[1] === 'siavash' && s[2] === 'true', s.join(' | '));
-      check('and its picture is painted', (await lit()) > 2000);
+      await p.click('.pn .rd [data-act="contents"]'); await p.waitForTimeout(400);
+      const all = await p.evaluate(() => { const f = document.querySelector('.pn .rd-flow').getBoundingClientRect(); return [document.querySelectorAll('.pn .rd-card').length, [...document.querySelectorAll('.pn .rd-card')].every(c => { const x = c.getBoundingClientRect(); return x.left >= f.left && x.right <= f.right; })]; });
+      await p.click('.pn .rd-card[data-act="read:siavash"]'); await p.waitForTimeout(400);
+      const s = await p.evaluate(() => [document.querySelector('.pn .rd h3')?.textContent, __loft.screens.desktop.reader.story]);
+      check('from all fourteen another opens, on the computer too', all.join() === '14,true' && s[0] === 'The prince' && s[1] === 'siavash', `${all.join()} | ${s.join(' | ')}`);
+      check('and its painting is up', await painting());
+      // Enter held down on a focused button, as a keyboard repeats it, presses it once.
+      const enter = async times => {
+        for (let i = 0; i < times; i++) { await p.keyboard.down('Enter'); await p.waitForTimeout(40); }
+        await p.keyboard.up('Enter'); await p.waitForTimeout(200);
+        return p.evaluate(() => { const r = __loft.screens.desktop.reader; return `${r.story} ${r.part}`; });
+      };
+      await p.focus('.pn .rd .rd-go');
+      const pages = [await enter(8)];
+      await p.focus('.pn .rd [data-act="contents"]');
+      pages.push(await enter(8), await enter(1));
+      check('Enter held on Next turns one page, held on All stories stays with them, and pressed again opens the one it left', pages.join() === 'siavash 1,null 0,siavash 0', pages.join());
+      // The keys, and Tab round its own buttons.
+      await p.keyboard.press('ArrowRight'); await p.waitForTimeout(300);
+      const turned = await p.evaluate(() => __loft.screens.desktop.reader.part);
+      const on = () => p.evaluate(() => document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent), tabbed = [await on()];
+      for (let i = 0; i < 3; i++) { await p.keyboard.press('Tab'); tabbed.push(await on()); }
+      check('the right arrow turns the part, Tab reaches its buttons', turned === 1 && tabbed.join() === 'All stories,Back: The prince,Next part: The king can’t decide,Part 1: The prince', `${turned} | ${tabbed.join(' | ')}`);
+      await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+      const back = await p.evaluate(() => [document.querySelectorAll('.pn .rd-card').length, document.activeElement?.dataset.act]);
+      check('Esc in a story goes back to all fourteen, on the one it left', back.join() === '14,read:siavash', back.join());
       await p.keyboard.press('Escape'); await p.waitForTimeout(300);
       const after = await p.evaluate(() => [__loft.pos.toArray(), __loft.mode, !!document.querySelector('.pn')]);
-      check('Esc closes it and I am still at the table', !after[2] && after[1] === 'walk' && after[0].every((v, i) => Math.abs(v - before[i]) < 0.02), JSON.stringify(after));
+      check('Esc there closes it and I am still at the table', !after[2] && after[1] === 'walk' && after[0].every((v, i) => Math.abs(v - before[i]) < 0.02), JSON.stringify(after));
       // From across the mezzanine, a click on the book walks there and opens it.
       await standAt(p, [3.2, 2.6, 3.0], BOOK.at);
       await p.waitForTimeout(1200);
@@ -485,6 +507,10 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       await p.mouse.click(at.x, at.y);
       await p.waitForFunction(() => document.querySelector('.pn h2')?.firstChild?.nodeValue === 'SHAHNAMEH', null, { timeout: 15000 }).catch(() => {});
       check('a click on the book walks me over and opens the reader', (await panel(p))?.title === 'SHAHNAMEH', JSON.stringify(at));
+      // By keyboard too: Enter on Close is Close's, not the reader's.
+      await p.keyboard.press('ArrowRight'); await p.focus('.pn .pn-box h2 button'); await p.keyboard.press('Enter'); await p.waitForTimeout(300);
+      check('Enter on Close closes it', !(await panel(p)));
+      await p.keyboard.press('KeyE'); await p.waitForTimeout(500);
       await p.click('.pn .pn-box h2 button'); await p.waitForTimeout(300);
       check('Close closes it', !(await panel(p)));
       await shot(p, 'book-close', [5.45, 2.2, 3.95], [5.02, 2.7, 3.45], 960, 600, 45);

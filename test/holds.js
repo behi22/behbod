@@ -228,6 +228,11 @@ const HELD = [
     await shut(p);
     await p.setViewportSize({ width: 1280, height: 800 });
     check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
+    // One fault, thrown by the pets' own frame: the house draws on after it.
+    await p.evaluate(() => { const C = __loft.creatures, tick = C.tick; C.tick = () => { C.tick = tick; throw new Error('one bad frame'); }; });
+    await p.waitForTimeout(500);
+    const onward = await drawn(p);
+    check('a fault in one frame costs that frame, not the house', errs.length === 1 && /one bad frame/.test(errs[0]) && onward.frames > 5, `${errs.length} errors, ${JSON.stringify(onward)}`);
     await ctx.close();
   } catch (e) { check('ran to the end', false, e.message.split('\n')[0]); } finally { await b.close(); }
   console.log(rows.join('\n'));

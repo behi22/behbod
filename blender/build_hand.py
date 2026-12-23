@@ -2,10 +2,10 @@
 weighted by MakeHuman's own rig, in the hand's own axes. Writes blender/build/hand_mesh.json for blender/pack_hand.js,
 and the skin picture web/assets/hand/skin.webp.
   blender -b --python blender/build_hand.py
-Sources, all CC0, in _downloads/makehuman-base (gitignored): base.obj, rig.default.json, weights.default.json,
+Sources, in _downloads/makehuman-base (gitignored): base.obj, rig.default.json, weights.default.json,
 mpfb_fingernails.jpg and the targets universal-male-young-averagemuscle-averageweight and r-hand-fingers-diameter-incr
-(.target.gz) from the data folder of MPFB 2.0.18 (makehumancommunity.org; the add-on's code is GPL, its data CC0, and
-only the data is read here); young_lightskinned_male_diffuse3.png from makehuman_system_assets_cc0.zip (young_asian_male).
+(.target.gz) from the data folder of MPFB 2.0.18; young_lightskinned_male_diffuse3.png from the system assets
+(young_asian_male).
 """
 import bpy, bmesh, gzip, json, math, os
 import numpy as np

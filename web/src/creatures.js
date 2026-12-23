@@ -3,11 +3,12 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { piece, mesh, glow, sph, cyl, box, rbox, torus, PAINT } from './shapes.js';
 import { b2t } from './engine.js';
 import { softShadow } from './softshadow.js';
-import { firesideAt, byFire } from './pure/shahnameh.js';
+import { byFire, askAgain } from './pure/shahnameh.js';
 import { MOODS, heart, arch, cross, holoNow, HOLO_TIME, HOLO_TEXT, NUDGE, makeNudge } from './pure/bh22.js';
 import { makeMoments, MOMENTS, pickMoment, zoomiesBoost, lowPower } from './pure/moments.js';
 import { TREE, inPocket, PIANO, SEATS, PEN, PLANTS, SCOPE, TOY, HOWL, SUN_SPOTS, STILL, AWAY, atTea, sunSpot, pawNotes } from './pure/residents.js';
 import { vanTime } from './pure/calendar.js';
+import { howlTimes } from './audio/pure/residentsound.js';
 import { BUMP, TOUCH, KEEP, gap, rollOn, ahead, discs } from './pure/giveway.js';
 
 // The loft's residents, built from simple shapes: BH-22 the droid, Pishi the grey tabby
@@ -168,7 +169,8 @@ function bubble(parent, y) {
 // BH-22's tips, in order, one each time you talk to it.
 const TIPS = [
   'Beep. Welcome in. Walk up to anything glowing and press E.',
-  'Sit by the fire and I will tell you a story from the Shahnameh.',
+  'Sit down by the fire and I will come and offer you a story from the Shahnameh.',
+  'The reading chair in the library has all fourteen Shahnameh stories. Sit in it and pick one.',
   'The red book in the library is not a book.',
   'Press G to flip your hood, O for the wardrobe.',
   'Three stars on a stage at the range unlocks the gold kit.',
@@ -178,7 +180,7 @@ const TIPS = [
 ];
 const WORDS = ['beep', 'boop', 'bwee!', 'brrt', 'dweet', 'bip bip'];
 
-// `fx` is the audio module's effects (positioned in the room); without it the simple synth tones stand in.
+// `fx` is the audio module's effects (positioned in the room).
 // `findPath(from, to)` resolves to a path or null (planned off the main thread); `clear(from, to)` says whether a straight
 // line between two points stays on walkable floor.
 // `fan`: where BH-22 stands to switch the desk fan on (Blender axes) and the fan itself (three's); `holo` shows its rare
@@ -186,7 +188,8 @@ const WORDS = ['beep', 'boop', 'bwee!', 'brrt', 'dweet', 'bip bip'];
 // or null; sun(), the sun's direction while its beams shine in, or null; dark() and clear(), the sky outside; about(),
 // whether the about page has been read. Each frame's `ctx.free`: I am out in the house with nothing open; `ctx.room`: where
 // I am and am about to be moved to, which BH-22 keeps out of; `ctx.going`: which way I mean to walk.
-export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, fx, onEvent = () => {}, toast = () => {}, fan = null, holo = false, house = {} }) {
+// `story`, the storybook: ready() has it fetched and says which story was left part way with BH-22, open() opens it.
+export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEvent = () => {}, toast = () => {}, fan = null, holo = false, house = {}, story }) {
   const P = meta.points, agents = [], waits = [], lastPlayer = new THREE.Vector3();
   const items = Object.fromEntries(['bh22', 'pishi', 'jessi'].map(id => [id, { id, r: 1.1, label: '', x: 0, y: 0, z: 0 }]));
   // Pressing E takes turns through each one's things to do, so a visit is never the same thing twice running.
@@ -214,17 +217,15 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   // Checked every frame, so no new array or list each time.
   const me2 = [0, 0], SLEEPS = ['perch', 'sunnap', 'seat'];
   const teaNow = p => { me2[0] = p.x; me2[1] = -p.z; return atTea(me2); };
-  const blip = (fn, a, player) => { if (!player || a.pos.distanceTo(player) < 9) fn(a.pos); };
-  let purring = 0;
+  const blip = (fn, a, player) => (!player || a.pos.distanceTo(player) < 9 ? fn(a.pos) : null);
   const sfx = {
-    chirp: p => { if (fx) { fx.bh22(pick(['', 'curious', 'curious']), p); return; } const n = 2 + Math.floor(rnd(0, 3)); for (let i = 0; i < n; i++) { const f = rnd(1400, 3000); sound.tone(f, f * rnd(0.6, 1.7), 0.07, 0.04, i * 0.09); } },
-    alert: p => (fx ? fx.bh22('alert', p) : sfx.chirp(p)),
-    word: (w, p) => (fx ? fx.bh22Word(w, p) : sfx.chirp(p)),
-    purr: p => { if (fx) { fx.purr(true, p); purring = now + 2.6; return; } for (let i = 0; i < 6; i++) sound.burst(90, 3, 0.22, 0.12, i * 0.26); },
-    bark: p => { if (fx) { fx.woof(p); return; } sound.tone(640, 380, 0.09, 0.07, 0, 'sawtooth'); sound.tone(720, 420, 0.08, 0.05, 0.17, 'sawtooth'); },
-    meow: p => { if (fx) { fx.meow(p); return; } sound.tone(620, 900, 0.22, 0.035, 0, 'triangle'); sound.tone(900, 560, 0.3, 0.035, 0.2, 'triangle'); },
-    hiss: () => sound.burst(5200, 0.6, 0.45, 0.07),
+    chirp: p => fx.bh22(pick(['', 'curious', 'curious']), p),
+    alert: p => fx.bh22('alert', p),
+    word: (w, p) => fx.bh22Word(w, p),
   };
+  // Their recorded voices, each moment by its name (see audio/residents.js); with `player`, only within earshot of them.
+  const maow = (what, player) => blip(p => fx.pishi(what, p), pishi, player);
+  const bark = (what, player) => blip(p => fx.jessi(what, p), jessi, player);
 
   function agent(model, speed, headY, shadowR) {
     const a = { ...model, pos: new THREE.Vector3(), facing: 0, speed, base: speed, route: [], then: null, pending: null, hop: null,
@@ -511,7 +512,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       if (!ok) return;
       r2.bub.say(visit ? 'hi Jessi' : pick(WORDS), now); blip(sfx.chirp, r2, lastPlayer);
       if (visit) feel('love');
-      if (visit && jessi.state !== 'nap') wait(jessi, 0.7, () => { jessi.bub.say('woof!', now); blip(sfx.bark, jessi, lastPlayer); });
+      if (visit && jessi.state !== 'nap') wait(jessi, 0.7, () => { jessi.bub.say('woof!', now); bark('hello', lastPlayer); });
     });
   }
   const BESIDE = 0.8;
@@ -528,33 +529,29 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         if (!ok2 || lastMode !== 'sit' || r2.pos.distanceTo(lastPlayer) > 2.5) { r2.bub.say('oh', now); giveUp(); return; }
         r2.bub.say('tea!', now); blip(sfx.chirp, r2);
         toast('BH-22 brought you a glass of tea.'); onEvent('tea');
-        // By the fire, the tea comes with a story.
-        wait(r2, 2.5, () => (nearFire(lastPlayer) ? tellStory() : giveUp()));
+        wait(r2, 2.5, giveUp);
       }, BESIDE));
     });
   }
-  // Visits are counted in the browser so each one starts with a different story.
-  let visit = 0, told = 0, storyEarn = false;
-  try { visit = (parseInt(localStorage.getItem('home.bh22.visit'), 10) || 0) + 1; localStorage.setItem('home.bh22.visit', String(visit)); } catch (e) { visit = Math.floor(Math.random() * 60); }
   const nearFire = p => byFire(p.x, -p.z, p.y);
-  const STORY_LINE = 4.8;
-  // Asked for, it counts as saying hi once it ends, however it ends: the achievement's note would cover its first line.
-  function tellStory(earn = false) {
-    endR2Fun();
-    const lines = firesideAt(visit, told++);
-    r2.state = 'story'; r2.timer = lines.length * STORY_LINE + 0.5; r2.route = []; r2.pending = null; r2.epoch++;
-    r2.cup.visible = false; r2.speed = r2.base;
-    r2.bub.say('story time', now); sfx.word('hello', r2.pos);
-    lines.forEach((l, i) => wait(r2, i * STORY_LINE, () => { if (r2.state === 'story') toast(`BH-22: ${i ? '' : 'A story from the Shahnameh. '}${l}`); }));
-    storyEarn ||= earn;
-  }
-  // Sitting down by the fire calls it over to tell one.
-  function comeTell(stand) {
-    if (!['dock', 'pause', 'patrol', 'home'].includes(r2.state)) return;
+  // Sat down by the fire: it comes over and asks once if I want a story, or to read on in the one we left. It never opens
+  // the storybook by itself, and once turned down it asks again only the next time I sit there.
+  const OFFER = 45;
+  let asked = false, askAfter = 0, misses = 0;
+  function comeAsk(ctx) {
+    if (ctx.mode !== 'sit' || !ctx.stand || !byFire(...ctx.stand)) { asked = false; if (misses) misses = askAfter = 0; return; }
+    if (!ctx.seated || asked || now < askAfter || !FREE.includes(r2.state)) return;
+    const later = () => { if (r2.state === 'toStory') { r2.state = 'pause'; r2.timer = 1; askAfter = now + 5; } };
     r2.state = 'toStory';
-    goTo(r2, stand, ok => {
-      if (!ok || lastMode !== 'sit' || r2.pos.distanceTo(lastPlayer) > 2.5) { r2.state = 'pause'; r2.timer = 1; return; }
-      tellStory();
+    goTo(r2, ctx.stand, ok => {
+      if (!ok || r2.pos.distanceTo(lastPlayer) > 2.5) { later(); return; }
+      story.ready().then(left => {
+        if (r2.state !== 'toStory' || lastMode !== 'sit') { later(); return; }
+        asked = true;
+        Object.assign(r2, { state: 'offer', timer: OFFER, more: !!left });
+        r2.bub.say(left ? 'read on?' : 'story time?', now); sfx.word('hello', r2.pos); feel('love', 2);
+        toast(left ? `BH-22: Want to read on? We stopped in ${left}.` : 'BH-22: Want to hear a story from the Shahnameh?');
+      }, () => { later(); askAfter = now + askAgain(++misses); });
     }, BESIDE);
   }
   // The about page never opened: it rolls over to me, stops short, says psst, and the lane says where to read it.
@@ -664,7 +661,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   }
   function tickVacuum(dt) {
     brush.rotation.y += dt * 18;
-    if (fx?.hum && (r2.humAt -= dt) < 0) { r2.humAt = 0.45; blip(fx.hum, r2, lastPlayer); }
+    if ((r2.humAt -= dt) < 0) { r2.humAt = 0.45; blip(fx.hum, r2, lastPlayer); }
   }
   function stopVacuum() {
     r2.speed = r2.base;
@@ -691,7 +688,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         }
         stream.visible = false;
         r2.waterT = 0; r2.bub.say('glug glug', now);
-        fx?.pour?.(r2.pos);
+        fx.pour(r2.pos);
       });
     });
   }
@@ -757,7 +754,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     r2.state = 'pause'; r2.timer = 2; r2.stops = Math.min(r2.stops, 1);
   }
   function tickR2(dt, ctx) {
-    if (storyEarn && r2.state !== 'story') { storyEarn = false; onEvent('bh22'); }
     const look = r2.moving || r2.state === 'fanOn' || r2.atScope ? 0 : r2.state === 'talk' ? null : Math.sin(now * (r2.state === 'dock' ? 0.4 : 1.3)) * 0.9;
     if (look !== null) r2.dome.rotation.y += (look - r2.dome.rotation.y) * Math.min(1, dt * 3);
     r2.body.rotation.x += ((r2.moving ? 0.07 : 0) - r2.body.rotation.x) * Math.min(1, dt * 5);
@@ -797,10 +793,10 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     else if (r2.state === 'scope') tickScope(dt);
     else if (r2.state === 'nudge') tickNudge(dt, ctx);
     else if (r2.state === 'startle') { if ((r2.timer -= dt) < 0) { r2.state = 'pause'; r2.timer = 1.5; } }
-    else if (r2.state === 'story') {
+    else if (r2.state === 'offer') {
       faceTo(r2, ctx.player, dt);
-      // Walking off ends the story; the lines not yet told are dropped.
-      if ((r2.timer -= dt) < 0 || r2.pos.distanceTo(ctx.player) > 5) { r2.state = 'pause'; r2.timer = 2; }
+      // Stood up or left waiting, it goes back to its rounds.
+      if ((r2.timer -= dt) < 0 || ctx.mode !== 'sit') { r2.state = 'pause'; r2.timer = 2; }
     } else if (r2.state === 'talk') {
       faceTo(r2, ctx.player, dt);
       if ((r2.timer -= dt) < 0) { r2.state = 'pause'; r2.timer = 1; }
@@ -811,7 +807,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     if (!touchAt && moving && now - bumpAt > 4 && against) touchAt = now;
     if (touchAt && now - touchAt > 0.25) {
       touchAt = 0;
-      if (against && [...FREE, 'talk', 'fan'].includes(r2.state)) { bumpAt = now; feel('dizzy'); r2.bub.say('oof!', now); blip(p => (fx ? fx.bh22('sad', p) : sfx.chirp(p)), r2, ctx.player); }
+      if (against && [...FREE, 'talk', 'fan'].includes(r2.state)) { bumpAt = now; feel('dizzy'); r2.bub.say('oof!', now); blip(p => fx.bh22('sad', p), r2, ctx.player); }
     }
     // Resting, it is glad of Pishi or Jessi coming by.
     if ((r2.state === 'dock' || r2.state === 'pause') && now - fondAt > 40) {
@@ -880,14 +876,14 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   }
   function tickPishiTreat(dt) {
     const t = TREAT_T - pishi.timer;
-    // A sniff, then head down to eat it, then a happy meow and a slow blink.
+    // A sniff, then head down to eat it, then a happy maow and a slow blink.
     pishi.want.bow = t > 0.6 && t < 2.6 ? 0.55 : 0;
     if (t > 2.3) treat.visible = false;
     if ((pishi.timer -= dt) > 0) return;
     pishi.state = 'sit'; pishi.timer = 4;
     pishi.want.blink = 0.85; pishi.blinkOff = now + 1.6;
     love(pishi.pos.clone().add(new THREE.Vector3(0, 0.4, 0)));
-    pishi.bub.say('mrow!', now); blip(sfx.meow, pishi);
+    pishi.bub.say('mrow!', now); maow('treat');
   }
   // Called by the treat jar: down from wherever she is, then a trot over to `spot` (Blender axes) and a treat there.
   function pishiCome(spot) {
@@ -962,11 +958,11 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       hop(pishi, b2t(...PIANO.bench), () => step(0), 0.45, 0.25);
     });
   }
-  // At the window: birds or a plane go by, and she chatters at them, jaw going, tail twitching, a soft "ek ek".
+  // At the window: birds or a plane go by, and she maows at them, jaw going, tail twitching.
   function chatter() {
     Object.assign(pishi, { state: 'chatter', windowLeft: Math.max(pishi.timer, 12), timer: 4.5 });
-    pishi.bub.say('ek ek', now, 2.4, true);
-    blip(p => (fx?.chatter ? fx.chatter(p) : sound.tone(1900, 1500, 0.05, 0.012, 0, 'triangle')), pishi, lastPlayer);
+    pishi.bub.say('maow', now, 2.4, true);
+    maow('birds', lastPlayer);
   }
   // She takes the desk chair or the piano bench for a nap, and hops off when I come to sit there.
   const sat = (ctx, which) => { const s = SEATS[which].seat; return Math.hypot(ctx.player.x - s[0], -ctx.player.z - s[1]) < 0.9 || (which === 'chair' && ctx.mode === 'desk'); };
@@ -988,7 +984,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   }
   function offSeat(cross) {
     pishi.state = 'down';
-    if (cross) { pishi.bub.say('mrrp', now); blip(sfx.meow, pishi, lastPlayer); }
+    if (cross) { pishi.bub.say('mrrp', now); maow('seat', lastPlayer); }
     hop(pishi, floorAt(SEATS[pishi.seat].reach), () => { pishi.onFloor = true; pishiNext(); }, 0.45, 0.3);
   }
   // Zoomies: a few mad dashes round the room, tail up and fluffed, then a sit as if nothing happened.
@@ -1019,7 +1015,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     pen.position.copy(PEN_HOME); pen.rotation.set(0, 0, Math.PI / 2);
   }
   penHome();
-  const tickSound = p => blip(() => sound.tone(2600, 1900, 0.03, 0.012, 0, 'triangle'), { pos: p }, lastPlayer);
   function penFall() {
     const b = b2t(...PEN.fall); b.y = groundAt(b.x, b.z, b.y) + 0.0045;
     penSt = { at: 'fall', k: 0, a: pen.position.clone(), b };
@@ -1041,7 +1036,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     if (s.at === 'fall') { pen.position.y = s.a.y + (s.b.y - s.a.y) * s.k * s.k; pen.rotation.z = Math.PI / 2 + s.k * 2.2; }
     else pen.position.y += Math.sin(Math.PI * s.k) * 0.25;
     if (s.k < 1) return;
-    tickSound(pen.position);
+    blip(p => fx.pen(s.at === 'fall' ? 'floor' : 'desk', p), { pos: pen.position }, lastPlayer);
     if (s.at === 'fly') { penHome(); return; }
     penSt = { at: 'floor', resetAt: now + 25 };
     pen.rotation.set(0, 0.6, Math.PI / 2);
@@ -1061,7 +1056,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     pishi.want.paw = t > 1.5 && t < 2.8 ? 1 : 0;
     if (t > 1.8 && t < 2.6 && penSt.at === 'home') pen.position.x -= dt * 0.15;
     if (t > 2.6 && !pishi.pushed) { pishi.pushed = true; if (penSt.at === 'home') penFall(); }
-    if (t > 3.4 && !pishi.said) { pishi.said = true; pishi.bub.say('mrrp', now); }
+    if (t > 3.4 && !pishi.said) { pishi.said = true; pishi.bub.say('mrrp', now); maow('pen', lastPlayer); }
     if (t < 5.4) return;
     pishi.want.paw = 0;
     pishi.state = 'down';
@@ -1102,7 +1097,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     // She runs up the cat tree when Jessi comes too close.
     if (pishi.onFloor && !pishi.hop && jessi.onFloor && !['flee', 'todesk', 'treat', 'totreat'].includes(pishi.state) && pishi.pos.distanceTo(jessi.pos) < 0.9) {
       pishi.state = 'flee'; pishi.speed = 2.2;
-      pishi.bub.say('hss!', now); blip(sfx.hiss, pishi, ctx.player);
+      pishi.bub.say('hss!', now); maow('hiss', ctx.player);
       toTree(ok => {
         pishi.speed = pishi.base;
         if (ok) hops(pishi, climbUp.slice(0, 2), () => { pishi.state = 'treesit'; pishi.timer = 15; }); else pishiNext();
@@ -1156,7 +1151,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     jessi.route = []; jessi.pending = null; jessi.epoch++;
     Object.assign(jessi, { state: 'fetch', speed: 2.6, got: false, repath: 0.25, fetchT: 0 });
     for (const k of POSES) jessi.want[k] = 0;
-    jessi.bub.say('!', now); blip(sfx.bark, jessi);
+    jessi.bub.say('!', now); bark('throw');
     return true;
   }
   function stepBall(dt) {
@@ -1203,7 +1198,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         roll = { v: lastPlayer.clone().sub(ball.position).setY(0).normalize().multiplyScalar(0.25), vy: 0, bounces: 0 };
         jessi.state = 'happy'; jessi.timer = 3; jessi.want.bow = 1;
         love(jessi.pos.clone().add(new THREE.Vector3(0, 0.5, 0)));
-        jessi.bub.say('woof!', now); blip(sfx.bark, jessi);
+        jessi.bub.say('woof!', now); bark('drop');
         if (ok) { toast('Good girl. Jessi gets a treat.'); onEvent('jessi'); }
         ballGone = now + 3;
       }));
@@ -1229,7 +1224,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     for (const k of POSES) jessi.want[k] = 0;
     Object.assign(jessi, { state: 'trick', trick: name, timer: name === 'dead' ? 3.2 : 2.4 });
     faceTo(jessi, ctx.player, 1);
-    jessi.bub.say(line, now); blip(sfx.bark, jessi);
+    jessi.bub.say(line, now); bark('trick');
     Object.assign(jessi.want, { paw: name === 'paw' ? 1 : 0, beg: name === 'beg' ? 1 : 0, roll: name === 'dead' ? 1 : 0, blink: name === 'dead' ? 1 : 0 });
   }
   function tickTrick(dt, ctx) {
@@ -1241,7 +1236,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     jessi.state = 'happy'; jessi.timer = 1.8;
     faceTo(jessi, ctx.player, 1);
     love(jessi.pos.clone().add(new THREE.Vector3(0, 0.5, 0)));
-    jessi.bub.say('woof!', now); blip(sfx.bark, jessi);
+    jessi.bub.say('woof!', now); bark('done');
   }
   // Called by the treat jar: up from her bed if she is napping, then a run over to `spot` (Blender axes) and a treat.
   let biscuit = null;
@@ -1250,7 +1245,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     if (jessi.hop || jessi.carry || ['fetch', 'waking', 'totreat', 'treat'].includes(jessi.state)) return false;
     jessi.route = []; jessi.pending = null; jessi.epoch++;
     for (const k of POSES) jessi.want[k] = 0;
-    jessi.bub.say('!', now); blip(sfx.bark, jessi, lastPlayer);
+    jessi.bub.say('!', now); bark('jar', lastPlayer);
     jessiWake(() => {
       jessi.state = 'totreat'; jessi.speed = 1.6;
       goTo(jessi, spot, ok => { jessi.speed = jessi.base; if (ok) jessiTreat(); else jessiNext(lastCtx); });
@@ -1278,7 +1273,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     jessi.want.bow = 0;
     jessi.state = 'happy'; jessi.timer = 2.5;
     love(jessi.pos.clone().add(new THREE.Vector3(0, 0.5, 0)));
-    jessi.bub.say('woof!', now); blip(sfx.bark, jessi);
+    jessi.bub.say('woof!', now); bark('biscuit');
   }
   // ---------- Jessi's moments ----------
   const stopJessi = () => { jessi.route = []; jessi.pending = null; jessi.epoch++; for (const k of POSES) jessi.want[k] = 0; jessi.turnHead = jessi.wiggle = 0; };
@@ -1307,7 +1302,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         faceTo(jessi, lastPlayer, 1);
         dropToy();
         jessi.state = 'happy'; jessi.timer = 4; jessi.want.bow = 1;
-        jessi.bub.say('play?', now); blip(sfx.bark, jessi, lastPlayer);
+        jessi.bub.say('play?', now); bark('toy', lastPlayer);
       }));
     });
   }
@@ -1336,10 +1331,11 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     if (!jessi.atPiano) return;
     faceTo(jessi, PIANO_AT, dt);
     if (now >= jessi.howlAt && jessi.howls < 3 && (jessi.howls === 0 || house.music?.())) {
-      jessi.howls++; jessi.howlAt = now + 1.9;
-      jessi.want.up = 1; jessi.upOff = now + 1.3;
-      jessi.bub.say('awoo', now, 1.6);
-      blip(p => (fx?.howl ? fx.howl(p) : sound.tone(520, 680, 0.9, 0.015, 0, 'triangle')), jessi, lastPlayer);
+      jessi.song = blip(fx.howl, jessi, lastPlayer);
+      const { down, next } = howlTimes(now, jessi.song?.secs);
+      jessi.howls++; jessi.howlAt = next;
+      jessi.want.up = 1; jessi.upOff = down;
+      jessi.bub.say('awoo', now, down - now);
     }
     if (jessi.upOff && now > jessi.upOff) { jessi.want.up = 0; jessi.upOff = 0; }
     if (now > jessi.howlAt && (jessi.howls >= 3 || !house.music?.())) { jessi.want.up = 0; jessi.state = 'happy'; jessi.timer = 2; }
@@ -1353,7 +1349,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       if (jessi.state !== 'beg') return;
       jessi.atMe = true; jessi.want.beg = 1;
       jessi.bub.say('please?', now);
-      blip(() => sound.tone(900, 1250, 0.35, 0.012, 0, 'sine'), jessi, lastPlayer);
+      bark('beg', lastPlayer);
     });
   }
   function tickBeg(dt, ctx) {
@@ -1373,14 +1369,14 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     if ((jessi.timer -= dt) > 0) return;
     jessi.wiggle = 0;
     jessi.state = 'happy'; jessi.timer = 2;
-    jessi.bub.say('woof!', now); blip(sfx.bark, jessi, lastPlayer);
+    jessi.bub.say('woof!', now); bark('tail', lastPlayer);
   }
   // Typing at the desk: if she is near, a head tilt.
   function tilt() { jessi.want.lean = 1; jessi.tiltOff = now + 1.5; jessi.bub.say('?', now, 1.3, true); }
   // Back after a while away: she runs up wagging hard.
   function welcome() {
     jessi.wagUntil = now + 7;
-    jessi.bub.say('!', now); blip(sfx.bark, jessi, lastPlayer);
+    jessi.bub.say('!', now); bark('welcome', lastPlayer);
     if (['sniff', 'wander', 'happy'].includes(jessi.state)) { stopJessi(); Object.assign(jessi, { state: 'follow', timer: rnd(10, 16), repath: 0 }); }
   }
   function tickJessi(dt, ctx) {
@@ -1433,7 +1429,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     zoomies: { a: pishi, states: ['zoomies'], go: zoomies, stop: () => { pishi.speed = pishi.base; }, can: ctx => pishiFree() && within(pishi, ctx.player, 10) },
     knock: { a: pishi, states: ['todesk', 'knock'], go: knock, can: ctx => pishiFree() && penSt.at === 'home' && (ctx.mode === 'desk' || flatTo(ctx.player, PEN.home) < 4.5) },
     toy: { a: jessi, states: ['toy'], go: bringToy, stop: () => { jessi.speed = jessi.base; }, can: ctx => jessiFree() && within(jessi, ctx.player, 12) },
-    howl: { a: jessi, states: ['howl'], go: howl, stop: () => { jessi.want.up = 0; jessi.upOff = 0; }, can: () => jessiFree() && within(jessi, PIANO_AT, 14) },
+    howl: { a: jessi, states: ['howl'], go: howl, stop: () => { jessi.want.up = 0; jessi.upOff = 0; jessi.song?.stop(); jessi.song = null; }, can: () => jessiFree() && within(jessi, PIANO_AT, 14) },
     beg: { a: jessi, states: ['beg'], go: beg, stop: () => { jessi.want.beg = 0; }, can: ctx => jessiFree() && within(jessi, ctx.player, 14) },
     tail: { a: jessi, states: ['tail'], go: tailChase, stop: () => { jessi.turnHead = jessi.wiggle = 0; }, can: ctx => jessiFree() && !jessi.moving && within(jessi, ctx.player, 9) },
     dance: { a: r2, states: ['dance'], go: dance, can: ctx => r2Free() && within(r2, ctx.player, 14) },
@@ -1591,19 +1587,29 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       if (jessiCome(spots.jessi)) came.push('Jessi');
       return came;
     },
+    // What BH-22 offers while I sit by the fire, as its prompt's item, or null.
+    storyOffer() {
+      return r2.state === 'offer' ? Object.assign(items.bh22, { label: r2.more ? 'Read on' : 'Hear a story', x: r2.pos.x, y: r2.pos.y, z: r2.pos.z }) : null;
+    },
+    // The storybook it opened is shut again: a word, and back to its rounds.
+    storyOver(left) {
+      if (r2.state !== 'offer' && r2.state !== 'talk') return;
+      r2.state = 'pause'; r2.timer = 4;
+      r2.bub.say(left ? 'later then' : 'any time', now); feel('love', 2);
+    },
     // Whether either of them is still on the way to the jar.
     get coming() { return pishi.state === 'totreat' || jessi.state === 'totreat'; },
     // BH-22 and Jessi go through the balcony door, so it opens for them too.
     positions: [r2.pos, jessi.pos],
     tick(dt, t, ctx) {
       now = t; lastCtx = ctx; room = ctx.room;
-      if (purring && now > purring) { fx?.purr(false); purring = 0; }
       playerSpeed = dt > 0 ? ctx.player.distanceTo(lastPlayer) / dt : 0;
       lastPlayer.copy(ctx.player);
       for (let i = waits.length - 1; i >= 0; i--) { const w = waits[i]; if (w.at > t) continue; waits.splice(i, 1); if (w.a.epoch === w.epoch) w.fn(); }
       // Asked for once I have sat down: until then my room holds the whole way in to the seat, and BH-22 may find none to me.
-      if (ctx.seated && !wasSeated && ctx.stand) { if (Math.random() < 0.6) bringTea(ctx.stand); else if (byFire(...ctx.stand)) comeTell(ctx.stand); }
+      if (ctx.seated && !wasSeated && ctx.stand && !byFire(...ctx.stand) && Math.random() < 0.6) bringTea(ctx.stand);
       lastMode = ctx.mode; wasSeated = ctx.seated;
+      comeAsk(ctx);
       tickR2(dt, ctx); tickRoom(dt, ctx); tickMood(); tickHolo(dt); tickPishi(dt, ctx); tickJessi(dt, ctx); tickMoments(dt, ctx);
       for (const a of agents) {
         move(a, dt);
@@ -1614,6 +1620,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         a.shadow.visible = a.pos.y - gy < 0.6;
         a.shadow.position.set(a.pos.x, gy + 0.012, a.pos.z);
       }
+      // Up and off, she is no longer purring.
+      if (pishi.moving || pishi.hop) fx.purrOff();
       tickPen(dt);
       animatePet(pishi, dt, 0.2);
       // Her tail twitches as she chatters at the window, and goes up and fluffs out for the zoomies.
@@ -1650,11 +1658,12 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         if (r2.state.startsWith('keeper') || holoT >= 0) return null;
         turnAt.bh22++;
         if (what !== 'talk') { r2Fun(what); return { crouch: what === 'pet' }; }
-        if (nearFire(ctx.player)) { tellStory(true); return null; }
         // Talking interrupts whatever it was doing, so drop the errand's leftovers too.
         endR2Fun();
         r2.state = 'talk'; r2.timer = 3.5; r2.route = []; r2.pending = null; r2.epoch++;
         r2.cup.visible = false; r2.speed = r2.base;
+        // By the fire it is asked for a story; hello is counted when the storybook shuts, so its card is not under it.
+        if (nearFire(ctx.player)) { story.open(); return null; }
         onEvent('bh22');
         if (holoNow({ talks: ++talks, shown: holoShown, roll: Math.random(), force: holo })) { r2.timer = HOLO_TIME; hologram(); return null; }
         // From the next chat on it may play its message, so the picture is drawn now, in spare time.
@@ -1674,7 +1683,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         else if (pishi.state === 'window' || pishi.state === 'seat') pishi.timer = Math.max(pishi.timer, 8);
         Object.assign(pishi.want, { lean: belly ? 0 : 1, roll: belly ? 1 : 0, blink: 0.8 });
         pishi.blinkOff = pishi.leanOff = now + 3.5;
-        love(pishi.pos.clone().add(new THREE.Vector3(0, 0.4, 0))); sfx.purr(pishi.pos); pishi.bub.say(belly ? 'belly?' : 'prrr', now, 2.5, true);
+        love(pishi.pos.clone().add(new THREE.Vector3(0, 0.4, 0))); fx.purr(pishi.pos); pishi.bub.say(belly ? 'belly?' : 'prrr', now, 2.5, true);
         onEvent('pishi');
         return { crouch: pishi.onFloor };
       }
