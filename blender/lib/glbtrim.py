@@ -1,5 +1,5 @@
-"""Drops what the page never reads from a zone's model: the normals of its baked mesh, which the page draws with its
-lightmap alone. Rewrites the .glb in place, dropping those accessors and their bytes.
+"""Drops the normals of a zone's baked mesh: the page draws it with its light map, and its sun patches work out for
+themselves which way each face looks. Rewrites the .glb in place, dropping those accessors and their bytes.
     python blender/lib/glbtrim.py web/assets/zones/entry.glb [...]"""
 import json, struct, sys
 

@@ -37,7 +37,7 @@ def front_door(M, fa, fb, top=2.2):
     sd = DOOR_RECESS + y_back
     for name, x in (('w', fa + jamb + 0.01), ('e', fb - jamb - 0.01)):
         box(f'door_stop_{name}', (0.02, sd, top - jamb), (x, y_back - sd / 2, (top - jamb) / 2), M['black'])
-    box('door_stop_head', (fb - fa - 2 * jamb, sd, 0.02), ((fa + fb) / 2, y_back - sd / 2, top - jamb - 0.01), M['black'])
+    box('door_stop_head', (fb - fa - 2 * jamb - 0.04, sd, 0.02), ((fa + fb) / 2, y_back - sd / 2, top - jamb - 0.01), M['black'])
     box('door_sill', (fb - fa - 2 * jamb, DOOR_RECESS, 0.012), ((fa + fb) / 2, -DOOR_RECESS / 2, 0.006), M['steel'])
     x0, x1, z0, z1 = fa + jamb + reveal, fb - jamb - reveal, 0.012 + reveal, top - jamb - reveal
     box('front_door', (x1 - x0, leaf_t, z1 - z0), ((x0 + x1) / 2, (y_face + y_back) / 2, (z0 + z1) / 2), M['walnut'], bevel=0.004)
@@ -155,17 +155,18 @@ def build(M, E, G):
 
         # The library: the bookshelf along the south wall with its secret door, a reading chair by a lamp.
         sa, sb = SECRET_DOOR
-        rnd = random.Random(5)
+        rnd, out = random.Random(5), random.Random(6)
+        # The boards and the spines stand proud of the case's front, the boards by 4 mm, the spines by 8 to 14: none shares a plane.
         for name, (a, b) in {'w': (5.6, sa), 'e': (sb, 10.4)}.items():
             box(f'shelf_case_{name}', (b - a, 0.38, h - 0.05), ((a + b) / 2, 0.19, (h - 0.05) / 2), M['walnut'], bevel=0.008)
             for r_ in range(6):
                 zz = 0.12 + r_ * 0.43
-                box(f'shelf_{name}{r_}', (b - a - 0.04, 0.36, 0.025), ((a + b) / 2, 0.2, zz), M['black'])
+                box(f'shelf_{name}{r_}', (b - a - 0.04, 0.36, 0.025), ((a + b) / 2, 0.204, zz), M['black'])
                 x = a + 0.05
                 while x < b - 0.08:
                     t_, h_ = rnd.uniform(0.025, 0.055), rnd.uniform(0.22, 0.34)
                     if rnd.random() < 0.85:
-                        box(f'b_{name}{r_}_{x:.2f}', (t_, 0.24, h_), (x + t_ / 2, 0.26, zz + 0.0125 + h_ / 2), M[f'book{rnd.randint(1, 4)}'])
+                        box(f'b_{name}{r_}_{x:.2f}', (t_, 0.24, h_), (x + t_ / 2, 0.268 + out.uniform(0, 0.006), zz + 0.0125 + h_ / 2), M[f'book{rnd.randint(1, 4)}'])
                     elif rnd.random() < 0.5:
                         sphere(f'curio_{name}{r_}_{x:.2f}', 0.05, (x + 0.06, 0.26, zz + 0.06), M['brass' if rnd.random() < 0.5 else 'tile'], sub=2)
                         x += 0.08
@@ -242,9 +243,6 @@ def build(M, E, G):
         tx = props.charging_dock(M, E, dx, dy)
         collider('bh_dock_post', (tx - 0.04, dy - 0.065, -1), (tx + 0.04, dy + 0.065, 0.46))
         point('bh22_dock', (dx, dy, 0.045))
-        for i, (x, y) in enumerate(((1.4, 1.6), (3.2, 1.6), (2.5, 3.6), (6.5, 1.8), (8.6, 2.6), (10.2, 3.4))):
-            cyl(f'downlight{i}', 0.07, 0.02, (x, y, h - 0.01), E['warm_soft'], seg=20, kind='emit')
-            lamp(f'L_down{i}', 45, (x, y, h - 0.12), (1.0, 0.8, 0.55), soft=0.1)
         char_light('point', '#ffc890', 2.0, (2.5, 2.0, 2.4), 4.5)
         char_light('point', '#ffc890', 1.6, (8.0, 2.2, 2.4), 4.5)
         META['looks'] += [[bx - 0.05, ay, 1.55], [0.03, 1.9, 1.45], [dx, dy, 0.4], [PX - 0.05, 2.25, 2.0]]

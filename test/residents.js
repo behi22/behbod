@@ -294,9 +294,11 @@ const solid = async (p, how) => {
       // The toy at my feet.
       await C(() => { __put('jessi', [11.0, 12.0, 0], 'sniff', { timer: 60 }); __loft.creatures.force('toy'); });
       const dropped = await until(p, () => __loft.creatures.jessi.state === 'happy', null, 25000);
-      const toy = await C(() => { const o = __loft.scene.getObjectByName('jessi_toy'), L = __loft; return { d: +Math.hypot(o.position.x - L.pos.x, o.position.z - L.pos.z).toFixed(2), y: +(o.position.y - L.pos.y).toFixed(2) }; });
+      const toy = await C(() => { const o = __loft.scene.getObjectByName('jessi_toy'), L = __loft; return { d: +Math.hypot(o.position.x - L.pos.x, o.position.z - L.pos.z).toFixed(2), y: +(o.position.y - L.pos.y).toFixed(2), low: (o.geometry.computeBoundingBox(), +((o.position.y + o.geometry.boundingBox.min.y - L.pos.y) * 1000).toFixed(1)) }; });
       await shot('jessi-toy', 'jessi', 1.8, -1.2, 0);
       check('jessi: she brings her rope toy and drops it at my feet', dropped && toy.d < 1.3 && Math.abs(toy.y) < 0.2, JSON.stringify(toy));
+      // Lying on the floor, never sunk into it (its old balls sank 8 mm).
+      check('jessi: her rope toy lies on the floor, its lowest point just clear of it', toy.low >= 0 && toy.low < 2, `${toy.low} mm`);
       // Howling along with the piano.
       await C(() => { __put('jessi', [15.0, 9.2, 0], 'sniff', { timer: 60 }); __me([15, 6, 0]); __loft.creatures.force('howl'); });
       const howled = await until(p, () => __loft.creatures.jessi.howls >= 1, null, 12000);

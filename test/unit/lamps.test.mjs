@@ -17,7 +17,7 @@ const MESHES = readdirSync(ZONES).filter(f => f.endsWith('.glb') && !f.startsWit
 // The three.js loader drops the dots from names (shelf_led.001 arrives as shelf_led001).
 const loaded = n => n.replace(/\./g, '');
 
-const ON = ['ceiling_light0', 'ceiling_light7', 'downlight0', 'downlight5', 'read_lamp_bulb', 'console_lamp_bulb', 'lounge_lamp_bulb', 'arc_lamp_bulb', 'pianolamp_glow',
+const ON = ['ceiling_light_sky', 'downlight_lens', 'read_lamp_bulb', 'console_lamp_bulb', 'lounge_lamp_bulb', 'arc_lamp_bulb', 'pianolamp_glow',
   'tea_lamp0_bulb', 'tea_lamp1_bulb', 'video_lamp0_glow', 'lightbar_glow', 'shelf_led', 'shelf_led.001', 'island_led', 'tea_cabinet_glow', 'kilim_light_glow', 'trophy_led0', 'trophy_led2'];
 const STAY = ['bulb2', 'bulb38', 'neon', 'lava_glass', 'aria_tip', 'tread0_led', 'tread15_led', 'dais_led', 'dais_led2', 'pit_edge_led', 'pit_step0_led', 'studio_step1_led', 'mezz_under_led'];
 
@@ -26,7 +26,7 @@ test('the switch works the lamps, the ceiling lights and the shelf and cove stri
   const names = new Set(warm.map(m => m.name));
   for (const n of [...ON, ...STAY]) assert.ok(names.has(n), `${n} is a real warm light in the house`);
   for (const m of warm) {
-    const expect = ON.includes(m.name) || /^(ceiling_light|downlight|trophy_led)\d+$/.test(m.name);
+    const expect = ON.includes(m.name) || /^trophy_led\d+$/.test(m.name);
     assert.equal(onSwitch(loaded(m.name), m.mat), expect, m.name);
   }
   // Only warm lights: a screen, the RGB, the fire, LEDs of other colours never go out.

@@ -47,8 +47,6 @@ test("the shell's measures match the Blender build that made it", () => {
   assert.equal(nums(/^ENTRY_WALL_X, ENTRY_WALL_Y1 = ([\d.]+)/m)[0], SHELL.ENTRY_WALL_X);
   assert.equal(nums(/^PARTITION_X = ([\d.]+)/m)[0], SHELL.PARTITION_X);
   assert.deepEqual(/for i, y in enumerate\(\(([\d., ]+)\)\):\n\s+box\(f'beam\{i\}'/.exec(shell)[1].split(',').map(Number), SHELL.BEAMS);
-  const lights = /for i, \(x, y\) in enumerate\(\((.*?)\)\):\n\s+cyl\(f'ceiling_light/.exec(shell)[1];
-  assert.deepEqual([...lights.matchAll(/\(([\d.]+), ([\d.]+)\)/g)].map(m => [+m[1], +m[2]]), SHELL.DOWNLIGHTS);
   const beam = /box\(f'beam\{i\}', \(W, ([\d.]+), ([\d.]+)\)/.exec(shell).slice(1).map(Number);
   assert.deepEqual([beam[0] / 2, beam[1]], [SHELL.BEAM_HALF, SHELL.BEAM_DEPTH]);
 });

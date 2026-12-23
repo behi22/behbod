@@ -19,7 +19,8 @@ export function checkLayout(meta, { clearance = 0.3, wallDepth = 0.02 } = {}) {
   const solids = meta.colliders.filter(c => c.kind === 'solid').map(standsOn);
   const structure = meta.colliders.filter(c => c.kind === 'structure');
   for (let i = 0; i < solids.length; i++) for (let j = i + 1; j < solids.length; j++) {
-    if (overlaps(solids[i], solids[j])) problems.push(`${solids[i].name} runs into ${solids[j].name}`);
+    // Boxes of one name are one round piece.
+    if (solids[i].name !== solids[j].name && overlaps(solids[i], solids[j])) problems.push(`${solids[i].name} runs into ${solids[j].name}`);
   }
   for (const s of solids) for (const w of structure) {
     if (overlaps(s, w) && depth(s, w) > wallDepth) problems.push(`${s.name} is pushed ${depth(s, w).toFixed(2)} m into ${w.name}`);

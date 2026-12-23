@@ -30,12 +30,43 @@ const VIEWS = {
   const st = await p.evaluate(() => {
     const L = __loft, shell = L.scene.getObjectByName('shell_baked'), panes = [];
     L.scene.traverse(o => { if (o.isMesh && /^(window_glass|slider_\w+_glass)/.test(o.name)) panes.push([o.name, o.material.opacity]); });
-    return { on: __finish.on, trims: __finish.trims, key: shell.material.customProgramCacheKey(), panes };
+    // The downlights are one real fitting with its own light map, drawn at every spot in one go.
+    const fit = name => { const o = L.scene.getObjectByName(name); return o?.isInstancedMesh ? [o.count, !!o.material.map] : null; };
+    return { on: __finish.on, key: shell.material.customProgramCacheKey(), panes, trim: fit('downlight_baked'), lens: fit('downlight_lens'),
+      lines: ['light_lines', 'light_lines_sky'].map(n => L.scene.getObjectByName(n)?.material.customProgramCacheKey() || '') };
   });
   check('the finish maps arrive from their worker and switch on together', arrived === true && st.on, JSON.stringify({ arrived, on: st.on }));
   check("the shell keeps the light switch's change and adds its own", st.key === 'lamp+finish', st.key);
-  check('the eight downlights get their trims', st.trims === 8, `${st.trims}`);
-  check('every pane of the glass wall is clear (5%), as meant', st.panes.length === 5 && st.panes.every(([, o]) => o === 0.05), JSON.stringify(st.panes));
+  check('the 39 downlights in the roof and the 8 under the mezzanine are all there, each a baked fitting with its lens', st.trim?.[0] === 47 && st.trim[1] && st.lens?.[0] === 47, JSON.stringify([st.trim, st.lens]));
+  // Read back from what the page draws: each one's middle, size and height against the house's list.
+  const spots = await p.evaluate(async () => {
+    const THREE = await import('three'), { at } = __loft.meta.downlights, off = [];
+    for (const name of ['downlight_baked', 'downlight_lens']) {
+      const o = __loft.scene.getObjectByName(name), m = new THREE.Matrix4(), b = new THREE.Box3(), c = new THREE.Vector3();
+      o.geometry.computeBoundingBox(); o.updateWorldMatrix(true, false);
+      const wide = o.geometry.boundingBox.getSize(c).x;
+      at.forEach(([x, y, z, k], i) => {
+        o.getMatrixAt(i, m);
+        b.copy(o.geometry.boundingBox).applyMatrix4(m.premultiply(o.matrixWorld)).getCenter(c);
+        if (Math.hypot(c.x - x, c.z + y) > 0.002 || b.min.y < z - 0.02 || b.min.y > z + 0.1 || Math.abs(b.max.x - b.min.x - wide * k) > 0.001) off.push([name, i, [c.x, -c.z, b.min.y].map(v => +v.toFixed(3))]);
+      });
+    }
+    return { n: at.length, off };
+  });
+  check("every downlight stands at its own place in the ceiling, its lens with it", spots.n === 47 && spots.off.length === 0, JSON.stringify(spots).slice(0, 300));
+  // A fitting looks lit: the light in its cup is drawn at every spot, and looked up into from the side it is bright and
+  // warm with the lamps on, dark with them off.
+  const lamp = await p.evaluate(async () => {
+    const THREE = await import('three'), L = __loft, R = L.renderer, [x, y, z] = L.meta.downlights.at.find(l => l[2] < 3), cam = new THREE.PerspectiveCamera(6, 1, 0.05, 40);
+    cam.position.set(x + 1.6, 1.6, -(y + 0.6)); cam.lookAt(x, z + 0.02, -y); cam.updateMatrixWorld(); L.scene.updateMatrixWorld();
+    const to = new THREE.WebGLRenderTarget(64, 64, { type: THREE.FloatType }), px = new Float32Array(64 * 64 * 4);
+    const look = () => { R.setRenderTarget(to); R.render(L.scene, cam); R.readRenderTargetPixels(to, 0, 0, 64, 64, px); R.setRenderTarget(null); let t = [0, 0, 0], n = 0; for (let v = 26; v < 38; v++) for (let u = 26; u < 38; u++, n++) for (let i = 0; i < 3; i++) t[i] += px[4 * (64 * v + u) + i]; return t.map(c => c / n); };
+    const u = __lights.uniforms.bulb.value, was = u.clone(), on = look(); u.setScalar(0.05); const off = look(); u.copy(was); to.dispose();
+    return { on, off, n: ['downlight_glow', 'downlight_halo'].map(name => L.scene.getObjectByName(name)?.count) };
+  });
+  check('every fitting is seen lit from below: bright and warm with the lamps on, dark with them off', lamp.n.every(n => n === 47) && lamp.on[0] > 0.6 && lamp.on[0] > 1.4 * lamp.on[2] && lamp.off[0] < 0.35 * lamp.on[0], JSON.stringify(lamp));
+  check('the thin light lines are widened, and the one under the skylight keeps the light switch\'s change', st.lines[0].endsWith('+light_lines') && st.lines[1] === 'lamp+light_lines_sky', JSON.stringify(st.lines.map(k => k.slice(-24))));
+  check('every pane of the glass wall and the skylight is clear (5%), as meant', st.panes.length === 6 && st.panes.some(([n]) => n === 'window_glass_roof') && st.panes.every(([, o]) => o === 0.05), JSON.stringify(st.panes));
 
   // Pictures, and a pixel check: the floor is no longer one flat colour.
   await p.evaluate(() => { document.querySelector('.hud').style.display = 'none'; const c = __loft.camera; c.__look = c.lookAt; });

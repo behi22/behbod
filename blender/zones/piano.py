@@ -5,6 +5,7 @@ import bpy
 from mathutils import Vector
 from lib.core import zone, box, cyl, sphere, plane, tube, prism, collider, point, screen, interact, seat, wallspot, char_light, area, lamp, potted, principled, META
 from zones.layout import DAIS, DAIS_Z, W
+from zones import corner
 
 
 def grand_outline(cx, cy, s=1.0):
@@ -104,7 +105,10 @@ def build(M, E, G):
         screen('wall', (W - 0.042, 10.15, 1.6), 1.36, 0.76)
         wallspot('wall_screen', 'e', 9.43, 10.87, 1.18, 2.02)
         interact('wall', 'Check the weather and the calendar', (20.9, 10.15, 0), r=0.8)
-        potted('piano_plant', (15.9, 13.7, 0), M, r=0.2, h=0.5, mat='pot', leaves=10, size=0.2)
+        # The bird of paradise east of Jessi's bed, near the glass (zones/corner.py); its leaves keep off the glass wall.
+        with corner.light_map():
+            corner.mats(M)
+            corner.plant(M, [bpy.data.objects[n] for n in ('window_glass_e', 'glass_sill', 'mullion7', 'mullion8', 'mullion9')])
         potted('glass_plant', (21.45, 11.45, 0), M, r=0.22, h=0.6, mat='pot_white', leaves=12, size=0.24)
 
         lamp('L_pianolamp', 30, (px + 0.25, py - 0.72, z + 1.22), (1.0, 0.75, 0.45), soft=0.05)

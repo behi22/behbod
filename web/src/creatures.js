@@ -3,6 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { piece, mesh, glow, sph, cyl, box, rbox, torus, PAINT } from './shapes.js';
 import { b2t } from './engine.js';
 import { softShadow } from './softshadow.js';
+import { makeRopeToy } from './ropetoy.js';
+import { whenIdle } from './pure/slices.js';
 import { byFire, askAgain } from './pure/shahnameh.js';
 import { MOODS, heart, arch, cross, holoNow, HOLO_TIME, HOLO_TEXT, NUDGE, makeNudge } from './pure/bh22.js';
 import { makeMoments, MOMENTS, pickMoment, zoomiesBoost, lowPower } from './pure/moments.js';
@@ -1279,16 +1281,21 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
   const stopJessi = () => { jessi.route = []; jessi.pending = null; jessi.epoch++; for (const k of POSES) jessi.want[k] = 0; jessi.turnHead = jessi.wiggle = 0; };
   // Into her bed: round and round first, then down.
   function lieDown() { Object.assign(jessi, { state: 'nap', onFloor: false, timer: rnd(40, 80), spinT: 1.4, zz: 2 }); }
-  // I stand still a while: she fetches her rope toy from by her bed and drops it at my feet, then a play bow.
-  let toy = null, toySt = 'home', toyAt = 0;
-  const toyHome = () => { toySt = 'home'; toy.position.copy(b2t(...TOY)).setY(TOY[2] + 0.012); toy.rotation.set(0, 0.7, 0); };
+  // Her rope toy lies by her bed. I stand still a while: she fetches it and drops it at my feet, then a play bow.
+  let toy = null, toyShade = null, toySt = 'home', toyAt = 0;
+  const toyHome = () => { toySt = 'home'; toy.position.copy(b2t(...TOY)).setY(TOY[2] + toy.userData.rest); toy.rotation.set(0, 0.7, 0); };
+  function layToy() {
+    if (toy) return;
+    toy = makeRopeToy();
+    toyShade = blob(scene, 0.12);
+    toyShade.scale.y = 0.4;
+    scene.add(toy);
+    toyHome();
+  }
+  whenIdle(4000).then(layToy);
   function bringToy() {
     stopJessi();
-    if (!toy) {
-      toy = mesh([piece(cyl(0.011, 0.011, 0.13, 8), '#d24b3c', [0, 0, 0], [0, 0, Math.PI / 2]), ...[-1, 1].map(s => piece(sph(0.02, 10, 8), '#efe9dc', [s * 0.07, 0, 0]))], PAINT);
-      toy.name = 'jessi_toy'; scene.add(toy);
-      toyHome();
-    }
+    layToy();
     Object.assign(jessi, { state: 'toy', speed: 1.3 });
     goTo(jessi, tb(toy.position), ok => {
       if (jessi.state !== 'toy') return;
@@ -1308,11 +1315,14 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
   }
   function dropToy() {
     toySt = 'down'; toyAt = now;
-    toy.position.copy(jessi.pos).add(V.set(Math.sin(jessi.facing) * 0.22, 0.012, Math.cos(jessi.facing) * 0.22));
+    toy.position.copy(jessi.pos).add(V.set(Math.sin(jessi.facing) * 0.3, toy.userData.rest, Math.cos(jessi.facing) * 0.3));
     toy.rotation.set(0, jessi.facing + 1.2, 0);
   }
   function tickToy() {
     if (!toy) return;
+    toyShade.visible = toySt !== 'carry';
+    toyShade.position.copy(toy.position).y -= toy.userData.rest - 0.004;
+    toyShade.rotation.z = toy.rotation.y;
     if (toySt === 'carry') {
       // Held across her mouth.
       toy.position.copy(jessi.head.getWorldPosition(V)).add(V.set(Math.sin(jessi.facing) * 0.1, -0.05, Math.cos(jessi.facing) * 0.1));
