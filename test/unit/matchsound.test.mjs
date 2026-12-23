@@ -370,6 +370,10 @@ test('the stadium at work: the house held at once, nothing fetched before the so
   st.hear({ kind: 'goal', team: 0 }, null);
   st.hear({ kind: 'whistle', for: 'freekick', team: 0 }, null);
   assert.deepEqual(st.state.played, ['goal', 'peep']);
+  s.ctx.state = 'interrupted';
+  st.hear({ kind: 'goal', team: 0 }, null);
+  assert.deepEqual(st.state.played, ['goal', 'peep'], 'nothing saved up while a phone holds the clock');
+  s.ctx.state = 'running';
   mock.timers.enable({ apis: ['setTimeout'] });
   st.stop();
   assert.equal(s.holding, false);

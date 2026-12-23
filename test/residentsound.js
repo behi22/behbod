@@ -220,7 +220,7 @@ function stager(p) {
         window.__hear = async (code, pos, secs = 1.5) => {
           const ctx = new OfflineAudioContext(2, secs * sr, sr), out = ctx.createGain(), split = ctx.createChannelSplitter(2), ears = [0, 1].map(c => { const a = ctx.createAnalyser(); a.fftSize = N; split.connect(a, c); a.connect(ctx.destination); return a; });
           out.gain.value = 0.9; out.connect(split);
-          const e = makeEngine(ctx, out), s = makeSfx({ ready: () => e, eng: () => e, sound: { on: true } }), got = [new Float32Array(secs * sr), new Float32Array(secs * sr)];
+          const e = makeEngine(ctx, out), s = makeSfx({ ready: () => e, awake: () => e, eng: () => e, sound: { on: true } }), got = [new Float32Array(secs * sr), new Float32Array(secs * sr)];
           await s.loadResidents();
           new Function('s', 'pos', code)(s, pos);
           for (let k = 1; k * N < secs * sr; k++) ctx.suspend((k * N) / sr).then(() => { ears.forEach((a, c) => { const w = new Float32Array(N); a.getFloatTimeDomainData(w); got[c].set(w, (k - 1) * N); }); ctx.resume(); });

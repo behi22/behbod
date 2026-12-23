@@ -1,14 +1,15 @@
 // Seconds of sound before a file that did not come is asked for again.
 export const RETRY = 30;
-// Milliseconds: a file not here by LATE lets the next one go ahead of it, and by LIMIT it is given up.
-const LATE = 3000, LIMIT = 60000;
+// Milliseconds: a file not here by LATE lets the next one go ahead of it. By LIMIT it has stopped coming and is given up:
+// long enough for every file of the house on a very slow line.
+const LATE = 3000, LIMIT = 300000;
 
 // Files go one at a time, so they never crowd out what the house itself is fetching, and none of them holds up the rest.
 // `got`: what `work` made of it, or null. `next` settles when it is here, has failed, or is late.
-export function inTurn(work) {
+export function inTurn(work, giveUp = LIMIT) {
   const stop = new AbortController();
   let onward;
-  const next = new Promise(r => { onward = r; }), late = setTimeout(onward, LATE), limit = setTimeout(() => stop.abort(), LIMIT);
+  const next = new Promise(r => { onward = r; }), late = setTimeout(onward, LATE), limit = setTimeout(() => stop.abort(), giveUp);
   const got = work(stop.signal).catch(() => null).finally(() => { clearTimeout(late); clearTimeout(limit); onward(); });
   return { got, next };
 }

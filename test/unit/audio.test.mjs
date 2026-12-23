@@ -185,11 +185,11 @@ test('a duet adds BH-22 an octave up and leaves the piano part alone', () => {
 function wires() {
   const sources = [], param = () => ({ value: 0, told: [], setTargetAtTime(v) { this.told.push(v); }, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, cancelScheduledValues() {} });
   const node = () => new Proxy({ outs: [], onended: null, connect(n) { this.outs.push(n); return n; }, disconnect() { this.outs.length = 0; }, start() {}, stop() {}, setPeriodicWave() {} }, { get: (t, k) => (k in t ? t[k] : (t[k] = param())) });
-  const ctx = new Proxy({ currentTime: 0, sampleRate: 8000, createBuffer: (c, n, sr) => ({ duration: n / sr, copyToChannel() {}, getChannelData: () => new Float32Array(n) }), createPeriodicWave: () => ({}) }, {
+  const ctx = new Proxy({ currentTime: 0, state: 'running', sampleRate: 8000, createBuffer: (c, n, sr) => ({ duration: n / sr, copyToChannel() {}, getChannelData: () => new Float32Array(n) }), createPeriodicWave: () => ({}) }, {
     get: (t, k) => (k in t ? t[k] : () => { const n = node(); if (/Source|Oscillator/.test(k)) sources.push(n); return n; }),
   });
   const speakers = node(), through = n => n === speakers || (n.outs?.length > 0 && n.gain.told.at(-1) !== 0 && n.outs.some(through));
-  return { ctx, speakers, heard: () => sources.some(through) };
+  return { ctx, sources, speakers, heard: () => sources.some(through) };
 }
 
 test('while the piano plays, nothing of a record is heard, its echo neither, and both come back after', { timeout: 20000 }, async () => {
@@ -210,6 +210,38 @@ test('while the piano plays, nothing of a record is heard, its echo neither, and
     await moment();
   }
   assert.equal(stats.clock, 0, 'nothing left running');
+});
+
+test('the house knows a phone: a loop long out of hearing is let go of there, and kept on a computer', async () => {
+  const was = { fetch: globalThis.fetch, OfflineAudioContext: globalThis.OfflineAudioContext };
+  globalThis.fetch = async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
+  globalThis.OfflineAudioContext = class { async decodeAudioData() { return { sampleRate: 100, length: 100, numberOfChannels: 0 }; } };
+  try {
+    for (const phone of [true, false]) {
+      const { ctx, speakers } = wires(), { background } = makeAudio({ ctx, master: speakers, on: true }, [], phone);
+      const stand = async (x, north, secs) => { for (let i = 0; i < secs * 10; i++) { ctx.currentTime += 0.1; background.follow({ x, y: 0, z: -north }); await new Promise(r => setImmediate(r)); } };
+      await stand(2, 10.6, 3); await stand(19.6, 1.2, 65);
+      assert.ok(background.here().includes('hum'));
+      assert.equal(background.here().includes('fire'), !phone);
+    }
+  } finally { Object.assign(globalThis, was); }
+});
+
+const HERE = [1, 1, 1];
+test('BH-22 chirps 4 dB softer than it did, every kind of chirp, and speaks as before', () => {
+  const { ctx, sources, speakers } = wires(), { sfx } = makeAudio({ ctx, master: speakers, on: true });
+  // Every way from a sound to the speakers, as the gains it passes.
+  const ways = n => (n === speakers ? [[]] : (n.outs || []).flatMap(o => ways(o).map(way => [n.gain?.value, ...way])));
+  const softer = () => sources.splice(0).flatMap(ways).map(way => way.some(v => v && Math.abs(20 * Math.log10(v) + 4) < 0.1));
+  for (const kind of ['', 'curious', 'alert', 'sad']) { sfx.bh22(kind, HERE); const s = softer(); assert.ok(s.length && s.every(Boolean), kind || 'happy'); }
+  sfx.bh22Word('yay', HERE); const s = softer(); assert.ok(s.length && !s.some(Boolean));
+});
+
+test('while a phone holds the sound\'s clock no short sound is saved up to be heard all at once', () => {
+  const { ctx, sources, speakers } = wires(), { sfx, saber } = makeAudio({ ctx, master: speakers, on: true }), all = () => { sfx.door('glass', HERE); sfx.bh22('curious', HERE); sfx.click(HERE); saber.clash(HERE); };
+  ctx.state = 'suspended'; all(); assert.equal(sources.length, 0);
+  ctx.state = 'interrupted'; all(); assert.equal(sources.length, 0);
+  ctx.state = 'running'; all(); assert.ok(sources.length > 4);
 });
 
 test('the room reverb decays to silence', () => {

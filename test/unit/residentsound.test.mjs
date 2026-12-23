@@ -7,13 +7,13 @@ import { stats } from '../../web/src/audio/core.js';
 import { mp3 } from './mp3.mjs';
 
 const WEB = new URL('../../web/', import.meta.url), read = p => readFileSync(new URL(p, WEB), 'utf8');
-// His picks (2026-12-21): the moment and the recording it plays. `soon`: no moment in the house yet.
+// His picks (2026-12-21, the paw on the glass 12-23): the moment and the recording it plays. `soon`: no moment in the house yet.
 const PICKS = [
   ['pishi', 'treat', 'maow'], ['pishi', 'seat', 'mrrp'], ['pishi', 'pen', 'meh'], ['pishi', 'birds', 'maow-birds'], ['pishi', 'hiss', 'hiss'],
   ['jessi', 'hello', 'woof-soft'], ['jessi', 'throw', 'woof-sharp'], ['jessi', 'drop', 'woof'], ['jessi', 'trick', 'woof'], ['jessi', 'done', 'woof-twice'],
   ['jessi', 'jar', 'woof-twice'], ['jessi', 'biscuit', 'woof'], ['jessi', 'toy', 'woof-twice'], ['jessi', 'tail', 'woof'], ['jessi', 'welcome', 'woof-twice'],
   ['jessi', 'beg', 'whine'], ['jessi', 'door', 'woof-twice', 'soon'], ['jessi', 'tag', 'woof-soft', 'soon'], ['jessi', 'ball', 'woof', 'soon'],
-  ['pen', 'floor', 'pen-floor'], ['pen', 'desk', 'pen-desk'],
+  ['pen', 'floor', 'pen-floor'], ['pen', 'desk', 'pen-desk'], ['pen', 'glass', 'paw-glass', 'soon'],
 ];
 // The ones with a function of their own (the purr is petted, on my lap and kneading).
 const OWN = ['purr', 'howl', 'fan', 'jar'];
@@ -66,7 +66,7 @@ function engine() {
   const node = extra => ({ outs: [], connect(n) { this.outs.push(n); return n; }, disconnect() { this.cut = true; }, ...extra });
   const sources = [], sfxIn = node();
   const ctx = {
-    currentTime: 0,
+    currentTime: 0, state: 'running',
     createGain: () => node({ gain: param(1) }),
     createPanner: () => node({ positionX: param(0), positionY: param(0), positionZ: param(0) }),
     createBufferSource() { const n = node({ playbackRate: param(1), start(...a) { this.started = a; }, stop(t) { this.stopped = t; } }); sources.push(n); return n; },
@@ -75,7 +75,7 @@ function engine() {
   return { e: { ctx, sfxIn }, ctx, sources, sfxIn };
 }
 async function made({ missing = [], bad = [], down = [], hang = [] } = {}) {
-  const asked = [], w = engine(), env = { on: false, ready: () => (env.on ? w.e : null) };
+  const asked = [], w = engine(), env = { on: false, ready: () => (env.on ? w.e : null), awake: () => (env.on && w.ctx.state === 'running' ? w.e : null) };
   let open = 0;
   globalThis.fetch = async (url, { signal }) => {
     const name = url.match(/^assets\/residents\/([a-z-]+)\.mp3$/)[1];
@@ -126,6 +126,19 @@ test('each moment plays its own recording from where the animal is, and nothing 
   assert.equal(sources.length, n);
 });
 
+test('while a phone holds the sound\'s clock nothing is saved up for later', async () => {
+  const { fx, env, ctx, sources } = await made(), at = { x: 0, y: 0, z: 0 };
+  env.on = true;
+  await fx.loadResidents();
+  ctx.state = 'suspended';
+  for (const [who, what] of PICKS) fx[who](what, at);
+  fx.fan(at); fx.rattle(at); fx.purr(at);
+  assert.equal(fx.howl(at), null);
+  assert.equal(sources.length, 0);
+  ctx.state = 'running'; fx.pishi('birds', at);
+  assert.equal(sources.length, 1);
+});
+
 test('a file missing, unreachable or that will not decode is silence for its moment alone', async () => {
   const { fx, env, sources, asked } = await made({ missing: ['woof'], down: ['howl', 'purr'], bad: ['hiss'] });
   env.on = true;
@@ -153,7 +166,7 @@ test('a recording that did not come is asked for once more, a while later, and n
   assert.equal(asked.length, n + 3);
 });
 
-test('a recording that never answers holds up none of the others, and is given up after a minute', async t => {
+test('a recording that never answers holds up none of the others, and is given up after five minutes, not before', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { fx, env, ctx, asked } = await made({ hang: ['mrrp'] }), names = Object.keys(SOUNDS), settle = async () => { for (let i = 0; i < 60; i++) await new Promise(r => setImmediate(r)); };
   env.on = true;
@@ -161,8 +174,9 @@ test('a recording that never answers holds up none of the others, and is given u
   await settle(); assert.equal(asked.length, names.indexOf('mrrp') + 1, 'its turn first');
   t.mock.timers.tick(3000);
   await settle(); assert.deepEqual(fx.residentsMade(), names.filter(n => n !== 'mrrp'));
-  ctx.currentTime = 57; fx.loadResidents(); await settle(); assert.equal(asked.length, names.length, 'still waited for');
-  t.mock.timers.tick(57000);
+  t.mock.timers.tick(296000);
+  await settle(); ctx.currentTime = 57; fx.loadResidents(); await settle(); assert.equal(asked.length, names.length, 'still waited for');
+  t.mock.timers.tick(1000);
   await settle(); ctx.currentTime = 90; fx.loadResidents(); assert.deepEqual(asked.slice(names.length), ['mrrp'], 'and asked for once more');
 });
 

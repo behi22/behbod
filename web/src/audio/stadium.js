@@ -7,6 +7,8 @@ const FILES = {
   save: 'assets/stadium/save.mp3', ooh: 'assets/stadium/ooh.mp3', against: 'assets/stadium/against.mp3', boo: 'assets/stadium/boo.mp3',
   peep: 'assets/stadium/peep.mp3', out: 'assets/stadium/out.mp3', kickoff: 'assets/stadium/kickoff.mp3', end: 'assets/stadium/end.mp3',
 };
+// Milliseconds: the house is held silent while the bed is on its way, so that is waited for no longer than this.
+const LIMIT = 60000;
 const made = new Map();
 let busy = null, queue = [];
 const waiting = new Set();
@@ -25,7 +27,7 @@ function pump(ctx) {
     for (const w of waiting) w(name, !!buf);
     pump(ctx);
   };
-  inTurn(async signal => ctx.decodeAudioData(await soundFile(FILES[name], signal))).got.then(done);
+  inTurn(async signal => ctx.decodeAudioData(await soundFile(FILES[name], signal)), LIMIT).got.then(done);
 }
 
 // `screen`: 'match' (playing the team or in goal) or 'replay' (the save of the week); `half`: the pitch's half length.
@@ -71,9 +73,10 @@ export function makeStadiumSound(sound, { screen = 'match', half = 1 } = {}) {
     }
   }
   function play(name, gain, delay) {
-    const buf = made.get(name);
-    if (!buf || !out) return;
-    const c = ctx(), t = c.currentTime + delay, src = c.createBufferSource(), g = c.createGain();
+    const buf = made.get(name), c = ctx();
+    // Nor while a phone holds the sound's clock: every cry of that time would come at once.
+    if (!buf || !out || c.state !== 'running') return;
+    const t = c.currentTime + delay, src = c.createBufferSource(), g = c.createGain();
     if (isReaction(name)) for (const s of live) if (s.reaction && t - s.at > 0.5) fade(s, t, 0.25);
     src.buffer = buf; g.gain.value = gain * levelOf(name);
     src.connect(g).connect(out);

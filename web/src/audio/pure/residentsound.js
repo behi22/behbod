@@ -16,6 +16,7 @@ export const SOUNDS = {
   whine: { level: 0.55, bend: 0.035 },
   'pen-floor': { level: 0.6, bend: 0.05 },
   'pen-desk': { level: 0.4, bend: 0.05 },
+  'paw-glass': { level: 0.55, bend: 0.05 },
   fan: { level: 0.6, bend: 0.015 },
   jar: { level: 1.1, bend: 0.04 },
 };
@@ -27,7 +28,7 @@ export const JESSI = {
 };
 // She hears the jar before she answers it.
 export const JAR_FIRST = 0.4;
-export const PEN = { floor: 'pen-floor', desk: 'pen-desk' };
+export const PEN = { floor: 'pen-floor', desk: 'pen-desk', glass: 'paw-glass' };
 
 // How much softer than its level a play may come out.
 const DIP = 0.15;

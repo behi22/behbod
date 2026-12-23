@@ -6,8 +6,9 @@ import { foeSounds } from './foes.js';
 import { residentSounds } from './residents.js';
 
 // The terrace door slides by itself all day, so even beside it it stays 24 dB under my story, as the background does. The
-// achievement's chime is a treat and is heard, but never over anything.
-const DOOR = 0.4, CHIME = 0.32;
+// achievement's chime is a treat and is heard, but never over anything. BH-22 chirps level with the quietest of Pishi's and
+// Jessi's sounds, his pick.
+const DOOR = 0.4, CHIME = 0.32, CHIRP = 0.63;
 
 const V = { a: [750, 1200], e: [550, 1850], i: [300, 2300], o: [480, 880], u: [350, 750], ae: [650, 1700] };
 const pt = (x, v) => [x, ...v];
@@ -169,7 +170,7 @@ function netSwish(S, t) {
 
 export function makeSfx(env) {
   const go = (pos, wet = 0, loud = 1) => {
-    const e = env.ready();
+    const e = env.awake();
     if (!e) return null;
     const S = shot(e, e.sfxIn, pos), bus = S.gain(loud);
     bus.connect(S.out);
@@ -179,7 +180,7 @@ export function makeSfx(env) {
     return S;
   };
   const bh22 = (kind, pos) => {
-    const S = go(pos);
+    const S = go(pos, 0, CHIRP);
     if (!S) return;
     const t = S.t;
     let end;

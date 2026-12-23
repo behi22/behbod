@@ -34,7 +34,7 @@ export class Sound {
     for (let i = 0; i < len; i++) { b = (b + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = b * 3.5; }
     this.noise = buf;
     this.on = true;
-    ctx.onstatechange = () => this.settle();
+    ctx.onstatechange = () => { this.settle(); this.recheck(); };
     // Started a moment after the key or the tap that asked for it (my story comes first), a browser set to hold sound
     // holds it till the next.
     if (ctx.state === 'suspended') this.startOnInput(); else this.settle();
@@ -74,13 +74,17 @@ export class Sound {
     g.cancelScheduledValues(t);
     g.setValueAtTime(g.value, t);
     if (hidden) { g.setTargetAtTime(0, t, 0.03); this.hideT = setTimeout(() => ctx.suspend().catch(() => {}), 200); }
-    else {
-      ctx.resume().catch(() => {}); g.setTargetAtTime(1, t, 0.08);
-      this.wakeT = setTimeout(() => { if (ctx.state !== 'running' && !document.hidden) this.startOnInput(); }, 300);
-    }
+    else { ctx.resume().catch(() => {}); g.setTargetAtTime(1, t, 0.08); this.recheck(); }
+  }
+  // A phone may keep the sound stopped as the page comes back, or stop it by itself under a call: then the next press
+  // starts it, and the switch says off until it does.
+  recheck() {
+    clearTimeout(this.wakeT);
+    this.wakeT = setTimeout(() => { if (this.ctx.state !== 'running' && !document.hidden) this.startOnInput(); }, 300);
   }
   // Browsers play sound only after a click, a touch or a key, and some take only the end of a touch for one, so every
-  // press tries until it plays. One on a switch itself (the match has its own) is the switch's to answer.
+  // press tries until it plays. One on a switch itself (the match has its own) is the switch's to answer; of the keys, while
+  // it holds the focus, only the two that press a button.
   startOnInput() {
     if (this.waiting || !(this.ctx || this.wanted)) return;
     this.waiting = true;
@@ -88,7 +92,7 @@ export class Sound {
     this.tell();
   }
   pressed(e) {
-    if (document.hidden || e?.target?.closest?.('#snd, .g-snd')) return;
+    if (document.hidden || (e?.target?.closest?.('#snd, .g-snd') && [undefined, 'Enter', ' '].includes(e.key))) return;
     if (!this.ctx) this.start(); else this.ctx.resume().catch(() => {});
     this.settle();
   }
@@ -98,7 +102,7 @@ export class Sound {
     this.tell();
   }
   burst(freq, q, dur, gain, delay = 0) {
-    if (!this.ctx || !this.on) return;
+    if (!this.on || this.ctx?.state !== 'running') return;
     const ctx = this.ctx, t = ctx.currentTime + delay;
     const s = ctx.createBufferSource(); s.buffer = this.noise;
     const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;

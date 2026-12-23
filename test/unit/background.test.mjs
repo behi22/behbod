@@ -147,11 +147,25 @@ test('a sound goes on at its own level, stops when it is no longer heard, and is
   const said = g.told.length;
   await stand([2, 10.6, -0.45]);
   assert.equal(g.told.length, said, 'standing still says nothing new');
-  await stand([19.6, 1.2, 0.45]);
-  assert.ok(!('fire' in bg.playing()) && g.value === 0 && fire.stopped > 0);
+  await stand([19.6, 1.2, 0.45], false, 20);
+  assert.ok(!('fire' in bg.playing()) && g.value === 0 && !fire.stopped, 'faded out first');
+  await stand([19.6, 1.2, 0.45], false, 20);
+  assert.ok(fire.stopped > 0);
   fire.onended();
   assert.ok(fire.cut);
   assert.equal(stats.loops, before + Object.keys(bg.playing()).length + sources.filter(s => s.stopped && s !== fire).length);
+});
+
+test('in and out of two places again and again, each sound has one loop, at the level of where I am', async () => {
+  const { env, bg, sources, stand } = house(), FIRE = [2, 10.6, -0.45], TERRACE = [11.7, 16.8, 0];
+  env.on = true;
+  await stand(FIRE); await stand([11.7, 11, 0]); await stand(TERRACE); await stand(FIRE);
+  const begun = sources.length, alone = bg.playing();
+  for (let i = 0; i < 20; i++) { await stand(TERRACE, false, 3); await stand(FIRE, false, 3); }
+  assert.ok(sources.length <= begun + 1, `${sources.length - begun} more begun`);
+  assert.deepEqual(bg.playing(), alone);
+  await stand(FIRE, false, 40);
+  assert.equal(sources.filter(s => !s.stopped).length, Object.keys(alone).length, 'and the ones of the other place are let go of');
 });
 
 test('with the sound switched off it still follows me, so nothing is loud in the wrong place when it comes back', async () => {
@@ -196,7 +210,7 @@ test('a floor up, over the printer at work, it is not heard', async () => {
   await stand([20.72, 3.58, 3.4], false, 60, true); assert.ok(!('printer' in bg.playing()));
 });
 
-test('a file that never answers holds up none of the others, and is given up after a minute', async t => {
+test('a file that never answers holds up none of the others, and is given up after five minutes, not before: a slow line is not a dead one', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { env, bg, ctx, asked, stand } = house({ hang: ['fire'] }), by = [2.6, 9, -0.45];
   env.on = true;
@@ -204,26 +218,39 @@ test('a file that never answers holds up none of the others, and is given up aft
   t.mock.timers.tick(3000);
   await stand(by); assert.deepEqual(asked, ['fire', 'city', 'hum']);
   assert.deepEqual(bg.here(), ['city', 'hum']);
-  ctx.currentTime += 50; await stand(by); assert.equal(asked.length, 3, 'still waited for, not asked for twice');
-  t.mock.timers.tick(57000);
+  t.mock.timers.tick(296000);
+  await stand(by); ctx.currentTime += 50; await stand(by); assert.equal(asked.length, 3, 'still waited for, not asked for twice');
+  t.mock.timers.tick(1000);
   await stand(by); assert.equal(asked.length, 3, 'given up');
   ctx.currentTime += 30; await stand(by); assert.deepEqual(asked.slice(3), ['fire'], 'and asked for once more');
 });
 
-test('a phone lets go of a loop a minute out of hearing and has it back without the network, from silence; a computer keeps it', async () => {
+test('a phone lets go of a loop a minute out of hearing and has it back without the network, from silence, every time; a computer keeps it', async () => {
   for (const phone of [true, false]) {
     const { env, bg, asked, sources, stand } = house({ phone }), fires = () => sources.filter(s => s.outs[0].outs.length === 2);
     env.on = true;
-    await stand([2, 10.6, -0.45]); await stand([19.6, 1.2, 0.45], false, 550);
-    assert.ok(bg.here().includes('fire'), 'kept for a while');
-    await stand([19.6, 1.2, 0.45], false, 100);
-    assert.equal(bg.here().includes('fire'), !phone);
-    assert.ok(bg.here().includes('hum') && 'hum' in bg.playing(), 'never one that is heard');
+    await stand([2, 10.6, -0.45]);
     const before = asked.length;
-    await stand([2, 10.6, -0.45], false, 3);
-    assert.ok('fire' in bg.playing() && fires().length === 2 && fires()[1].opens === 0, 'back within three looks');
+    for (let round = 2; round < 5; round++) {
+      await stand([19.6, 1.2, 0.45], false, 550);
+      assert.ok(bg.here().includes('fire'), `kept for a while, round ${round}`);
+      await stand([19.6, 1.2, 0.45], false, 100);
+      assert.equal(bg.here().includes('fire'), !phone);
+      assert.ok(bg.here().includes('hum') && 'hum' in bg.playing(), 'never one that is heard');
+      await stand([2, 10.6, -0.45], false, 3);
+      assert.ok('fire' in bg.playing() && fires().length === round && fires().at(-1).opens === 0, `back within three looks, round ${round}`);
+    }
     assert.equal(asked.length, before);
   }
+});
+
+test('a phone keeps what is about to be heard as it keeps what is: a minute from when I was last near the terrace', async () => {
+  const { env, bg, stand } = house({ phone: true }), kept = () => ['sea', 'wind'].every(n => bg.here().includes(n));
+  env.on = true;
+  await stand([11.7, 11, 0], false, 650);
+  assert.ok(kept() && !('sea' in bg.playing()));
+  await stand([11.7, 8, 0], false, 550); assert.ok(kept());
+  await stand([11.7, 8, 0], false, 100); assert.ok(!bg.here().includes('sea') && !bg.here().includes('wind'));
 });
 
 test('a phone does not wait for another file on its way to have one back that it let go of', async t => {

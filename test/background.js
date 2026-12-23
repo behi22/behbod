@@ -1,13 +1,13 @@
 // The house's own sounds in the real house: fetched only once the sound is on and only what is near, one file that never
 // comes holding up no other; how loud each place is against the rule (24 dB under my story alone, 20 together); in at the
 // terrace door and out again without a jump; the steps in time and quiet; the door, the record and the achievement's chime;
-// the Sound switch; a phone. The browser stays silent (test/quiet.js).
+// the Sound switch; the sound stopped from outside and started again; a phone. The browser stays silent (test/quiet.js).
 //   LOFT_URL=http://127.0.0.1:8895 node test/background.js [parts]      BROWSER=firefox (the test WebKit has no Web Audio)
-// Parts: fetch, late, dry, rain, door, steps, record, switch, phone. Each one alone stays under two minutes and a half.
+// Parts: fetch, late, dry, rain, door, steps, record, switch, held, phone. Each one alone stays under two minutes and a half.
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810', WHICH = process.env.BROWSER || 'chromium';
-const ONLY = process.argv[2] || 'fetch,late,dry,rain,door,steps,record,switch,phone', want = part => ONLY.split(',').includes(part);
+const ONLY = process.argv[2] || 'fetch,late,dry,rain,door,steps,record,switch,held,phone', want = part => ONLY.split(',').includes(part);
 let fails = 0;
 const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name}${detail ? ': ' + detail : ''} ${ok ? 'PASS' : 'FAIL'}`); };
 const OUTSIDE = /youtube|google|gstatic|ytimg|ggpht|doubleclick|open-meteo|espn|profile-art|favicon|compute-pressure/;
@@ -177,10 +177,28 @@ const list = o => Object.keys(o).sort().join(' ');
       check('the switch: no error', !h.errs.length, h.errs.slice(0, 3).join(' | '));
       await h.ctx.close();
     }
+    // As a call or Siri does on a phone: the sound's clock stands still while the house goes on.
+    if (want('held')) {
+      const h = await open(b);
+      await h.p.waitForFunction(() => __loft.audio.sfx.residentsMade().length > 10, null, { timeout: 40000 }).catch(() => {});
+      await h.stand(HALL, 2000);
+      await h.p.evaluate(() => __loft.sound.ctx.suspend()); await h.p.waitForTimeout(900);
+      const says = () => h.p.evaluate(() => [document.getElementById('snd').classList.contains('on'), __loft.sound.ctx.state].join(' ')), during = await says();
+      await h.p.evaluate(() => { const L = __loft, X = L.audio, at = [L.pos.x, 1, L.pos.z - 1]; for (let i = 0; i < 4; i++) { X.sfx.door('glass', at); X.sfx.bh22('curious', at); X.sfx.jessi('drop', at); X.feet.step(L.pos, 1.9); L.sound.chair(); } });
+      const l = await h.loud(1.5, null, () => h.p.keyboard.press('k')), after = await says();
+      check('the sound stopped from outside: the switch says off, the next key starts it, and nothing was saved up', during === 'false suspended' && after === 'true running' && l.moment <= STORY - 20, `${during}, then ${after}, loudest moment ${l.moment} LUFS`);
+      check('stopped from outside: no error', !h.errs.length, h.errs.slice(0, 3).join(' | '));
+      await h.ctx.close();
+    }
     if (want('phone')) {
       const h = await open(b, { viewport: { width: 390, height: 844 }, ...(WHICH === 'firefox' ? {} : { isMobile: true }), hasTouch: true });
       await h.stand(FIRE); await h.until(['fire', 'city', 'hum']); await h.p.waitForTimeout(4500);
       const l = await h.loud(5, 'background'), now = await h.playing();
+      const here = () => h.p.evaluate(() => __loft.audio.background.here()), by = await here();
+      await h.stand(DESK, 61500);
+      const away = await here();
+      await h.stand(FIRE); await h.until(['fire']);
+      check('a phone lets go of the fire once I am a minute away, and has it again', by.includes('fire') && !away.includes('fire') && away.includes('hum') && 'fire' in await h.playing() && h.asked.filter(a => a === 'background fire').length === 1, `by it ${by.join(' ')}; away ${away.join(' ')}`);
       check('on a phone by the fire, the same sounds as quiet', list(now) === 'city fire hum' && l.all <= STORY - 20 && l.all > -62, `${l.all} LUFS; ${list(now)}`);
       check('the phone: no error', !h.errs.length, h.errs.slice(0, 3).join(' | '));
       await h.ctx.close();

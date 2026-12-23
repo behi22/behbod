@@ -11,7 +11,7 @@ export function makeFeet(env, rugs) {
 
   // One foot down at `at`: `db` over or under a walked step there, `rate` how heavy (lower is heavier), `delay` in seconds.
   function put(at, { speed = 1.9, db = 0, rate = 1, delay = 0 } = {}) {
-    const e = env.ready(), floor = floorUnder(at.x, -at.z, at.y, rugs), take = made.get(floor) || made.get('wood');
+    const e = env.awake(), floor = floorUnder(at.x, -at.z, at.y, rugs), take = made.get(floor) || made.get('wood');
     if (!e || !take) return;
     const ctx = e.ctx, i = nextTake(last), src = ctx.createBufferSource(), g = ctx.createGain();
     last = [last.at(-1), i];

@@ -59,14 +59,16 @@ export function makeBackground(env, phone = false) {
     src.start(ctx.currentTime, Math.random() * src.buffer.duration);
     stats.loops++;
     src.onended = () => { for (const n of nodes) n.disconnect(); stats.loops--; };
-    return { src, g, top, hz: 900, level: 0 };
+    return { src, g, top, hz: 900, level: 0, over: 0 };
   }
 
   function apply(e, name, level) {
     const now = e.ctx.currentTime;
     let a = live[name];
+    // Faded out, and let go of once it is silent. Back before then the same loop comes up again, so there is never a second.
     if (level < SILENT) {
-      if (a) { a.g.gain.setTargetAtTime(0, now, FADE); a.src.stop(now + FADE * 6); delete live[name]; }
+      if (a?.level) { a.level = 0; a.over = now + FADE * 6; a.g.gain.setTargetAtTime(0, now, FADE); }
+      else if (a && now >= a.over) { a.src.stop(now); delete live[name]; }
       return;
     }
     if (!a) { if (!files[name].buf) return; a = live[name] = start(e, name); }
@@ -94,6 +96,6 @@ export function makeBackground(env, phone = false) {
     hear,
     follow(pos, rainy, printing) { hear(heardAt(pos.x, -pos.z, pos.y, rainy, printing), -pos.z, rainy); },
     here: () => Object.keys(SOUNDS).filter(n => files[n].buf),
-    playing: () => Object.fromEntries(Object.entries(live).map(([n, a]) => [n, a.level])),
+    playing: () => Object.fromEntries(Object.entries(live).filter(([, a]) => a.level).map(([n, a]) => [n, a.level])),
   };
 }

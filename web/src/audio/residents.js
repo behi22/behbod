@@ -18,7 +18,7 @@ export function residentSounds(env) {
 
   // `mouth`: whose voice it is. An animal has one, so a new sound from it cuts the last one short.
   function play(name, pos, { mouth, delay = 0 } = {}) {
-    const e = env.ready(), buf = made.get(name);
+    const e = env.awake(), buf = made.get(name);
     if (!e || !buf) return null;
     const t = e.ctx.currentTime + delay, { rate, gain } = vary(name), S = shot(e, e.sfxIn, pos), src = S.buffer(buf), g = S.gain(gain);
     src.playbackRate.value = rate;
@@ -42,7 +42,7 @@ export function residentSounds(env) {
     // Pishi's purr, petted, on my lap or kneading: on for `secs` more from `pos`, then it fades by itself, so a room held still
     // under a panel never leaves it running. Asked again before then it carries on, and follows her.
     purr(pos, secs = PURR.secs) {
-      const e = env.ready(), buf = made.get('purr');
+      const e = env.awake(), buf = made.get('purr');
       if (!e || !buf) return;
       const ctx = e.ctx, now = ctx.currentTime, until = now + secs;
       if (!purring) {
@@ -65,7 +65,7 @@ export function residentSounds(env) {
       purring.until = until;
     },
     purrOff() { const e = env.ready(); if (e) hushPurr(e.ctx.currentTime); },
-    // The desk's pen landing: 'floor' or 'desk'.
+    // The desk's pen landing, 'floor' or 'desk', and Pishi's paw on the fish tank, 'glass'.
     pen(on, pos) { play(PEN[on], pos); },
     fan(pos) { play('fan', pos); },
     rattle(pos) { play('jar', pos); },

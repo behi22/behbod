@@ -239,7 +239,7 @@ function pitch(buf, from = 0.08, len = 0.25) {
   const a = r[lag - 1], b = r[lag], c = r[lag + 1], shift = (a - c) / (2 * (a - 2 * b + c) || 1);
   return sr / (lag + shift);
 }
-const fakeEnv = e => ({ sound: { on: true }, eng: () => e, ready: () => e, clock: makeClock() });
+const fakeEnv = e => ({ sound: { on: true }, eng: () => e, ready: () => e, awake: () => e, clock: makeClock() });
 
 window.audioCheck = {
   async records(seconds) {

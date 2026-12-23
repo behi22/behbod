@@ -18,6 +18,9 @@ export function makeAudio(sound, rugs, phone) {
       return eng;
     },
     ready() { return sound && sound.on ? env.eng() : null; },
+    // For a short sound: only while the sound's clock goes. A phone may hold it, and all that was asked for meanwhile would
+    // be heard at once on the next touch.
+    awake() { const e = env.ready(); return e?.ctx.state === 'running' ? e : null; },
     // Two reasons to fade the records (the piano, a run), so one ending never brings them back while the other holds.
     duck(who, level, seconds) {
       ducks[who] = Math.max(0, Math.min(1, level));

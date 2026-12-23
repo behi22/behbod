@@ -76,12 +76,12 @@ test('a step is heard as the heel comes down, at a walk, a jog and a sprint', ()
 function house() {
   const param = value => ({ value }), node = extra => ({ outs: [], connect(n) { this.outs.push(n); return n; }, disconnect() { this.cut = true; }, ...extra }), sources = [];
   const ctx = {
-    currentTime: 0, createGain: () => node({ gain: param(1) }),
+    currentTime: 0, state: 'running', createGain: () => node({ gain: param(1) }),
     createBufferSource() { const n = node({ playbackRate: param(1), start(...a) { this.started = a; } }); sources.push(n); return n; },
     decodeAudioData: async name => ({ name, sampleRate: 1000, getChannelData: () => Float32Array.from({ length: 3200 }, (_, i) => (i % 400 > 20 && i % 400 < 120 ? 0.5 : 0)) }),
   };
   globalThis.fetch = async url => ({ ok: true, arrayBuffer: async () => url.match(/^assets\/feet\/([a-z]+)\.mp3$/)[1] });
-  const e = { ctx, sfxIn: node() }, env = { on: true, eng: () => e, ready: () => (env.on ? e : null) };
+  const e = { ctx, sfxIn: node() }, env = { on: true, eng: () => e, ready: () => (env.on ? e : null), awake: () => (env.on && ctx.state === 'running' ? e : null) };
   return { ctx, env, sources, feet: makeFeet(env, [ROUND, MAT]) };
 }
 const at = (x, north, z) => ({ x, y: z, z: -north }), clip = secs => ({ time: 0, getClip: () => ({ duration: secs }) });
@@ -121,4 +121,7 @@ test('jumping, landing, rolling and shuffling use the same shoe on the floor I a
   assert.equal(stats.shots, before);
   h.env.on = false; h.feet.shuffle(at(13, 4, 0));
   assert.equal(h.sources.length, 7);
+  h.env.on = true; h.ctx.state = 'suspended';
+  h.feet.jump(at(13, 4, 0)); h.feet.land(at(13, 4, 0)); h.feet.step(at(13, 4, 0), 1.9);
+  assert.equal(h.sources.length, 7, 'nor are they saved up while a phone holds the clock');
 });
