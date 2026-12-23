@@ -8,6 +8,8 @@ export const PLACES = {
   miniature: { center: [5.1, 0.0, 4.55], w: 0.84, h: 1.12, frame: 0.05 },
   table: { center: [4.5, 10.5, -0.03], size: [0.6, 1.1] },
 };
+// The coffee table's top in the page's own axes, for cutOut.
+export const TABLETOP = (({ center: [x, y, z], size: [w, d] }) => ({ min: [x - w / 2, -y - d / 2], max: [x + w / 2, -y + d / 2], y: z, tall: 0.1 }))(PLACES.table);
 
 export const SPOTS = [
   { id: 'simorgh', label: 'Look up at the Simorgh', at: [0.85, 4.15, 3.0], r: 0.6 },
@@ -52,6 +54,26 @@ export function addPersia(meta, feast = null) {
   (meta.colliders ||= []).push(collider);
   (meta.interact ||= []).push(...spots);
   return { collider, spots, feast: f };
+}
+
+// The most flames a holiday table's surfaces are lit by.
+export const FLAMES = 6;
+
+// The runs of a mesh's index (each [from, count]) whose triangles stand on a table: wholly over it (x and z between
+// `min` and `max`, no lower than its top `y` and no more than `tall` over it) and not lying flat in it.
+export function cutOut(position, index, { min, max, y, tall }) {
+  const on = new Uint8Array(position.count), runs = [];
+  for (let i = 0; i < position.count; i++) {
+    const h = position.getY(i) - y, x = position.getX(i), z = position.getZ(i);
+    if (h > -0.0005 && h < tall && x > min[0] && x < max[0] && z > min[1] && z < max[1]) on[i] = h > 0.001 ? 3 : 1;
+  }
+  for (let i = 0; i < index.length; i += 3) {
+    const a = on[index[i]], b = on[index[i + 1]], c = on[index[i + 2]];
+    if (!(a & b & c) || (a | b | c) < 3) continue;
+    const last = runs.at(-1);
+    if (last && last[0] + last[1] === i) last[1] += 3; else runs.push([i, 3]);
+  }
+  return runs;
 }
 
 // Pressing E on a piece: its next line, or null for anything that is not one of these.
