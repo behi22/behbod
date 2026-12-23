@@ -1,11 +1,19 @@
 import { R, LIP } from './pure/collide.js';
 import { BOT } from './pure/giveway.js';
 
+// Rapier comes from another server. One that never answers must not keep the door shut.
+const WAIT = 8000;
+function fetchRapier() {
+  let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`no answer in ${WAIT / 1000} s`)), WAIT); });
+  return Promise.race([import('https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/+esm'), late]).finally(() => clearTimeout(timer));
+}
+
 // Rapier's character controller: a capsule that slides along walls and climbs steps. Returns null if it cannot
 // load, and the box collision keeps working on its own.
 export async function makePhysics(col) {
   try {
-    const RAPIER = (await import('https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/+esm')).default;
+    const RAPIER = (await fetchRapier()).default;
     await RAPIER.init();
     const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     const cub = (x0, x1, y0, y1, z0, z1) => world.createCollider(RAPIER.ColliderDesc.cuboid((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2).setTranslation((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
