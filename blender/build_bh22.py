@@ -96,7 +96,7 @@ def leg(M, s, hip, knee, axle):
 
 
 # The pivots: where each moving part turns (Blender axes). The dome's matches the page's 0.17 m.
-PIVOT = {'body': (0, 0, 0), 'waistline': (0, 0, 0), 'dome': (0, 0, 0.17), 'faceline': (0, 0, 0.17), 'cup': (-0.03, 0, 0.3172), 'eye_L': (0.03, -0.0725, 0.245), 'eye_R': (-0.03, -0.0725, 0.245), 'tip': (0.066, 0.01, 0.376)}
+PIVOT = {'body': (0, 0, 0), 'dome': (0, 0, 0.17), 'cup': (-0.03, 0, 0.3172), 'eye_L': (0.03, -0.0725, 0.245), 'eye_R': (-0.03, -0.0725, 0.245), 'tip': (0.066, 0.01, 0.376)}
 # The tools it carries inside: built out of the way at x = TOOLS so nothing shades them, hung in place by the page
 # (web/src/bh22tools.js). The bay is the hole in its belly the floor head comes out of, between the hips; the port the one in its top cover.
 TOOLS, NECK = 0.6, 0.034
@@ -113,7 +113,8 @@ for s, n in ((1, 'L'), (-1, 'R')):
 
 def build():
     M = mats()
-    # The waist: a darker collar under the shell with a thin light line round it.
+    # The waist: a darker collar under the shell. The thin light round it is the page's (web/src/pure/bh22lines.js), like the
+    # one round the face and the one on the floor tool's nose.
     waist = hs.rbox('waist', (0.188, 0.148, 0.016), (0, 0, 0.178), 0.03, M['waist'], segs=4)
     hs.apply(waist)
     mid = (BAY['y0'] + BAY['y1']) / 2
@@ -121,9 +122,6 @@ def build():
     hs.cut(waist, hs.rbox('_bay', (BAY['x'], BAY['y1'] - BAY['y0'], 0.036), (0, mid, 0.166), 0.0))
     for n, y0, y1 in (('flap_front', BAY['y0'], mid), ('flap_back', mid, BAY['y1'])):
         hs.rbox(n, (BAY['x'] - 0.0012, y1 - y0 - 0.0008, 0.0024), (0, (y0 + y1) / 2, 0.1718), 0.0008, M['shell2'], segs=2)
-    line = hs.rbox('waistline', (0.1905, 0.1505, 0.0024), (0, 0, 0.1795), 0.031, M['line'], segs=4)
-    hs.apply(line)
-    hs.cut(line, hs.rbox('_bayline', (BAY['x'] + 0.004, BAY['y1'] - BAY['y0'] + 0.004, 0.02), (0, mid, 0.1795), 0.0))
     # The shell: the same 20 x 16 x 13 cm rounded block, split into a top cover and a body by a fine seam.
     shell = hs.rbox('shell', (0.2, 0.16, 0.13), (0, 0, 0.2515), 0.034, M['shell'], segs=5)
     hs.apply(shell)
@@ -134,11 +132,10 @@ def build():
     hs.torus('portring', 0.0112, 0.0012, PORT, M['joint'], axis='Z', n=24, m=6)
     hs.cyl('lid', 0.0105, 0.0022, (PORT[0], PORT[1], 0.3192), M['shell2'], verts=24, bevel=0.0006, segs=1)
     hs.cyl('lid_dot', 0.0024, 0.0006, (PORT[0], PORT[1], 0.3205), M['line'], verts=16)
-    # The face: a recess for the glass, the glass, a thin light line round it, the eyes' backplate.
+    # The face: a recess for the glass, the glass, the eyes' backplate.
     hs.cut(shell, hs.prism('_rec', hs.rrect(0.158, 0.098, 0.02, 6), 0.02, loc=(0, -0.08, 0.242)))
     hs.prism('glass', hs.rrect(0.152, 0.092, 0.017, 6), 0.004, M['glass'], loc=(0, -0.0775, 0.242), bevel=0.0012, segs=2)
     hs.prism('backplate', hs.rrect(0.156, 0.096, 0.019, 6), 0.002, M['dark'], loc=(0, -0.071, 0.242))
-    hs.ring_rr('faceline', 0.158, 0.098, 0.02, 0.003, 0.003, (0, -0.0775, 0.242), M['line'])
     # Each eye: today's tall rounded block behind the glass. The page draws its 3 x 5 square lights on it.
     for sx in (-1, 1):
         hs.prism('eye', hs.rrect(0.0168, 0.0284, 0.0012, 3), 0.0008, M['eye'], loc=(sx * 0.03, -0.0725, 0.245))
@@ -185,8 +182,8 @@ def build():
 
 
 def tools(M):
-    # The floor tool: a low head on two small wheels, a roller showing at its front with two spirals of bristles, a light
-    # along its nose, a neck that tips; one of the two arms that slide out of its sides; one side brush; one section of the
+    # The floor tool: a low head on two small wheels, a roller showing at its front with two spirals of bristles, a
+    # neck that tips; one of the two arms that slide out of its sides; one side brush; one section of the
     # tube it hangs from (the page nests five).
     X = TOOLS
     house = hs.rbox('vac_house', (0.094, 0.05, 0.0185), (X, 0, 0.0165), 0.0062, M['shell2'], segs=4)
@@ -194,7 +191,6 @@ def tools(M):
     hs.cut(house, hs.rbox('_mouth', (0.08, 0.022, 0.0225), (X, -0.0235, 0.0085), 0.0))
     hs.chamfer(house, 0.0005)
     hs.rbox('vac_base', (0.086, 0.026, 0.004), (X, 0.01, 0.0062), 0.0012, M['dark'], segs=1)
-    hs.rbox('vac_nose', (0.07, 0.0016, 0.0024), (X, -0.0252, 0.0226), 0.0006, M['line'], segs=1)
     hs.rbox('vac_top', (0.038, 0.03, 0.003), (X, 0.004, 0.0266), 0.0012, M['waist'], segs=2)
     for s in (-1, 1):
         for k in range(4):
@@ -260,8 +256,6 @@ def part_of(ob):
         return 'eye_' + side
     if n.startswith('cup_'):
         return 'cup'
-    if n in ('waistline', 'faceline'):
-        return n
     if n in ('tip', 'cage'):
         return 'tip'
     if n.startswith('wheel_'):
@@ -329,25 +323,6 @@ def colour(ob, open_):
     return kind
 
 
-def widen(ob):
-    # Half a light line's width at each of its corners, away from the line's middle (the page's axes): the page widens
-    # the line with it where it would be thinner than a pixel.
-    grow = np.zeros((len(ob.data.vertices), 3), np.float32)
-    for v, g in zip(ob.data.vertices, grow):
-        x, y, z = ob.matrix_world @ v.co
-        if ob.name == 'waistline':
-            g[1] = math.copysign(0.0012, z - 0.1795)
-        else:
-            # From the middle line of the band, a rounded rectangle 155 x 95 mm, straight out or in.
-            z -= 0.242
-            q = (max(abs(x) - 0.059, 0), max(abs(z) - 0.029, 0))
-            out = (q[0], q[1]) if min(q) > 0 else (1, 0) if abs(x) - 0.0775 > abs(z) - 0.0475 else (0, 1)
-            far = math.hypot(*q) - 0.0185
-            k = math.copysign(0.0015, far) / math.hypot(*out)
-            g[:2] = math.copysign(out[0] * k, x * far), math.copysign(out[1] * k, z * far)
-    ob.data.attributes.new('_grow', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', grow.ravel())
-
-
 def join_parts():
     # One object per moving part, its pieces joined, one material per kind, its origin on its pivot.
     kinds = {}
@@ -359,9 +334,6 @@ def join_parts():
     # The tea is not always there, so it takes no light from its head.
     cup = [o for o in obs if part_of(o) == 'cup']
     open_ = shade([o for o in obs if o not in cup]) | shade(cup)
-    for ob in obs:
-        if part_of(ob) in ('waistline', 'faceline'):
-            widen(ob)
     for ob in obs:
         kind = colour(ob, open_[ob.name])
         if kind not in kinds:

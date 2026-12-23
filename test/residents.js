@@ -594,20 +594,29 @@ const solid = async (p, how) => {
         __put('bh22', [6.0, 2.5, 0], 'pause');
         await still(600);
         // The line round its face, the one round its waist and the dot on its lid.
-        const eyes = r.round, lines = meshes(r.root).filter(m => m.material === r.rgb);
-        // From a little above, or level with the light line at its waist (`low`).
-        const look = (what, d, { low = 0, least = 110, block = false } = {}) => {
+        const eyes = r.round, lines = meshes(r.root).filter(m => m.material.color === r.rgb.color);
+        // The line at its waist runs round the outside of the collar's corners too (failed before: it cut them off, inside).
+        const line = lines.find(m => m.parent === r.body), v = new T.Vector3(), corner = what => Math.max(...what.map(m => {
+          let most = 0;
+          for (let at = m.geometry.attributes.position, i = 0; i < at.count; i++) { r.body.worldToLocal(m.localToWorld(v.fromBufferAttribute(at, i))); if (Math.abs(v.y - 0.178) < 0.004) most = Math.max(most, Math.abs(v.x) + Math.abs(v.z)); }
+          return most;
+        }));
+        const corners = [corner([line]), corner(meshes(r.body).filter(m => m !== line))].map(k => +k.toFixed(4));
+        // From a little above, or level with the light line at its waist (`low`). A line finer than a dot is as much dimmer,
+        // 120 of 255 from 5 m: unbroken is nowhere under half of that.
+        const look = (what, d, { low = 0, least = 60, block = false } = {}) => {
           const out = [], at = r.eye.getWorldPosition(new T.Vector3()), ahead = new T.Vector3(0, low ? 0 : 0.12, 1).applyQuaternion(r.dome.getWorldQuaternion(new T.Quaternion()));
           at.y -= low;
           for (let i = 0; i < 12; i++) {
             const { n, pieces } = __alone(what, at.clone().add(new T.Vector3(i * 0.00037, i * 0.00061, 0)), ahead, d, { least });
             // A clean block misses its rounded corners at the most.
             const whole = pieces.every(p => { const x = p.map(k => k % n), y = p.map(k => (k - k % n) / n); return p.length >= (Math.max(...x) - Math.min(...x) + 1) * (Math.max(...y) - Math.min(...y) + 1) - 4; });
-            out.push(block ? `${pieces.length}${whole ? ' whole' : ' ragged'}` : `${pieces.length}`);
+            // A dot by itself is where a line fades out at its end, not a break.
+            out.push(block ? `${pieces.length}${whole ? ' whole' : ' ragged'}` : `${pieces.filter(p => p.length > 1).length}`);
           }
           return [...new Set(out)].join();
         };
-        const res = { near: look(eyes, 0.6, { least: 160 }), far: look(eyes, 5, { block: true }), lines: [1, 2.4, 5].map(d => look(lines, d, { low: 0.0655 })) };
+        const res = { corners, near: look(eyes, 0.6, { least: 160 }), far: look(eyes, 5, { block: true }), lines: [1, 2.4, 5].map(d => look(lines, d, { low: 0.0655 })) };
         for (const mood of ['dizzy', 'happy']) {
           __loft.creatures.feel(mood);
           await still(200);
@@ -615,7 +624,7 @@ const solid = async (p, how) => {
         }
         return res;
       });
-      check('bh22: 15 lights an eye from near, two clean blocks and unbroken lines from across the room', face.near === '30' && face.far === '2 whole' && face.lines.every(k => k === '3') && [...face.dizzy, ...face.happy].every(k => k === '2'), JSON.stringify(face));
+      check('bh22: 15 lights an eye from near, two clean blocks and unbroken lines from across the room', face.near === '30' && face.far === '2 whole' && face.lines.every(k => k === '3') && face.corners[0] > face.corners[1] && face.corners[0] < face.corners[1] + 0.003 && [...face.dizzy, ...face.happy].every(k => k === '2'), JSON.stringify(face));
       // The glass of tea stands on its head, neither in it nor over it (failed before: the saucer was sunk into the new
       // head), and goes where the head goes.
       const tea = await C(async () => {

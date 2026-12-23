@@ -52,7 +52,7 @@ import { makeLights } from './src/lightswitch.js';
 import { makePishiCam } from './src/pishicam.js';
 import { lightsCommand } from './src/pure/lamps.js';
 import { makeCollision } from './src/pure/collide.js';
-import { along, discs, inWay, inside, stepPast, topUnder, wayOff } from './src/pure/giveway.js';
+import { GONE, along, discs, inWay, inside, stepPast, topUnder, wayOff } from './src/pure/giveway.js';
 import { sightBoxes, inPocket, TREE } from './src/pure/residents.js';
 import { turnTick } from './src/pure/steps.js';
 import { makeLegs } from './src/legs.js';
@@ -420,7 +420,7 @@ const umbrella = makeUmbrella(scene, { outside, adopt: o => lights.adopt(o) }); 
 const aquarium = makeAquarium(scene); window.__aquarium = aquarium;
 // What the residents need to know about me each frame. `room`: where I am, then the way I am about to be moved; BH-22 keeps
 // out of all of it (see giveway.js).
-const room = [pos], going = new THREE.Vector3(), bot = creatures.bh22.pos;
+const room = [pos], going = new THREE.Vector3(), bot = creatures.bh22.pos, solidBot = () => (creatures.bh22.here ? bot : GONE);
 const makeRoom = (...ways) => { room.length = 1; room.push(...ways.flat()); };
 const herHead = new THREE.Vector3();
 const cctx = { player: pos, mode: 'walk', facing, stand: null, seated: false, seat: null, free: false, room, going, head: new THREE.Vector3() };
@@ -796,7 +796,7 @@ async function planWalk(target, { reach = 0, who = null }) {
   const here = [pos.x, -pos.z, pos.y], to = [target.x, -target.z, target.y], out = inPocket(here), into = inPocket(to);
   if (out && into) return [target.clone()];
   const from = out ? TREE.reach : here, end = into ? TREE.reach : to;
-  const p = await findPath(from, end, { avoid: discs([bot], BOT_ROUND), reach, tall: true }) || await findPath(from, end, { reach, tall: true });
+  const p = await findPath(from, end, { avoid: discs([solidBot()], BOT_ROUND), reach, tall: true }) || await findPath(from, end, { reach, tall: true });
   return p && [...(out ? [TREE.gap, TREE.reach] : []), ...p.slice(1), ...(into ? [TREE.gap, to] : who ? [to] : [])].map(q => b2t(...q));
 }
 const BOT_ROUND = 0.52, BOT_REACH = 0.7;
@@ -804,7 +804,7 @@ const BOT_ROUND = 0.52, BOT_REACH = 0.7;
 function goRound(dt, now) {
   const r = route, next = r.points[0], by = pos.distanceTo(bot) < BOT_ROUND + 0.1;
   r.slow = by && Math.hypot(vel.x, vel.z) < 0.4 ? r.slow + dt : 0;
-  if (!next || now < r.askAt || !(r.slow > 0.4 || (!creatures.bh22.moving && inWay(pos, next, bot)))) return;
+  if (!next || now < r.askAt || !(r.slow > 0.4 || (!creatures.bh22.moving && inWay(pos, next, solidBot())))) return;
   r.askAt = now + 700;
   planWalk(r.target, r.how).then(points => { if (route === r && points) r.points = points; });
 }
@@ -933,14 +933,14 @@ function walk(dt, now) {
   } else {
     const was = { x: pos.x, z: pos.z };
     pos.x += vel.x * dt; pos.z += vel.z * dt;
-    stepPast(pos, was, bot, p => col.pushOut(p, pos.y));
+    stepPast(pos, was, solidBot(), p => col.pushOut(p, pos.y));
     pos.y += vy * dt;
-    const feet = { x: pos.x, y: pos.y - vy * dt, z: pos.z }, g = Math.max(col.groundAt(feet.x, feet.z, feet.y), vy > 0 ? -10 : topUnder(feet, bot));
+    const feet = { x: pos.x, y: pos.y - vy * dt, z: pos.z }, g = Math.max(col.groundAt(feet.x, feet.z, feet.y), vy > 0 ? -10 : topUnder(feet, solidBot()));
     if (pos.y <= g) { pos.y = g; vy = 0; grounded = true; } else if (pos.y > g + 0.05) grounded = false;
   }
   // Jumped onto BH-22: it holds nobody, so I slip off the side I came down on, still falling.
   if (grounded) {
-    const off = wayOff(pos, bot, col.groundAt(pos.x, pos.z, pos.y), facing);
+    const off = wayOff(pos, solidBot(), col.groundAt(pos.x, pos.z, pos.y), facing);
     if (off) { vel.set(off.x * SLIP, 0, off.z * SLIP); vy = -0.5; grounded = false; }
   }
   if (route?.how.who) {

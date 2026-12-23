@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { VAC, vacAt, slides, hose } from './pure/bh22tools.js';
+import { NOSE, bar } from './pure/bh22lines.js';
+import { asLight, thinShape } from './bh22lights.js';
 
 // The tools BH-22 carries inside (their shapes are built with its body, blender/build_bh22.py; their arithmetic is
 // pure/bh22tools.js). `part(name)`: one of its loose parts, its origin at its pivot.
@@ -23,7 +25,8 @@ export function makeVacuum(r2, part) {
   r2.body.add(tool); tool.add(tube, head);
   tube.position.set(0, ...VAC.top);
   const one = part('vac_tube'), pipes = slides(1).map((_, i) => { const p = i ? one.clone() : one, w = [1, 0.87, 0.75, 0.64, 0.54][i]; p.scale.set(w, 1, w); tube.add(p); return p; });
-  roller.position.set(0, 0.0108 - VAC.out[0], 0.0215); head.add(roller);
+  roller.position.set(0, 0.0108 - VAC.out[0], 0.0215);
+  head.add(roller, asLight(new THREE.Mesh(thinShape(bar(NOSE)), r2.rgb)));
   const arm = part('vac_arm'), brush = part('vac_brush'), sides = [1, -1].map(s => {
     const a = s > 0 ? arm : arm.clone(), b = s > 0 ? brush : brush.clone();
     if (s < 0) a.rotation.y = Math.PI;

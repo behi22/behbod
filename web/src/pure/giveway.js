@@ -12,6 +12,9 @@ export const TOUCH = R + BOT.r, KEEP = 0.5, CLEAR = 0.6, PAST = TOUCH + 0.06, BU
 const NEAR = { errand: KEEP, round: TOUCH + 0.04, aside: TOUCH };
 const TALL = 1.7;
 
+// Where he is while his body is still on its way: in nobody's.
+export const GONE = { x: 0, y: -100, z: 0 };
+
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 // Up to a jump above it still counts, so it never rolls in under me.
 const level = (me, bot) => me.y < bot.y + 1 && me.y > bot.y - TALL;

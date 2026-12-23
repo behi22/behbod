@@ -4,7 +4,8 @@ import { piece, mesh, glow, sph, cyl, PAINT } from './shapes.js';
 import { b2t } from './engine.js';
 import { softShadow } from './softshadow.js';
 import { firesideAt, byFire } from './pure/shahnameh.js';
-import { neverThin, watchThin, growOutline } from './bh22lights.js';
+import { thin, asLight, thinShape } from './bh22lights.js';
+import { band, fill } from './pure/bh22lines.js';
 import { JOINTS, MOODS, heart, arch, cross, holoNow, HOLO_TIME, HOLO_TEXT, NUDGE, makeNudge } from './pure/bh22.js';
 import { makeMoments, MOMENTS, pickMoment, zoomiesBoost, lowPower } from './pure/moments.js';
 import { aim, wayAt, secsOf, besideOf, dealer, fly, BALL_R, MOUTH, DOOR } from './pure/jessi.js';
@@ -47,8 +48,8 @@ function buildBH22() {
   // The glass of tea it brings, on its head.
   cup.position.set(...JOINTS.cup); cup.visible = false;
   const wheels = [1, -1].map(s => { const w = new THREE.Group(), [x, y, z] = JOINTS.wheel; w.position.set(s * x, y, z); root.add(w); return w; });
-  const eyeMat = neverThin(light(0.4, 2.6, 2.3));
-  return { root, body, dome, eye, round: [], eyeMat, eyeLit: eyeMat.color.clone(), tip, cup, wheels, rgb: neverThin(light(0.2, 1.5, 1.35)), tipMat: light(2.0, 1.65, 1.35), statusMat: light(2.2, 1.1, 0.12), legs: null };
+  const eyeMat = thin(light(0.4, 2.6, 2.3));
+  return { root, body, dome, eye, round: [], eyeMat, eyeLit: eyeMat.color.clone(), tip, cup, wheels, rgb: thin(light(0.2, 1.5, 1.35)), tipMat: light(2.0, 1.65, 1.35), statusMat: light(2.2, 1.1, 0.12), legs: null };
 }
 
 // The poses a pet can ease into on top of walking, sitting and sleeping (see pure/petpose.js): `up` lifts the head
@@ -329,11 +330,11 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   const moodEyes = {};
   function eyesFor(kind) {
     if (moodEyes[kind]) return moodEyes[kind];
-    const outlines = kind === 'hearts' ? [heart()] : kind === 'arcs' ? [arch()] : cross(), geos = [];
-    for (const s of [-1, 1]) for (const o of outlines) geos.push(growOutline(new THREE.ShapeGeometry(new THREE.Shape(o.map(([x, y]) => new THREE.Vector2(x, y)))), kind === 'arcs' ? 0.00225 : 0.00275).translate(s * 0.03, 0, 0.0025));
+    const shapes = kind === 'hearts' ? [fill(heart())] : (kind === 'arcs' ? [arch()] : cross()).map(band), geos = [];
+    for (const s of [-1, 1]) for (const o of shapes) geos.push(thinShape(o).translate(s * 0.03, 0, 0.0025));
     const m = new THREE.Mesh(mergeGeometries(geos), r2.eyeMat);
     for (const g of geos) g.dispose();
-    m.visible = false; r2.eye.add(m); watchThin(m);
+    m.visible = false; r2.eye.add(m); asLight(m);
     return (moodEyes[kind] = m);
   }
   let mood = null, moodUntil = 0, bumpAt = -99, touchAt = 0, fondAt = -99;

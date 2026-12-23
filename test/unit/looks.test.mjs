@@ -35,7 +35,7 @@ test('what is wet shows only a small window of light, up on the left', () => {
 
 test('BH-22\'s two models have every part the house moves, each in a look the page knows, and are light', () => {
   for (const [file, parts, most, faces] of [
-    ['bh22', ['body', 'dome', 'eye_L', 'eye_R', 'tip', 'thigh_L', 'thigh_R', 'shin_L', 'shin_R', 'wheel_L', 'wheel_R', 'flap_front', 'flap_back', 'lid', 'waistline', 'faceline', 'cup'], 470, 18000],
+    ['bh22', ['body', 'dome', 'eye_L', 'eye_R', 'tip', 'thigh_L', 'thigh_R', 'shin_L', 'shin_R', 'wheel_L', 'wheel_R', 'flap_front', 'flap_back', 'lid', 'cup'], 470, 18000],
     ['bh22tools', ['vac_head', 'vac_roller', 'vac_arm', 'vac_brush', 'vac_tube', 'hose', 'nozzle'], 180, 6000],
   ]) {
     const b = readFileSync(new URL(`../../web/assets/${file}.glb`, import.meta.url)), doc = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8'));

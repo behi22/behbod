@@ -5,7 +5,7 @@ import { makeNav } from '../../web/src/pure/nav.js';
 import { makeCollision, R } from '../../web/src/pure/collide.js';
 import { PLANTS, SCOPE, PEN } from '../../web/src/pure/residents.js';
 import { FAN_SPOT } from '../../web/src/pure/desk.js';
-import { BOT, TOUCH, KEEP, CLEAR, gap, mayRoll, along, ahead, discs, inWay, pushing, inside, wayOff, stepPast, topUnder } from '../../web/src/pure/giveway.js';
+import { BOT, GONE, TOUCH, KEEP, CLEAR, gap, mayRoll, along, ahead, discs, inWay, pushing, inside, wayOff, stepPast, topUnder } from '../../web/src/pure/giveway.js';
 
 const W = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8'));
 const nav = makeNav(W, { off: n => n === 'slider_slide' });
@@ -157,4 +157,13 @@ test('wherever BH-22 stands, a walk to it from any room ends beside it, in reach
     const e = p.at(-1), d = Math.hypot(e[0] - b[0], e[1] - b[1]);
     assert.ok(d >= 0.5 && d <= 0.7 && Math.abs(e[2] - b[2]) < 0.6, `${b} from ${from}: ends ${d} away`);
   }
+});
+
+test('until his body is there BH-22 is in nobody\'s way: nothing at his place holds me, lifts me or sends me round', () => {
+  const dock = { x: W.points.bh22_dock[0], y: 0, z: -W.points.bh22_dock[1] }, step = { ...dock };
+  assert.equal(inWay({ ...dock, x: dock.x - 1 }, dock, GONE), false);
+  stepPast(step, { ...dock, x: dock.x - 0.5 }, GONE, () => {});
+  assert.deepEqual(step, dock);
+  assert.ok(topUnder({ ...dock, y: 0.6 }, GONE) < 0 && topUnder({ x: 0, y: 0.6, z: 0 }, GONE) < 0);
+  assert.equal(wayOff({ x: 0, y: 0.35, z: 0 }, GONE, 0, 0), null);
 });

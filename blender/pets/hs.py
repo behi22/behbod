@@ -165,23 +165,3 @@ def lathe(name, prof, mat=None, loc=(0, 0, 0), n=28):
     ob = new(name, bm, mat, loc)
     smooth(ob)
     return ob
-
-
-def ring_rr(name, w, h, r, t, depth, loc, mat=None):
-    # A thin rounded-rectangle ring (outer size w x h, band t), `depth` deep along Y.
-    o = rrect(w, h, r, 8)
-    i = rrect(w - 2 * t, h - 2 * t, max(r - t, 0.0005), 8)
-    bm = bmesh.new()
-    lay = []
-    for y in (-depth / 2, depth / 2):
-        lay.append(([bm.verts.new((x, y, z)) for x, z in o], [bm.verts.new((x, y, z)) for x, z in i]))
-    n = len(o)
-    for k in range(n):
-        k2 = (k + 1) % n
-        (fo, fi), (bo, bi) = lay
-        bm.faces.new((fo[k], fo[k2], fi[k2], fi[k]))
-        bm.faces.new((bo[k], bi[k], bi[k2], bo[k2]))
-        bm.faces.new((fo[k], bo[k], bo[k2], fo[k2]))
-        bm.faces.new((fi[k], fi[k2], bi[k2], bi[k]))
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    return new(name, bm, mat, loc)

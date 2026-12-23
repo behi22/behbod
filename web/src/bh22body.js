@@ -3,13 +3,14 @@ import { loadModel } from './model.js';
 import { JOINTS } from './pure/bh22.js';
 import { reach } from './pure/ik.js';
 import { lit, paintAhead } from './matcap.js';
-import { dots, watchThin, growSmall } from './bh22lights.js';
+import { dots, round, asLight, thinShape } from './bh22lights.js';
+import { FACE, WAIST, ring } from './pure/bh22lines.js';
 import { makeVacuum, makeHose } from './bh22tools.js';
 
 // BH-22's body (built by blender/build_bh22.py), put into the parts the house already moves (see buildBH22 in
 // creatures.js): the body, the dome, the eyes, the antenna's tip, the wheels and its glass of tea, plus its legs, whose hips and
 // knees bend every frame so the wheels stay on the floor however the body tips, leans or reels.
-const { hip: [HIP, HIP_Y], knee: KNEE, axle: AXLE } = JOINTS, WHEEL_OUT = JOINTS.wheel[0] - AXLE[0], TREAD = 0.0065;
+const { hip: [HIP, HIP_Y], knee: KNEE, axle: AXLE } = JOINTS, WHEEL_OUT = JOINTS.wheel[0] - AXLE[0], TREAD = 0.0065, RING = 0.0007;
 
 // One of its two files: each part by name, its shapes put into a group of the house's with the page's own looks.
 async function open(r2, url, rest) {
@@ -18,7 +19,7 @@ async function open(r2, url, rest) {
   await rest();
   const mats = (r2.looks ??= {
     ...Object.fromEntries(['plastic', 'rubber', 'metal', 'chrome', 'china', 'tea'].map(k => ['bh_' + k, lit(k, { vertexColors: true })])), bh_glass: lit('glass', { shine: true }), bh_clear: lit('clear', { shine: true }),
-    bh_eye: dots(r2.eyeMat), bh_line: r2.rgb, bh_tip: r2.tipMat, bh_status: r2.statusMat,
+    bh_eye: dots(r2.eyeMat),
   });
   gltf.scene.updateMatrixWorld(true);
   const part = name => gltf.scene.getObjectByName(name);
@@ -29,8 +30,9 @@ async function open(r2, url, rest) {
     holder.position.set(p.x - at[0], p.y - at[1], p.z - at[2]);
     for (const m of node.isMesh ? [node] : [...node.children]) {
       m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.scale.set(1, 1, 1);
-      m.material = mats[m.material.name];
-      if (m.material === r2.rgb && !m.geometry.hasAttribute('_grow')) { growSmall(m.geometry); watchThin(m); }
+      const kind = m.material.name, small = { bh_tip: r2.tipMat, bh_status: r2.statusMat, bh_line: r2.rgb }[kind];
+      m.material = small ? round(small, m.geometry, kind === 'bh_tip' ? RING : 0) : mats[kind];
+      if (small || kind === 'bh_eye') asLight(m);
       holder.add(m);
     }
     group.add(holder);
@@ -51,11 +53,9 @@ export async function loadBH22Tools(r2, scene, rest) {
 export async function loadBH22Body(r2, rest) {
   const { into, loose } = await open(r2, 'assets/bh22.glb', rest);
   into('body', r2.body);
-  watchThin(into('waistline', r2.body));
   // Measured from where the dome and the eyes rest: it bobs and looks about, so where they are now is not where they belong.
   const domeAt = new THREE.Vector3(0, JOINTS.dome, 0);
   into('dome', r2.dome, domeAt.toArray());
-  watchThin(into('faceline', r2.dome, domeAt.toArray()));
   into('cup', r2.cup, r2.cup.position.clone().add(domeAt).toArray());
   const eyeAt = new THREE.Vector3(...JOINTS.eye).add(domeAt);
   for (const n of ['eye_L', 'eye_R']) {
@@ -64,6 +64,7 @@ export async function loadBH22Body(r2, rest) {
   }
   const tipAt = r2.tip.position.clone().add(domeAt);
   into('tip', r2.tip, tipAt.toArray());
+  for (const [shape, group] of [[ring(FACE), r2.dome], [ring(WAIST, true), r2.body]]) group.add(asLight(new THREE.Mesh(thinShape(shape), r2.rgb)));
   // It spins about its own axle, then leans.
   r2.wheels.forEach((w, i) => { into(i ? 'wheel_R' : 'wheel_L', w, w.position.toArray()); w.rotation.order = 'ZYX'; });
   // The covers of its two tools: the flaps under its belly and the lid on its top.
