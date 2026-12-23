@@ -64,6 +64,7 @@ const NAMED_AT_RUN_TIME = [
   [/^assets\/residents\/[a-z-]+\.mp3$/, 'audio/residents.js builds each recording\'s name from its entry in pure/residentsound.js'],
   [/^assets\/screening\/loop-\w+\.(mp4|jpg)$/, 'pure/screening.js builds each loop\'s and still\'s name from its film'],
   [/^assets\/shah\/tales\/[a-z]+-(cover|\d+)(-[mt])?\.webp$/, 'pure/storybook.js builds each painting\'s name from its story, part and size'],
+  [/^assets\/feasts\/\w+\.glb$/, 'persia/feasts.js builds the name from the set it lays: a holiday\'s, an ordinary day\'s or the low shelf\'s'],
 ];
 test('every asset is named by the page, its data, or a name the page builds at run time', () => {
   const page = ALL.filter(f => /^web\/.*\.(js|html|json)$/.test(f)).map(f => [f, text[f] ?? readFileSync(ROOT + f, 'utf8')]);

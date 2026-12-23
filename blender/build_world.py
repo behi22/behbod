@@ -49,6 +49,10 @@ if 'sealed' in ARGS:
     from lib import sealed
     from zones.layout import W, D, H, WALL
     sys.exit(0 if sealed.report(sealed.leaks(W, D, H, WALL)) else 1)
+if not ONLY or ONLY & {'lounge', 'lounge_soft', 'rug_lounge'}:
+    # What an ordinary day has on the coffee table, for the shade it throws; its own light is build_feasts.py's.
+    from feasts.bake import stand_by
+    stand_by('everyday', 'shelf')
 # The Persian wall pieces shade and light the rooms they hang in; their own light is baked by blender/build_persia.py.
 from lib import wallpieces
 wallpieces.hang()

@@ -27,7 +27,6 @@ def materials(M):
         'piping': lambda: principled('piping', (0.085, 0.09, 0.105), 0.9),
         'rug_bind': lambda: principled('rug_bind', (0.035, 0.07, 0.16), 0.9),
         'ceramic': lambda: principled('ceramic', (0.8, 0.78, 0.73), 0.5),
-        'ceramic_dark': lambda: principled('ceramic_dark', (0.12, 0.2, 0.22), 0.45),
         'sisal': lambda: node_mat('sisal', bands((0.52, 0.42, 0.27), (0.36, 0.28, 0.17), 60)),
         'carpet': lambda: node_mat('carpet', noisy((0.3, 0.29, 0.28), 140, 0.3, 1.0)),
         'firebrick': lambda: node_mat('firebrick', noisy((0.085, 0.045, 0.034), 30, 0.35, 0.9)),
@@ -172,8 +171,8 @@ def rug_edge(M):
 
 
 def coffee_table(M):
-    """Mid-century walnut: a rounded top on an apron, splayed tapered legs with brass ferrules, a lower shelf; two books
-    and a small bowl on it."""
+    """Mid-century walnut: a rounded top on an apron, splayed tapered legs with brass ferrules, a lower shelf. What
+    is laid on it is lit by itself (blender/feasts)."""
     TX, top = GX - 0.1, Z + 0.42
     cushion('coffee_top', (0.6, 1.1, 0.032), (TX, GY, top - 0.016), M['walnut'], rc=0.07, re=0.012, crown=0, belly=0.0, seams=())
     for s in (-1, 1):
@@ -190,9 +189,6 @@ def coffee_table(M):
     rbox('coffee_shelf', (0.46, 0.86, 0.016), (TX, GY, sh), M['walnut'], bevel=0.003)
     for s in (-1, 1):
         rbox(f'coffee_stretcher{s}', (0.016, 0.9, 0.025), (TX + s * 0.232, GY, sh - 0.018), M['walnut'])
-    rbox('coffee_book0', (0.24, 0.3, 0.028), (TX + 0.04, GY - 0.24, top + 0.014), M['book2'], Matrix.Rotation(0.12, 3, 'Z'), bevel=0.003)
-    rbox('coffee_book1', (0.21, 0.27, 0.022), (TX + 0.05, GY - 0.25, top + 0.039), M['book3'], Matrix.Rotation(-0.08, 3, 'Z'), bevel=0.003)
-    turned('coffee_bowl', [(0.0, 0.0), (0.045, 0.0), (0.075, 0.025), (0.095, 0.055), (0.088, 0.058), (0.068, 0.03), (0.0, 0.012)], (TX - 0.02, GY + 0.26, top), M['ceramic_dark'], seg=20)
     collider('coffee_table', (TX - 0.3, GY - 0.55, Z - 1), (TX + 0.3, GY + 0.55, Z + 0.42))
 
 
