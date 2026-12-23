@@ -9,7 +9,8 @@ import { useAhead } from '../useahead.js';
 import { look } from './feastlook.js';
 
 // One set for the coffee table (a cloth and everything on it, or what is kept on the low shelf), made and lit in Blender
-// (blender/build_feasts.py), its candles alive. `small`: its pictures come in at half size.
+// (blender/build_feasts.py), its candles alive. `small`: its pictures come in at half size and none wider than 768, as the
+// room in the haft-sin's looking glass would be.
 export async function loadFeast(id, center, { renderer, camera, scene, lamp, small }) {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   if (small) loader.register(halfPictures);
@@ -64,7 +65,7 @@ export async function loadFeast(id, center, { renderer, camera, scene, lamp, sma
 
 // The loader's own way in for the pictures inside a file, before any is decoded.
 function halfPictures(parser) {
-  parser.textureLoader = { isImageBitmapLoader: true, load: (url, done, _, failed) => halfPicture(url).then(done, failed) };
+  parser.textureLoader = { isImageBitmapLoader: true, load: (url, done, _, failed) => halfPicture(url, 768).then(done, failed) };
   return { name: 'half_pictures' };
 }
 

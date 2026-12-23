@@ -8,6 +8,14 @@ test('half each way, and a small picture stays whole', () => {
   assert.deepEqual(halfOf(768, 1286), [384, 643]);
   assert.deepEqual(halfOf(512, 512), [512, 512]);
   assert.deepEqual(halfOf(512, 256), [512, 256]);
+  assert.deepEqual(halfOf(4096, 4096), [2048, 2048]);
+});
+
+test('and never wider than asked', () => {
+  assert.deepEqual(halfOf(2048, 1024, 768), [768, 384]);
+  assert.deepEqual(halfOf(1536, 1536, 768), [768, 768]);
+  assert.deepEqual(halfOf(768, 1344, 768), [384, 672]);
+  assert.deepEqual(halfOf(512, 512, 768), [512, 512]);
 });
 
 // A browser of our own: a worker that answers when told, pictures that remember being closed, a page that may resize.
@@ -35,13 +43,13 @@ test.after(() => { for (const [k, d] of Object.entries(kept)) if (d) Object.defi
 const settle = () => new Promise(done => setTimeout(done, 5));
 
 test('one worker makes them one at a time, and goes when the last is done', async () => {
-  const s = browser(), a = halfPicture('a.webp'), b = halfPicture('b.webp');
+  const s = browser(), a = halfPicture('a.webp'), b = halfPicture('b.webp', 768);
   await settle();
-  assert.deepEqual(s.asked, ['https://house.test/a.webp'], 'the second waits for the first');
+  assert.deepEqual(s.asked, [{ url: 'https://house.test/a.webp', most: undefined }], 'the second waits for the first');
   s.workers[0].answer({ bitmap: 'A' });
   assert.equal(await a, 'A');
   await settle();
-  assert.deepEqual([s.workers.length, s.asked.length, s.workers[0].gone], [1, 2, undefined]);
+  assert.deepEqual([s.workers.length, s.asked[1], s.workers[0].gone], [1, { url: 'https://house.test/b.webp', most: 768 }, undefined]);
   s.workers[0].answer({ bitmap: 'B' });
   assert.equal(await b, 'B');
   assert.ok(s.workers[0].gone);
@@ -52,6 +60,11 @@ for (const worker of ['none', 'refused', 'breaks']) test(`a worker that ${{ none
   assert.deepEqual([a.width, a.height, b.width], [768, 512, 768]);
   assert.deepEqual(s.bitmaps.map(x => !!x.closed), [true, false, true, false]);
   assert.ok(s.workers.every(w => w.gone));
+});
+
+test('the page keeps to the widest too', async () => {
+  browser({ worker: 'none' });
+  assert.equal((await halfPicture('a.webp', 384)).width, 384);
 });
 
 test('a browser that cannot resize gets the picture whole', async () => {
