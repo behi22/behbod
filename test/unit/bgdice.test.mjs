@@ -224,7 +224,7 @@ test('a roll from the cup: the dice tumble inside it through the shake, pour out
 
 // The dice could not be seen in the old cup: it was shaken upright, its mouth turned away.
 test('through the shake you look into the cup and see both dice, from your seat and from above', () => {
-  // About where the eye is over the board, for each way of seeing it (bgview.js VIEWS).
+  // About where the eye is over the board, for each way of seeing it (bgtable.js VIEWS).
   const EYE = { seat: [0, 0.75, 0.75], top: [0.5, 1.5, 0] }, world = L.diceWorld(B.newGame());
   for (const [name, eye] of Object.entries(EYE)) for (const seed of [1, 2, 3]) {
     const { frames, cup } = C.findPour(world, L.diceArea(0), 2, { hold: C.HOLD[name], seed, budget: 30000 }), end = Math.round(C.TIME.shake * 60);
@@ -274,4 +274,24 @@ test('the numbered badges never cover each other, whatever the roll, the picked 
     }
   }
   assert.ok(hints > 400 && picks > 1000, `${hints} hints, ${picks} picks`);
+});
+
+// The bot's toss is found during your turn, for the board as it stood before your moves.
+test('a throw said to go the same after your moves really does, and one a pile now stands in the way of does not', () => {
+  const rng = (s => () => ((s = Math.imul(s ^ (s >>> 15), s | 1) + 0x6d2b79f5) >>> 0) / 2 ** 32)(5);
+  // Every throw starts from its own number, so it can be thrown again on another board.
+  const turned = q => q.map(x => (x - 0.5) / Math.hypot(...q.map(y => y - 0.5)));
+  const thrown = (seed, world) => { let r = seed; const next = () => ((r = (Math.imul(r, 1103515245) + 12345) >>> 0) / 2 ** 32); const spec = L.tossSpec(2);
+    return D.simulate(spec.from.map(f => ({ x: f.slice(), q: turned([next(), next(), next(), next()]), v: spec.vel.map((v, k) => v + (next() - 0.5) * spec.spread[k]), w: [0, 1, 2].map(() => (next() - 0.5) * spec.spin) })), world); };
+  let st = B.newGame(), same = 0, other = 0;
+  for (let i = 0; i < 14; i++) {
+    const before = L.diceWorld(st), after = B.applySeq(st, 0, B.botMove(st, 0, 1 + Math.floor(rng() * 6), 1 + Math.floor(rng() * 6))), now = L.diceWorld(after), frames = thrown(i * 7919 + 3, before);
+    if (D.sameThrow(frames, before, now)) { same++; assert.deepEqual(thrown(i * 7919 + 3, now), frames, `throw ${i}`); } else other++;
+    st = B.winner(after) ? B.newGame() : B.applySeq(after, 1, B.botMove(after, 1, 1 + Math.floor(rng() * 6), 1 + Math.floor(rng() * 6)));
+    if (B.winner(st)) st = B.newGame();
+  }
+  assert.ok(same >= 4 && other >= 1, `${same} the same, ${other} not`);
+  const w = L.diceWorld(B.newGame()), frames = thrown(3, w), [x, , z] = frames.at(-1)[0];
+  assert.ok(D.sameThrow(frames, w, w));
+  assert.ok(!D.sameThrow(frames, w, { ...w, stacks: [...w.stacks, [x, z, S.FIELD + S.CT]] }), 'a checker where a die comes to rest');
 });

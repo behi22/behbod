@@ -112,6 +112,14 @@ test('the hint at the start of a turn is Hard\'s play, and part way through it f
   assert.deepEqual(G.hint(net, st, 0, seqs, whole), []);
 });
 
+test('without the network Hard plays as Normal does, and the hint finishes the turn by the same judgement', () => {
+  const st = B.newGame(), seqs = B.legalSequences(st, 0, 3, 1), whole = G.hint(null, st, 0, seqs, []);
+  assert.deepEqual(G.botPlay('hard', st, 1, 3, 1), B.botMove(st, 1, 3, 1));
+  assert.equal(B.evaluate(B.applySeq(st, 0, whole), 0), B.evaluate(B.applySeq(st, 0, B.botMove(st, 0, 3, 1)), 0));
+  assert.deepEqual(G.hint(null, st, 0, seqs, whole.slice(0, 1)), whole.slice(1));
+  assert.deepEqual(G.hint(null, st, 0, seqs, whole), []);
+});
+
 test('the moves in plain words, never notation', () => {
   const m = (from, to, die, hit = false) => ({ from, to, die, hit });
   // Backgammon notation would write 13/7 or 13/10*; the words never use a slash or a star.

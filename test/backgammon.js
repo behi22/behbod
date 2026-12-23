@@ -4,12 +4,18 @@
 // each checker followed on its way round the board, undo, the plain-words MOVES tab, TO GO and the lead, the hint and what it costs,
 // the achievement (Normal and Hard only, never after a hint), a gammon, resigning, the bot winning, Hard answering in
 // its worker without stalling the page, the board big and never under the panel on a laptop, a phone and a phone on its
-// side, the cards' checkers matching the board's, closing or resizing in the middle of a roll, and reduced motion.
-//   LOFT_URL=http://127.0.0.1:8870 node test/backgammon.js [outdir]
+// side, the cards' checkers matching the board's, closing or resizing in the middle of a roll, and reduced motion. And
+// around the game: made ready while one walks up and given back after leaving, one board however often it is closed and
+// opened, nothing worked out once it is closed, a second finger or the keys during a drag, the wrong button of the mouse,
+// a lost graphics context, a network that cannot be fetched, one card at a time, and the achievement told once one is back
+// in the house.
+// PARTS: start, moves, rules, ends, hard, phone, side, calm, net, page, near, lost.
+//   LOFT_URL=http://127.0.0.1:8870 node test/backgammon.js [outdir] [part,part]     (BROWSER=firefox or webkit: in that one)
 const http = require('http');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
-const OUT = process.argv[2] || 'test-output/backgammon';
+const OUT = process.argv[2] || 'test-output/backgammon', ONLY = process.argv[3] || 'all', WHICH = process.env.BROWSER || 'chrome';
+const want = part => ONLY === 'all' || ONLY.split(',').includes(part);
 require('fs').mkdirSync(OUT, { recursive: true });
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const results = [], errs = [];
@@ -26,7 +32,7 @@ const HOOK = `
     set(b) { cancel(); st = { b }; startSt = st; roll = null; seqs = []; played = []; sel = null; aim = null; hintMoves = []; said = ''; view.place(st); view.clearDice(); yourTurn(); },
   };
 `;
-const AT = '  api.score(tally.you, tally.them);\n\n  return {';
+const AT = '\n\n  return {\n    key';
 const shape = s => s.replaceAll('\r\n', '\n');
 function rig(served) {
   const src = shape(served);
@@ -36,12 +42,17 @@ function rig(served) {
 // A side's points from { point: count } (its own numbering, 25 the bar).
 const side = m => { const a = new Array(25).fill(0); for (const [k, n] of Object.entries(m)) a[+k - 1] = n; return a; };
 
-async function open(b, opts, src, tag) {
-  const ctx = await b.newContext(opts), p = await ctx.newPage();
+async function open(b, opts, src, tag, net = null) {
+  const ctx = await b.newContext(WHICH === 'firefox' ? { ...opts, isMobile: undefined } : opts), p = await ctx.newPage();
   p.on('pageerror', e => errs.push(`${tag}: ${e.message}`));
   p.on('console', m => { if (m.type() === 'error' && !/favicon/.test(m.text()) && !OUTSIDE.test(m.location()?.url || '')) errs.push(`${tag}: ${m.text().slice(0, 160)}`); });
+  p.files = new Set();
+  p.on('request', r => { if (/\/games\/(pure\/)?(backgammon|bg(view|board|cards|lamp|bot|dice|cup|path|net|worker))\.js$/.test(new URL(r.url()).pathname)) p.files.add(r.url()); });
   await p.route(u => new URL(u).pathname.endsWith('/games/backgammon.js'), r => r.fulfill({ body: src, contentType: 'text/javascript; charset=utf-8' }));
-  await p.goto(`${BASE}/?auto&q=${opts.isMobile ? 'medium' : 'high'}`);
+  // Counts the dice's paths the page works out itself; those belong in the helper.
+  await p.route(u => /\/pure\/bg(cup|dice)\.js$/.test(new URL(u).pathname), async r => r.fulfill({ body: shape(await get(r.request().url())).replace(/export function (findPour|findThrow)\(.*\{\n/, '$&  if (globalThis.document) window.__sums = (window.__sums || 0) + 1;\n'), contentType: 'text/javascript; charset=utf-8' }));
+  if (net) await p.route(u => new URL(u).pathname.endsWith('/pure/bgnet.js'), net);
+  await p.goto(`${BASE}/?auto&q=${WHICH !== 'chrome' ? 'low' : opts.isMobile ? 'medium' : 'high'}`);
   await p.waitForFunction(() => window.__loft && __loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
   await p.evaluate(() => { const g = document.getElementById('gate'); if (g) g.style.display = 'none'; });
   await p.waitForTimeout(800);
@@ -64,11 +75,26 @@ async function start(p, level) {
   await p.click('.g-bgx-pick .g-main');
   return phaseIs(p, 'open');
 }
+// Whether what is going on and the buttons show; whether the achievement's card can be seen.
+const shown = p => p.evaluate(() => ['.g-bgx-turn', '.g-bgx-dock'].map(q => getComputedStyle(document.querySelector(q)).visibility).join());
+const lane = p => p.evaluate(() => { const c = document.querySelector('#lane .nt-ach'); return c ? (c.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ? 'seen' : 'hidden') : 'none'; });
+// Where the camera is, and me and the house's buttons.
+const house = p => p.evaluate(() => { const c = __loft.camera; return { p: c.position.toArray(), fov: c.fov, view: !!c.view?.enabled, me: __loft.me.root.visible, hud: getComputedStyle(document.getElementById('ctl')).visibility }; });
 // Sets up a position and rolls the loaded dice: your turn to move.
 async function setRoll(p, you, them, dice) {
   await p.evaluate(([y, t, d]) => { window.__bgxDice = [d]; __bgx.set([y, t]); }, [side(you), side(them), dice]);
   await p.click('.g-bgx-dock .g-main');
   return phaseIs(p, 'move', 'stuck');
+}
+// A page of its own at the opening roll.
+async function begin(b, src, tag, level = 'normal', net = null) {
+  const { ctx, p } = await open(b, DESK, src, tag, net);
+  await p.evaluate(() => { __loft.pos.set(14.5, 0.1, -15.6); __loft.yaw = -1.1; });
+  await p.waitForTimeout(1200);
+  const was = await house(p);
+  await p.evaluate(() => __loft.act('backgammon'));
+  await start(p, level);
+  return { ctx, p, was };
 }
 // The board against everything drawn over it: how much of the free width or height it fills, and what covers any of it,
 // its numbers included.
@@ -85,15 +111,19 @@ async function drawn(p, n, card) {
   const full = ok && await p.evaluate(card => [...document.querySelectorAll(`${card} .g-bgx-fig canvas`)].every(c => { const px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let lo = 255, hi = 0; for (let i = 0; i < px.length; i += 404) { lo = Math.min(lo, px[i]); hi = Math.max(hi, px[i]); if (px[i + 3] < 255) return false; } return hi - lo > 60; }), card);
   check(`the ${n} pictures of the board are drawn`, full);
 }
-// Every line of a card, and those of them that can be read behind it as well. A number on its own is not one.
-const said2 = (p, q) => p.evaluate(q => {
-  const card = document.querySelector(q), lines = { in: new Set(), out: new Set() }, all = document.createTreeWalker(document.querySelector('.g-overlay'), NodeFilter.SHOW_TEXT);
-  while (all.nextNode()) {
-    const n = all.currentNode, text = n.data.trim().toLowerCase();
-    if (/[a-z]/.test(text) && n.parentElement.checkVisibility({ visibilityProperty: true, opacityProperty: true })) lines[card.contains(n) ? 'in' : 'out'].add(text);
-  }
-  return { card: [...lines.in], both: [...lines.in].filter(t => lines.out.has(t)) };
-}, q);
+// Every line of a card, once it has begun to fade in, and those of them that can be read behind it as well. A number on its
+// own is not one.
+async function said2(p, q) {
+  await p.waitForFunction(q => document.querySelector(q).checkVisibility({ opacityProperty: true }), q);
+  return p.evaluate(q => {
+    const card = document.querySelector(q), lines = { in: new Set(), out: new Set() }, all = document.createTreeWalker(document.querySelector('.g-overlay'), NodeFilter.SHOW_TEXT);
+    while (all.nextNode()) {
+      const n = all.currentNode, text = n.data.trim().toLowerCase();
+      if (/[a-z]/.test(text) && n.parentElement.checkVisibility({ visibilityProperty: true, opacityProperty: true })) lines[card.contains(n) ? 'in' : 'out'].add(text);
+    }
+    return { card: [...lines.in], both: [...lines.in].filter(t => lines.out.has(t)) };
+  }, q);
+}
 // The hint's numbered badges once they show: how many, and the closest two's distance over a badge's width.
 async function hintApart(p) {
   await p.waitForFunction(() => /^Hint: /.test(document.querySelector('.g-bgx-chip').textContent), null, { timeout: 8000 }).catch(() => {});
@@ -124,12 +154,13 @@ async function swatches(p) {
   }
   return out;
 }
-// Follows every checker from now on: where each is, [x, y, z] in board metres, on every frame drawn.
+// Follows every checker from now on: where each is, [x, y, z] in board metres, on every frame drawn; and whether the cup
+// stands in its place.
 const follow = p => p.evaluate(async () => {
-  const { Object3D } = await import('three'), was = Object3D.prototype.updateMatrixWorld;
-  window.__paths = [];
+  const { Object3D, Vector3 } = await import('three'), { CUP } = await import('/src/games/pure/bglayout.js'), home = new Vector3(...CUP.rest), was = Object3D.prototype.updateMatrixWorld;
+  window.__paths = []; window.__dice = [];
   Object3D.prototype.updateMatrixWorld = function (f) {
-    if (this.isScene) { const c = this.children.filter(o => o.userData.side !== undefined); if (c.length === 30) { window.__paths.push(c.map(o => o.position.toArray())); window.__sides = c.map(o => o.userData.side); } }
+    if (this.children.length > 29) { const c = this.children.filter(o => o.userData.side !== undefined); if (c.length === 30) { window.__paths.push(c.map(o => o.position.toArray())); window.__sides = c.map(o => o.userData.side); window.__dice.push(this.children.filter(o => o.userData.mesh && o.visible).map(o => o.position.toArray())); window.__cupHome = this.children.some(o => o.isGroup && o.userData.side === undefined && o.position.distanceTo(home) < 0.001); } }
     return was.call(this, f);
   };
   window.__unfollow = () => { Object3D.prototype.updateMatrixWorld = was; return window.__paths; };
@@ -158,19 +189,22 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
 
 (async () => {
   const src = rig(await get(`${BASE}/src/games/backgammon.js`));
-  const b = await launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
+  const b = await (WHICH === 'chrome' ? launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] }) : launch(pw[WHICH]));
 
-  {
-    const { ctx, p } = await open(b, DESK, src, 'desk');
+  if (want('start')) {
+    const { ctx, p } = await open(b, DESK, src, 'start');
     // Coming along the balcony from the west: the longest way round, past the glass wall.
     await p.evaluate(() => { __loft.pos.set(14.5, 0.1, -15.6); __loft.yaw = -1.1; });
     await p.waitForTimeout(1500);
-    const before = await p.evaluate(() => { const c = __loft.camera; return { p: c.position.toArray(), fov: c.fov, view: !!c.view?.enabled, hud: getComputedStyle(document.getElementById('ctl')).visibility }; });
+    const before = await house(p);
     // Every frame from the press of E: the overlay's own colour, how far the camera still has to go, the board, the levels.
     await p.evaluate(() => {
       window.__way = [];
-      const watch = () => { const o = document.querySelector('.g-overlay'), c = document.querySelector('.g-bgx-c');
-        if (o) __way.push({ t: performance.now(), dark: getComputedStyle(o).backgroundColor !== 'rgba(0, 0, 0, 0)', at: __loft.camera.position.toArray(), board: c ? +getComputedStyle(c).opacity : 0, card: !!document.querySelector('.g-card') });
+      // How much of the board is laid over each picture of the house.
+      const r = __loft.renderer, draw = r.render; let board = 0;
+      r.render = function (scene, camera) { const u = scene.children[0]?.material?.uniforms; if (scene === __loft.scene) board = 0; if (u?.top) board = u.k.value; return draw.call(this, scene, camera); };
+      const watch = () => { const o = document.querySelector('.g-overlay');
+        if (o) __way.push({ t: performance.now(), dark: getComputedStyle(o).backgroundColor !== 'rgba(0, 0, 0, 0)', at: __loft.camera.position.toArray(), board, card: !!document.querySelector('.g-bgx:not(.g-wait) .g-card') });
         if (__way.length < 3000 && !__way.at(-1)?.card) requestAnimationFrame(watch); };
       watch();
       __loft.act('backgammon');
@@ -178,7 +212,8 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     await p.waitForSelector('.g-bgx-pick', { timeout: 30000 });
     const way = await p.evaluate(() => __way), stop = way.at(-1).at, off = way.map(w => Math.hypot(...w.at.map((v, k) => v - stop[k])));
     check('the house stays in sight from the first moment, never a black screen', way.every(w => !w.dark), `${way.length} frames`);
-    check('the camera goes to the table in one move, never back', off.every((d, i) => !i || d <= off[i - 1] + 1e-6) && off[0] > 0.8 && off.filter((d, i) => i && d < off[i - 1]).length > 8, `${off[0].toFixed(2)} m`);
+    const [back, whence] = off.reduce(([b, w], d, i) => (i && d - off[i - 1] > b ? [d - off[i - 1], i] : [b, w]), [0, 0]);
+    check('the camera goes to the table in one move, never back', back < 1e-6 && off[0] > 0.8 && off.filter((d, i) => i && d < off[i - 1]).length > 8, `${off[0].toFixed(2)} m, ${(back * 1000).toFixed(2)} mm back at frame ${whence}, ${off.length - whence} before the end`);
     check('and stays on the balcony, in front of the glass wall', way.every(w => w.at[2] < -15.15), `z ${Math.max(...way.map(w => w.at[2])).toFixed(2)}`);
     const half = way.filter(w => w.board > 0 && w.board < 1).map(w => w.t);
     check('the board takes the place of the house\'s own in a blink, never one long seen through the other', !half.length || half.at(-1) - half[0] < 200, `${half.length} frames, ${half.length ? Math.round(half.at(-1) - half[0]) : 0} ms`);
@@ -192,14 +227,14 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     check('the room shows round the board: the house camera sits over the balcony table, I am out of the picture, the overlay is clear', room.at < 1.6 && room.up > 1 && room.up < 2.6 && room.fov !== before.fov && room.offset && !room.me && room.clear === 'rgba(0, 0, 0, 0)', JSON.stringify(room));
     check('and the house\'s own buttons and prompt are out of the way', room.hud === 'hidden' && room.prompt === 'hidden', JSON.stringify(room));
     const f1 = await frames(p); await p.waitForTimeout(700); const f2 = await frames(p);
-    check('the room holds still behind the game', f2 === f1, `frames ${f1}, ${f2}`);
+    // The house's renderer draws the board too, once or twice here; a living house draws dozens of times a second.
+    check('the room holds still behind the game', f2 - f1 < 10, `frames ${f1}, ${f2}`);
     const start0 = await p.evaluate(() => { const c = document.querySelector('.g-bgx-pick'), [a, z] = [...c.querySelectorAll('.g-btn')].map(e => e.getBoundingClientRect()); return { levels: [...c.querySelectorAll('label')].map(l => l.querySelector('b').textContent + (l.querySelector('input').checked ? '*' : '')).join('|'), words: c.innerText.split(/\s+/).length, says: /achievement|hint/i.test(c.innerText), even: a.width === z.width && a.height === z.height && a.top === z.top }; });
     check('three levels, Normal picked at first, in few words and none about the achievement; Play and How to play one size', start0.levels === 'Easy|Normal*|Hard' && start0.words < 36 && !start0.says && start0.even, JSON.stringify(start0));
     await drawn(p, 3, '.g-bgx-pick');
     const twice = await said2(p, '.g-bgx-pick');
     check('nothing the start screen says is on the board behind it as well', twice.card.length > 8 && !twice.both.length, JSON.stringify(twice));
-    const shown = () => p.evaluate(() => ['.g-bgx-turn', '.g-bgx-dock'].map(q => getComputedStyle(document.querySelector(q)).visibility).join());
-    check('and neither what is going on nor the buttons of the game show yet', await shown() === 'hidden,hidden', await shown());
+    check('and neither what is going on nor the buttons of the game show yet', await shown(p) === 'hidden,hidden', await shown(p));
     const reached = new Set();
     for (let i = 0; i < 12; i++) { await p.keyboard.press('Tab'); reached.add(await p.evaluate(() => { const e = document.activeElement; return e.closest('.g-bgx-pick') ? e.value || e.textContent : e.closest('.g-head') ? e.textContent : e.className || e.tagName; })); }
     check('Tab goes round the start screen and Close, nothing else', ['normal', 'Play', 'How to play', 'Close'].every(k => reached.delete(k)) && [...reached].every(k => k === 'BODY'), [...reached].join('|'));
@@ -217,7 +252,9 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
       check(`How to play in a window of ${width} by ${height}: three across, two down, nothing to scroll for`, laid.across === 3 && laid.down === 2 && laid.below <= 0, JSON.stringify(laid));
     }
     await p.setViewportSize(DESK.viewport);
-    await p.getByText('Back to the game').click();
+    // Regression: Escape in How to play closed the whole game.
+    await p.keyboard.press('Escape');
+    check('Escape in How to play goes back one step, to the start screen', await p.evaluate(() => !document.querySelector('.g-bgx-help') && !!document.querySelector('.g-bgx-pick')));
     check('back from How to play the keys are on Play again', await p.evaluate(() => document.activeElement.textContent) === 'Play');
     await p.waitForTimeout(300);
 
@@ -226,7 +263,7 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     const laid0 = JSON.stringify((await ds(p)).spots.frame);
     check('Play starts on the opening roll', await start(p, 'normal'));
     await p.waitForTimeout(600);
-    check('what is going on and the buttons come in with it, and the board does not move for them', await shown() === 'visible,visible' && await text(p, '.g-bgx-turn') === 'Opening roll' && JSON.stringify((await ds(p)).spots.frame) === laid0, `${await shown()}, ${laid0}`);
+    check('what is going on and the buttons come in with it, and the board does not move for them', await shown(p) === 'visible,visible' && await text(p, '.g-bgx-turn') === 'Opening roll' && JSON.stringify((await ds(p)).spots.frame) === laid0, `${await shown(p)}, ${laid0}`);
     const sw = await swatches(p);
     check('the cards\' checkers are the board\'s own colours', sw.every(s => s.off <= 16), JSON.stringify(sw));
     check('the bot\'s card shows its level', (await text(p, '.g-them .g-bgx-lv')) === 'Normal');
@@ -244,15 +281,23 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     check('the dock shows the dice and the moves left', dock[0] === '5,3' && /Two moves left/.test(dock[1]), dock.join(' | '));
     check('the instruction says what to do', /Pick a glowing checker/.test(await text(p, '.g-bgx-chip')), await text(p, '.g-bgx-chip'));
     await p.click('.g-bgx-dock .g-btn:text("How to play")');
-    const twice1 = await said2(p, '.g-bgx-help'), away1 = await shown();
+    const twice1 = await said2(p, '.g-bgx-help'), away1 = await shown(p);
     await p.getByText('Back to the game').click();
-    check('How to play in the middle of a game: nothing it says is behind it as well, and the game goes on where it was', twice1.card.length > 12 && !twice1.both.length && away1 === 'hidden,hidden' && await shown() === 'visible,visible' && (await ds(p)).phase === 'move', JSON.stringify(twice1.both));
+    check('How to play in the middle of a game: nothing it says is behind it as well, and the game goes on where it was', twice1.card.length > 12 && !twice1.both.length && away1 === 'hidden,hidden' && await shown(p) === 'visible,visible' && (await ds(p)).phase === 'move', JSON.stringify(twice1.both));
 
-    // ---------- moving: a click, a drag, undo, the keys ----------
+    await ctx.close();
+  }
+
+  // ---------- moving: a click, a drag, undo, the keys ----------
+  if (want('moves')) {
+    const { ctx, p } = await begin(b, src, 'moves');
+    await p.evaluate(() => { window.__bgxOpen = [[5, 3]]; window.__bgxDice = [[5, 3]]; });
+    await p.keyboard.press('Space'); await phaseIs(p, 'roll');
+    await p.keyboard.press('Space'); await phaseIs(p, 'move');
     const fit = await space(p);
     check('the board fills the space, nothing drawn over it or its numbers', big(fit), JSON.stringify(fit));
     await tapAt(p, await spot(p, 12));
-    check('a picked checker shows where it can go', /^Pick where it goes: 3, 5 or both for 8$/.test(await text(p, '.g-bgx-chip')), await text(p, '.g-bgx-chip'));
+    check('a picked checker shows where it can go', /^From 13, pick where it goes: 3, 5 or both for 8$/.test(await text(p, '.g-bgx-chip')), await text(p, '.g-bgx-chip'));
     await follow(p);
     await tapAt(p, await spot(p, 7));
     let d = await ds(p);
@@ -269,15 +314,29 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     await p.keyboard.press('u');
     d = await ds(p);
     check('U takes the last move back', d.board.played === 1 && d.board.b[0][9] === 0 && d.board.b[0][12] === 4, JSON.stringify(d.board.b[0]));
-    await p.keyboard.press('ArrowRight'); await p.keyboard.press('ArrowDown'); await p.keyboard.press('Enter');
+    // Regression: from point to point the line kept the very same words, nothing new for a screen reader to say.
+    const lines = [];
+    for (const k of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowDown']) { await p.keyboard.press(k); lines.push(await text(p, '.g-bgx-chip')); }
+    check('with the arrows the line names each point as it comes up, and the place', new Set(lines.slice(0, 3)).size === 3 && lines.every(l => /^From \d+( to \d+(, a hit)?\. Enter plays it\.|, pick where it goes: )/.test(l)), lines.join(' | '));
+    await p.keyboard.press('Enter');
     await p.waitForTimeout(150);
     check('the arrows pick a checker and a place, Enter moves it', (await played(p)) === 2);
+    // Regression: a button pressed with the mouse kept the keys, so Enter pressed it again.
+    await p.click('.g-bgx-dock .g-btn:text("Undo")');
+    await p.keyboard.press('ArrowRight'); await p.keyboard.press('ArrowDown'); await p.keyboard.press('Enter');
+    await p.waitForTimeout(150);
+    check('and just the same after Undo with the mouse', (await played(p)) === 2, `${await played(p)} played`);
     await p.waitForTimeout(1200);
     await follow(p);
+    // Regression: the bot's toss was only looked for in its own turn, and a slow machine saw a plain drop instead.
+    await p.evaluate(() => { const post = Worker.prototype.postMessage; Worker.prototype.postMessage = function (q) { if (q.kind !== 'toss' || document.querySelector('.g-bgx').dataset.phase !== 'bot') post.call(this, q); }; window.__freely = () => { Worker.prototype.postMessage = post; }; });
+    await p.waitForTimeout(2500);
     // Its 4 and 2 hit your checker on 21 with one of its own and bring another beside it.
     await p.evaluate(() => { window.__bgxDice = [[4, 2]]; });
     await p.keyboard.press('Space');
     check('Done (Space) hands over to the bot, which rolls and plays, then it is your roll', await phaseIs(p, 'roll'));
+    const thrown = await p.evaluate(() => { __freely(); return Math.min(...__dice.flat().map(d => d[2])); });
+    check('the bot\'s dice come in over its rail, worked out during your turn', thrown < -0.35, `from ${thrown.toFixed(2)} m`);
     ways = await travelled(p, 1);
     const hit = (await travelled(p, 0)).length;
     d = await ds(p);
@@ -307,7 +366,26 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     check('and every checker is in its place again', stray < 0.5, `${stray.toFixed(2)} mm`);
     check('8 to 7 to 4 hits twice: each checker hit goes to the bar, yours goes on point by point, no other moves', d.board.b[1][24] === 2 && JSON.stringify(ways) === '[[7,6,5,4,3],3,6]', JSON.stringify(ways));
 
-    // ---------- on the bar against a closed home: no roll is asked for, on either side ----------
+    // ---------- the keys in the middle of a drag ----------
+    // Regression: the drag still went on, and letting go sent the checker back to where it had been before the move.
+    await setRoll(p, { 13: 5, 8: 3, 6: 7 }, { 24: 2, 13: 5, 8: 3, 6: 5 }, [3, 1]);
+    await follow(p);
+    const lift = await spot(p, 5);
+    await p.mouse.move(...lift); await p.mouse.down(); await p.mouse.move(lift[0] + 40, lift[1] - 60, { steps: 5 });
+    await p.keyboard.press('ArrowDown'); await p.keyboard.press('Enter');
+    await p.waitForTimeout(1500);
+    await p.mouse.up();
+    await p.waitForTimeout(600);
+    stray = await astray(p);
+    check('a move played with the keys while a checker is dragged: it lies where it was moved to', (await played(p)) === 1 && stray < 0.5, `${await played(p)} played, ${stray.toFixed(2)} mm`);
+    await p.evaluate(() => __unfollow());
+
+    await ctx.close();
+  }
+
+  // ---------- on the bar against a closed home: no roll is asked for, on either side ----------
+  if (want('rules')) {
+    const { ctx, p, was } = await begin(b, src, 'rules');
     const home = { 1: 2, 2: 2, 3: 2, 4: 2, 5: 2, 6: 2 };
     await p.evaluate(([y, t]) => { window.__bgxDice = [[2, 1]]; __bgx.set([y, t]); }, [side({ 25: 1, 13: 14 }), side({ ...home, 24: 3 })]);
     d = await ds(p);
@@ -328,6 +406,15 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     await p.waitForFunction(() => /^Hint: /.test(document.querySelector('.g-bgx-chip').textContent), null, { timeout: 8000 }).catch(() => {});
     check('the second shows the best play, in plain words', /^Hint: (8 to 5, 6 to 5|6 to 5, 8 to 5)$/.test(await text(p, '.g-bgx-chip')) && (await ds(p)).hinted === 'true', await text(p, '.g-bgx-chip'));
     await p.screenshot({ path: `${OUT}/hint.png` });
+    await p.click('.g-bgx-dock .g-btn:text("Hint")');
+    await p.waitForTimeout(900);
+    await p.keyboard.press('Enter');
+    await p.waitForTimeout(150);
+    check('after Hint with the mouse Enter plays the move picked, not Hint again', (await played(p)) === 1, `${await played(p)} played`);
+    // Regression: any button of the mouse picked checkers up and put them down.
+    await setRoll(p, { 24: 2, 13: 5, 8: 3, 6: 5 }, { 24: 2, 13: 5, 8: 3, 6: 5 }, [3, 1]);
+    for (const i of [7, 4]) { await p.mouse.click(...await spot(p, i), { button: 'right' }); await p.waitForTimeout(140); }
+    check('the right button of the mouse moves nothing', (await played(p)) === 0, `${await played(p)} played`);
     await setRoll(p, { 24: 2, 13: 5, 8: 3, 6: 5 }, { 24: 2, 13: 5, 8: 3, 6: 5 }, [3, 3]);
     await p.keyboard.press('h');
     const apart = await hintApart(p);
@@ -340,16 +427,18 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     let end = await endCard(p);
     check('the last checker off wins a gammon: 2 points', end.title === 'YOU WIN' && end.kind === 'GAMMON, 2 POINTS' && /2 : 0/.test(end.score), JSON.stringify(end));
     check('a win after a hint does not count', !(await won(p)), end.text);
-    const twice2 = await said2(p, '.g-bgx-end'), away2 = await shown();
+    const twice2 = await said2(p, '.g-bgx-end'), away2 = await shown(p);
     check('nothing the end of the game says is on the board behind it as well; only Close, always in the heading, is there too', twice2.card.length > 8 && twice2.both.join() === 'close' && away2 === 'hidden,hidden', JSON.stringify(twice2));
     await p.screenshot({ path: `${OUT}/win.png` });
     await p.click('.g-bgx-end .g-main');
     await phaseIs(p, 'open');
-    check('what is going on and the buttons are back with the next opening roll', await shown() === 'visible,visible' && await text(p, '.g-bgx-turn') === 'Opening roll');
+    check('what is going on and the buttons are back with the next opening roll', await shown(p) === 'visible,visible' && await text(p, '.g-bgx-turn') === 'Opening roll');
     await setRoll(p, { 1: 1 }, { 6: 12 }, [6, 5]);
     await move(p, 0, -1);
     end = await endCard(p);
     check('a single game on Normal without a hint earns the achievement', end.kind === 'SINGLE GAME, 1 POINT' && await won(p), JSON.stringify(end));
+    await p.waitForTimeout(900);
+    const told = await lane(p);
 
     // Easy never counts.
     await p.click('.g-bgx-end .g-btn:text("Change level")');
@@ -369,21 +458,65 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     end = await endCard(p);
     check('the bot bearing off its last checker wins; with none of yours off, a gammon', end.title === 'YOU LOSE' && end.kind === 'GAMMON, 2 POINTS', JSON.stringify(end));
 
-    // ---------- resigning asks first ----------
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(600);
+    const after = await house(p);
+    // Regression: the card came up at once, under the game, and was gone long before the game was closed.
+    await p.waitForTimeout(700);
+    check('the achievement\'s card waits until one is back in the house', told === 'none' && await lane(p) === 'seen', `${told}, then ${await lane(p)}`);
+    check('Esc closes it: the camera back where it was, me back, the house\'s buttons back', Math.hypot(...after.p.map((v, i) => v - was.p[i])) < 0.3 && after.fov === was.fov && !after.view && after.me && after.hud === was.hud, JSON.stringify([was, after]));
+    const g1 = await frames(p); await p.waitForTimeout(500);
+    check('and the room moves again', (await frames(p)) > g1);
+    await ctx.close();
+  }
+
+  // ---------- one card at a time ----------
+  if (want('ends')) {
+    const { ctx, p } = await begin(b, src, 'ends');
+    // Regression: the end card came up under How to play and took the keys, on a "Play again" nobody could see.
+    await setRoll(p, { 13: 15 }, { 1: 1 }, [2, 1]);
+    await move(p, 12, 9);
+    await p.evaluate(() => { window.__bgxDice = [[6, 5]]; });
+    await p.keyboard.press('Space');
+    await p.click('.g-bgx-dock .g-btn:text("How to play")');
+    await phaseIs(p, 'over');
+    await p.waitForTimeout(2600);
+    const over2 = await p.evaluate(() => ({ end: !!document.querySelector('.g-bgx-end'), keys: !!document.activeElement.closest('.g-bgx-help') }));
+    await p.keyboard.press('Escape');
+    check('the game ending under How to play: its card waits, the keys stay on the help', !over2.end && over2.keys && await p.evaluate(() => document.activeElement.textContent) === 'Play again', JSON.stringify(over2));
+
+    // ---------- resigned with the dice still in the cup ----------
+    // Regression: the cup stayed in the air over the board of the next game.
     await p.click('.g-bgx-end .g-main');
     await phaseIs(p, 'open');
+    await setRoll(p, { 24: 2, 13: 5, 8: 3, 6: 5 }, { 24: 2, 13: 5, 8: 3, 6: 5 }, [3, 1]);
+    await p.evaluate(() => { const post = Worker.prototype.postMessage; Worker.prototype.postMessage = function (q) { if (q.kind !== 'pour') post.call(this, q); }; window.__freely = () => { Worker.prototype.postMessage = post; }; });
+    await p.evaluate(b => __bgx.set(b), [side({ 24: 2, 13: 5, 8: 3, 6: 5 }), side({ 24: 2, 13: 5, 8: 3, 6: 5 })]);
+    await follow(p);
+    await p.keyboard.press('Space');
+    await p.click('.g-bgx-dock .g-btn:text("Resign")'); await p.click('.g-bgx-dock .g-btn:text("Really resign?")');
+    await p.waitForTimeout(700);
+    const up = await p.evaluate(() => !__cupHome);
+    await p.click('.g-bgx-end .g-main'); await p.waitForTimeout(900);
+    const home = await p.evaluate(() => { __unfollow(); __freely(); return __cupHome; });
+    check('resigned right after Roll, then Play again: the cup is back in its place', up && home, `in the air ${up}, then home ${home}`);
+
+    // ---------- resigning asks first ----------
     await p.evaluate(() => { window.__bgxOpen = [[6, 1]]; });
     await p.keyboard.press('Space');
     await phaseIs(p, 'roll');
     await p.click('.g-bgx-dock .g-btn:text("Resign")');
     check('Resign asks first', (await text(p, '.g-bgx-dock')).includes('Really resign?') && !(await p.evaluate(() => document.querySelector('.g-bgx-end'))));
     await p.click('.g-bgx-dock .g-btn:text("Really resign?")');
-    end = await endCard(p);
+    const end = await endCard(p);
     check('then the bot takes the game', end.title === 'YOU LOSE' && /resigned/.test(end.text), JSON.stringify(end));
 
-    // ---------- Hard thinks in its worker: the page never stalls ----------
-    await p.click('.g-bgx-end .g-btn:text("Change level")');
-    await start(p, 'hard');
+    await ctx.close();
+  }
+
+  // ---------- Hard thinks in its worker: the page never stalls ----------
+  if (want('hard')) {
+    const { ctx, p } = await begin(b, src, 'hard', 'hard');
     await p.evaluate(() => { window.__bgxOpen = [[2, 6]]; __long.length = 0; });
     const t0 = Date.now();
     await p.keyboard.press('Space');
@@ -393,13 +526,6 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     check('and the page never stalls meanwhile', longest < 120, `longest task ${Math.round(longest)} ms`);
     await p.screenshot({ path: `${OUT}/hard.png` });
 
-    await p.keyboard.press('Escape');
-    await p.waitForTimeout(600);
-    const after = await p.evaluate(() => { const c = __loft.camera; return { p: c.position.toArray(), fov: c.fov, view: !!c.view?.enabled, me: __loft.me.root.visible, hud: getComputedStyle(document.getElementById('ctl')).visibility }; });
-    check('Esc closes it: the camera back where it was, me back, the house\'s buttons back', Math.hypot(...after.p.map((v, i) => v - before.p[i])) < 0.3 && after.fov === before.fov && !after.view && after.me && after.hud === before.hud, JSON.stringify([before, after]));
-    const g1 = await frames(p); await p.waitForTimeout(500);
-    check('and the room moves again', (await frames(p)) > g1);
-
     // Closed with the dice still in the cup, then opened again.
     await p.evaluate(() => __loft.act('backgammon'));
     await start(p, 'normal');
@@ -407,6 +533,9 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     await p.keyboard.press('Escape'); await p.waitForTimeout(1500);
     await p.evaluate(() => __loft.act('backgammon'));
     const fresh = await start(p, 'normal');
+    await p.waitForTimeout(600);
+    const sw = await swatches(p);
+    check('another game later the cards still have their checkers', sw.every(s => s.off <= 16), JSON.stringify(sw));
     await p.evaluate(() => { window.__bgxOpen = [[6, 1]]; });
     await p.keyboard.press('Space'); await p.waitForTimeout(700);
     await p.setViewportSize({ width: 1100, height: 700 });
@@ -418,7 +547,7 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     await ctx.close();
   }
 
-  {
+  if (want('phone')) {
     const { ctx, p } = await open(b, PHONE, src, 'phone');
     await p.evaluate(() => __loft.act('backgammon'));
     await p.waitForSelector('.g-bgx-pick', { timeout: 30000 });
@@ -442,10 +571,27 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     await move(p, 12, 6, true);
     check('phone: a tap and a tap move a checker: 13 to 7', (await ds(p)).board.b[0][6] === 1, JSON.stringify((await ds(p)).board.b[0]));
     await p.screenshot({ path: `${OUT}/phone.png` });
+
+    // Only Chrome can be sent two fingers.
+    if (WHICH === 'chrome') {
+      // Regression: a second finger took over the drag, and the first checker stayed hanging over the board.
+      await setRoll(p, { 24: 2, 13: 5, 8: 3, 6: 5 }, { 24: 2, 13: 5, 8: 3, 6: 5 }, [6, 1]);
+      await p.waitForTimeout(400);
+      await follow(p);
+      const cdp = await ctx.newCDPSession(p), [a, z] = [await spot(p, 12), await spot(p, 7)], at = ([x, y], id) => ({ x: Math.round(x), y: Math.round(y), id });
+      const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+      const lifted = [a[0] + 60, a[1] + 40];
+      await touch('touchStart', at(a, 1)); await touch('touchMove', at([a[0] + 20, a[1] + 15], 1)); await touch('touchMove', at(lifted, 1));
+      await touch('touchStart', at(lifted, 1), at(z, 2)); await p.waitForTimeout(120);
+      await touch('touchEnd', at(lifted, 1)); await touch('touchEnd');
+      await p.waitForTimeout(900);
+      const stray = await astray(p);
+      check('phone: a second finger while a checker is dragged: every checker is back in its place', stray < 0.5, `${stray.toFixed(2)} mm`);
+    }
     await ctx.close();
   }
 
-  {
+  if (want('side')) {
     const { ctx, p } = await open(b, { ...PHONE, viewport: { width: 844, height: 390 } }, src, 'side');
     await p.evaluate(() => __loft.act('backgammon'));
     await p.waitForSelector('.g-bgx-pick', { timeout: 30000 });
@@ -458,7 +604,7 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     await ctx.close();
   }
 
-  {
+  if (want('calm')) {
     const { ctx, p } = await open(b, { ...DESK, reducedMotion: 'reduce' }, src, 'calm');
     await p.evaluate(() => __loft.act('backgammon'));
     await start(p, 'normal');
@@ -468,6 +614,127 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     await phaseIs(p, 'roll');
     const took = Date.now() - t0;
     check('reduced motion: the dice simply drop, the roll is done within a second and a half', took < 1500, `${took} ms`);
+    await ctx.close();
+  }
+
+  // ---------- the bot's network cannot be fetched ----------
+  if (want('net')) {
+    const { ctx, p } = await begin(b, src, 'no network', 'hard', r => r.abort());
+    await p.evaluate(() => { window.__bgxOpen = [[2, 6]]; });
+    await p.keyboard.press('Space');
+    // Regression: the helper failed without a word, and "Bot is rolling" stayed for good; the hint the same.
+    check('without the bot\'s network Hard still plays, as well as Normal does', await phaseIs(p, 'roll'), (await ds(p)).phase);
+    await setRoll(p, { 24: 2, 13: 5, 8: 3, 6: 5 }, { 24: 2, 13: 5, 8: 3, 6: 5 }, [3, 1]);
+    await p.keyboard.press('h'); await p.keyboard.press('h');
+    await p.waitForFunction(() => /^Hint: /.test(document.querySelector('.g-bgx-chip').textContent), null, { timeout: 12000 }).catch(() => {});
+    check('and Hint still shows a play', /^Hint: \d+ to \d+/.test(await text(p, '.g-bgx-chip')), await text(p, '.g-bgx-chip'));
+    errs.splice(0, errs.length, ...errs.filter(e => !e.startsWith('no network') || !/bgnet|ERR_FAILED|Failed to (load|fetch)/.test(e)));
+    await ctx.close();
+  }
+
+  // ---------- the games' own test page ----------
+  if (want('page')) {
+    const p = await b.newPage(), games = [];
+    await p.goto(`${BASE}/dev/games.html`);
+    for (const n of await p.evaluate(() => [...document.querySelectorAll('[data-game]')].map(e => e.dataset.game))) {
+      await p.click(`[data-game="${n}"]`);
+      await p.waitForTimeout(2500);
+      games.push([n, await p.evaluate(() => /could not load|Setting up/.test(document.querySelector('.g-overlay').textContent))]);
+      await p.keyboard.press('Escape');
+    }
+    // Regression: it offered backgammon, which has no house to be played in there.
+    check('every game the test page offers opens there', games.length >= 2 && games.every(([, bad]) => !bad), JSON.stringify(games));
+    await p.close();
+  }
+
+  // ---------- around the game: ready before the press, one board, given back, closed means closed ----------
+  if (want('near')) {
+    const { ctx, p } = await open(b, DESK, src, 'walk up');
+    // What the page has: the game's files, the house's shaders, its pictures, and the pictures painted so far.
+    await p.evaluate(() => { window.__painted = 0; const make = document.createElement; document.createElement = function (n, ...r) { if (n === 'canvas') __painted++; return make.call(this, n, ...r); }; });
+    const has = async () => ({ files: p.files.size, ...await p.evaluate(() => ({ shaders: __loft.renderer.info.programs.length, pictures: __loft.renderer.info.memory.textures, shapes: __loft.renderer.info.memory.geometries, painted: __painted })) });
+    const go = (x, z) => p.evaluate(([x, z]) => __loft.pos.set(x, 0.1, z), [x, z]);
+    // Until nothing more is added for a second and a half.
+    const settled = async () => { let was = '', same = 0; for (let i = 0; i < 80 && same < 3; i++) { await p.waitForTimeout(500); const now = JSON.stringify(await has()); same = now === was ? same + 1 : 0; was = now; } return JSON.parse(was); };
+    const later = ms => p.evaluate(ms => { const now = performance.now.bind(performance); performance.now = () => now() + ms; }, ms);
+    check('far from the balcony nothing of the game is fetched', !p.files.size, `${p.files.size} files`);
+
+    // Regression: the range, which is built behind the scenes, went on being built into the opening of the game.
+    await p.evaluate(() => __loft.act('backgammon'));
+    await p.waitForSelector('.g-bgx-pick', { timeout: 30000 });
+    await p.waitForTimeout(1500);
+    const alone = await has();
+    await p.evaluate(() => { window.__range = __loft.range.load(); __range.catch(() => {}); });
+    await p.waitForTimeout(3000);
+    const still = await has();
+    check('while the game is open nothing else is built', still.shaders === alone.shaders && still.shapes === alone.shapes && still.pictures <= alone.pictures + 1, JSON.stringify([alone, still]));
+    await p.keyboard.press('Escape');
+    await p.evaluate(() => __range.then(() => 1));
+    await go(0, 0); await p.waitForTimeout(100); await later(31000);
+    const far = await settled();
+    await go(14.5, -15.6);
+    const near = await settled();
+    await p.evaluate(() => { __long.length = 0; __loft.act('backgammon'); });
+    await p.waitForSelector('.g-bgx-pick', { timeout: 30000 });
+    const pressed = await has(), held = await p.evaluate(() => Math.round(Math.max(0, ...__long)));
+    // Regression: all of it was fetched, built and compiled after the press, and the house stood still meanwhile.
+    check('on the balcony the game is made ready, and the press has nothing left to fetch or build', near.files > 8 && pressed.files === near.files && pressed.shaders === near.shaders && pressed.painted - near.painted <= 5, `${JSON.stringify([near, pressed])}, longest task ${held} ms`);
+
+    // Regression: a closed game had the page work out its next roll, 200 ms of it, after it was gone.
+    await p.evaluate(() => { __sums = 0; });
+    await p.click('.g-bgx-pick .g-main');
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(900);
+    check('closed right after Play the page works nothing out any more', await p.evaluate(() => __sums === 0), `${await p.evaluate(() => __sums)} sums`);
+
+    await go(0, 0);
+    await p.waitForTimeout(300);
+    const kept = await has();
+    await later(31000);
+    await p.waitForTimeout(600);
+    const back = await has();
+    check('half a minute away from it, it is given back', kept.shapes > back.shapes + 10 && kept.pictures > back.pictures + 5 && kept.shaders > back.shaders + 8, JSON.stringify([far, kept, back]));
+
+    // Off again while it is being made: it stops there.
+    const before = back.painted;
+    await go(14.5, -15.6);
+    await p.waitForFunction(n => __painted > n + 1, before, { timeout: 30000, polling: 5 });
+    await go(0, 0); await p.waitForTimeout(60); await later(31000);
+    const half = await settled();
+    check('left while it is being made, the rest is never made and nothing stays behind', half.painted - before < near.painted - far.painted && half.shapes <= back.shapes + 2 && half.pictures <= back.pictures + 2, JSON.stringify([back, half]));
+
+    // Pressed from afar, closed at once, pressed again. Regression: the first board was built to its end behind the second.
+    await p.evaluate(() => { __painted = 0; __loft.act('backgammon'); });
+    await p.waitForFunction(() => document.querySelector('.g-bgx-c'), null, { timeout: 20000 });
+    await p.waitForTimeout(150);
+    await p.keyboard.press('Escape');
+    await p.evaluate(() => __loft.act('backgammon'));
+    await p.waitForSelector('.g-bgx-pick', { timeout: 30000 });
+    await p.waitForTimeout(2500);
+    const twice = await p.evaluate(() => __painted), one = near.painted - far.painted;
+    check('closed while it is being made and opened again: one board is made, not two', twice < one + 16, `${twice} pictures painted, ${one} for one board`);
+
+    await p.keyboard.press('Escape');
+    await ctx.close();
+  }
+
+  // ---------- a lost graphics context ----------
+  if (want('lost')) {
+    const { ctx, p } = await begin(b, src, 'lost');
+    await p.waitForTimeout(900);
+    // Regression: it came back without the reflections, the board almost black.
+    const looks = async () => { const { points } = (await ds(p)).spots, out = []; for (const i of [5, 18, 12]) out.push(await colour(p, points[i], 16)); return [...out, await colour(p, [40, 400], 40)].flat(); };
+    const lit = await looks();
+    const gone = await p.evaluate(async () => {
+      const gl = document.querySelector('canvas.g-bgx-c')?.getContext('webgl2') || __loft.renderer.getContext(), ext = gl.getExtension('WEBGL_lose_context');
+      ext.loseContext(); await new Promise(r => setTimeout(r, 400)); const lost = gl.isContextLost(); ext.restoreContext(); return lost;
+    });
+    await p.waitForTimeout(6000);
+    const again = await looks(), apart = Math.max(...lit.map((v, i) => Math.abs(v - again[i])));
+    await p.screenshot({ path: `${OUT}/restored.png` });
+    check('a lost graphics context: the board and the room behind it come back as they were', gone && apart <= 16, `lost ${gone}, ${apart} of 255`);
+    errs.splice(0, errs.length, ...errs.filter(e => !/CONTEXT_LOST_WEBGL|Context Lost/i.test(e)));
+    await p.keyboard.press('Escape');
     await ctx.close();
   }
 

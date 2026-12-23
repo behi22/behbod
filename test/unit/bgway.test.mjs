@@ -1,7 +1,7 @@
 // The camera's way to the backgammon table (web/src/games/pure/bgway.js), followed from everywhere a visitor can stand.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WALL, wayIn, turnTo, shows } from '../../web/src/games/pure/bgway.js';
+import { WALL, wayIn, turnTo, shows, nearTable } from '../../web/src/games/pure/bgway.js';
 
 const SEATS = [[0, 0.54, 0.51], [0.35, 1.1, 0]];
 const starts = [];
@@ -26,15 +26,33 @@ test('from anywhere on the balcony the camera ends at the seat, in one go, and n
   }
 });
 
+// `frame`: seconds a frame takes; `ready`: how far along the way the board joins.
+const changeOver = (frame, ready = 0) => { let was = 0; const seen = []; for (let u = ready; u <= 1; u += frame / 1.6) seen.push([u, was = shows(u, frame, was)]); return seen; };
+
 test('the board changes over halfway, in a blink, and at once on a slow machine', () => {
-  for (let u = 0; u <= 1; u += 0.01) {
-    const a = shows(u, false, 0), b = shows(u, true, 0);
-    assert.ok(u < 0.5 ? a === 0 && b === 0 : b === 1 && (u < 0.56 || a === 1), `u ${u}: ${a}, ${b}`);
-  }
+  const fast = changeOver(1 / 60), slow = changeOver(0.12);
+  for (const [u, k] of fast) assert.ok(u < 0.5 ? k === 0 : u > 0.62 ? k === 1 : k > 0, `u ${u}: ${k}`);
+  for (const [u, k] of slow) assert.equal(k, u < 0.5 ? 0 : 1, `u ${u}`);
+  assert.ok(fast.filter(([, k]) => k > 0 && k < 1).length <= 7, 'both boards show for longer than a blink');
 });
 
-test('one slow frame in the middle of it: the board never fades back', () => {
+test('a board that is ready late comes in as quickly, and one slow frame never makes it fade back', () => {
+  const late = changeOver(1 / 60, 0.8).findIndex(([, k]) => k === 1);
+  assert.ok(late >= 0 && late <= 7, `in after ${late} frames`);
   let was = 0;
-  for (let i = 48; i < 60; i++) { const now = shows(i / 100, i === 52, was); assert.ok(now >= was, `u ${i / 100}: ${was}, then ${now}`); was = now; }
+  for (let i = 48; i < 60; i++) { const now = shows(i / 100, i === 52 ? 0.2 : 1 / 60, was); assert.ok(now >= was, `u ${i / 100}: ${was}, then ${now}`); was = now; }
   assert.equal(was, 1);
+});
+
+test('a game is made ready once one comes near its table, and given back only after a while away', () => {
+  const watch = nearTable({ near: 9, away: 13, linger: 30000 }), say = (far, s, open) => watch(far, s * 1000, open);
+  assert.deepEqual([say(Infinity, 0), say(20, 1), say(8.9, 2), say(5, 3), say(12, 4)], [null, null, 'ready', null, null]);
+  // Off for a moment and back: kept.
+  assert.deepEqual([say(14, 10), say(14, 39), say(12.9, 41), say(14, 42), say(14, 71)], [null, null, null, null, null]);
+  assert.deepEqual([say(14, 73), say(30, 200), say(8, 201)], ['back', null, 'ready']);
+});
+
+test('opened from afar, the game stays while it is played and is given back after', () => {
+  const watch = nearTable({ near: 9, away: 13, linger: 30000 }), say = (far, s, open) => watch(far, s * 1000, open);
+  assert.deepEqual([say(40, 0), say(40, 1, true), say(40, 90, true), say(40, 91), say(40, 122)], [null, null, null, null, 'back']);
 });

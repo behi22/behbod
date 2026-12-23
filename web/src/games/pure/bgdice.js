@@ -282,6 +282,21 @@ export function findThrow(world, spec, area, { seed = 1, time = [0.5, 2.4], budg
   return null;
 }
 
+// Whether a throw worked out for the piles of world `a` goes just the same with those of `b`: no pile that is in one of
+// them alone ever comes within a die's reach.
+export function sameThrow(frames, a, b) {
+  const reach = a.cr + a.ds * 0.9 + 0.003, key = String, has = [a, b].map(w => new Set(w.stacks.map(key)));
+  const changed = [...a.stacks.filter(s => !has[1].has(key(s))), ...b.stacks.filter(s => !has[0].has(key(s)))];
+  return frames[0].every((_, k) => frames.every((f, i) => {
+    const p = f[k], q = frames[Math.max(0, i - 1)][k], dx = p[0] - q[0], dz = p[2] - q[2], far = dx * dx + dz * dz;
+    return changed.every(([x, z, top]) => {
+      if (Math.min(p[1], q[1]) - a.ds * 0.9 - 0.003 > top) return true;
+      const u = far ? Math.max(0, Math.min(1, ((x - q[0]) * dx + (z - q[2]) * dz) / far)) : 0;
+      return Math.hypot(q[0] + dx * u - x, q[2] + dz * u - z) > reach;
+    });
+  }));
+}
+
 // The quick throw: dropped a few centimetres with a spin, one bounce, flat. Used for reduced motion and whenever a
 // worked out throw is not to hand. The spots are picked from the open field of `area`, clear of checkers and apart.
 export function quickThrow(world, area, n, seed = 1) {

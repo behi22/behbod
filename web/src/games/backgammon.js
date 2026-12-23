@@ -3,12 +3,15 @@
 // bot tosses its dice in. Wins on Normal and Hard count for the achievement, unless a hint was used.
 import * as B from './pure/backgammon.js';
 import { LEVELS, counts, botPlay, makeNet, hint as bestRest } from './pure/bgbot.js';
-import { findThrow, quickThrow } from './pure/bgdice.js';
-import { findPour, HOLD } from './pure/bgcup.js';
-import { diceWorld, diceArea, tossSpec } from './pure/bglayout.js';
+import { quickThrow, sameThrow } from './pure/bgdice.js';
+import { HOLD } from './pure/bgcup.js';
+import { diceWorld, diceArea } from './pure/bglayout.js';
 import { makeView } from './bgview.js';
+import { makeHelper } from './bghelper.js';
+import { makeKeep } from './pure/bgkeep.js';
 import { startCard, helpCard, CARDS } from './bgcards.js';
 import { h, button, injectStyles, ACCENT, DIM, INK, PURPLE, BAD, reducedMotion } from './ui.js';
+import { spare } from '../pure/slices.js';
 
 const COUNT = ['No moves left', 'One move left', 'Two moves left', 'Three moves left', 'Four moves left'];
 const KIND = { 1: 'SINGLE GAME, 1 POINT', 2: 'GAMMON, 2 POINTS', 3: 'BACKGAMMON, 3 POINTS' };
@@ -18,10 +21,8 @@ const savedLevel = () => { let v = null; try { v = localStorage.getItem(LEVEL_KE
 const rolled = ([a, b]) => (a === b ? `double ${a}` : `${Math.max(a, b)} and ${Math.min(a, b)}`);
 
 const STYLE = { id: 'backgammon', css: `${CARDS}
-.g-bgx-c, .g-bgx-soft { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; display: block; z-index: 0; opacity: 0; }
-.g-bgx-c { touch-action: none; }
-.g-bgx-soft { transition: opacity .6s; filter: brightness(1.68); pointer-events: none; }
-.g-bgx, .g-bgx-nums { transition: opacity .35s; } .g-bgx.g-wait, .g-bgx-nums.g-wait { opacity: 0; visibility: hidden; }
+.g-bgx-c { position: fixed; inset: 0; z-index: 0; touch-action: none; }
+.g-bgx, .g-bgx-nums { transition: opacity .35s; } .g-bgx.g-wait, .g-bgx-nums.g-wait { opacity: 0; visibility: hidden; } .g-wait .g-card { animation: none; }
 .g-bgx { position: absolute; inset: 0; z-index: 1; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; padding: 12px 16px 14px; }
 .g-bgx-top { display: grid; grid-template-columns: minmax(0, 330px) minmax(max-content, 1fr) minmax(0, 330px); grid-template-areas: "you turn bot"; gap: 12px; align-items: start; }
 .g-bgx-top > *, .g-bgx-bottom > *, .g-bgx-tab, .g-bgx-drawer, .g-bgx .g-card-wrap { pointer-events: auto; }
@@ -154,36 +155,24 @@ ${[[1, [5]], [2, [3, 7]], [3, [3, 5, 7]], [4, [1, 3, 7, 9]], [5, [1, 3, 5, 7, 9]
   .g-bgx-pb em { font-size: 13px; } .g-bgx-pb em i { display: none; }
   .g-bgx-dock .g-btn kbd { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { .g-bgx-turn.g-bot::before, .g-bgx-pop, .g-bgx-drawer { animation: none; } .g-bgx, .g-bgx-nums, .g-bgx-soft, .g-bgx-turn, .g-bgx-dock { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .g-bgx-turn.g-bot::before, .g-bgx-pop, .g-bgx-drawer { animation: none; } .g-bgx, .g-bgx-nums, .g-bgx-turn, .g-bgx-dock { transition: none; } }
 ` };
 
-// The bot's helper: the dice's paths, Hard's moves and the hint, worked out off the page. `undefined` back means the
-// helper could not run, and the page does the sums itself.
-function makeHelper() {
-  let w = null, broken = false, n = 0;
-  const waiting = new Map();
-  const drop = () => { for (const r of waiting.values()) r(undefined); waiting.clear(); };
-  function start() {
-    try { w = new Worker(new URL('./bgworker.js', import.meta.url), { type: 'module' }); } catch (e) { w = null; broken = true; return; }
-    w.onmessage = e => { const r = waiting.get(e.data.id); if (r) { waiting.delete(e.data.id); r(e.data.out); } };
-    w.onerror = e => { e.preventDefault(); broken = true; w?.terminate(); w = null; drop(); };
-  }
-  return {
-    ask(q) {
-      if (!w && !broken) start();
-      if (!w) return Promise.resolve(undefined);
-      return new Promise(r => { const id = ++n; waiting.set(id, r); w.postMessage({ ...q, id }); });
-    },
-    stop() { w?.terminate(); w = null; broken = true; drop(); },
-  };
-}
+// One board for every game of a visit, made ready before anybody presses and given back (games/index.js). Its pieces are
+// made in the page's spare time, one a frame once somebody waits for it.
+const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
+const keep = makeKeep({ help: makeHelper, make: (room, mine) => makeView({ room, calm: reducedMotion(),
+  phone: matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600, rest: () => (mine.waited ? nextFrame() : spare()), gone: () => mine.gone }) });
+export const ready = room => keep.ready(room).view;
+export const giveBack = () => keep.giveBack();
 
-export function mount(body, api, cover) {
+// `way`: the camera's way to the table, begun with the press (bgtable.js).
+export function mount(body, api, cover, way) {
   injectStyles(STYLE);
   const calm = reducedMotion(), coarse = matchMedia('(pointer: coarse)').matches;
   const { room } = api, overlay = body.closest('.g-overlay');
-  const canvas = h('canvas', { class: 'g-bgx-c', 'aria-label': 'The backgammon board. Pick a glowing checker, then where it goes. Arrow keys and Enter work too.' });
-  const soft = h('canvas', { class: 'g-bgx-soft', 'aria-hidden': 'true' });
+  // The board itself is drawn by the house, under the page; this is where it is pressed.
+  const canvas = h('div', { class: 'g-bgx-c', role: 'img', 'aria-label': 'The backgammon board. Pick a glowing checker, then where it goes. Arrow keys and Enter work too.' });
   const nums = h('div', { class: 'g-bgx-nums g-wait', 'aria-hidden': 'true' });
 
   // ---------- the panel ----------
@@ -222,7 +211,7 @@ export function mount(body, api, cover) {
   const tab = h('button', { class: 'g-bgx-tab', type: 'button', 'aria-expanded': 'false', 'aria-controls': drawer.id, text: 'MOVES', onclick: () => showMoves(drawer.hidden) });
   const top = h('div', { class: 'g-bgx-top' }, you.el, turn, them.el), say = h('div', { class: 'g-bgx-say' }, chip), bottom = h('div', { class: 'g-bgx-bottom' }, say, dock);
   const wrap = h('div', { class: 'g-bgx g-wait' }, top, bottom, tab, drawer);
-  body.append(soft, canvas, nums, wrap);
+  body.append(canvas, nums, wrap);
   function showMoves(open) {
     drawer.hidden = !open;
     tab.setAttribute('aria-expanded', String(open));
@@ -230,71 +219,85 @@ export function mount(body, api, cover) {
   }
 
   // ---------- the game's state ----------
-  let level = savedLevel(), phase = 'pick', st = B.newGame(), view = null, card = null, start = null, help = null, alive = true;
+  let level = savedLevel(), phase = 'pick', fresh = B.newGame(), st = fresh, view = null, card = null, start = null, help = null, alive = true;
   // The roll in play ({ side, d: [d1, d2] }), the ways to play it, the moves made so far this turn and where it began;
   // the checker picked, the landing picked with the keys, the hint's moves.
-  let roll = null, seqs = [], played = [], startSt = st, sel = null, aim = null, hintMoves = [], hinted = false;
+  let roll = null, seqs = [], played = [], startSt = st, sel = null, aim = null, byKeys = false, hintMoves = [], hinted = false;
   let log = [], stats = { turns: 0, hits: [0, 0] }, over = null, sure = -1e9, hintSure = -1e9, said = '', saidHint = false, drag = null;
   let gen = 0, timers = [];
   const later = (fn, ms) => { const id = setTimeout(() => { timers = timers.filter(t => t !== id); fn(); }, ms); timers.push(id); };
-  const helper = makeHelper();
-  let netP = null;
-  const pageNet = () => (netP ||= import('./pure/bgnet.js').then(m => makeNet(m.WEIGHTS)));
+  const kept = keep.ready(room, true), { helper } = kept;
+  // The network for a browser the helper cannot answer in; null when it cannot be had in 3 s, and Hard and the hint then
+  // judge as Normal does.
+  const pageNet = () => Promise.race([import('./pure/bgnet.js').then(m => makeNet(m.WEIGHTS), () => null), new Promise(r => setTimeout(() => r(null), 3000))]);
 
-  // The dice's paths, worked out by the helper (null: none found in time, and the quick drop plays instead, as it
-  // always does under reduced motion): your roll from the cup, and the bot's toss.
+  // The dice's paths, worked out by the helper: your roll from the cup, and the bot's toss. Without one (none found in
+  // time, no helper in this browser, reduced motion) the quick drop plays instead.
   const seed = () => (Math.random() * 2 ** 31) >>> 0;
-  function pourOf(at, n) {
-    if (calm) return Promise.resolve(null);
-    const q = { n, hold: HOLD[view.shape], seed: seed() };
-    return helper.ask({ kind: 'pour', st: at, budget: 1500, ...q }).then(r => (r !== undefined ? r : findPour(diceWorld(at), diceArea(0), n, { ...q, budget: 200 })));
+  const pathOf = q => (calm ? Promise.resolve(null) : helper.ask({ ...q, seed: seed() }).then(found => found || null));
+  const pourOf = (at, n) => pathOf({ kind: 'pour', st: at, n, hold: HOLD[view.shape], budget: 1500 });
+  const tossOf = (at, n, budget = 900) => pathOf({ kind: 'toss', st: at, n, budget });
+  // The next roll is worked out while you wait for your turn to press Roll, so the cup never has to wait for it; for the
+  // opening, the bot's one die with it.
+  let ahead = null;
+  const readyRoll = n => { ahead = { n, at: st, shape: view.shape, pour: pourOf(st, n), toss: n === 1 ? tossOf(st, 1) : null }; };
+  const takeRoll = n => { if (ahead?.n !== n || ahead.at !== st || ahead.shape !== view.shape) readyRoll(n); const r = ahead; ahead = null; return r; };
+  // The bot's toss too: found during your turn for the board as it stands, it serves after your moves as long as none of
+  // them crosses its way; if one does, another is looked for at once.
+  let tosses = [], tossing = null;
+  const tossFor = at => tosses.find(t => sameThrow(t.frames, diceWorld(t.at), diceWorld(at)))?.frames;
+  function readyToss(tries = 5) {
+    if (tossing || !tries || tossFor(st)) return;
+    const mine = tossing = { at: st, found: tossOf(st, 2) };
+    mine.found.then(frames => { if (tossing !== mine) return; tossing = null; if (frames) tosses.push({ at: mine.at, frames }); readyToss(tries - 1); });
   }
-  function tossOf(at, n) {
-    if (calm) return Promise.resolve(null);
-    const s = seed();
-    return helper.ask({ kind: 'toss', st: at, n, seed: s, budget: 900 })
-      .then(f => (f !== undefined ? f : findThrow(diceWorld(at), tossSpec(n), diceArea(1), { seed: s, budget: 120 })?.frames || null));
+  function takeToss() {
+    const at = st, out = Promise.resolve(tossFor(at) || (tossing?.at === at ? tossing.found : null)).then(found => found || tossOf(at, 2, 2500));
+    tosses = []; tossing = null;
+    return out;
   }
-  // Your next roll is worked out while you wait for your turn to press Roll, so the cup never has to wait for it.
-  let pour = null;
-  const readyPour = n => { pour = view && { n, at: st, shape: view.shape, roll: pourOf(st, n) }; };
-  const takePour = n => { const p = pour; pour = null; return p?.n === n && p.at === st && p.shape === view.shape ? p.roll : pourOf(st, n); };
   const quick = (at, side, n) => () => quickThrow(diceWorld(at), diceArea(side), n, seed()).frames;
   async function botChoice(at, d1, d2) {
     if (level !== 'hard') return botPlay(level, at, 1, d1, d2);
     const r = await helper.ask({ kind: 'bot', st: at, side: 1, d1, d2, cap: 600 });
-    if (r !== undefined) return r;
-    return botPlay('hard', at, 1, d1, d2, { net: await pageNet(), until: performance.now() + 250 });
+    if (r !== undefined) return r || [];
+    return botPlay('hard', at, 1, d1, d2, { net: await pageNet(), until: performance.now() + 30 });
   }
 
   // ---------- the board in 3D ----------
-  // Built while the house stands still; then the camera comes to the table, and the panel and the levels come up.
-  makeView({ canvas, soft, phone: coarse || Math.min(innerWidth, innerHeight) < 600, calm, room }).then(async v => {
-    if (!alive) { v?.destroy(); return; }
-    if (!v) return;
-    view = v;
-    view.place(st);
-    layout();
-    refresh();
-    cover.el.remove();
-    await view.arrive();
+  // It was made ready on the way here, or is being finished while the camera comes to the table; the levels come up once
+  // both are there.
+  kept.view.then(async v => {
     if (!alive) return;
+    if (!v) throw new Error('the board was given back before it was used');
+    view = v;
+    view.daylight();
+    view.place(st); view.clearDice(1);
+    layout();
+    readyRoll(1);
+    start.draw();
+    refresh();
+    await way.join(view);
+    if (!alive) return;
+    cover.el.remove();
     for (const e of [wrap, nums]) e.classList.remove('g-wait');
-    pickLevel();
-  }, err => {
+    card.querySelector('.g-main').focus({ preventScroll: true });
+  }).catch(err => {
     console.error(err);
     if (alive) cover.fail('This game needs 3D graphics, which this browser could not start. Close it and try again.');
   });
 
   // The camera fits the board into the space the panel leaves free, and the room is drawn behind from there; each
   // card's checker is drawn as it looks from that side.
+  let drawnFrom = null;
   function layout() {
-    if (!view) return;
-    const head = overlay?.querySelector('.g-head')?.getBoundingClientRect().bottom || 0, was = view.shape;
+    const head = overlay?.querySelector('.g-head')?.getBoundingClientRect().bottom || 0;
     const above = top.getBoundingClientRect(), below = say.getBoundingClientRect(), side = tab.getBoundingClientRect(), sides = above.right < below.left;
-    view.fit(sides ? { left: above.right + 4, right: below.left - 4, top: head + 4, bottom: innerHeight - 4 }
+    const place = way.to(sides ? { left: above.right + 4, right: below.left - 4, top: head + 4, bottom: innerHeight - 4 }
       : { left: 3, right: (side.top > above.bottom ? side.left : innerWidth) - 3, top: Math.max(head, above.bottom) + 6, bottom: below.top - 4 });
-    if (view.shape !== was) [you, them].forEach((s, side) => view.swatch(side, s.ck));
+    if (!view) return;
+    view.sit(place);
+    if (view.shape !== drawnFrom) { drawnFrom = view.shape; [you, them].forEach((s, side) => view.swatch(side, s.ck)); }
     showSpots();
   }
   // The points' numbers just outside the board, and (for the tests) where each point, the badges and the board are on the
@@ -312,29 +315,34 @@ export function mount(body, api, cover) {
   // ---------- turns ----------
   function newGame() {
     cancel();
-    st = B.newGame(); startSt = st; roll = null; seqs = []; played = []; sel = null; aim = null; hintMoves = []; hinted = false;
+    // The first time the board already lies like this, its roll worked out.
+    if (st !== fresh) st = fresh = B.newGame();
+    startSt = st; roll = null; seqs = []; played = []; sel = null; aim = null; hintMoves = []; hinted = false;
     log = []; stats = { turns: 0, hits: [0, 0] }; over = null; said = ''; saidHint = false;
     view?.place(st); view?.clearDice(1);
     phase = 'open';
-    readyPour(1);
+    if (ahead?.at !== st) readyRoll(1);
     api.score(tally.you, tally.them);
     refresh();
   }
   function cancel() {
     gen++; timers.forEach(clearTimeout); timers = [];
-    if (drag) { view?.letGo(false); drag = null; }
+    tosses = []; tossing = null;
+    putBack();
     sure = hintSure = -1e9;
   }
+  // A checker still in the hand goes back to its place before the game goes on by other means.
+  function putBack() { if (drag) { drag = null; view?.letBack(); } }
   const r6 = () => 1 + Math.floor(Math.random() * 6);
 
   async function opening() {
     if (phase !== 'open' || !view) return;
     phase = 'rolling'; said = '';
     refresh();
-    const mine = gen, a = r6(), b = r6();
-    await view.opening(a, b, takePour(1), tossOf(st, 1), quick(st, 0, 1), quick(st, 1, 1));
+    const mine = gen, a = r6(), b = r6(), ready = takeRoll(1);
+    await view.opening(a, b, ready.pour, ready.toss, quick(st, 0, 1), quick(st, 1, 1));
     if (mine !== gen) return;
-    if (a === b) { phase = 'open'; readyPour(1); said = `You both rolled ${a}. Roll again.`; return refresh(); }
+    if (a === b) { phase = 'open'; readyRoll(1); said = `You both rolled ${a}. Roll again.`; return refresh(); }
     log.push({ open: true, a, b });
     if (b > a) return pass(`The bot rolled ${b}, you ${a}. The bot goes first.`, botTurn);
     said = `You rolled ${a}, the bot ${b}. You go first: roll again.`;
@@ -344,6 +352,7 @@ export function mount(body, api, cover) {
   function pass(line, next) {
     const mine = gen;
     phase = 'pass'; said = line;
+    readyToss();
     refresh();
     later(() => { if (mine === gen) next(); }, 2200);
   }
@@ -354,7 +363,7 @@ export function mount(body, api, cover) {
       return pass("The bot's home is closed, so you cannot come in. The bot plays again.", botTurn);
     }
     phase = 'roll';
-    readyPour(2);
+    readyRoll(2); readyToss();
     refresh();
   }
   async function yourRoll() {
@@ -362,7 +371,7 @@ export function mount(body, api, cover) {
     phase = 'rolling'; said = '';
     refresh();
     const mine = gen, d = B.rollDice().sort((x, y) => y - x);
-    await view.rollCup(d, takePour(2), quick(st, 0, 2));
+    await view.rollCup(d, takeRoll(2).pour, quick(st, 0, 2));
     if (mine === gen) startMoves(d);
   }
   function startMoves(d) {
@@ -407,6 +416,7 @@ export function mount(body, api, cover) {
     saidHint = hintMoves.length > 0; said = saidHint ? `Hint: ${B.moveWords(0, hintMoves)}` : '';
     usedDice();
     if (B.winner(st)) { done(true); return true; }
+    readyToss();
     autoPick();
     refresh();
     return true;
@@ -418,11 +428,13 @@ export function mount(body, api, cover) {
   }
   function undo() {
     if (phase !== 'move' || !played.length || card) return;
+    putBack();
     const m = played.pop();
     if (m.hit) stats.hits[0]--;
     st = B.applySeq(startSt, 0, played);
     sel = null; aim = null; hintMoves = []; saidHint = false; said = '';
     view.place(st);
+    readyToss();
     usedDice();
     autoPick();
     refresh();
@@ -451,7 +463,7 @@ export function mount(body, api, cover) {
     const mine = gen, [d1, d2] = roll.d, at = st;
     view.used([false, false]);
     const plan = botChoice(at, d1, d2);
-    await view.toss(roll.d, tossOf(at, 2), quick(at, 1, 2));
+    await view.toss(roll.d, takeToss(), quick(at, 1, 2));
     if (mine !== gen) return;
     const seq = await plan;
     if (mine !== gen) return;
@@ -471,6 +483,7 @@ export function mount(body, api, cover) {
   // ---------- the hint ----------
   async function showHint() {
     if (phase !== 'move' || B.turnDone(seqs, played) || card) return;
+    putBack();
     // On a level that counts, the first press says what a hint costs; the second shows it.
     if (counts(level, hinted) && performance.now() - hintSure > 4000) {
       hintSure = performance.now(); saidHint = false;
@@ -482,7 +495,7 @@ export function mount(body, api, cover) {
     refresh();
     const mine = gen, at = played.length;
     let moves = await helper.ask({ kind: 'hint', start: startSt, side: 0, seqs, played, cap: 700 });
-    if (moves === undefined) moves = bestRest(await pageNet(), startSt, 0, seqs, played, { until: performance.now() + 300 });
+    if (moves === undefined) moves = bestRest(await pageNet(), startSt, 0, seqs, played, { until: performance.now() + 30 });
     if (mine !== gen || phase !== 'move' || played.length !== at) return;
     hintMoves = moves;
     said = moves.length ? `Hint: ${B.moveWords(0, moves)}` : '';
@@ -511,6 +524,8 @@ export function mount(body, api, cover) {
     endCard(w);
   }
   function endCard(w) {
+    // One card at a time: under How to play it waits until that is closed.
+    if (help) { afterHelp = () => endCard(w); return; }
     const won = w.side === 0;
     const note = won && !LEVELS[level].counts ? ' Win on Normal or Hard for the achievement.' : '';
     const text = w.resigned ? 'You resigned. The bot takes this one.' : `${won ? 'You won' : 'The bot won'} on ${LEVELS[level].name}.${note}`;
@@ -544,10 +559,21 @@ export function mount(body, api, cover) {
     wrap.append(card);
     card.querySelector('.g-main').focus({ preventScroll: true });
     refresh();
-    start.draw();
+    if (view) start.draw();
+  }
+  let afterHelp = null;
+  function closeHelp() {
+    if (!help) return false;
+    help.el.remove(); help = null;
+    const next = afterHelp;
+    afterHelp = null;
+    if (next) next(); else (card?.querySelector('.g-main') || overlay).focus({ preventScroll: true });
+    refresh();
+    return true;
   }
   function showHelp() {
-    help = helpCard({ coarse, view: () => view, close() { help.el.remove(); help = null; card?.querySelector('.g-main').focus({ preventScroll: true }); refresh(); } });
+    if (help) return;
+    help = helpCard({ coarse, view: () => view, close: closeHelp });
     wrap.append(help.el);
     help.el.querySelector('.g-main').focus({ preventScroll: true });
     refresh();
@@ -567,7 +593,10 @@ export function mount(body, api, cover) {
     const far = path => path.reduce((a, m) => a + m.die, 0);
     const words = [...new Set([...targets()].sort(([a, p], [b, q]) => (a === B.OFF) - (b === B.OFF) || far(p) - far(q)).map(([to, path]) => (to === B.OFF ? 'off'
       : path.length > 1 ? `${path.length === 2 && roll.d[0] !== roll.d[1] ? 'both' : `${path.length} moves`} for ${far(path)}` : String(path[0].die))))];
-    return `Pick where it goes: ${words.length > 1 ? `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}` : words[0]}`;
+    const from = sel === B.BAR ? 'From the bar' : `From ${sel + 1}`, hits = to => (targets().get(to).at(-1).hit ? ', a hit' : '');
+    // With the arrows each place is named as it comes up.
+    if (byKeys && aim !== null) return `${from} ${aim === B.OFF ? 'off the board' : `to ${aim + 1}${hits(aim)}`}. Enter plays it.`;
+    return `${from}, pick where it goes: ${words.length > 1 ? `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}` : words[0]}`;
   }
   function refresh() {
     if (!alive) return;
@@ -668,7 +697,9 @@ export function mount(body, api, cover) {
   const pickAt = (x, y) => { const id = view?.pick(x, y); return id === 'bar' ? B.BAR : id === 'off' ? B.OFF : id ?? null; };
   const busy = () => phase !== 'move' || !!card || !!help;
   canvas.addEventListener('pointerdown', e => {
-    if (!view || busy()) return;
+    // One checker at a time: another finger meanwhile does nothing.
+    if (!view || busy() || drag || e.button) return;
+    byKeys = false;
     const i = pickAt(e.clientX, e.clientY), was = sel;
     if (sel !== null && i !== sel && targets().has(i)) { moveTo(i); return; }
     if (i !== null && movable().includes(i)) {
@@ -676,7 +707,7 @@ export function mount(body, api, cover) {
       refresh();
       view.hold(i);
       // A second press on the picked checker lets it go, unless it is the only one that can move.
-      drag = { from: i, x0: e.clientX, y0: e.clientY, moved: false, was: was === i && movable().length > 1 };
+      drag = { id: e.pointerId, from: i, x0: e.clientX, y0: e.clientY, moved: false, was: was === i && movable().length > 1 };
       canvas.setPointerCapture(e.pointerId);
     } else { choose(null); refresh(); }
   });
@@ -688,11 +719,12 @@ export function mount(body, api, cover) {
       canvas.style.cursor = i !== null && (movable().includes(i) || (sel !== null && targets().has(i))) ? 'pointer' : '';
       return;
     }
+    if (e.pointerId !== drag.id) return;
     if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 8) drag.moved = true;
     if (drag.moved) view.follow(e.clientX, e.clientY);
   });
   canvas.addEventListener('pointerup', e => {
-    if (!drag) return;
+    if (e.pointerId !== drag?.id) return;
     const d = drag;
     drag = null;
     if (d.moved) {
@@ -704,7 +736,10 @@ export function mount(body, api, cover) {
       if (d.was) { choose(null); refresh(); }
     }
   });
-  canvas.addEventListener('pointercancel', () => { if (drag) { view?.letGo(false); drag = null; } });
+  canvas.addEventListener('pointercancel', e => { if (e.pointerId === drag?.id) { drag = null; view?.letGo(false); } });
+  // Pressed with the pointer a button does not keep the keys, or Enter would press it again.
+  const toBoard = () => overlay.focus({ preventScroll: true });
+  wrap.addEventListener('click', e => { if (e.detail && !card && !help) toBoard(); });
 
   function key(e) {
     const k = e.key;
@@ -713,6 +748,7 @@ export function mount(body, api, cover) {
     if (k === ' ' || k === 'Enter') {
       if (e.target.closest?.('button, input')) return;
       e.preventDefault();
+      putBack();
       if (phase === 'move' && sel !== null && aim !== null) return moveTo(aim);
       return main();
     }
@@ -720,6 +756,8 @@ export function mount(body, api, cover) {
     if (k === 'h' || k === 'H') return showHint();
     if (phase !== 'move' || !k.startsWith('Arrow')) return;
     e.preventDefault();
+    putBack(); toBoard();
+    byKeys = true; said = ''; saidHint = false;
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
       const from = movable();
       if (!from.length) return;
@@ -733,19 +771,23 @@ export function mount(body, api, cover) {
     refresh();
   }
 
+  // The panel filled in first: the board is fitted to what it leaves.
+  pickLevel();
   api.score(tally.you, tally.them);
+  layout();
 
   return {
-    key,
+    key, back: closeHelp,
     destroy() {
       alive = false;
       cancel();
-      helper.stop();
+      helper.forget();
+      kept.waited = false;
       removeEventListener('resize', onResize);
       document.removeEventListener('pointerdown', outside, true);
-      view?.destroy();
+      view?.idle();
       view = null;
-      room.free();
+      way.leave();
     },
   };
 }

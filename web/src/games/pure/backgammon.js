@@ -47,7 +47,7 @@ export function applyMove(st, side, m) {
 export const shutOut = (st, side) => st.b[side][BAR] > 0 && st.b[1 - side].slice(0, 6).every(n => n > 1);
 export const applySeq = (st, side, seq) => seq.reduce((s, m) => applyMove(s, side, m), st);
 export const diceList = (d1, d2) => (d1 === d2 ? [d1, d1, d1, d1] : [d1, d2]);
-const posKey = st => st.b[0].join(',') + '|' + st.b[1].join(',');
+export const posKey = st => st.b[0].join(',') + '|' + st.b[1].join(',');
 
 // Every legal way to play the roll: as many dice as possible, and the larger one when only one of two can be used.
 export function legalSequences(st, side, d1, d2) {

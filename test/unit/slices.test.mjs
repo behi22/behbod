@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { inSlices, stepsInSlices, whenIdle } from '../../web/src/pure/slices.js';
+import { inSlices, stepsInSlices, whenIdle, spare, standStill, paused } from '../../web/src/pure/slices.js';
 
 // A clock the work moves on by hand, and a log of what ran and where the frame was handed back.
 function bench(costs) {
@@ -58,4 +58,22 @@ test('a breath for building nobody waits on is taken in idle time, at the latest
   const t = Date.now();
   await whenIdle();
   assert.ok(Date.now() - t >= 25, 'without idle callbacks, a short pause');
+});
+
+// Regression: the range went on being built while a game opened over the house, its pictures and shaders in the same frames.
+test('while a game is open what nobody waits on stands still, and goes on where it was once it is closed', async () => {
+  const ran = [], turn = () => new Promise(done => setTimeout(done, 40));
+  globalThis.requestIdleCallback = f => { setTimeout(f, 0); return 1; };
+  try {
+    const job = inSlices([0, 1, 2, 3], async i => { ran.push(i); if (i === 1) standStill(true); }, { rest: whenIdle, budget: 0 });
+    await turn(); standStill(true); await turn();
+    assert.deepEqual(ran, [0, 1]);
+    assert.ok(paused());
+    // The game's own building does not wait for it.
+    await spare();
+    standStill(false); standStill(false);
+    assert.equal(paused(), null);
+    await job;
+    assert.deepEqual(ran, [0, 1, 2, 3]);
+  } finally { standStill(false); delete globalThis.requestIdleCallback; }
 });

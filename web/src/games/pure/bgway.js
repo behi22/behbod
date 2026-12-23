@@ -13,6 +13,23 @@ export function wayIn(p0, p1, u) {
   return [x < end + k ? end + k * Math.exp((x - end - k) / k) : x, p0[1] + (p1[1] - p0[1]) * s, Math.cos(a) * far];
 }
 
-// How much of the game's board shows over the house's own: a blink in the middle of the way. A frame that came too slowly
-// for that (`slow`) shows all of it, so the two boards never stand there one through the other; it never goes back (`was`).
-export const shows = (u, slow, was) => (u < 0.5 ? 0 : slow ? 1 : Math.max(was, Math.min(1, (u - 0.5) / 0.06)));
+// How much of the game's board shows over the house's own, `dt` seconds after it was `was`: from the middle of the way on, or
+// as soon as it is ready after that, it is there in a blink. A frame that came too slowly for a blink shows all of it, so
+// the two boards never stand there one through the other; it never goes back.
+export const shows = (u, dt, was) => (u < 0.5 ? 0 : dt > 0.05 ? 1 : Math.min(1, was + dt / 0.11));
+
+// Whether a table's game should be made ready or given back, told once each: `far` how far off one is, `now` in ms, `open`
+// that it is being played, which makes it ready too. Made ready within `near` metres, given back after `linger` ms
+// beyond `away`.
+export function nearTable({ near, away, linger }) {
+  let ready = false, left = null;
+  return (far, now, open = false) => {
+    if (open) { ready = true; left = null; return null; }
+    if (far < near) { left = null; if (ready) return null; ready = true; return 'ready'; }
+    if (!ready || far < away) { left = null; return null; }
+    left ??= now;
+    if (now - left < linger) return null;
+    ready = false; left = null;
+    return 'back';
+  };
+}

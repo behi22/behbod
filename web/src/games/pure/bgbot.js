@@ -11,12 +11,11 @@ export const LEVEL_IDS = Object.keys(LEVELS);
 // A win counts for the achievement on Normal or Hard, in a game played without the hint.
 export const counts = (level, hinted) => !!LEVELS[level]?.counts && !hinted;
 
-const posKey = st => st.b[0].join(',') + '|' + st.b[1].join(',');
 // Every different way a list of plays can end up: one play per resulting position.
 function unique(st, side, seqs) {
   const seen = new Map();
   for (const seq of seqs) {
-    const after = B.applySeq(st, side, seq), k = posKey(after);
+    const after = B.applySeq(st, side, seq), k = B.posKey(after);
     if (!seen.has(k)) seen.set(k, { seq, after });
   }
   return [...seen.values()];
@@ -111,9 +110,11 @@ export function botPlay(level, st, side, d1, d2, { net = null, rng = Math.random
 }
 
 // The hint: the best way to finish the turn from where it stands (`played` already made from `start`), as the moves still
-// to make, by Hard's judgement.
+// to make, by Hard's judgement (by Normal's without the network).
 export function hint(net, start, side, seqs, played, opts) {
   const now = B.applySeq(start, side, played);
   const rest = seqs.filter(s => played.every((m, i) => s[i] && s[i].from === m.from && s[i].to === m.to && s[i].die === m.die)).map(s => s.slice(played.length));
-  return bestOf(net, side, unique(now, side, rest), opts)?.seq || [];
+  const ends = unique(now, side, rest);
+  if (!net) return ends.map(p => ({ ...p, v: B.evaluate(p.after, side) })).sort((a, c) => c.v - a.v)[0]?.seq || [];
+  return bestOf(net, side, ends, opts)?.seq || [];
 }

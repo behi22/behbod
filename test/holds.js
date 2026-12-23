@@ -111,7 +111,9 @@ const HELD = [
   ['my games', p => panel('.pn.pn-games .gf-info h3')(p, 'game_shelf')],
   ['the chess plaque card', p => panel('.plq-back')(p, 'plaque_chess')],
   ['holochess', p => panel('.g-overlay')(p, 'holochess')],
-  ['backgammon', p => panel('.g-overlay')(p, 'backgammon')],
+  // The house's own renderer draws the board: held once it stands, the levels' three small pictures are drawn and the room
+  // behind has gone soft, which takes a moment.
+  ['backgammon', async p => { await act(p, 'backgammon'); const up = await until(p, () => document.querySelectorAll('.g-bgx:not(.g-wait) .g-bgx-fig.g-in').length === 3, null, 60000); await p.waitForTimeout(1000); return up; }],
   ['the arcade menu', p => panel('.g-overlay .g-menu')(p, 'arcade')],
   ['Striker 22, the shootout', p => arcade(p, 1, 'STRIKER 22')],
   ['Skills Shooter', p => arcade(p, 0, 'SKILLS SHOOTER')],

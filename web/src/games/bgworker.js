@@ -8,13 +8,15 @@ import { makeNet, botPlay, hint } from './pure/bgbot.js';
 let net = null;
 const theNet = async () => (net ||= makeNet((await import('./pure/bgnet.js')).WEIGHTS));
 
+async function work(q) {
+  if (q.kind === 'pour') return findPour(diceWorld(q.st), diceArea(0), q.n, q);
+  if (q.kind === 'toss') return findThrow(diceWorld(q.st), tossSpec(q.n), diceArea(1), q)?.frames || null;
+  const n = await theNet(), until = performance.now() + q.cap;
+  return q.kind === 'bot' ? botPlay('hard', q.st, q.side, q.d1, q.d2, { net: n, until }) : hint(n, q.start, q.side, q.seqs, q.played, { until });
+}
+// One that cannot be worked out (the network could not be fetched) is answered with nothing: the page finds its own way.
 onmessage = async ({ data: q }) => {
-  let out = null;
-  if (q.kind === 'pour') out = findPour(diceWorld(q.st), diceArea(0), q.n, q);
-  else if (q.kind === 'toss') out = findThrow(diceWorld(q.st), tossSpec(q.n), diceArea(1), q)?.frames || null;
-  else {
-    const n = await theNet(), until = performance.now() + q.cap;
-    out = q.kind === 'bot' ? botPlay('hard', q.st, q.side, q.d1, q.d2, { net: n, until }) : hint(n, q.start, q.side, q.seqs, q.played, { until });
-  }
+  let out;
+  try { out = await work(q); } catch (e) { console.warn(`[backgammon] no answer to "${q.kind}"`, e); }
   postMessage({ id: q.id, out });
 };

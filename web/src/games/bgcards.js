@@ -54,10 +54,11 @@ const THEIRS = [0.0215, 0.2645, -0.2312, -0.1097];
 function figure({ st, area, faces, over }) {
   const [x0, x1, z0, z1] = area, cv = h('canvas'), el = h('span', { class: 'g-bgx-fig', style: `--a: ${((x1 - x0) / (z1 - z0)).toFixed(4)}`, 'aria-hidden': 'true' }, cv);
   if (over) el.insertAdjacentHTML('beforeend', `<svg viewBox="${mm(x0)} ${mm(z0)} ${mm(x1 - x0)} ${mm(z1 - z0)}"><defs><marker id="g-bgx-tip" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto"><path d="M1 0.6L9.4 5L1 9.4z" fill="${ACCENT}"/></marker></defs>${over}</svg>`);
-  return { el, draw(view) {
+  return { el, async draw(view) {
     const { width, height } = cv.getBoundingClientRect(), k = Math.min(2, devicePixelRatio || 1), more = Math.max(0, (z1 - z0) * width / height - (x1 - x0)) / 2;
     cv.width = Math.round(width * k); cv.height = Math.round(height * k);
-    view.picture(cv, st, [x0 - more, x1 + more, z0, z1], faces);
+    await view.picture(cv, st, [x0 - more, x1 + more, z0, z1], faces);
+    el.classList.add('g-in');
   } };
 }
 // One picture a frame, so a card never holds the page.
@@ -65,7 +66,6 @@ async function drawAll(figs, view) {
   for (const f of figs) {
     if (!f.el.isConnected) return;
     f.draw(view());
-    f.el.classList.add('g-in');
     await new Promise(r => requestAnimationFrame(r));
   }
 }
