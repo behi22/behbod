@@ -404,8 +404,9 @@ let yaw = meta.spawn?.yaw ?? 0, pitch = meta.spawn?.pitch ?? 0.3, dist = coarse 
 // Where click-to-walk is heading: the waypoints still to reach, and what to do on arrival.
 let route = null;
 const things = makeInteract(meta.interact || []);
-// A holiday's table that did not arrive has nothing to say either.
-persia.tableReady.then(t => { const at = things.items.findIndex(i => i.id === persia.feast); if (at >= 0 && t?.id !== persia.feast) things.items.splice(at, 1); });
+// A holiday's table is spoken of once it stands there, and never when its file does not come.
+const feastSpot = persia.feast && things.items.splice(things.items.findIndex(i => i.id === persia.feast), 1)[0];
+persia.feastReady.then(() => things.items.push(feastSpot));
 things.items.push(...shah.spots);
 things.items.push(...hello.spots);
 const keeper = makeKeeper(scene, meta, { coarse, creatures }); window.__keeper = keeper;
@@ -1181,11 +1182,12 @@ await breathe();
 // picture) or until it is skipped or ends, and while the screening corner is open.
 await door.quiet();
 endPacing();
+lights.adopt();
+// The coffee table is laid before anyone comes in; a file that is slow holds the door for 8 seconds at most.
+await persia.setTable({ small: coarse || tierName === 'low' });
 // The room warming up (the checks wait for this mark to lose the graphics context mid-way).
 door.progress(0.95); $('gate').dataset.stage = 'warming';
-lights.adopt();
 await engine.warmUp();
-persia.setTable({ small: coarse || tierName === 'low' });
 screens.contrib.start(() => !film.playing && !screening.isOpen);
 function goIn() { $('gate').classList.add('gone'); qualityNotice.opened(); sound.start(); earn('welcome'); controls.start(); rangeLater(); }
 $('enter').classList.add('ready');

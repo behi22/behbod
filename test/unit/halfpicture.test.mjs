@@ -79,3 +79,14 @@ test('a picture that is not there says so, and the next one still comes', async 
   await assert.rejects(gone, /gone\.webp \(404\)/);
   assert.equal((await next).width, 768);
 });
+
+// Last: once a worker has kept silent, none is asked again.
+test('a worker that never begins costs three seconds once, then the page makes them all', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = browser(), all = ['a.webp', 'b.webp', 'c.webp'].map(u => halfPicture(u)), turn = () => new Promise(setImmediate);
+  await turn(); t.mock.timers.tick(2900); await turn();
+  assert.equal(s.bitmaps.length, 0);
+  t.mock.timers.tick(200);
+  assert.deepEqual((await Promise.all(all)).map(b => b.width), [768, 768, 768]);
+  assert.deepEqual([s.workers.length, s.workers[0].gone, s.asked.length], [1, true, 1]);
+});

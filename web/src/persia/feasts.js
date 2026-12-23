@@ -8,13 +8,25 @@ import { halfPicture } from '../halfpicture.js';
 import { useAhead } from '../useahead.js';
 import { look } from './feastlook.js';
 
+// A set's file, asked for once and early. One that has not come in half a minute counts as missing: a line that hangs must
+// not keep the table waiting for good.
+const files = new Map();
+async function fetchSet(id) {
+  const file = await fetch(`assets/feasts/${id}.glb`, { signal: AbortSignal.timeout(30000) });
+  if (!file.ok) throw new Error(`${id}.glb: ${file.status}`);
+  return file.arrayBuffer();
+}
+export const askFor = id => files.get(id) ?? files.set(id, fetchSet(id)).get(id);
+
 // One set for the coffee table (a cloth and everything on it, or what is kept on the low shelf), made and lit in Blender
 // (blender/build_feasts.py), its candles alive. `small`: its pictures come in at half size and none wider than 768, as the
 // room in the haft-sin's looking glass would be.
 export async function loadFeast(id, center, { renderer, camera, scene, lamp, small }) {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   if (small) loader.register(halfPictures);
-  const gltf = await loader.loadAsync(`assets/feasts/${id}.glb`);
+  const file = await askFor(id);
+  files.delete(id);
+  const gltf = await loader.parseAsync(file, '');
   const group = new THREE.Group(), about = gltf.scene.userData;
   group.name = `feast_${id}`;
   group.position.set(center[0], center[2], -center[1]);
@@ -57,6 +69,12 @@ export async function loadFeast(id, center, { renderer, camera, scene, lamp, sma
         index.needsUpdate = true;
       }
       root.add(group);
+    },
+    // Off the table, and off the graphics card.
+    clear() {
+      group.removeFromParent();
+      for (const t of pictures) t.dispose();
+      group.traverse(o => { if (o.isMesh) o.geometry.dispose(); o.material?.map?.dispose(); o.material?.dispose(); });
     },
     day(k) { U.uDay.value.set(1 + 0.12 * k, 1 + 0.12 * k, 1 + 0.18 * k); },
     tick(dt, t) { if (candles) U.uGlow.value = candles.tick(t); fish?.tick(t); },

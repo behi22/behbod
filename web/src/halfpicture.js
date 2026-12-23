@@ -18,12 +18,15 @@ export async function halved(url, most) {
 }
 
 // A browser resizes on the page's own thread, which held a slowed phone for a fifth of a second, so a worker does it,
-// one picture at a time: only one is ever whole in memory. Where the worker cannot, the page does it after all.
-let worker = null, waiting = 0, turn = Promise.resolve();
+// one picture at a time: only one is ever whole in memory. Where the worker cannot, or has not begun after three seconds
+// (its own file may hang), the page does it after all.
+let worker = null, silent = false, waiting = 0, turn = Promise.resolve();
 const inWorker = (url, most) => new Promise((done, failed) => {
+  if (silent) throw new Error('the worker never began');
   worker ||= new Worker(new URL('./pictureworker.js', import.meta.url), { type: 'module' });
-  worker.onmessage = ({ data }) => (data.bitmap ? done(data.bitmap) : failed(new Error(data.error)));
-  worker.onerror = failed;
+  const wait = setTimeout(() => { silent = true; failed(new Error('the worker never began')); }, 3000);
+  worker.onmessage = ({ data }) => { clearTimeout(wait); if (data.bitmap) done(data.bitmap); else if (data.error) failed(new Error(data.error)); };
+  worker.onerror = e => { clearTimeout(wait); failed(e); };
   worker.postMessage({ url: new URL(url, location.href).href, most });
 });
 const dismiss = () => { worker?.terminate(); worker = null; };

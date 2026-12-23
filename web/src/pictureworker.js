@@ -2,6 +2,7 @@
 import { halved } from './halfpicture.js';
 
 onmessage = async ({ data }) => {
+  postMessage({ begun: true });
   try {
     const bitmap = await halved(data.url, data.most);
     postMessage({ bitmap }, [bitmap]);

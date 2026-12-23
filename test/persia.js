@@ -22,15 +22,23 @@ function watch(p, errs, got) {
     if (m.type() === 'warning' && /\[(loft|range)\]/.test(m.text())) errs.push(m.text().slice(0, 200));
   });
 }
-async function open(b, opts, query = '', missing = null) {
+// `files`: what becomes of a request for one of the page's files, when it does not get the file itself. `sets` is what is
+// laid on the coffee table and its shelf in the first frame of the open house.
+const MISSING = r => r.fulfill({ status: 404, body: '' }), SILENT = () => {};
+const laid = p => p.evaluate(() => __persia.group.children.filter(c => c.name.startsWith('feast_')).map(c => c.name.slice(6)).sort().join(' '));
+async function enter(b, opts, query = '', files = {}) {
   const p = await b.newPage(opts), errs = [], got = [];
-  if (missing) await p.route(`**/${missing}`, r => r.fulfill({ status: 404, body: '' }));
+  for (const [file, answer] of Object.entries(files)) await p.route(`**/${file}`, answer);
   watch(p, errs, got);
   await p.goto(`${BASE}/?auto${query.includes('&q=') ? '' : `&q=${opts.isMobile ? 'medium' : 'high'}`}${query}`);
   await p.waitForFunction(() => window.__loft && window.__persia && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
-  await p.evaluate(() => Promise.race([__persia.tableReady, new Promise((_, no) => setTimeout(() => no(new Error('the coffee table was never settled')), 60000))]));
-  await p.waitForTimeout(800);
-  return { p, errs, got };
+  return { p, errs, got, sets: await laid(p) };
+}
+async function open(...how) {
+  const page = await enter(...how);
+  await page.p.evaluate(() => Promise.race([__persia.tableReady, new Promise((_, no) => setTimeout(() => no(new Error('the coffee table was never settled')), 60000))]));
+  await page.p.waitForTimeout(800);
+  return page;
 }
 // Stand on a spot (Blender axes) and let the page notice.
 async function standAt(p, at) {
@@ -213,7 +221,7 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       check('the painting is painted soon after the house is up, at 768 px across', cost.painted && cost.picture === 768, `${cost.picture}`);
       check('the shelf stands in the walls and the walk grid', cost.colliders === 1);
       const files = got.filter(f => f.startsWith('feasts/')).sort().join(' ');
-      check(`the coffee table is laid for ${today || 'an ordinary day'}, and nothing else is fetched for it`, cost.feast === today && cost.sets.join(' ') === `${today || 'everyday'} shelf` && files === `feasts/${today || 'everyday'}.glb feasts/shelf.glb`, `${cost.sets.join(', ')}; fetched: ${files}`);
+      check(`the coffee table is laid for ${today || 'an ordinary day'}, and nothing else is fetched for it`, cost.feast === today && cost.sets.sort().join(' ') === [today || 'everyday', 'shelf'].sort().join(' ') && files === `feasts/${today || 'everyday'}.glb feasts/shelf.glb`, `${cost.sets.join(', ')}; fetched: ${files}`);
       // Each spot: the prompt names it, E answers with its card.
       for (const s of P.SPOTS) {
         await standAt(p, s.at);
@@ -255,7 +263,8 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
     }
     // ---------- the coffee table on a holiday, previewed, and on an ordinary day ----------
     for (const [h, feast] of [['nowruz', 'haftsin'], ['sizdah', 'haftsin'], ['yalda', 'yalda'], ['halloween', null]]) {
-      const { p, errs, got } = await open(b, DESK, `&time=12:30&holiday=${h}`);
+      const { p, errs, got, sets } = await open(b, DESK, `&time=12:30&holiday=${h}`);
+      check(`?holiday=${h}: the table and the low shelf are laid before the door opens`, sets === [feast || 'everyday', 'shelf'].sort().join(' '), sets);
       const t = await p.evaluate(async () => {
         const t = await __persia.tableReady;
         if (!t) return null;
@@ -308,16 +317,51 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       check(`?holiday=${h}: no error`, errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();
     }
-    // ---------- a holiday whose table does not arrive ----------
+    // ---------- files that are missing, never answer or come late ----------
+    const YALDA = P.FEAST_SPOTS.yalda, painting = P.SPOTS.find(q => q.id === 'miniature'), yalda = 'assets/feasts/yalda.glb';
+    // By way of the painting: a house that has only just opened offers nothing anywhere yet.
+    const offeredAt = async (p, at) => {
+      await standAt(p, painting.at);
+      await p.waitForFunction(() => __loft.near === 'miniature', null, { timeout: 20000 });
+      await standAt(p, at);
+      return p.evaluate(() => __loft.near ?? null);
+    };
+    for (const [how, answer] of [['is missing', MISSING], ['never answers', SILENT]]) {
+      const { p, errs, sets } = await enter(b, DESK, '&holiday=yalda', { [yalda]: answer }), told = await offeredAt(p, YALDA.at);
+      check(`a holiday whose table ${how} has the everyday one before the door opens`, sets === 'everyday shelf', sets);
+      check('and nobody is told to look at the holiday table that is not there', told !== YALDA.id, told);
+      check('and nothing else goes wrong', errs.every(e => /yalda|status of 404/.test(e)) && (how !== 'is missing' || errs.some(e => e.includes('yalda table could not be set'))), errs.join(' | ').slice(0, 300));
+      await p.close();
+    }
     {
-      const { p, errs } = await open(b, DESK, '&holiday=yalda', 'assets/feasts/yalda.glb');
-      const sets = await p.evaluate(async () => { await __persia.tableReady; return __persia.group.children.filter(c => c.name.startsWith('feast_')).map(c => c.name.slice(6)).join(' '); });
-      check('a holiday whose table does not arrive has the everyday one', sets === 'everyday shelf' && errs.some(e => e.includes('no yalda table')), sets);
-      const spot = P.FEAST_SPOTS.yalda;
-      await standAt(p, spot.at);
-      const near = await p.evaluate(() => __loft.near ?? null);
-      check('and nobody is told to look at the holiday table that is not there', near !== spot.id, near);
-      check('and nothing else goes wrong', errs.every(e => /yalda|status of 404/.test(e)), errs.join(' | ').slice(0, 300));
+      const { p, errs, sets } = await enter(b, DESK, '&holiday=yalda', { 'assets/feasts/*.glb': SILENT });
+      check('the house opens though none of the tables\' files answers, with a bare table', sets === '' && errs.every(e => e.includes('could not be set')), `${sets} ${errs.join(' | ').slice(0, 200)}`);
+      await p.close();
+    }
+    {
+      let come = null;
+      const { p, errs, sets } = await enter(b, DESK, '&holiday=yalda', { [yalda]: r => { come = () => r.continue(); } });
+      // I stand west of the table and look at it, then turn my back on it.
+      await standAt(p, [2.6, 10.5, -0.45]);
+      const facing = async yaw => {
+        await p.evaluate(yaw => { __loft.yaw = yaw; }, yaw);
+        await p.waitForTimeout(2000);
+        return p.evaluate(async () => { const T = await import('three'), c = __loft.camera; return new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)).containsPoint(new T.Vector3(4.5, 0, -10.5)); });
+      };
+      const looking = await facing(-Math.PI / 2);
+      come();
+      await p.waitForTimeout(10000);
+      const before = await laid(p), away = !await facing(Math.PI / 2);
+      await p.waitForFunction(() => __persia.table?.id === 'yalda', null, { timeout: 30000 }).catch(() => {});
+      const after = await laid(p), told = await offeredAt(p, YALDA.at);
+      check('a holiday\'s table that comes when the house is open waits until nobody looks at the table', sets === 'everyday shelf' && looking && before === 'everyday shelf' && away && after === 'shelf yalda', `${sets}; seen ${looking}: ${before}; not seen ${away}: ${after}`);
+      check('and only then is it called by its name', told === YALDA.id, told);
+      check('late: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
+      await p.close();
+    }
+    {
+      const { p, errs, sets } = await open(b, UPRIGHT, '&holiday=none', { 'src/pictureworker.js': SILENT }), got = await p.evaluate(pictures);
+      check('a phone whose picture worker never begins has the table all the same, its pictures small', await laid(p) === 'everyday shelf' && got.widest === 768 && errs.length === 0, `${sets}; ${JSON.stringify(got)}; ${errs.join(' | ').slice(0, 200)}`);
       await p.close();
     }
     // ---------- every table's pictures: a quarter of the memory on a phone and on the lowest quality, whole on a computer ----------

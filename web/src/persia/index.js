@@ -3,8 +3,11 @@ import { PLACES, makeSayer } from '../pure/persia.js';
 import { makeSimorgh } from './simorgh.js';
 import { makeShelf } from './relics.js';
 import { makeMiniature } from './miniature.js';
+import { makeLaying } from '../pure/laying.js';
 import { soon } from '../pace.js';
 export { addPersia, feastAt } from '../pure/persia.js';
+
+const inTime = job => Promise.race([job, new Promise((_, no) => setTimeout(no, 30000, new Error('no answer in time')))]);
 
 // `day` is the daylight outside, 0 to 1, so these pieces brighten with the baked room; `lamps` gives the light switch's
 // share of the room's light.
@@ -22,30 +25,32 @@ export function makePersia(scene, { feast = null, day = () => 0, lamps, renderer
   // Everything carrying its own light brightens a little by day, as the baked room does.
   const mats = new Set(), lit = g => g.traverse(o => { if (o.material?.vertexColors) mats.add(o.material); });
   lit(group);
-  const sets = [];
-  let laid;
-  const tableReady = new Promise(done => { laid = done; });
+  // The coffee table's files are asked for as soon as the house's own are in.
+  const kit = inTime(import('./feasts.js')).then(m => { for (const id of [feast || 'everyday', 'shelf']) m.askFor(id).catch(() => {}); return m; });
+  kit.catch(() => {});
+  const [x, y, z] = PLACES.table.center, view = new THREE.Frustum(), both = new THREE.Matrix4(), round = new THREE.Sphere(new THREE.Vector3(x, z - 0.1, -y), 0.9);
+  let small = false;
+  const laying = makeLaying({
+    feast,
+    bring: async id => (await kit).loadFeast(id, PLACES.table.center, { renderer, camera, scene, lamp: lamps(), small }),
+    lay: s => { s.day(day()); s.lay(group); },
+    clear: s => s.clear(),
+    seen: () => view.setFromProjectionMatrix(both.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)).intersectsSphere(round),
+    say: (what, e) => console.warn(`[loft] ${what}`, e),
+  });
   const say = makeSayer();
   return {
-    group, feast, simorgh, shelf, mini, tableReady,
-    get table() { return sets[0] ?? null; },
-    // Fetched once the house is up: a holiday's table on its days, an ordinary day's on the others or when the holiday's
-    // does not arrive, and the low shelf's things, the same under all of them. `small`: with pictures of half the size.
-    async setTable({ small = false } = {}) {
-      try {
-        const { loadFeast } = await import('./feasts.js'), house = { renderer, camera, scene, lamp: lamps(), small };
-        const lay = async id => { const s = await loadFeast(id, PLACES.table.center, house); s.day(day()); s.lay(group); sets.push(s); };
-        if (feast) await lay(feast).catch(e => console.warn(`[loft] no ${feast} table, an ordinary day's instead`, e));
-        if (!sets.length) await lay('everyday');
-        await lay('shelf');
-      } catch (e) { console.warn('[loft] the coffee table could not be set', e); }
-      laid(sets[0] ?? null);
-    },
+    group, feast, simorgh, shelf, mini, tableReady: laying.tableReady, feastReady: laying.feastReady,
+    get table() { return laying.table; },
+    // Laid behind the loading bar: a holiday's table on its days, an ordinary day's on the others, and the low shelf's things,
+    // the same under all of them. `small`: with pictures of half the size.
+    setTable(how = {}) { small = !!how.small; return laying.behindTheBar(); },
     poke: id => say(id),
     tick(dt, t) {
       const k = day();
-      if (Math.abs(k - dayK) >= 0.02) { dayK = k; for (const m of mats) m.color.setRGB(1 + 0.12 * k, 1 + 0.12 * k, 1 + 0.18 * k); for (const s of sets) s.day(k); }
-      for (const s of sets) s.tick(dt, t);
+      if (Math.abs(k - dayK) >= 0.02) { dayK = k; for (const m of mats) m.color.setRGB(1 + 0.12 * k, 1 + 0.12 * k, 1 + 0.18 * k); for (const s of laying.sets) s.day(k); }
+      laying.tick();
+      for (const s of laying.sets) s.tick(dt, t);
     },
   };
 }
