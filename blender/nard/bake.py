@@ -356,7 +356,7 @@ def run(out, draft=False):
     whole = [k for k in L if k != 'pieces']
     paint, light = {}, {}
     for k, (px, lit_px) in SIZE.items():
-        o, px, lit_px = L[k], px // half, lit_px // half
+        o, lit_px = L[k], lit_px // half
         lay_out(o, 0.0019 if lit_px > 1024 // half else 0.0032, lit_px or px)
         show(k, *whole)
         paint[k] = painted(o, px, hollow=k == 'pieces')

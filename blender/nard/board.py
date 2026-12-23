@@ -47,9 +47,9 @@ def build():
             me.uv_layers[0].name = 'design'
         else:
             me.uv_layers.new(name='design')
-        # The two playing fields get the most of the picture.
-        size = np.ptp(co.reshape(-1, 3), 0)
-        o['layer'], o['detail'] = 'items', 3.0 if size[0] * size[1] > 0.05 and size[2] < 0.004 else 1.3
+        # The narrow bands of khatam get the most of the picture for their size, then the two playing fields.
+        high, wide, long = np.sort(np.ptp(co.reshape(-1, 3), 0))
+        o['layer'], o['detail'] = 'items', 1.3 if high > 0.0005 else 5.0 if wide < 0.012 else 2.5 if wide * long > 0.05 else 1.3
         THINGS.setdefault(thing, []).append(o)
     for o, _ in placed:
         o.parent, o.matrix_world = None, Matrix()

@@ -43,7 +43,8 @@ async function pack() {
     return doc.createTexture(file).setImage(new Uint8Array(image)).setMimeType('image/webp');
   })();
   const acc = (type, array, normalized = false) => doc.createAccessor().setType(type).setArray(array).setNormalized(normalized).setBuffer(buf);
-  const flip = a => a.map((v, i) => (i % 2 ? 1 - v : v));
+  // A hair past the picture's edge counts as the edge: a place outside it could not be packed small.
+  const flip = a => a.map((v, i) => Math.min(1, Math.max(0, i % 2 ? 1 - v : v)));
   // Blender's z up to the page's y up.
   const up = a => { const b = new Float32Array(a.length); for (let i = 0; i < a.length; i += 3) { b[i] = a[i]; b[i + 1] = a[i + 2]; b[i + 2] = -a[i + 1]; } return b; };
   const looks = {};
