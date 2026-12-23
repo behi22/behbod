@@ -6,8 +6,9 @@ import { makeMiniature } from './miniature.js';
 import { soon } from '../pace.js';
 export { addPersia, feastAt } from '../pure/persia.js';
 
-// `day` is the daylight outside, 0 to 1, so these pieces brighten with the baked room.
-export function makePersia(scene, { feast = null, day = () => 0 } = {}) {
+// `day` is the daylight outside, 0 to 1, so these pieces brighten with the baked room; `lamps` gives the light switch's
+// share of the room's light.
+export function makePersia(scene, { feast = null, day = () => 0, lamps, renderer, camera } = {}) {
   const group = new THREE.Group();
   group.name = 'persia';
   scene.add(group);
@@ -21,19 +22,26 @@ export function makePersia(scene, { feast = null, day = () => 0 } = {}) {
   // Everything carrying its own light brightens a little by day, as the baked room does.
   const mats = new Set(), lit = g => g.traverse(o => { if (o.material?.vertexColors) mats.add(o.material); });
   lit(group);
-  let table = null;
-  const tableReady = feast
-    ? import('./feasts.js').then(m => { table = m.makeFeast(feast, PLACES.table); if (table) { group.add(table.group); lit(table.group); dayK = -1; } return table; })
-      .catch(e => { console.warn('[loft] the holiday table could not be set', e); return null; })
-    : Promise.resolve(null);
+  let table = null, laid;
+  const tableReady = new Promise(done => { laid = done; });
+  if (!feast) laid(null);
   const say = makeSayer();
   return {
     group, feast, simorgh, shelf, mini, tableReady,
     get table() { return table; },
+    // Fetched once the house is up, and only on its days.
+    async setTable() {
+      if (!feast) return;
+      try {
+        const m = await import('./feasts.js'), t = await m.loadFeast(feast, PLACES.table.center, { renderer, camera, scene, lamp: lamps() });
+        t.day(day()); t.lay(group); table = t;
+      } catch (e) { console.warn('[loft] the holiday table could not be set', e); }
+      laid(table);
+    },
     poke: id => say(id),
     tick(dt, t) {
       const k = day();
-      if (Math.abs(k - dayK) >= 0.02) { dayK = k; for (const m of mats) m.color.setRGB(1 + 0.12 * k, 1 + 0.12 * k, 1 + 0.18 * k); }
+      if (Math.abs(k - dayK) >= 0.02) { dayK = k; for (const m of mats) m.color.setRGB(1 + 0.12 * k, 1 + 0.12 * k, 1 + 0.18 * k); table?.day(k); }
       table?.tick(dt, t);
     },
   };
