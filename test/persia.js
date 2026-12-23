@@ -71,6 +71,48 @@ async function brightness() {
   target.dispose();
   return out;
 }
+// Places on each table and the colour an eye sees there with the lamps on and no daylight: where in metres (east, north and
+// up from the middle of the table top), how wide a patch, and from where (straight above when nothing is said). A set that
+// is made anew may need new colours; the check prints what it saw.
+const LOOKS = {
+  everyday: { tea: [[0.1465, 0.207, 0.05], 0.03, [149, 50, 10]], khayyam: [[0.068, -0.300, 0.055], 0.03, [111, 99, 87]], hafez: [[0.003, -0.325, 0.031], 0.012, [176, 108, 69]], vase: [[-0.082, -0.036, 0.06], 0.03, [84, 110, 161], [0.35, 0, 0.12]], teapot: [[0.06, 0.25, 0.06], 0.03, [223, 197, 180]], cloth: [[0.20, 0, 0], 0.08, [106, 110, 82]] },
+  yalda: { tea: [[0.179, 0.280, 0.05], 0.03, [148, 49, 10]], melon: [[-0.170, -0.262, 0.19], 0.05, [96, 125, 64]], hafez: [[0.142, 0.040, 0.065], 0.05, [219, 196, 174]], cloth: [[0.25, 0.10, 0], 0.08, [159, 99, 92]] },
+  haftsin: { tea: [[0.228, 0.078, 0.045], 0.04, [139, 73, 42], [0.35, 0, 0.12]], sumac: [[-0.050, -0.142, 0.050], 0.03, [160, 45, 52]], shahnameh: [[0.146, -0.122, 0.06], 0.05, [223, 203, 175]], cloth: [[0.22, 0.14, 0], 0.08, [102, 134, 128]] },
+};
+// The colours at those places, and what a still picture does not say: that tea and glass are drawn, that the table gets the
+// house's own daylight, how far each flame stands over what it burns on, and how much the candles light the cloth by one.
+async function looks(spots) {
+  const L = __loft, THREE = await import('three'), r = L.renderer, table = __persia.table, S = 48, px = new Float32Array(S * S * 4), was = r.getRenderTarget();
+  const target = new THREE.WebGLRenderTarget(S, S, { type: THREE.FloatType }), cam = new THREE.PerspectiveCamera(10, 1, 0.02, 3), parts = {};
+  const draw = ([x, y, h], wide, [dx, dy, dh] = [0, -0.02, 0.4]) => {
+    const at = new THREE.Vector3(4.5 + x, -0.03 + h, -10.5 - y);
+    cam.position.set(at.x + dx, at.y + dh, at.z - dy); cam.fov = 2 * Math.atan(wide / 2 / Math.hypot(dx, dy, dh)) * 180 / Math.PI; cam.updateProjectionMatrix(); cam.lookAt(at); cam.updateMatrixWorld();
+    r.setRenderTarget(target); r.render(L.scene, cam); r.readRenderTargetPixels(target, 0, 0, S, S, px); r.setRenderTarget(was);
+    return px.slice();
+  };
+  const mean = p => [0, 1, 2].map(c => p.reduce((s, v, i) => (i % 4 === c ? s + v : s), 0) / (S * S)), bright = p => mean(p).reduce((s, v) => s + v);
+  const seen = v => { const c = Math.min(Math.max(v, 0), 1); return 255 * (c < 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055); };
+  table.group.traverse(o => { const kind = /^feast_(\w+)$/.exec(o.material?.name)?.[1]; if (kind) parts[kind] = o; });
+  const U = r.properties.get(parts.cloth.material).uniforms, glow = U.uGlow.value, house = [], out = { colours: {} };
+  // The same patch with the candles and without them.
+  const by = [[0.21, -0.455, 0], 0.02], lit = bright(draw(...by)); U.uGlow.value = 0; out.candles = lit - bright(draw(...by)); U.uGlow.value = glow;
+  if (spots) {
+    __persia.simorgh.group.traverse(o => { if (o.material?.vertexColors) house.push(o.material.color); });
+    const day = house[0].toArray(), k = (day[0] - 1) / 0.12;
+    out.day = { house: day, table: U.uDay.value.toArray() };
+    table.day(0);
+    for (const [name, [at, wide, , from]] of Object.entries(spots)) out.colours[name] = mean(draw(at, wide, from)).map(v => Math.round(seen(v)));
+    for (const kind of ['drink', 'glass']) {
+      const by = [spots.tea[0], 0.07, [0.3, 0, 0.2]], full = draw(...by); parts[kind].visible = false; const bare = draw(...by); parts[kind].visible = true;
+      out[kind] = full.reduce((s, v, i) => (i % 4 < 3 ? s + Math.abs(seen(v) - seen(bare[i])) : s), 0) / (S * S * 3);
+    }
+    const cloth = spots.cloth.slice(0, 2), night = bright(draw(...cloth)); table.day(1); out.brighter = bright(draw(...cloth)) / night; table.day(k);
+    const ray = new THREE.Raycaster(), foot = new THREE.Vector3();
+    out.over = (table.group.getObjectByName('feast_flames')?.children ?? []).filter(o => o.isMesh).map(f => { f.getWorldPosition(foot).y += 0.002; ray.set(foot, new THREE.Vector3(0, -1, 0)); return (ray.intersectObjects([parts.items, parts.small])[0]?.distance ?? 1) - 0.002; });
+  }
+  target.dispose();
+  return out;
+}
 // The table from ninety places an eye can be: the largest patch, in square millimetres, where a thing shows its back, and
 // the largest patch of cloth that lies inside a thing. Undersides nobody can see are left out of the file, so from straight
 // below such a patch the thing shows its back; an eye meets it only through a hole. The page draws no backs, so one right
@@ -213,7 +255,7 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
     }
     // ---------- the coffee table on a holiday, previewed, and on an ordinary day ----------
     for (const [h, feast] of [['nowruz', 'haftsin'], ['sizdah', 'haftsin'], ['yalda', 'yalda'], ['halloween', null]]) {
-      const { p, errs, got } = await open(b, DESK, `&holiday=${h}`);
+      const { p, errs, got } = await open(b, DESK, `&time=12:30&holiday=${h}`);
       const t = await p.evaluate(async () => {
         const t = await __persia.tableReady;
         if (!t) return null;
@@ -227,6 +269,11 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       const gaps = await p.evaluate(holes);
       check(`?holiday=${h}: no hole in anything on the table, from ${gaps.views} places`, gaps.views > 75 && gaps.back.mm2 < 6 && gaps.inside.mm2 < 6, JSON.stringify(gaps));
       check(`?holiday=${h}: every dot of the table is a number, its edges smoothed`, gaps.broken === 0, `${gaps.broken} are not`);
+      const its = LOOKS[t.id], was = await p.evaluate(looks, its), off = Object.entries(its).map(([name, [, , c]]) => [Math.max(...c.map((v, i) => Math.abs(v - was.colours[name][i]))), name]);
+      check(`?holiday=${h}: the table's colours are the ones it was made with`, off.every(([far]) => far <= 15), off.map(([far, name]) => `${name} ${was.colours[name]} off by ${far}`).join(', '));
+      check(`?holiday=${h}: tea and glass are on it`, was.drink > 5 && was.glass > 1.5, `tea changes the picture by ${was.drink.toFixed(1)}, glass by ${was.glass.toFixed(1)}`);
+      check(`?holiday=${h}: it brightens with the daylight as the house does`, was.day.house[0] > 1.03 && was.day.house.every((v, i) => Math.abs(v - was.day.table[i]) < 0.01) && was.brighter > 1.08, `${JSON.stringify(was.day)}, full day ${was.brighter.toFixed(2)}`);
+      if (feast) check(`?holiday=${h}: every flame stands on its candle`, was.over.length >= 4 && was.over.every(d => d < 0.012), was.over.map(d => `${(d * 1000).toFixed(1)} mm`).join(', '));
       if (feast) {
         const spot = P.FEAST_SPOTS[feast];
         await standAt(p, spot.at);
@@ -255,6 +302,7 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       await p.waitForTimeout(2500);
       const dark = await p.evaluate(brightness);
       const share = o => dark[o] / lit[o];
+      if (feast) { const { candles } = await p.evaluate(looks); check(`?holiday=${h}: with the lamps off the candles light the cloth as before`, was.candles > 0.01 && candles > was.candles * 0.9, `${was.candles.toFixed(3)} and ${candles.toFixed(3)}`); }
       check(`?holiday=${h}: with the lamps off the table dims as the room does, and is never black`, dark.cloth > 1 && share('cloth') < 0.75 && Math.abs(share('cloth') / share('sofa') - 1) < 0.25, `cloth ${lit.cloth.toFixed(1)} to ${dark.cloth.toFixed(1)}, sofa ${lit.sofa.toFixed(1)} to ${dark.sofa.toFixed(1)}`);
       await shot(p, `table-${h}-dark`, [5.4, 10.2, 0.75], [4.45, 10.5, -0.05]);
       check(`?holiday=${h}: no error`, errs.length === 0, errs.slice(0, 3).join(' | '));
