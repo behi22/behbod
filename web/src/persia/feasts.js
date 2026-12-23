@@ -9,7 +9,10 @@ import { look } from './feastlook.js';
 
 // One holiday table: a cloth and everything on it, made and lit in Blender (blender/build_feasts.py), its candles alive.
 export async function loadFeast(id, center, { renderer, camera, scene, lamp }) {
-  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`assets/feasts/${id}.glb`);
+  // A file that has not come in half a minute counts as missing: a line that hangs must not keep the table waiting for good.
+  const file = await fetch(`assets/feasts/${id}.glb`, { signal: AbortSignal.timeout(30000) });
+  if (!file.ok) throw new Error(`${id}.glb: ${file.status}`);
+  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(await file.arrayBuffer(), '');
   const group = new THREE.Group(), about = gltf.scene.userData;
   group.name = `feast_${id}`;
   group.position.set(center[0], center[2], -center[1]);

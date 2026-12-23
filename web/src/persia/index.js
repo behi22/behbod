@@ -6,6 +6,8 @@ import { makeMiniature } from './miniature.js';
 import { soon } from '../pace.js';
 export { addPersia, feastAt } from '../pure/persia.js';
 
+const inTime = job => Promise.race([job, new Promise((_, no) => setTimeout(no, 30000, new Error('no answer in time')))]);
+
 // `day` is the daylight outside, 0 to 1, so these pieces brighten with the baked room; `lamps` gives the light switch's
 // share of the room's light.
 export function makePersia(scene, { feast = null, day = () => 0, lamps, renderer, camera } = {}) {
@@ -33,7 +35,7 @@ export function makePersia(scene, { feast = null, day = () => 0, lamps, renderer
     async setTable() {
       if (!feast) return;
       try {
-        const m = await import('./feasts.js'), t = await m.loadFeast(feast, PLACES.table.center, { renderer, camera, scene, lamp: lamps() });
+        const m = await inTime(import('./feasts.js')), t = await m.loadFeast(feast, PLACES.table.center, { renderer, camera, scene, lamp: lamps() });
         t.day(day()); t.lay(group); table = t;
       } catch (e) { console.warn('[loft] the holiday table could not be set', e); }
       laid(table);

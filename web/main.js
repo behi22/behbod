@@ -410,8 +410,9 @@ let yaw = meta.spawn?.yaw ?? 0, pitch = meta.spawn?.pitch ?? 0.3, dist = coarse 
 // Where click-to-walk is heading: the waypoints still to reach, and what to do on arrival.
 let route = null;
 const things = makeInteract(meta.interact || []);
-// A holiday's table that did not arrive has nothing to say either.
-persia.tableReady.then(t => { const at = things.items.findIndex(i => i.id === persia.feast); if (at >= 0 && t?.id !== persia.feast) things.items.splice(at, 1); });
+// A holiday's table is spoken of once it stands there, and never when its file does not come.
+const feastSpot = persia.feast && things.items.splice(things.items.findIndex(i => i.id === persia.feast), 1)[0];
+persia.tableReady.then(t => { if (feastSpot && t?.id === persia.feast) things.items.push(feastSpot); });
 things.items.push(...shah.spots);
 things.items.push(...hello.spots);
 const keeper = makeKeeper(scene, meta, { coarse, creatures }); window.__keeper = keeper;

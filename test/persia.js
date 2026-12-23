@@ -22,12 +22,17 @@ function watch(p, errs, got) {
     if (m.type() === 'warning' && /\[(loft|range)\]/.test(m.text())) errs.push(m.text().slice(0, 200));
   });
 }
-async function open(b, opts, query = '', missing = null) {
+// `answer`: what becomes of the request for the holiday's table, when not the file itself.
+async function enter(b, opts, query = '', answer = null) {
   const p = await b.newPage(opts), errs = [], got = [];
   watch(p, errs, got);
-  if (missing) await p.route(`**/${missing}`, r => r.fulfill({ status: 404, body: '' }));
+  if (answer) await p.route('**/assets/feasts/yalda.glb', answer);
   await p.goto(`${BASE}/?auto&q=${opts.isMobile ? 'medium' : 'high'}${query}`);
   await p.waitForFunction(() => window.__loft && window.__persia && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
+  return { p, errs, got };
+}
+async function open(...how) {
+  const { p, errs, got } = await enter(...how);
   await p.evaluate(() => Promise.race([__persia.tableReady, new Promise((_, no) => setTimeout(() => no(new Error('the coffee table was never settled')), 60000))]));
   await p.waitForTimeout(800);
   return { p, errs, got };
@@ -38,11 +43,12 @@ async function standAt(p, at) {
   await p.waitForTimeout(450);
 }
 const toast = p => p.evaluate(() => document.getElementById('toast').textContent);
-// Rays at the haft-sin's mirror from the south, which it faces, and from the window behind it: the first thing each meets.
+// Rays at the haft-sin's mirror from the south, which it faces, and from the window behind it, beside the leg it leans on:
+// how far from where each was aimed is the first thing it meets.
 async function mirrorBothWays() {
-  const THREE = await import('three'), at = new THREE.Vector3(4.5, 0.13, -10.94), solid = [];
+  const THREE = await import('three'), solid = [];
   __persia.table.group.traverse(o => { if (/^feast_(items|small)$/.test(o.material?.name)) solid.push(o); });
-  return [[4.5, 0.25, -9.6], [4.5, 0.2, -11.7]].map(e => { const from = new THREE.Vector3(...e); return new THREE.Raycaster(from, at.clone().sub(from).normalize()).intersectObjects(solid)[0]?.point.distanceTo(at) ?? null; });
+  return [[4.5, 0.25, -9.6], [4.54, 0.2, -11.7]].map(e => { const from = new THREE.Vector3(...e), at = new THREE.Vector3(e[0], 0.13, -10.94); return new THREE.Raycaster(from, at.clone().sub(from).normalize()).intersectObjects(solid)[0]?.point.distanceTo(at) ?? null; });
 }
 // What a ray straight down on the coffee table's books, and on its bowl, meets first in the baked lounge.
 async function onTable() {
@@ -62,11 +68,17 @@ async function brightness() {
   target.dispose();
   return out;
 }
-// The table from ninety places an eye can be: the largest patch, in square millimetres, where a thing shows its back, and
+// Ninety places an eye can be, round the coffee table and close over it, and what it looks at, from the table's middle.
+const EYES = Array.from({ length: 90 }, (_, i) => {
+  const near = i % 2, high = 0.06 + 1.2 * ((i * 0.618) % 1), a = i * 2.39996, d = near ? 0.4 : 0.9 + (i % 3) * 0.3;
+  const to = near ? [0.24 * Math.sin(i * 1.7), 0.05, 0.42 * Math.cos(i * 2.3)] : [0, 0, 0];
+  return [[Math.cos(high) * Math.sin(a), Math.sin(high), Math.cos(high) * Math.cos(a)].map((q, k) => q * d + to[k]), to];
+});
+// From each of them: the largest patch, in square millimetres, where a thing shows its back, and
 // the largest patch of cloth that lies inside a thing. Undersides nobody can see are left out of the file, so from straight
 // below such a patch the thing shows its back; an eye meets it only through a hole. The page draws no backs, so one right
 // before its own front (a leaf is two sheets a tenth of a millimetre apart) is no hole.
-async function holes() {
+async function holes(eyes) {
   const THREE = await import('three'), r = __loft.renderer, scene = new THREE.Scene(), W = 480, H = 360, at = new THREE.Vector3(4.5, -0.03, -10.5);
   scene.background = new THREE.Color(0, 0, 0);
   const parts = {}, copy = (o, m, to) => { const c = new THREE.Mesh(o.geometry, m); c.matrixAutoUpdate = false; c.matrix.copy(o.matrixWorld); c.frustumCulled = false; to.add(c); };
@@ -85,11 +97,8 @@ async function holes() {
   const target = new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType }), px = new Float32Array(W * H * 4), was = r.getRenderTarget(), cam = new THREE.PerspectiveCamera(40, W / H, 0.02, 10);
   const k = H / 2 / Math.tan(20 * Math.PI / 180), worst = { views: 0, back: { mm2: 0 }, inside: { mm2: 0 } };
   r.setRenderTarget(plan); r.render(below, up);
-  for (let i = 0; i < 90; i++) {
-    const near = i % 2, high = 0.06 + 1.2 * ((i * 0.618) % 1), a = i * 2.39996, d = near ? 0.4 : 0.9 + (i % 3) * 0.3;
-    const to = near ? new THREE.Vector3(0.24 * Math.sin(i * 1.7), 0.05, 0.42 * Math.cos(i * 2.3)) : new THREE.Vector3();
-    cam.position.set(Math.cos(high) * Math.sin(a), Math.sin(high), Math.cos(high) * Math.cos(a)).multiplyScalar(d).add(to).add(at);
-    cam.lookAt(to.add(at)); cam.updateMatrixWorld();
+  for (const [i, [from, to]] of eyes.entries()) {
+    cam.position.fromArray(from).add(at); cam.lookAt(at.clone().add(new THREE.Vector3(...to))); cam.updateMatrixWorld();
     scene.overrideMaterial = fronts; r.setRenderTarget(front); r.render(scene, cam); scene.overrideMaterial = null;
     r.setRenderTarget(target); r.render(scene, cam); r.readRenderTargetPixels(target, 0, 0, W, H, px);
     let backs = 0, drawn = 0;
@@ -113,6 +122,43 @@ async function holes() {
   }
   r.setRenderTarget(was); target.dispose(); front.dispose(); plan.dispose(); flat.dispose(); fronts.dispose(); scene.traverse(o => o.material?.dispose());
   return worst;
+}
+// From each of them, every joined piece of whatever is laid on the coffee table: how many are seen, and the largest view, in
+// square millimetres, of one that carries no light of the room. A rod whose only corners are sunk in other things leaves the
+// bake like that, black from end to end.
+async function unlit(eyes) {
+  const THREE = await import('three'), r = __loft.renderer, scene = new THREE.Scene(), W = 480, H = 360, at = new THREE.Vector3(4.5, -0.03, -10.5), v = new THREE.Vector3(), pieces = [null];
+  scene.background = new THREE.Color(0, 0, 0);
+  __persia.group.traverse(o => {
+    const kind = /^feast_(cloth|items|small|fish)$/.exec(o.material?.name)?.[1];
+    if (!kind) return;
+    const { attributes, index } = o.geometry, n = attributes.position.count, spots = new Map(), spot = new Int32Array(n), whole = new THREE.BufferGeometry(), piece = new Float32Array(n);
+    const place = i => v.fromBufferAttribute(attributes.position, i).applyMatrix4(o.matrixWorld);
+    for (let i = 0; i < n; i++) { const k = place(i).toArray().map(q => Math.round(q * 20000)).join(); if (!spots.has(k)) spots.set(k, spots.size); spot[i] = spots.get(k); }
+    const up = Int32Array.from({ length: spots.size }, (_, i) => i), top = x => { while (up[x] !== x) x = up[x] = up[up[x]]; return x; };
+    for (let i = 0; i < index.count; i++) up[top(spot[index.array[i]])] = top(spot[index.array[i - i % 3]]);
+    const number = new Map();
+    for (let i = 0; i < n; i++) { const t = top(spot[i]); if (!number.has(t)) { number.set(t, pieces.length); pieces.push({ kind, seen: 0, dark: 0, most: 0, box: new THREE.Box3() }); } piece[i] = number.get(t); pieces[piece[i]].box.expandByPoint(place(i).sub(at)); }
+    for (const k in attributes) whole.setAttribute(k, attributes[k]);
+    whole.setAttribute('piece', new THREE.BufferAttribute(piece, 1)).setIndex(index);
+    const drawn = kind === 'cloth' || kind === 'items';
+    const m = new THREE.Mesh(whole, new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { light: { value: drawn ? r.properties.get(o.material).uniforms.uLight.value : null } },
+      vertexShader: `${drawn ? '' : 'attribute vec4 _light;'} attribute float piece; varying float vFar, vPiece; varying vec3 vLit; void main() { vPiece = piece; vLit = ${drawn ? 'vec3(uv, 0.0)' : '_light.rgb'}; vec4 p = modelViewMatrix * vec4(position, 1.0); vFar = -p.z; gl_Position = projectionMatrix * p; }`,
+      // The baked picture and the corners' own bytes hold light the same way: x / (1 + x), coded as the eye sees.
+      fragmentShader: `uniform sampler2D light; varying float vFar, vPiece; varying vec3 vLit; void main() { vec3 l = ${drawn ? 'textureLod(light, vLit.xy, 0.0).rgb' : 'mix(vLit / 12.92, pow((vLit + 0.055) / 1.055, vec3(2.4)), step(0.04045, vLit))'}; gl_FragColor = vec4(gl_FrontFacing ? floor(vPiece + 0.5) : 0.0, max(l.r, max(l.g, l.b)), vFar, 1.0); }` }));
+    m.matrixAutoUpdate = false; m.matrix.copy(o.matrixWorld); m.frustumCulled = false; scene.add(m);
+  });
+  const target = new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType }), px = new Float32Array(W * H * 4), was = r.getRenderTarget(), cam = new THREE.PerspectiveCamera(40, W / H, 0.02, 10), k = H / 2 / Math.tan(20 * Math.PI / 180);
+  for (const [from, to] of eyes) {
+    cam.position.fromArray(from).add(at); cam.lookAt(at.clone().add(new THREE.Vector3(...to))); cam.updateMatrixWorld();
+    r.setRenderTarget(target); r.render(scene, cam); r.readRenderTargetPixels(target, 0, 0, W, H, px);
+    const here = new Map();
+    for (let o = 0; o < px.length; o += 4) if (px[o]) { const mm2 = (px[o + 2] / k * 1000) ** 2, p = pieces[px[o]]; p.seen += mm2; if (px[o + 1] < 0.01) { p.dark += mm2; here.set(p, (here.get(p) || 0) + mm2); } }
+    for (const [p, mm2] of here) p.most = Math.max(p.most, mm2);
+  }
+  r.setRenderTarget(was); target.dispose(); scene.traverse(o => o.material?.dispose());
+  const black = pieces.filter(p => p?.seen && p.dark > 0.9 * p.seen).sort((a, b) => b.most - a.most), { min, max } = black[0]?.box || {};
+  return { seen: pieces.filter(p => p?.seen).length, black: black.length, mm2: +(black[0]?.most || 0).toFixed(1), kind: black[0]?.kind, from: min && [min.x, -max.z, min.y].map(q => +q.toFixed(3)).join(), to: max && [max.x, -min.z, max.y].map(q => +q.toFixed(3)).join() };
 }
 const shot = async (p, name, eye, at, w = 960, h = 600) => {
   const url = await p.evaluate(async ([e, a, w, h]) => {
@@ -209,8 +255,10 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       check(`?holiday=${h}: the coffee table's books and bowl are ${feast ? 'put away' : 'on it'}`, feast ? stood.every(y => y < -0.028) : stood.every(y => y > -0.02), stood.join(', '));
       if (feast) {
         check(`?holiday=${h}: the table is cheap enough`, t.meshes <= 16 && t.tris < (feast === 'haftsin' ? 165000 : 130000), `${t.meshes} things drawn, ${t.tris} triangles`);
-        const gaps = await p.evaluate(holes);
+        const gaps = await p.evaluate(holes, EYES);
         check(`?holiday=${h}: no hole in anything on the table, from ${gaps.views} places`, gaps.views > 75 && gaps.back.mm2 < 6 && gaps.inside.mm2 < 6, JSON.stringify(gaps));
+        const black = await p.evaluate(unlit, EYES);
+        check(`?holiday=${h}: nothing on the table is black all over, of ${black.seen} pieces seen`, black.seen > 20 && black.mm2 < 6, JSON.stringify(black));
         const spot = P.FEAST_SPOTS[feast];
         await standAt(p, spot.at);
         await p.keyboard.press('KeyE');
@@ -243,13 +291,33 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       check(`?holiday=${h}: no error`, errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();
     }
-    // ---------- a holiday whose table does not arrive ----------
+    // ---------- a holiday's table that comes late ----------
+    const near = p => p.evaluate(() => __loft.near ?? null), YALDA = P.FEAST_SPOTS.yalda, painting = P.SPOTS.find(s => s.id === 'miniature');
+    // By way of the painting: a house that has only just opened offers nothing anywhere yet.
+    const offeredAt = async (p, at) => {
+      await standAt(p, painting.at);
+      await p.waitForFunction(() => __loft.near === 'miniature', null, { timeout: 20000 });
+      await standAt(p, at);
+      return near(p);
+    };
     {
-      const { p, errs } = await open(b, DESK, '&holiday=yalda', 'assets/feasts/yalda.glb');
-      const stood = await p.evaluate(onTable), spot = P.FEAST_SPOTS.yalda;
-      await standAt(p, spot.at);
-      const near = await p.evaluate(() => __loft.near ?? null);
-      check('a holiday whose table does not arrive leaves the table as it was, and nobody is told to look at it', near !== spot.id && stood.every(y => y > -0.02), `${near}; ${stood.join(', ')}`);
+      let come;
+      const { p, errs } = await enter(b, DESK, '&holiday=yalda', r => { come = () => r.continue(); });
+      await p.waitForFunction(() => document.getElementById('gate').classList.contains('gone'), null, { timeout: 60000 });
+      const before = await offeredAt(p, YALDA.at), stood = await p.evaluate(onTable), asked = !!come;
+      come?.();
+      await p.evaluate(() => __persia.tableReady.then(() => {}));
+      await p.waitForTimeout(300);
+      const after = await near(p);
+      check('while a holiday\'s table is on its way the house is open and the ordinary table is not called by its name; once it stands there, it is', asked && before !== YALDA.id && after === YALDA.id && stood.every(y => y > -0.02), `asked for: ${asked}; ${before}, then ${after}; ${stood.join(', ')}`);
+      check('late: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
+      await p.close();
+    }
+    // ---------- a holiday whose table does not arrive, or never answers ----------
+    for (const [how, answer] of [['does not arrive', r => r.fulfill({ status: 404, body: '' })], ['never answers', () => {}]]) {
+      const { p, errs } = await open(b, DESK, '&holiday=yalda', answer);
+      const stood = await p.evaluate(onTable), told = await offeredAt(p, YALDA.at);
+      check(`a holiday whose table ${how} leaves the table as it was, and nobody is told to look at it`, told !== YALDA.id && stood.every(y => y > -0.02), `${told}; ${stood.join(', ')}`);
       check('and nothing else goes wrong', errs.some(e => e.includes('table could not be set')) && errs.every(e => /yalda|status of 404|table could not be set/.test(e)), errs.join(' | ').slice(0, 300));
       await p.close();
     }
