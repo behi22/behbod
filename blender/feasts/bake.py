@@ -129,14 +129,20 @@ def layers():
 
 
 def stand_by(*names):
-    """Other sets in their places in the house, in one dull colour, only for the shade they throw."""
+    """Other sets in their places in the house, in one dull colour, only for the shade they throw below the table's top. The
+    top itself is lit bare: on a day when no set arrives it is seen."""
     mine = dict(THINGS)
     kit.DULL = True
     try:
         for n in names:
             THINGS.clear()
             importlib.import_module(f'feasts.{n}').build()
-            layers()
+            for o in layers().values():
+                bm = bmesh.new()
+                bm.from_mesh(o.data)
+                bmesh.ops.bisect_plane(bm, geom=[*bm.verts, *bm.edges, *bm.faces], plane_co=AT, plane_no=(0, 0, 1), clear_outer=True)
+                bm.to_mesh(o.data)
+                bm.free()
     finally:
         kit.DULL = False
         THINGS.clear()
