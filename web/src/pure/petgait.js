@@ -4,16 +4,17 @@ import { LANDS, strideAt } from './petstep.js';
 
 // `stance`: where each paw stands, [to her left, ahead] of her middle, in LEGS order; `hips` and `chest`: how far
 // behind and ahead of her middle those joints are; `nose` and `rump`: how far she reaches, for keeping clear; `wide`:
-// half her width; `high`: how high the tops of her legs are; `legs`: how
-// far a front and a hind leg reach; `crouch`: how far she can sink on them. `gaits`: [the longest stride, the share of it a paw is down, the lift, the speed that stride is for].
-// `marks`: walk up to the first speed, trot between the second and third, run from the fourth. `spin`: how fast she
-// turns where she stands (radians a second); `up` and `down`: how
-// much lower she carries her hips and her chest on the stairs, so her back lies a little flatter than they do.
+// half her width; `high`: how high the tops of her legs are; `legs`: how far a front and a hind leg push her off in a jump;
+// `reach`: how far from her shoulder and from her hip a paw may be on the stairs, [ahead of it, behind it]; `crouch`: how
+// far she can sink on her legs. `gaits`: [the longest stride, the share of it a paw is down, the lift, the speed that
+// stride is for]. `marks`: walk up to the first speed, trot between the second and third, run from the fourth. `spin`: how
+// fast she turns where she stands (radians a second); `up` and `down`: how much lower she carries her hips and her chest
+// on the stairs (below 0: higher), so her belly clears their edges.
 export const BUILD = {
-  jessi: { stance: [[0.052, 0.103], [-0.052, 0.103], [0.057, -0.136], [-0.057, -0.136]], hips: 0.125, chest: 0.085, nose: 0.26, rump: 0.24, wide: 0.1, high: 0.15, legs: [0.145, 0.18], crouch: 0.05,
-    gaits: { walk: [0.27, 0.62, 0.026, 0.6], trot: [0.4, 0.43, 0.034, 1.4], run: [0.6, 0.28, 0.045, 2.4] }, marks: [0.8, 1.05, 1.9, 2.2], spin: 2.7, up: [-0.02, 0.01], down: [0.0, -0.01] },
-  pishi: { stance: [[0.03, 0.1], [-0.03, 0.1], [0.034, -0.155], [-0.034, -0.155]], hips: 0.135, chest: 0.09, nose: 0.28, rump: 0.45, wide: 0.08, high: 0.17, legs: [0.17, 0.195], crouch: 0.08,
-    gaits: { walk: [0.34, 0.63, 0.03, 0.6], trot: [0.5, 0.44, 0.036, 1.4], run: [0.8, 0.27, 0.05, 2.6] }, marks: [0.8, 1.1, 1.6, 2.0], spin: 2.6, up: [0.0, 0.05], down: [0.0, -0.01] },
+  jessi: { stance: [[0.052, 0.103], [-0.052, 0.103], [0.057, -0.136], [-0.057, -0.136]], hips: 0.125, chest: 0.085, nose: 0.26, rump: 0.24, wide: 0.1, high: 0.15, legs: [0.145, 0.18], reach: [[0.215, 0.222], [0.21, 0.195]], crouch: 0.05,
+    gaits: { walk: [0.27, 0.62, 0.026, 0.6], trot: [0.4, 0.43, 0.034, 1.4], run: [0.6, 0.28, 0.045, 2.4] }, marks: [0.8, 1.05, 1.9, 2.2], spin: 2.7, up: [-0.025, -0.045], down: [-0.035, -0.05] },
+  pishi: { stance: [[0.03, 0.1], [-0.03, 0.1], [0.034, -0.155], [-0.034, -0.155]], hips: 0.135, chest: 0.09, nose: 0.28, rump: 0.45, wide: 0.08, high: 0.17, legs: [0.17, 0.195], reach: [[0.25, 0.23], [0.235, 0.24]], crouch: 0.08,
+    gaits: { walk: [0.34, 0.63, 0.03, 0.6], trot: [0.5, 0.44, 0.036, 1.4], run: [0.8, 0.27, 0.05, 2.6] }, marks: [0.8, 1.1, 1.6, 2.0], spin: 2.6, up: [-0.02, -0.02], down: [-0.02, -0.025] },
 };
 const NAMES = ['walk', 'trot', 'run'];
 
@@ -30,10 +31,10 @@ export function gaitMix(speed, marks, out = [0, 0, 0]) {
 }
 
 // What her paws do at a speed: strides a second, the share of one a paw is down, when each lands and how high it lifts.
-export function gaitAt(build, speed, mix, out = { rate: 0, beta: 0, lift: 0, reach: 0, eps: 0.012, lands: [0, 0, 0, 0] }) {
+export function gaitAt(build, speed, mix, out = { rate: 0, beta: 0, lift: 0, reach: 0, eps: 0.012, lands: [0, 0, 0, 0], lag: [1, 1] }) {
   gaitMix(speed, build.marks, mix);
   let stride = 0;
-  out.beta = out.lift = out.reach = 0; out.lands.fill(0);
+  out.beta = out.lift = out.reach = 0; out.lands.fill(0); out.lag.fill(1);
   NAMES.forEach((n, j) => {
     const w = mix[j];
     if (!w) return;
@@ -45,29 +46,44 @@ export function gaitAt(build, speed, mix, out = { rate: 0, beta: 0, lift: 0, rea
   return out;
 }
 
-// The stairs: a stride is one tread long and keeps step with them, so that each paw comes down well onto a tread, never
-// over its edge. `lands`: when each lands; `near`: how much nearer the lower side of a tread she steps than its middle,
-// which her legs reach more easily.
+// The stairs, up and down: a stride is one tread long and keeps step with them, her front paws close after one another and
+// her hind paws half a stride later, as cats and small dogs take stairs whose steps are as high as their legs. Counted from
+// her middle passing the front of a tread: `lands`: when each paw comes down; `on`: how far past that front, in treads;
+// `beta`: the share it stays; `lag`: a front and a hind paw's way through the air (petstep.js); `hop`: how high her chest
+// and her hips spring while their two paws are in the air. Worked out so that every leg reaches its tread all the time it
+// stands on it, with her belly just clear of the edges.
 export const TREAD = 0.24;
-const STAIRS = { lands: [0.2, 0.4, 0, 0.2], beta: 0.5, near: 0.035 };
-// The phase she must be in as her middle comes over the front of a tread: the one that keeps all four paws furthest from
-// the edges, for treads `tread` deep.
-export function lockTo(build, tread) {
-  let best = -1, lock = 0;
-  for (let k = 0; k < 100; k++) {
-    const clear = Math.min(...build.stance.map(([, z], i) => { const d = (STAIRS.lands[i] - k / 100 + STAIRS.beta / 2) * tread + z, t = d - tread * Math.floor(d / tread); return Math.min(t, tread - t); }));
-    if (clear > best) { best = clear; lock = k / 100; }
+export const STAIRS = {
+  jessi: { up: { lands: [0.5, 0.63, 0.05, 0.95], beta: 0.45, on: [1.17, 1.28, 0.3, 1.06], lag: [1.24, 0.79], hop: 0.055 }, down: { lands: [0.42, 0.46, 0.05, 0.96], beta: 0.51, on: [0.72, 0.78, -0.3, 0.74], lag: [1.19, 1.15], hop: 0.06 } },
+  pishi: { up: { lands: [0.26, 0.39, 0.06, 0.98], beta: 0.45, on: [1.35, 1.26, 0.48, 1.4], lag: [0.92, 0.82], hop: 0.03 }, down: { lands: [0.42, 0.45, 0.12, 0.08], beta: 0.46, on: [0.56, 0.58, -0.42, -0.43], lag: [0.83, 1.2], hop: 0.06 } },
+};
+// From how far off her stride is the stairs', and how many strides are left from `d` before them, at her walk's `stride`.
+export const NEAR = 0.65;
+export const strides = (d, tread, stride) => Math.min(d, NEAR) / tread + Math.max(0, d - NEAR) / stride;
+// The gait taken over by the stairs, by `w` (0 to 1): `past`: how far past the front of a tread her middle is. Still
+// coming up to them, she makes up what is missing to be in step over all the strides that are left.
+export function onStairs(g, way, w, v, past, phase, tread, stride) {
+  const mix = (a, b) => a + (b - a) * w, off = past / tread - phase;
+  for (let i = 0; i < 4; i++) g.lands[i] = mix(g.lands[i], way.lands[i]);
+  g.beta = mix(g.beta, way.beta); g.lag[0] = mix(1, way.lag[0]); g.lag[1] = mix(1, way.lag[1]);
+  if (past < -tread * 0.6) {
+    const left = strides(-past, tread, stride), out = -left - phase, late = out - Math.round(out);
+    g.rate = mix(g.rate, v / tread) * (1 + Math.max(-0.25, Math.min(0.25, late / Math.max(0.7, left - 0.3))));
+    g.reach = mix(g.reach, 0.08);
+    return;
   }
-  return lock;
-}
-// The gait taken over by the stairs, by `w` (0 to 1): `past`: how far past the front of a tread her middle is; `up`: 1
-// going up, -1 going down.
-export function onStairs(g, w, v, past, up, phase, { tread, lock }) {
-  const mix = (a, b) => a + (b - a) * w, off = lock + (past + up * STAIRS.near) / tread - phase;
-  for (let i = 0; i < 4; i++) g.lands[i] = mix(g.lands[i], STAIRS.lands[i]);
-  g.beta = mix(g.beta, STAIRS.beta); g.reach = w > 0.5 ? 1 : g.reach;
-  const late = off - Math.floor(off + 0.15);
+  if (w > 0.5) g.reach = 1;
+  const late = off - Math.round(off);
   g.rate = mix(g.rate, Math.max(0.2, v / tread * (1 + Math.max(-0.3, Math.min(0.6, late * 4)))));
+}
+// How far ahead of her middle paw i stands on the stairs, halfway through its time on the floor; and how far past the front
+// of a tread that is, in treads, on treads deeper or shallower than the house's.
+export const treadPlace = (way, i) => (way.on[i] - way.lands[i] - way.beta / 2) * TREAD;
+export const onTread = (way, i, tread) => way.lands[i] + way.beta / 2 + treadPlace(way, i) / tread;
+// How far up her hips (0) or her chest (1) are in their spring, 0 to 1.
+export function spring(way, phase, end) {
+  const [a, b] = end ? way.lands : way.lands.slice(2), wide = 1 - way.beta + 0.12, off = phase - (a + b) / 2 + (1 - way.beta) / 2, t = off - Math.round(off);
+  return Math.abs(t) < wide / 2 ? Math.cos(Math.PI * t / wide) ** 2 : 0;
 }
 
 // How hard she speeds up, slows down and takes a bend, and how tightly she turns, at the speed she means to go.

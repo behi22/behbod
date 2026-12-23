@@ -80,6 +80,14 @@ test('up the cat tree and down it she goes in one flow: gathered as she lands, o
   }
 });
 
+test('where she has to turn between two jumps her hind paws step up close behind her front ones, and stand as always once she is there', () => {
+  const [moves, a] = cat([0, 0, 0], [0, 0.4, 0.6]), always = -BUILD.pishi.stance[2][1]; let told = 0, turned = false, close = 9;
+  const behind = () => Math.max(...a.m.paws.paws.slice(2).map(p => (a.pos.x - p.x) * Math.sin(a.facing) + (a.pos.z - p.z) * Math.cos(a.facing)));
+  moves.jump(a, at3([0, 0.4, 0.6]), () => { told++; }, [at3([-0.5, 0.2, 1])]);
+  for (let i = 0; !told && i < 900; i++) { moves.tick(a, 1 / 60); turned ||= a.m.mode === 'turn'; if (turned && !a.m.jump && !told) close = Math.min(close, behind()); }
+  assert.equal(told, 1); assert.ok(close < always - 0.05, `${close} m behind her`); assert.ok(Math.abs(behind() - always) < 1e-6);
+});
+
 test('sent somewhere else in the middle of a flow, she lands first and goes there, and the old way is forgotten', () => {
   const [moves, a] = cat(TREE_WAY[1], TREE_WAY[2]), [to, ...next] = TREE_WAY.slice(2).map(at3); let old = 0, told = 0;
   moves.jump(a, to, () => { old++; }, next);

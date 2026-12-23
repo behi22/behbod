@@ -151,7 +151,8 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       check('one: with zoomies running, nothing else showy can start', r.a && r.active === 'zoomies' && !r.vac && !r.tail && r.moment === 'zoomies', JSON.stringify(r));
       const startled = await until(p, () => __loft.creatures.bh22.state === 'startle', null, 4000);
       check('one: BH-22 is startled by her zoomies (part of the same moment)', startled && await C(() => __loft.creatures.moments.active === 'zoomies'));
-      const ended = await until(p, () => __loft.creatures.moment === null, null, 25000);
+      // Four laps of the house, some down into the pit and out of it: half a minute and more.
+      const ended = await until(p, () => __loft.creatures.moment === null, null, 45000);
       const after = await C(() => ({ active: __loft.creatures.moments.active, vac: __loft.creatures.moments.ready('vacuum', performance.now() / 1000), state: __loft.creatures.pishi.state }));
       check('one: the zoomies end, and the calm gap holds the next one back', ended && after.active === null && !after.vac, JSON.stringify(after));
       const bad = clipped(await walksOf(p));
@@ -401,10 +402,12 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
         } });
         __calm(); __me([8.0, 5.3, 0]); __put('pishi', [6.4, 5.35, 0], 'wander', { timer: 999, speed: pishi.base });
         go(pishi, 9.6); out.round = await until(20, () => pishi.arrived, () => near(spine(pishi), me()));
-        // On her way to the desk, or Pishi would run up her tree from Jessi. And a calm gap from now on, or Jessi may fetch her toy.
-        const now = performance.now() / 1000; L.creatures.moments.force('tail', now); L.creatures.moments.end('tail', now);
+        // On her way to the desk, or Pishi would run up her tree from Jessi. And a calm gap from now on, or Jessi may fetch her toy or run
+        // to welcome me back.
+        const now = performance.now() / 1000; L.creatures.moments.force('tail', now); L.creatures.moments.end('tail', now); L.creatures.moments.force('wag', now);
         __me([8.0, 8.0, 0]); __put('jessi', [6.4, 5.3, 0], 'wander', { timer: 999, speed: jessi.base }); pishi.state = 'todesk';
         go(pishi, 6.4); go(jessi, 9.6); out.pass = await until(20, () => pishi.arrived && jessi.arrived, () => near(spine(pishi), spine(jessi)));
+        out.pass.at = [pishi, jessi].map(a => `${a.state} ${a.pos.x.toFixed(1)}, ${(-a.pos.z).toFixed(1)}`);
         __calm(); __me([6.2, 5.3, 0]); __put('pishi', [8.0, 5.3, 0], 'wander', { timer: 999, facing: 0, rest: 'stand' });
         out.aside = await until(9, () => L.pos.x > 9.4, () => near(spine(pishi), me()), dt => { L.pos.x += 1.3 * dt; L.pos.z = -5.3; });
         __me([8.0, 13.0, 0]);
@@ -529,6 +532,41 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       check('pets: no leg jumps in the middle of a step, nor where a stride begins again (degrees in 1/240 s)', own.jessi.jump < 25 && own.pishi.jump < 25, `${own.jessi.jump} ${own.pishi.jump}`);
       check('pets: in every pose, every part is inside what the camera looks for (mm outside it)', own.jessi.out < 0 && own.pishi.out < 0, `${own.jessi.out} ${own.pishi.out}`);
       check('pets: a tap finds her, asking only her light copy', own.jessi.hit === 'jessi' && own.pishi.hit === 'pishi' && own.jessi.asked < 12000 && own.pishi.asked < 12000, `${own.jessi.asked} ${own.pishi.asked}`);
+      // Up and down the house's stairs by hand, every fifth picture looked at: nothing of her is in a tread and every paw
+      // that stands is on one (failed before: her belly 6 cm, her tail 15 cm down in them).
+      const climb = await C(async () => {
+        const T = await import('three'), { loadPetBody } = await import('./src/petbody.js'), { makeMoves } = await import('./src/petmoves.js'), { groundAt } = (await import('./src/pure/collide.js')).makeCollision(__loft.meta);
+        const none = { bow: 0, paw: 0, roll: 0, beg: 0, groom: 0, lean: 0, blink: 0, up: 0 }, res = {}, v = new T.Vector3(), top = new T.Vector3(0.75, 3, -4), foot = new T.Vector3(0.75, 0, -9.2);
+        const treads = __loft.meta.floors.filter(f => f.z > 0.05 && f.min[0] < 0.2 && f.max[0] < 1.4), PAWS = ['paw.L', 'paw.R', 'foot.L', 'foot.R'];
+        for (const kind of ['jessi', 'pishi']) {
+          const b = await loadPetBody(kind, () => new Promise(r => setTimeout(r))), root = new T.Group(), coat = b.meshes.find(m => /_coat$/.test(m.material.name)), { skinIndex: I, skinWeight: W } = coat.geometry.attributes;
+          const owner = Array.from({ length: I.count }, (_, i) => b.bones[I.getComponent(i, [0, 1, 2, 3].reduce((x, k) => (W.getComponent(i, k) > W.getComponent(i, x) ? k : x), 0))].name), paws = PAWS.map(n => owner.flatMap((o, i) => (o === b.bone(n).name ? [i] : [])));
+          root.add(b.group);
+          for (const [way, from, to] of [['up', foot, top], ['down', top, foot]]) {
+            const a = { root, body: b, pos: from.clone(), facing: way === 'up' ? 0 : Math.PI, moving: true, speed: 0.6, route: [to.clone()], then: null, hop: null, onFloor: true, here: true, sitK: 0, sleepK: 0, state: 'sit', pose: { ...none }, want: {} }, moves = makeMoves({ groundAt });
+            moves.join(a, kind);
+            let done = false, sunk = 0, off = 0, stood = 0, loose = 0, part = '', n = 0;
+            a.then = () => { done = true; };
+            for (; !done && n < 1200; n++) {
+              moves.tick(a, 1 / 60); root.position.copy(a.pos); root.rotation.y = a.facing; b.pose(a, 1 / 60, n / 60, () => 0);
+              if (n % 5) continue;
+              root.updateMatrixWorld(true);
+              for (let i = 0; i < owner.length; i += 3) {
+                coat.getVertexPosition(i, v).applyMatrix4(coat.matrixWorld);
+                for (const f of treads) { const d = Math.min(f.z - v.y, v.y - f.z + 0.06, -v.z - f.min[1] + 0.01, f.max[1] + 0.01 + v.z); if (d > sunk && v.x > f.min[0] && v.x < f.max[0]) { sunk = d; part = owner[i]; } }
+              }
+              a.m.paws.paws.forEach((p, k) => {
+                if (!p.down) return;
+                const gap = Math.abs(Math.min(...paws[k].map(i => coat.getVertexPosition(i, v).applyMatrix4(coat.matrixWorld).y)) - p.y);
+                off = Math.max(off, gap); stood++; if (gap > 0.015) loose++;
+              });
+            }
+            res[`${kind} ${way}`] = { done, sunk: Math.round(sunk * 1000), part, off: Math.round(off * 1000), loose: +(100 * loose / stood).toFixed(1), sec: +(n / 60).toFixed(1) };
+          }
+        }
+        return res;
+      });
+      check('pets: up and down the stairs nothing of her is in a tread, and every paw that stands is on one but for a picture as it lands or leaves (mm, % of pictures)', Object.values(climb).every(c => c.done && c.sunk < 10 && c.off < 50 && c.loose < 4), JSON.stringify(climb));
       // BH-22's legs end on its wheels however its body stands (failed before: up to 8 cm off them), and its eyes and its
       // bulb sit where they were built (failed before: wherever the dome bobbed as they came in).
       const bot = await C(async () => {
@@ -872,14 +910,14 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       const s = await nudged(q, LINE);
       check('phone: once the about page has been read, BH-22 never comes to nudge me', due && s.told === 0 && s.m !== 'nudge' && s.st !== 'nudge', JSON.stringify({ due, ...s }));
       await q.evaluate(() => { __loft.creatures.hour = null; __calm(); __me([6, 9, 0]); __put('pishi', [6.5, 14.0, 0], 'sit'); __loft.creatures.force('zoomies'); });
-      const z = await until(q, () => __loft.creatures.moment === null, null, 25000);
+      const z = await until(q, () => __loft.creatures.moment === null, null, 45000);
       await q.evaluate(() => { __put('bh22', [8.0, 8.0, 0], 'pause', { timer: 60 }); __loft.creatures.force('dance'); });
       const d = await until(q, () => __loft.creatures.bh22.state === 'pause', null, 9000);
       await q.evaluate(() => { __put('jessi', [8.0, 11.0, 0], 'sniff', { timer: 60 }); __loft.creatures.force('tail'); });
       const t = await until(q, () => __loft.creatures.jessi.state === 'happy', null, 7000);
       await q.screenshot({ path: path.join(OUT, 'phone.png') });
       const bad = clipped(await walksOf(q));
-      check('phone: zoomies, a dance and a tail chase all run and end', z && d && t);
+      check('phone: zoomies, a dance and a tail chase all run and end', z && d && t, JSON.stringify({ z, d, t }));
       check('phone: no furniture walked through, no page errors', bad.length === 0 && e2.length === 0, [...bad.slice(0, 2), ...e2.slice(0, 2)].join(' | '));
       await c2.close();
     }

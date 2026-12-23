@@ -7,6 +7,7 @@ import { JOINTS, MOODS, heart, arch, cross, holoNow, HOLO_TIME, HOLO_TEXT, NUDGE
 import { makeMoments, MOMENTS, pickMoment, zoomiesBoost, lowPower } from './pure/moments.js';
 import { TREE, inPocket, airBoxes, sightBoxes, PEN, PLANTS, SCOPE, TOY, HOWL, STILL, AWAY, atTea } from './pure/residents.js';
 import { vanTime } from './pure/calendar.js';
+import { RIM } from './pure/brink.js';
 import { whenIdle } from './pure/slices.js';
 import { makeMoves } from './petmoves.js';
 import { makePishi } from './pishi.js';
@@ -224,7 +225,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     a.route = []; a.hop = null; a.then = null;
     const epoch = ++a.epoch;
     a.pending = true;
-    findPath(tb(a.pos), target).then(p => {
+    findPath(tb(a.pos), target, { rim: RIM }).then(p => {
       if (a.epoch !== epoch) return;
       a.pending = null;
       if (!p) { then?.(false); return; }
