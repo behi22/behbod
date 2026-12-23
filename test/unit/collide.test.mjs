@@ -58,12 +58,14 @@ test('a shadow lies on a rug as soon as any of it does, and only on its own floo
   assert.equal(c.groundAt(3, -3, 0, 0.4), 0);
 });
 
-test('every rug and the welcome mat of the house has its thickness, and a round one its radius', () => {
+test('every rug and the welcome mat of the house has its thickness, the round one its radius and the others their corners', () => {
   const world = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8')), c = makeCollision(world);
   assert.deepEqual(world.rugs.map(g => g.name).sort(), ['doormat', 'rug_lounge', 'rug_mezz', 'rug_studio']);
   for (const g of world.rugs) {
     const x = (g.min[0] + g.max[0]) / 2, y = (g.min[1] + g.max[1]) / 2;
-    if (g.name !== 'doormat') assert.ok(Math.abs(g.r - (g.max[0] - g.min[0]) / 2) < 1e-6, `${g.name} is round`);
+    assert.equal(!!g.r, g.name === 'rug_studio', `${g.name}: only the studio's is round`);
+    if (g.r) assert.ok(Math.abs(g.r - (g.max[0] - g.min[0]) / 2) < 1e-6, g.name);
+    else assert.equal(c.groundAt(g.max[0] - 0.02, -g.max[1] + 0.02, g.z), g.z + g.thick, `${g.name} has corners`);
     assert.ok(g.thick >= 0.012 && c.groundAt(x + 0.2, -y - 0.2, g.z) === g.z + g.thick, g.name);
   }
 });

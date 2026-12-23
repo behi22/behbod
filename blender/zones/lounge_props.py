@@ -1,5 +1,5 @@
 """The lounge's furniture, piece by piece, as he picked them on 2026-12-04 (the drafts' options in brackets): the
-tailored sofa and armchairs (A), the gored bean bag (A), the rug's bound edge (A), the walnut coffee table (A), the
+tailored sofa and armchairs (A), the gored bean bag (A), the walnut coffee table (A), the
 steel console table and its ribbed lamp (B), the arc floor lamp (C), the fireplace with a real firebox and logs (A),
 the slim TV (A), walnut towers (A), the open steel console unit with the headset on its stand (B), the sci-fi holochess
 table (B) with piped poufs (A), the slatted window seat (B), the egg chair on its low seat (A), the snake plant (B), the
@@ -7,25 +7,22 @@ walnut cat tree (B) and the cat walk on brackets (A). Each registers its collide
 import math, random
 import bpy, bmesh
 from mathutils import Vector, Matrix
-from lib.core import sphere, link, collider, principled, node_mat, noisy, lamp, P, bezier
+from lib.core import sphere, link, collider, on_rug, principled, node_mat, noisy, lamp, P, bezier
 from lib.furnish import (basis, bands, frame, cushion, cord, pipe_seam, rod, turned, rbox, ring_pts, grid_surface, bag,
                          pleated, holed_panel, UP)
 from lib import soft
 from zones.layout import PIT_Z, D
 
 Z = PIT_Z
-ZR = Z + 0.012       # the rug's top
 GX, GY = 4.6, 10.5
 TVY, CS = 10.6, 12.75
 HX, HY = 8.1, 12.65
-RUG_C, RUG_R = Vector((GX + 0.15, GY)), 2.3
 FACE_X = basis((0, 1, 0), (0, 0, 1), (1, 0, 0))  # a piece's thickness toward +x: the room, for things on the west wall
 
 
 def materials(M):
     new = {
         'piping': lambda: principled('piping', (0.085, 0.09, 0.105), 0.9),
-        'rug_bind': lambda: principled('rug_bind', (0.035, 0.07, 0.16), 0.9),
         'ceramic': lambda: principled('ceramic', (0.8, 0.78, 0.73), 0.5),
         'ceramic_dark': lambda: principled('ceramic_dark', (0.12, 0.2, 0.22), 0.45),
         'sisal': lambda: node_mat('sisal', bands((0.52, 0.42, 0.27), (0.36, 0.28, 0.17), 60)),
@@ -48,10 +45,6 @@ def materials(M):
             M[k] = f()
 
 
-def on_rug(x, y):
-    return (Vector((x, y)) - RUG_C).length < RUG_R - 0.005
-
-
 # ---------------------------------------------------------------- sofa and armchairs
 def seating(pre, front_mid, v_dir, W, n, M, mat, pillows=()):
     """Tailored seating, front middle at front_mid on the pit floor, its back toward v_dir: tapered walnut legs, track
@@ -59,10 +52,9 @@ def seating(pre, front_mid, v_dir, W, n, M, mat, pillows=()):
     back cushions. n seats across (a sofa), or one (an armchair). Returns the local frame, seat depth and seat top."""
     T, B = frame(Vector((front_mid[0], front_mid[1], Z)), v_dir)
     u_, v_, w_ = B.col[0], B.col[1], B.col[2]
-    fl = ZR - Z if on_rug(*front_mid) else 0.0
     sofa = n > 1
     ta, SD, tbc, th, rake = (0.16 if sofa else 0.14), 0.47, 0.16, 0.44, math.radians(12)
-    DP, deck0, deck1, seat1, arm_top = 0.9, 0.11 + fl, 0.33, 0.44, 0.62
+    DP, deck0, deck1, seat1, arm_top = 0.9, 0.122, 0.33, 0.44, 0.62
     inner = W / 2 - ta
     r_up = w_ * math.cos(rake) + v_ * math.sin(rake)
     n_f = -v_ * math.cos(rake) + w_ * math.sin(rake)
@@ -70,8 +62,9 @@ def seating(pre, front_mid, v_dir, W, n, M, mat, pillows=()):
     for su in (-1, 1):
         for sv in (0.06, DP - 0.06):
             for k, uu in enumerate([su * (W / 2 - 0.06)] + ([0.0] if sofa and su > 0 else [])):
-                p = T(uu, sv, fl)
-                rod(f'{pre}_leg{su}{round(sv * 100)}{k}', p, p + w_ * (deck0 - fl), 0.016, 0.024, M['walnut'], square=True, smooth=False)
+                p = T(uu, sv, 0)
+                p += w_ * on_rug(p.x, p.y, Z)
+                rod(f'{pre}_leg{su}{round(sv * 100)}{k}', p, T(uu, sv, deck0), 0.016, 0.024, M['walnut'], square=True, smooth=False)
     rbox(f'{pre}_base', (W - 0.02, DP - 0.02, deck1 - deck0), T(0, DP / 2, (deck0 + deck1) / 2), M[mat], B, bevel=0.018)
     # Seat cushions run under the back cushions to the back frame.
     sw = 2 * inner / n
@@ -127,11 +120,11 @@ def armchair(i, front_y, sy, M):
     collider(f'armchair{i}', (GX - W / 2, a, Z - 1), (GX + W / 2, b, Z + 0.62))
 
 
-# ---------------------------------------------------------------- bean bag, rug, coffee table
+# ---------------------------------------------------------------- bean bag, coffee table
 def beanbag(BX, M):
     """The classic round bag: six sewn gores, a seam round the top panel, the seat pressed in toward the front (west),
     a carry handle at the back."""
-    c = Vector((BX, GY, ZR))
+    c = Vector((BX, GY, Z + on_rug(BX, GY, Z, 0.4)))
     R, H = 0.45, 0.44
 
     def f(th, s):
@@ -164,13 +157,6 @@ def beanbag(BX, M):
     collider('beanbag', (BX - 0.46, GY - 0.48, Z - 1), (BX + 0.47, GY + 0.48, Z + 0.4))
 
 
-def rug_edge(M):
-    # A navy bound edge folded over the round rug's rim (the rug itself is lib/core.py rug()).
-    prof = [(RUG_R - 0.05, 0.0), (RUG_R - 0.05, 0.0135), (RUG_R - 0.03, 0.0148), (RUG_R - 0.004, 0.0145), (RUG_R + 0.004, 0.0125),
-            (RUG_R + 0.006, 0.006), (RUG_R + 0.004, 0.0), (RUG_R - 0.05, 0.0)]
-    turned('rug_lounge_bind', prof, (RUG_C.x, RUG_C.y, Z), M['rug_bind'], seg=72)
-
-
 def coffee_table(M):
     """Mid-century walnut: a rounded top on an apron, splayed tapered legs with brass ferrules, a lower shelf; two books
     and a small bowl on it."""
@@ -182,11 +168,11 @@ def coffee_table(M):
     for sx in (-1, 1):
         for sy in (-1, 1):
             t = Vector((TX + sx * 0.215, GY + sy * 0.415, top - 0.04))
-            b = Vector((TX + sx * 0.245, GY + sy * 0.455, ZR + 0.03))
+            b = Vector((TX + sx * 0.245, GY + sy * 0.455, Z + on_rug(TX + sx * 0.245, GY + sy * 0.455, Z) + 0.03))
             rod(f'coffee_leg{sx}{sy}', t, b, 0.022, 0.013, M['walnut'], seg=10)
             d = (b - t).normalized()
             rod(f'coffee_ferrule{sx}{sy}', b, b + d * 0.03 / abs(d.z), 0.0135, 0.0125, M['brass'], seg=10)
-    sh = ZR + 0.14
+    sh = Z + 0.152
     rbox('coffee_shelf', (0.46, 0.86, 0.016), (TX, GY, sh), M['walnut'], bevel=0.003)
     for s in (-1, 1):
         rbox(f'coffee_stretcher{s}', (0.016, 0.9, 0.025), (TX + s * 0.232, GY, sh - 0.018), M['walnut'])
@@ -206,7 +192,7 @@ def console_table(M, E):
     for sx in (-1, 1):
         for sy in (-1, 1):
             lx, ly = CX + sx * 0.14, GY + sy * 0.96
-            z0 = ZR if on_rug(lx, ly) else Z
+            z0 = Z + on_rug(lx, ly, Z)
             rbox(f'console_table_leg{sx}{sy}', (t, t, Z + 0.705 - z0), (lx, ly, (z0 + Z + 0.705) / 2), M['black'])
     for k, zz in enumerate((top - 0.045, Z + 0.14)):
         for sx in (-1, 1):

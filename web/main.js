@@ -48,6 +48,7 @@ import { makeSpots } from './src/spots.js';
 import { makePersia, addPersia, feastAt } from './src/persia/index.js';
 import { makeHello } from './src/hello.js';
 import { makeLights } from './src/lightswitch.js';
+import { makeRugs } from './src/rugs.js';
 import { makePishiCam } from './src/pishicam.js';
 import { lightsCommand } from './src/pure/lamps.js';
 import { makeCollision } from './src/pure/collide.js';
@@ -310,6 +311,7 @@ const lights = makeLights(scene, world, { sfx: audio.sfx, skip: [knight?.root] }
 const finish = makeShellFinish({ scene, renderer, coarse, adopt: o => lights.adopt(o) }); window.__finish = finish;
 const pishiCam = makePishiCam({ renderer, scene, screen: scene.getObjectByName('screen_pishi'), texture: screens.textures.pishi, pishi: creatures.pishi, me, coarse }); window.__pishiCam = pishiCam;
 persia.tableReady.then(() => lights.adopt());
+const rugs = makeRugs({ scene, house: meta, lamps: lights.uniforms.room, day: () => out3d?.light.dayK ?? 0, renderer, coarse }); window.__rugs = rugs;
 const sunbeams = makeSunbeams({ scene, renderer, camera, sky: out3d, weather: () => (outside.known ? outside.weather : null), lamps: lights.uniforms.room, quality: () => tierName }); window.__sunbeams = sunbeams;
 const saber = makeSaber({ engine, camera, canvas, coarse, knight, meta, audio: audio.saber, store, progress, onExit: () => { mode = 'walk'; me.root.visible = true; },
   onUnlock: () => { world.showUnlocks(progress.unlocked()); screens.showUnlocks(progress.unlocked()); wardrobe.render(); noteUnlocks(); } });
@@ -1113,7 +1115,7 @@ function step() {
     scene.fog.color.lerpColors(FOG_NIGHT, FOG_DAY, k);
     world.daylight(k);
   }
-  hello.tick();
+  hello.tick(); rugs.tick();
   lights.tick(dt, out3d ? out3d.light.dayK : 0, pos);
   // After the switch, so the sun takes this frame's lamp level back out, not the last one's.
   if (out3d) sunbeams.tick(dt);

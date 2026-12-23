@@ -8,7 +8,7 @@ import random
 import bmesh
 import bpy
 from mathutils import Vector, Matrix
-from lib.core import (zone, box, cyl, sphere, plane, tube, collider, point, screen, interact, seat, wallspot, laid, char_light,
+from lib.core import (zone, box, cyl, sphere, plane, tube, collider, point, screen, interact, seat, wallspot, rug, char_light,
                       lamp, link, P, META)
 from zones import entry_props as props
 from zones.layout import MEZZ_UNDER, SECRET_DOOR, FRONT_DOOR, DOOR_RECESS, DOOR_CASING, ENTRY_WALL_X, PARTITION_X, STAIRS, WALL
@@ -90,11 +90,8 @@ def build(M, E, G):
         fa, fb = FRONT_DOOR
         dc = (fa + fb) / 2
         front_door(M, fa, fb)
-        # The welcome mat inside the door (its line is drawn at runtime).
-        box('doormat_edge', (1.04, 0.62, 0.012), (dc, 0.42, 0.006), M['black'])
-        plane('screen_doormat', 0.96, 0.54, (dc, 0.42, 0.014), M['felt'], '+Z')
-        screen('doormat', (dc, 0.42, 0.014), 0.96, 0.54, normal='+Z')
-        laid('doormat', (dc - 0.52, 0.11), (dc + 0.52, 0.73), 0, 0.014)
+        # The welcome mat inside the door: coconut fibre in a rubber tray.
+        rug('doormat', (dc, 0.42, 0), (0.17, 0.09, 0.035), size=(1.04, 0.62), thick=0.014)
         # Coat hooks over a shoe bench, on the south wall west of the door: his hoodie hung by its hood, a bomber jacket
         # by its neck loop, a scarf on the last hook, and a hook by the door for the umbrella on rainy days.
         box('hook_rail', (1.2, 0.03, 0.08), (0.95, 0.02, 1.75), M['walnut'])

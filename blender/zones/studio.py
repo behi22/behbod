@@ -4,7 +4,7 @@ import json, math, os, random
 import bmesh
 from mathutils import Vector, Matrix
 from lib.core import (zone, box, cyl, sphere, plane, tube, bezier, prism, link, collider, point, screen, interact, char_light,
-                      area, lamp, potted, principled, seat, rug, wallspot, at, P, L, META)
+                      area, lamp, potted, principled, seat, rug, on_rug, wallspot, at, P, L, META)
 from zones.layout import STUDIO_Z, W, STUDIO
 from zones import studio_props as props
 
@@ -322,10 +322,11 @@ def build(M, E, G):
                 bmesh.ops.translate(bm, vec=P((EW - 0.02, py, pz)), verts=bm.verts)
                 link(f'acoustic{i}', bm, M[m])
 
-            # ---------- the racing chair: white with gold stitching and a purple stripe, on a Persian rug ----------
+            # ---------- the racing chair: white with gold stitching and a purple stripe, on the mountain rug ----------
             # Slid out of the corner: the chair stays on it, and it sits on open floor clear of the desk's return.
-            rug('rug_studio', (CHAIR.x - 0.4, CHAIR.y + 0.5, Z0), M['rug'], r=1.05)
+            rug('rug_studio', (CHAIR.x - 0.4, CHAIR.y + 0.5, Z0), (0.035, 0.036, 0.043), r=1.05)
             cx, cy = CHAIR.x, CHAIR.y
+            zw = Z0 + on_rug(cx, cy, Z0, 0.36)       # what its wheels stand on
             box('chair_seat', (0.5, 0.52, 0.1), (cx, cy, Z0 + 0.5), M['rm_white'], bevel=0.04, seg=3)
             for s in (-1, 1):
                 box(f'chair_bolster{s}', (0.46, 0.07, 0.08), (cx, cy + s * 0.24, Z0 + 0.58), M['rm_white'], bevel=0.03, seg=3)
@@ -340,11 +341,11 @@ def build(M, E, G):
             for s in (-1, 1):
                 box(f'chair_arm{s}', (0.3, 0.06, 0.04), (cx - 0.02, cy + s * 0.29, Z0 + 0.7), M['black'], bevel=0.015)
                 box(f'chair_armpost{s}', (0.04, 0.04, 0.16), (cx - 0.02, cy + s * 0.29, Z0 + 0.61), M['metal'])
-            cyl('chair_gas', 0.025, 0.36, (cx, cy, Z0 + 0.27), M['metal'])
+            cyl('chair_gas', 0.025, Z0 + 0.45 - zw - 0.09, (cx, cy, (zw + 0.09 + Z0 + 0.45) / 2), M['metal'])
             for i in range(5):
                 a = i * 2 * math.pi / 5
-                box(f'chair_leg{i}', (0.32, 0.04, 0.03), (cx + math.cos(a) * 0.16, cy + math.sin(a) * 0.16, Z0 + 0.07), M['metal'], rot=a)
-                sphere(f'chair_wheel{i}', 0.03, (cx + math.cos(a) * 0.31, cy + math.sin(a) * 0.31, Z0 + 0.03), M['black'], sub=1)
+                box(f'chair_leg{i}', (0.32, 0.04, 0.03), (cx + math.cos(a) * 0.16, cy + math.sin(a) * 0.16, zw + 0.07), M['metal'], rot=a)
+                sphere(f'chair_wheel{i}', 0.03, (cx + math.cos(a) * 0.31, cy + math.sin(a) * 0.31, zw + 0.03), M['black'], sub=3)
             collider('chair', (cx - 0.34, cy - 0.33, Z0 - 1), (cx + 0.22, cy + 0.33, Z0 + 0.55))
             point('chair', (cx, cy, Z0))
             point('desk_use', (13.6, cy, Z0))

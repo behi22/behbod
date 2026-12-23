@@ -119,13 +119,11 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
         mirrorMesh = o;
       } else if (isScreen(name)) {
         const key = screenKey(name);
-        const k = name === 'postit' ? 0.95 : name === 'backdrop' ? 1 : name === 'desk_mat' || name === 'screen_kilim' ? 0.62 : name === 'neon' ? 1.7 : DIM.has(m.name) ? 0.8 : 1.25;
+        const k = name === 'postit' ? 0.95 : name === 'backdrop' ? 1 : name === 'desk_mat' ? 0.62 : name === 'neon' ? 1.7 : DIM.has(m.name) ? 0.8 : 1.25;
         o.material = new THREE.MeshBasicMaterial({ map: screens.textures[key] || null, color: new THREE.Color(k, k, k), fog: name !== 'backdrop' });
         if (!screens.textures[key]) console.warn('[loft] no canvas for screen', key);
         if (name === 'onair') o.material.color.setScalar(2.2);
         if (k > 1) o.material.userData.lamp = 'glow';
-        // The kilim's fringe hangs below its weave: the gaps between the threads show the wall, not black.
-        if (name === 'screen_kilim') o.material.alphaTest = 0.5;
       } else if (m.name?.startsWith('G_')) {
         const water = name === 'aqua_water';
         // One pass: a flat tint looks the same either way round, and two passes re-pick its shader twice a frame.

@@ -579,7 +579,7 @@ const solid = async (p, how) => {
         const THREE = await import('three'), L = __loft, blobs = [];
         L.scene.traverse(o => { if (o.geometry?.type === 'CircleGeometry' && o.renderOrder === 1 && Math.abs(o.rotation.x + Math.PI / 2) < 1e-6) blobs.push(o); });
         // The highest thing of the house itself within a hand's breadth of the floor at (x, y).
-        const house = L.scene.children.filter(o => o.name === 'Scene' && o !== L.me.root), ray = new THREE.Raycaster();
+        const house = L.scene.children.filter(o => (o.name === 'Scene' || o.name === 'rugs') && o !== L.me.root), ray = new THREE.Raycaster();
         const topAt = (x, y, z) => { ray.set(new THREE.Vector3(x, z + 0.1, -y), new THREE.Vector3(0, -1, 0)); ray.far = 0.2; return Math.max(-9, ...house.flatMap(o => ray.intersectObject(o, true)).map(h => h.point.y)); };
         window.__stood = (who, [x, y, z]) => {
           const root = who === 'me' ? L.me.root : L.creatures[who].root, v = new THREE.Vector3();
@@ -599,15 +599,15 @@ const solid = async (p, how) => {
       const stand = async (who, at) => { await C(([who, at]) => { __calm(); __me([8, 6.4, 0]); if (who === 'me') { __me(at); return; } __put(who, [at[0] - 0.25, at[1], at[2]], who === 'bh22' ? 'pause' : 'sit'); __loft.creatures[who].route = [__loft.pos.clone().set(at[0], at[2], -at[1])]; }, [who, at]); await p.waitForTimeout(700); return C(([who, at]) => __stood(who, at), [who, at]); };
       // On the bare floor: how high my ankle is over what I stand on, and that everyone's shadow is clear of it.
       for (const who of Object.keys(off)) { const r = await stand(who, off[who]); flat[who] = r.foot - r.top; }
-      for (const [rug, at, edge] of [['the studio rug', [19.45, 2.35, 0.45], [18.8, 2.35, 0.45]], ['the lounge rug', [3.7, 9.0, -0.45], [7.2, 9.4, -0.45]], ['the mezzanine rug', [3.7, 2.1, 3], [4.7, 1.75, 3]], ['the welcome mat', [2.55, 0.5, 0], [2.0, 0.95, 0]]]) for (const who of Object.keys(off)) {
+      for (const [rug, at, edge] of [['the studio rug', [19.45, 2.35, 0.45], [18.8, 2.35, 0.45]], ['the lounge rug', [3.7, 9.0, -0.45], [2.7, 9.0, -0.45]], ['the mezzanine rug', [3.7, 2.1, 3], [4.85, 1.75, 3]], ['the welcome mat', [2.55, 0.5, 0], [2.0, 0.95, 0]]]) for (const who of Object.keys(off)) {
         const r = await stand(who, at), e = await stand(who, edge);
         check(`rugs: ${who === 'me' ? 'I stand' : who + ' stands'} on ${rug}, not in it, the shadow clear of it there and at its edge`, Math.abs(r.foot - r.top - flat[who]) < 0.004 && Math.min(r.shadow, e.shadow) > 0.008, JSON.stringify({ sunk: +(flat[who] - (r.foot - r.top)).toFixed(4), shadow: +r.shadow.toFixed(4), edge: +e.shadow.toFixed(4) }));
       }
       // Over its edge at a walk: up it as up a slope, never in one jump.
-      await C(() => { __calm(); __me([2.75, 8.7, -0.45], -Math.PI / 2); });
+      await C(() => { __calm(); __me([3.4, 7.5, -0.45], 0); });
       await p.waitForTimeout(500);
-      await C(() => { const L = __loft, at = L.pos.clone(); window.__rise = { jump: 0, up: 0, x: at.x }; (function f() { const e = window.__rise; if (!e) return; e.jump = Math.max(e.jump, Math.abs(L.pos.y - at.y) - 0.15 * Math.hypot(L.pos.x - at.x, L.pos.z - at.z)); at.copy(L.pos); e.x = at.x; e.up = at.y + 0.45; requestAnimationFrame(f); })(); });
-      await p.keyboard.down('w'); const on = await p.waitForFunction(() => window.__rise.x > 3.7, null, { timeout: 8000 }).catch(() => null); await p.keyboard.up('w');
+      await C(() => { const L = __loft, at = L.pos.clone(); window.__rise = { jump: 0, up: 0, north: -at.z }; (function f() { const e = window.__rise; if (!e) return; e.jump = Math.max(e.jump, Math.abs(L.pos.y - at.y) - 0.15 * Math.hypot(L.pos.x - at.x, L.pos.z - at.z)); at.copy(L.pos); e.north = -at.z; e.up = at.y + 0.45; requestAnimationFrame(f); })(); });
+      await p.keyboard.down('w'); const on = await p.waitForFunction(() => window.__rise.north > 8.7, null, { timeout: 8000 }).catch(() => null); await p.keyboard.up('w');
       const rise = await C(() => { const e = window.__rise; window.__rise = null; return e; });
       check('rugs: walking onto the lounge rug I go up onto it without a jump', !!on && rise.jump < 0.003 && Math.abs(rise.up - 0.012) < 0.003, JSON.stringify(rise));
       // At the desk my body is not drawn, so no shadow of it may lie on the rug under the chair.

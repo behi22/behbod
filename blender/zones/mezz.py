@@ -3,16 +3,17 @@ shelf, the Shahnameh and the khatam box, bean bags and an arc lamp; the dressing
 mirror and the unlocks on their stands; the collection cabinet and a cushion nook at the east end; hanging plants on
 the glass rail; a kilim on the west wall over the reading nook."""
 import math
-from lib.core import zone, box, cyl, sphere, plane, tube, collider, point, screen, interact, seat, rug, wallspot, char_light, area, lamp, potted, tilt_obj, META
+from lib.core import zone, box, cyl, sphere, plane, tube, collider, point, screen, interact, seat, rug, on_rug, hanging, wallspot, char_light, area, lamp, potted, tilt_obj, META
 from zones.layout import MEZZ_Z, MEZZ
 
 
 def build(M, E, G):
     with zone('mezz', px=2048):
         z = MEZZ_Z
-        # Reading loft: a rug, two bean bags, an arc lamp, the lectern with the story book, the trophy shelf.
-        rug('rug_mezz', (3.3, 2.3, z), M['rug'], r=1.25)
+        # Reading loft: the Gabbeh, two bean bags, an arc lamp, the lectern with the story book, the trophy shelf.
+        rug('rug_mezz', (3.2, 2.49, z), (0.225, 0.105, 0.063), size=(3.0288, 2.0496))
         for i, (bx, by, m) in enumerate(((2.45, 3.25, 'beanbag'), (4.2, 3.35, 'cushion_teal'))):
+            on_rug(bx, by, z, 0.3)
             sphere(f'mezz_bean{i}', 0.4, (bx, by, z + 0.19), M[m], sub=3, scale=(1, 1.05, 0.5))
             sphere(f'mezz_bean{i}_dent', 0.26, (bx + 0.02, by + 0.05, z + 0.34), M[m], sub=3, scale=(1, 1, 0.35))
             collider(f'mezz_bean{i}', (bx - 0.4, by - 0.42, z - 1), (bx + 0.4, by + 0.42, z + 0.38))
@@ -114,8 +115,7 @@ def build(M, E, G):
                 tube(f'rail_vine{i}_{k}', [(x + math.cos(a) * 0.1, 4.62 + math.sin(a) * 0.1, z + 0.86), (x + math.cos(a) * 0.16, 4.64 + math.sin(a) * 0.14, z + 0.5), (x + math.cos(a) * 0.12, 4.7 + math.sin(a) * 0.1, z + 0.1 - (k % 3) * 0.25)], 0.012, M['leaf2' if k % 2 else 'leaf'])
         # A woven kilim behind the reading nook, on a walnut rod, with a small brass picture light over it.
         KY, KZ, KW, KH = 2.3, z + 1.66, 1.9, 1.3
-        plane('screen_kilim', KW, KH, (0.024, KY, KZ), M['paper'], '+X')
-        screen('kilim', (0.024, KY, KZ), KW, KH, normal='+X')
+        hanging('kilim', (0.047, KY, z + 1.683), KW, 1.255, (0.19, 0.09, 0.07))
         wallspot('kilim', 'w_mezz', KY - KW / 2 - 0.1, KY + KW / 2 + 0.1, KZ - KH / 2, KZ + KH / 2 + 0.3)
         cyl('kilim_rod', 0.014, KW + 0.14, (0.05, KY, KZ + KH / 2 + 0.02), M['walnut'], axis='Y', seg=12)
         for sy in (-1, 1):

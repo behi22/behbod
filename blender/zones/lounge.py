@@ -47,8 +47,8 @@ def build(M, E, G):
         # from the steps runs behind the sofa past a console table.
         GX, GY = 4.6, 10.5
         F.materials(M)
-        rug('rug_lounge', (GX + 0.15, GY, z), M['rug_blue'], r=2.3)
-        F.rug_edge(M)
+        # The Tabriz: the front legs of everything round the table stand on it, the sofa's back legs and the console behind it do not.
+        rug('rug_lounge', (GX - 0.2, GY, z), (0.32, 0.25, 0.18), size=(3.3, 4.598))
         # The seats are sized to the character: cushion tops 0.45 m up, 0.47 m to the back cushions, so he sits back
         # with his feet flat ('couch' in lib/sitposes.py); the hips rest 3 cm over the cushion (seat() adds the contact).
         with zone(SOFT, px=2048, samples=4):
