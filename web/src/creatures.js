@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { piece, mesh, glow, sph, cyl, box, rbox, torus, PAINT } from './shapes.js';
 import { b2t } from './engine.js';
 import { softShadow } from './softshadow.js';
-import { firesideAt, byFire } from './pure/shahnameh.js';
+import { byFire, askAgain } from './pure/shahnameh.js';
 import { MOODS, heart, arch, cross, holoNow, HOLO_TIME, HOLO_TEXT, NUDGE, makeNudge } from './pure/bh22.js';
 import { makeMoments, MOMENTS, pickMoment, zoomiesBoost, lowPower } from './pure/moments.js';
 import { TREE, inPocket, PIANO, SEATS, PEN, PLANTS, SCOPE, TOY, HOWL, SUN_SPOTS, STILL, AWAY, atTea, sunSpot, pawNotes } from './pure/residents.js';
@@ -168,7 +168,8 @@ function bubble(parent, y) {
 // BH-22's tips, in order, one each time you talk to it.
 const TIPS = [
   'Beep. Welcome in. Walk up to anything glowing and press E.',
-  'Sit by the fire and I will tell you a story from the Shahnameh.',
+  'Sit down by the fire and I will come and offer you a story from the Shahnameh.',
+  'The reading chair in the library has all fourteen Shahnameh stories. Sit in it and pick one.',
   'The red book in the library is not a book.',
   'Press G to flip your hood, O for the wardrobe.',
   'Three stars on a stage at the range unlocks the gold kit.',
@@ -186,7 +187,8 @@ const WORDS = ['beep', 'boop', 'bwee!', 'brrt', 'dweet', 'bip bip'];
 // or null; sun(), the sun's direction while its beams shine in, or null; dark() and clear(), the sky outside; about(),
 // whether the about page has been read. Each frame's `ctx.free`: I am out in the house with nothing open; `ctx.room`: where
 // I am and am about to be moved to, which BH-22 keeps out of; `ctx.going`: which way I mean to walk.
-export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, fx, onEvent = () => {}, toast = () => {}, fan = null, holo = false, house = {} }) {
+// `story`, the storybook: ready() has it fetched and says which story was left part way with BH-22, open() opens it.
+export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, fx, onEvent = () => {}, toast = () => {}, fan = null, holo = false, house = {}, story }) {
   const P = meta.points, agents = [], waits = [], lastPlayer = new THREE.Vector3();
   const items = Object.fromEntries(['bh22', 'pishi', 'jessi'].map(id => [id, { id, r: 1.1, label: '', x: 0, y: 0, z: 0 }]));
   // Pressing E takes turns through each one's things to do, so a visit is never the same thing twice running.
@@ -528,33 +530,29 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         if (!ok2 || lastMode !== 'sit' || r2.pos.distanceTo(lastPlayer) > 2.5) { r2.bub.say('oh', now); giveUp(); return; }
         r2.bub.say('tea!', now); blip(sfx.chirp, r2);
         toast('BH-22 brought you a glass of tea.'); onEvent('tea');
-        // By the fire, the tea comes with a story.
-        wait(r2, 2.5, () => (nearFire(lastPlayer) ? tellStory() : giveUp()));
+        wait(r2, 2.5, giveUp);
       }, BESIDE));
     });
   }
-  // Visits are counted in the browser so each one starts with a different story.
-  let visit = 0, told = 0, storyEarn = false;
-  try { visit = (parseInt(localStorage.getItem('home.bh22.visit'), 10) || 0) + 1; localStorage.setItem('home.bh22.visit', String(visit)); } catch (e) { visit = Math.floor(Math.random() * 60); }
   const nearFire = p => byFire(p.x, -p.z, p.y);
-  const STORY_LINE = 4.8;
-  // Asked for, it counts as saying hi once it ends, however it ends: the achievement's note would cover its first line.
-  function tellStory(earn = false) {
-    endR2Fun();
-    const lines = firesideAt(visit, told++);
-    r2.state = 'story'; r2.timer = lines.length * STORY_LINE + 0.5; r2.route = []; r2.pending = null; r2.epoch++;
-    r2.cup.visible = false; r2.speed = r2.base;
-    r2.bub.say('story time', now); sfx.word('hello', r2.pos);
-    lines.forEach((l, i) => wait(r2, i * STORY_LINE, () => { if (r2.state === 'story') toast(`BH-22: ${i ? '' : 'A story from the Shahnameh. '}${l}`); }));
-    storyEarn ||= earn;
-  }
-  // Sitting down by the fire calls it over to tell one.
-  function comeTell(stand) {
-    if (!['dock', 'pause', 'patrol', 'home'].includes(r2.state)) return;
+  // Sat down by the fire: it comes over and asks once if I want a story, or to read on in the one we left. It never opens
+  // the storybook by itself, and once turned down it asks again only the next time I sit there.
+  const OFFER = 45;
+  let asked = false, askAfter = 0, misses = 0;
+  function comeAsk(ctx) {
+    if (ctx.mode !== 'sit' || !ctx.stand || !byFire(...ctx.stand)) { asked = false; if (misses) misses = askAfter = 0; return; }
+    if (!ctx.seated || asked || now < askAfter || !FREE.includes(r2.state)) return;
+    const later = () => { if (r2.state === 'toStory') { r2.state = 'pause'; r2.timer = 1; askAfter = now + 5; } };
     r2.state = 'toStory';
-    goTo(r2, stand, ok => {
-      if (!ok || lastMode !== 'sit' || r2.pos.distanceTo(lastPlayer) > 2.5) { r2.state = 'pause'; r2.timer = 1; return; }
-      tellStory();
+    goTo(r2, ctx.stand, ok => {
+      if (!ok || r2.pos.distanceTo(lastPlayer) > 2.5) { later(); return; }
+      story.ready().then(left => {
+        if (r2.state !== 'toStory' || lastMode !== 'sit') { later(); return; }
+        asked = true;
+        Object.assign(r2, { state: 'offer', timer: OFFER, more: !!left });
+        r2.bub.say(left ? 'read on?' : 'story time?', now); sfx.word('hello', r2.pos); feel('love', 2);
+        toast(left ? `BH-22: Want to read on? We stopped in ${left}.` : 'BH-22: Want to hear a story from the Shahnameh?');
+      }, () => { later(); askAfter = now + askAgain(++misses); });
     }, BESIDE);
   }
   // The about page never opened: it rolls over to me, stops short, says psst, and the lane says where to read it.
@@ -757,7 +755,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     r2.state = 'pause'; r2.timer = 2; r2.stops = Math.min(r2.stops, 1);
   }
   function tickR2(dt, ctx) {
-    if (storyEarn && r2.state !== 'story') { storyEarn = false; onEvent('bh22'); }
     const look = r2.moving || r2.state === 'fanOn' || r2.atScope ? 0 : r2.state === 'talk' ? null : Math.sin(now * (r2.state === 'dock' ? 0.4 : 1.3)) * 0.9;
     if (look !== null) r2.dome.rotation.y += (look - r2.dome.rotation.y) * Math.min(1, dt * 3);
     r2.body.rotation.x += ((r2.moving ? 0.07 : 0) - r2.body.rotation.x) * Math.min(1, dt * 5);
@@ -797,10 +794,10 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     else if (r2.state === 'scope') tickScope(dt);
     else if (r2.state === 'nudge') tickNudge(dt, ctx);
     else if (r2.state === 'startle') { if ((r2.timer -= dt) < 0) { r2.state = 'pause'; r2.timer = 1.5; } }
-    else if (r2.state === 'story') {
+    else if (r2.state === 'offer') {
       faceTo(r2, ctx.player, dt);
-      // Walking off ends the story; the lines not yet told are dropped.
-      if ((r2.timer -= dt) < 0 || r2.pos.distanceTo(ctx.player) > 5) { r2.state = 'pause'; r2.timer = 2; }
+      // Stood up or left waiting, it goes back to its rounds.
+      if ((r2.timer -= dt) < 0 || ctx.mode !== 'sit') { r2.state = 'pause'; r2.timer = 2; }
     } else if (r2.state === 'talk') {
       faceTo(r2, ctx.player, dt);
       if ((r2.timer -= dt) < 0) { r2.state = 'pause'; r2.timer = 1; }
@@ -1591,6 +1588,16 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       if (jessiCome(spots.jessi)) came.push('Jessi');
       return came;
     },
+    // What BH-22 offers while I sit by the fire, as its prompt's item, or null.
+    storyOffer() {
+      return r2.state === 'offer' ? Object.assign(items.bh22, { label: r2.more ? 'Read on' : 'Hear a story', x: r2.pos.x, y: r2.pos.y, z: r2.pos.z }) : null;
+    },
+    // The storybook it opened is shut again: a word, and back to its rounds.
+    storyOver(left) {
+      if (r2.state !== 'offer' && r2.state !== 'talk') return;
+      r2.state = 'pause'; r2.timer = 4;
+      r2.bub.say(left ? 'later then' : 'any time', now); feel('love', 2);
+    },
     // Whether either of them is still on the way to the jar.
     get coming() { return pishi.state === 'totreat' || jessi.state === 'totreat'; },
     // BH-22 and Jessi go through the balcony door, so it opens for them too.
@@ -1602,8 +1609,9 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       lastPlayer.copy(ctx.player);
       for (let i = waits.length - 1; i >= 0; i--) { const w = waits[i]; if (w.at > t) continue; waits.splice(i, 1); if (w.a.epoch === w.epoch) w.fn(); }
       // Asked for once I have sat down: until then my room holds the whole way in to the seat, and BH-22 may find none to me.
-      if (ctx.seated && !wasSeated && ctx.stand) { if (Math.random() < 0.6) bringTea(ctx.stand); else if (byFire(...ctx.stand)) comeTell(ctx.stand); }
+      if (ctx.seated && !wasSeated && ctx.stand && !byFire(...ctx.stand) && Math.random() < 0.6) bringTea(ctx.stand);
       lastMode = ctx.mode; wasSeated = ctx.seated;
+      comeAsk(ctx);
       tickR2(dt, ctx); tickRoom(dt, ctx); tickMood(); tickHolo(dt); tickPishi(dt, ctx); tickJessi(dt, ctx); tickMoments(dt, ctx);
       for (const a of agents) {
         move(a, dt);
@@ -1650,11 +1658,12 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         if (r2.state.startsWith('keeper') || holoT >= 0) return null;
         turnAt.bh22++;
         if (what !== 'talk') { r2Fun(what); return { crouch: what === 'pet' }; }
-        if (nearFire(ctx.player)) { tellStory(true); return null; }
         // Talking interrupts whatever it was doing, so drop the errand's leftovers too.
         endR2Fun();
         r2.state = 'talk'; r2.timer = 3.5; r2.route = []; r2.pending = null; r2.epoch++;
         r2.cup.visible = false; r2.speed = r2.base;
+        // By the fire it is asked for a story; hello is counted when the storybook shuts, so its card is not under it.
+        if (nearFire(ctx.player)) { story.open(); return null; }
         onEvent('bh22');
         if (holoNow({ talks: ++talks, shown: holoShown, roll: Math.random(), force: holo })) { r2.timer = HOLO_TIME; hologram(); return null; }
         // From the next chat on it may play its message, so the picture is drawn now, in spare time.

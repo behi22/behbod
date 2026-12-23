@@ -70,7 +70,11 @@
     text-shadow: 0 1px 8px rgba(0, 0, 0, .85); opacity: 0; transition: opacity .2s ease-out; will-change: transform; }
   .prompt.on { opacity: 1; }
   .prompt.low { left: 50%; top: auto; bottom: calc(112px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%) !important; }
-  .prompt b { display: grid; place-items: center; box-sizing: border-box; min-width: 24px; height: 24px; padding: 0 6px; border: 1.5px solid var(--accent); border-radius: 6px; color: var(--accent); background: rgba(5, 7, 11, .55); text-shadow: none; }
+  /* Seated, how to get up. */
+  .up { display: none; position: absolute; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); align-items: center; gap: 10px; height: 38px; padding: 0 16px 0 10px; border-radius: 999px; background: var(--glass); border: 1px solid var(--glass-line); color: #f1f5fb; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; pointer-events: auto; }
+  .up.on { display: flex; }
+  .up:hover { background: rgba(5, 7, 11, .8); }
+  .prompt b, .up b { display: grid; place-items: center; box-sizing: border-box; min-width: 24px; height: 24px; padding: 0 6px; border: 1.5px solid var(--accent); border-radius: 6px; color: var(--accent); background: rgba(5, 7, 11, .55); text-shadow: none; }
   .pring { position: absolute; left: 0; top: 0; box-sizing: border-box; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent); box-shadow: 0 0 10px rgba(62, 230, 196, .7); opacity: 0; transition: opacity .2s; will-change: transform; }
   .pring::after { content: ''; position: absolute; left: 50%; bottom: 100%; width: 1px; height: 16px; margin-left: -.5px; background: linear-gradient(to top, rgba(62, 230, 196, .9), rgba(62, 230, 196, 0)); }
   .prompt.on ~ .pring.on { opacity: 1; }
@@ -234,12 +238,15 @@
   .cmd { display: none; position: absolute; left: calc(16px + env(safe-area-inset-left, 0px)); right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(70px + env(safe-area-inset-bottom, 0px)); font: inherit; font-size: 16px; color: var(--ink); background: var(--panel); border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); border-radius: 8px; padding: 10px 12px; pointer-events: auto; }
   .cmd:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (pointer: coarse) {
-    .prompt, .pring { display: none; }
+    .prompt, .pring, .up.on { display: none; }
     .ctl .pc { display: none; }
     .ctl .ph { display: grid; grid-template-columns: 1fr 1fr; }
     .ctl { bottom: calc(222px + env(safe-area-inset-bottom, 0px)); }
-    body[data-mode="walk"] #use.hot { border-color: var(--accent); color: #e9fffa; background: rgba(62, 230, 196, .2); font-weight: 700; }
+    body[data-mode="walk"] #use.hot, #story { border-color: var(--accent); color: #e9fffa; background: rgba(62, 230, 196, .2); font-weight: 700; }
     .nt { pointer-events: none; }
+    /* Seated there is nowhere to walk: what is left is getting up, and a story when BH-22 offers one. */
+    body:is([data-mode="sit"], [data-mode="rising"]) :is(.joy, [data-go]) { display: none; }
+    body[data-mode="sit"] .chip { height: 46px; padding: 0 22px; font-size: 15px; }
     .touch { display: flex; position: absolute; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); gap: 8px; pointer-events: auto; flex-wrap: wrap; justify-content: center; width: calc(100% - 32px); }
     .joy { display: block; position: absolute; left: calc(20px + env(safe-area-inset-left, 0px)); bottom: calc(96px + env(safe-area-inset-bottom, 0px)); width: 112px; height: 112px; border-radius: 50%;
       background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.18); pointer-events: auto; touch-action: none; }
@@ -265,13 +272,14 @@
   <div class="sr" id="notice" role="status" aria-live="polite"></div>
   <div class="prompt" id="prompt"><b>E</b>Use computer</div>
   <div class="pring" id="pring"></div>
+  <button class="up" id="up" tabindex="-1"><b>Esc</b>Stand</button>
   <div class="ctl" id="ctl" role="note" aria-label="Controls"><h4>Controls</h4>
     <div class="grid pc"><kbd>WASD</kbd><span>move</span><kbd>Drag</kbd><span>look</span><kbd>Shift</kbd><span>run</span><kbd>Space</kbd><span>jump</span><kbd>E</kbd><span>use</span><kbd>Click</kbd><span>walk there</span><kbd>C</kbd><span>crouch</span><kbd>C C</kbd><span>roll</span><kbd>H</kbd><span>head</span><kbd>G</kbd><span>hood</span><kbd>O</kbd><span>wardrobe</span><kbd>Esc</kbd><span>back</span></div>
     <div class="grid ph"><span>Walk with the circle</span><span>Drag to look</span><span>Tap the floor to go there</span><span>Use, near things</span></div>
     <p>Folds away once you walk. K brings it back.</p></div>
   <button class="kpill" id="kpill" aria-expanded="false" aria-controls="ctl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="11" rx="2"/><path d="M7 11h.01M11 11h.01M15 11h.01M8 14.5h8"/></svg>Controls<kbd>K</kbd></button>
   <div class="joy" id="joy" aria-label="Walk"><i></i></div>
-  <div class="touch"><button class="chip" data-go="desk">Desk</button><button class="chip" data-go="window">Window</button><button class="chip" data-go="lounge">Lounge</button><button class="chip" id="use">Use</button></div>
+  <div class="touch"><button class="chip" data-go="desk">Desk</button><button class="chip" data-go="window">Window</button><button class="chip" data-go="lounge">Lounge</button><button class="chip" id="story" hidden></button><button class="chip" id="use">Use</button></div>
 </div>
 <div class="veil" id="veil"></div>
 <div class="gate" id="gate"><div class="i-col"><div class="i-housebox"><svg class="i-house" viewBox="0 0 400 236" aria-hidden="true"></svg></div><div class="i-name"><h1>BEHBOD</h1><p>HOME</p></div><div class="i-prompt"><button id="film" class="i-press" type="button">PRESS ANY KEY</button><div class="i-sub">to watch my story · 2 min</div><button id="enter" class="i-goin" type="button" aria-disabled="true">You can skip it once home is ready · 0%</button></div></div></div>

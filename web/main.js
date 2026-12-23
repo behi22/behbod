@@ -199,7 +199,7 @@ addEventListener('resize', wardrobeView);
 const legs = window.__legs = makeLegs(me, col, { onStep: () => sound.burst(250 + Math.random() * 90, 1.2, 0.07, 0.1) });
 const creatures = makeCreatures(scene, meta, {
   findPath, clear: (a, b) => nav.clear(a, b), groundAt: col.groundAt, sound, fx: audio.sfx, toast,
-  fan: world.fanAt && { spot: FAN_SPOT, at: world.fanAt }, holo: params.has('holo'),
+  fan: world.fanAt && { spot: FAN_SPOT, at: world.fanAt }, holo: params.has('holo'), story: { ready: () => fetchBook().then(b => b.left), open: () => openBook('fire') },
   house: { piano: audio.piano, music: () => (audio.piano.playing || audio.piano.idle < 2 ? 'piano' : sound.on && audio.music.current ? 'record' : null), sun: () => (sunbeams.on && sunbeams.k > 0.3 ? sunbeams.sun : null), dark: () => !!out3d && out3d.light.dayK < 0.15, clear: () => outside.weather === 'clear', about: () => progress.has('about') },
   onEvent: name => { if (name === 'fan') { deskBits.fanOn(performance.now() / 1000); audio.sfx.click(world.fanAt); } else earn(name); },
 });
@@ -209,6 +209,40 @@ function earn(id) {
   if (title) tellEarned(title);
 }
 function tellEarned(title) { setTimeout(() => { notes.push({ kind: 'ach', title, count: progress.list().length, of: Object.keys(ACHIEVEMENTS).length }); audio.sfx.achievement(); }, 400); }
+// The storybook, fetched the first time a story is offered or the reading chair is sat in. The room holds still under it.
+let book = null, bookAsk = null;
+function fetchBook() {
+  return bookAsk ||= import('./src/storybook.js').then(m => (book = m.makeStorybook({ store,
+    onOpen: restJudge,
+    // The chair's reader gets up with the book shut; by the fire I stay sat.
+    onClose: from => { restJudge(); if (from === 'chair') stand(); else { creatures.storyOver(!!book.left); earn('bh22'); } },
+    onAll: () => earn('tales') })), e => { bookAsk = null; throw e; });
+}
+// Something of its own lies over the house.
+const covered = () => film.playing || screening.isOpen || panels.open || wardrobe.open || isGameOpen() || plaqueOpen || !!book?.isOpen;
+// `from`: 'chair', the library's reading chair, or 'fire', BH-22. The first time it may take a while to fetch: then it
+// opens only if I am still where I asked for it, with nothing else over the house.
+let bookSlow = 0;
+function openBook(from) {
+  const was = mode, place = seat?.id, spot = pos.clone();
+  bookSlow ||= setTimeout(() => toast('The stories are on their way.'), 800);
+  fetchBook().then(b => {
+    if (mode !== was || seat?.id !== place || (!seat && pos.distanceTo(spot) > 1) || covered()) return;
+    keys.clear(); route = null;
+    b.open(from);
+  }, () => toast('The stories could not be fetched.')).finally(() => { clearTimeout(bookSlow); bookSlow = 0; });
+}
+// Seated, how to get up stays on the screen (the piano has its own way out), and what BH-22 offers by the fire comes
+// beside it, never in its place.
+function offerStory() {
+  const seated = mode === 'sit' && !book?.isOpen, it = seated ? creatures.storyOffer() : null, chip = $('story');
+  if (chip.hidden === !!it) { chip.hidden = !it; if (it) chip.textContent = it.label; }
+  $('up').classList.toggle('on', seated && seat.id !== 'piano');
+  if (coarse || (mode !== 'sit' && mode !== 'rising')) return;
+  if (it && $('prompt').lastChild.nodeValue !== it.label) { $('prompt').lastChild.nodeValue = it.label; prompt.measure(); }
+  $('prompt').classList.toggle('on', !!it);
+  if (it) prompt.place(it);
+}
 // Opening the about page earns its achievement; the page covers the lane, so the card waits until I am back in the house.
 let heldAch = null;
 // What a run or the saber unlocks is told once I am back in the house, where I can go and wear it.
@@ -513,6 +547,7 @@ function sit(it) {
     // Sat down, the way I came in is free again; only the way out is kept.
     makeRoom(along(place.root, b2t(...it.at)));
     me.holdPose(place.clips[1]);
+    if (it.id === 'read_chair') openBook('chair');
   } };
   // The camera swings round to a three-quarter front view, so I can see myself sit, whichever way the seat faces.
   const sideA = place.face + 0.85, sideB = place.face - 0.85, gap = a => Math.abs(Math.atan2(Math.sin(a - yaw), Math.cos(a - yaw)));
@@ -679,8 +714,8 @@ addEventListener('keydown', e => {
   if (e.target && (e.target.id === 'cmd' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
   if (mode === 'desk') { if (e.key.length === 1 || e.key === 'Enter') sound.key(); return screens.terminalKey(e, () => leaveDesk()); }
   // A held key repeats; the action keys only count the first press, or holding E would sit, stand, sit.
-  if (e.repeat && (e.code === 'KeyE' || e.code === 'KeyO' || e.code === 'KeyH' || e.code === 'KeyG')) return;
-  if (mode === 'range') { if (e.code === 'Escape') { if (!e.repeat) range.escape(); } else if (range.key(e, true)) e.preventDefault(); return; }
+  if (e.repeat && (e.code === 'Escape' || e.code === 'KeyE' || e.code === 'KeyO' || e.code === 'KeyH' || e.code === 'KeyG')) return;
+  if (mode === 'range') { if (e.code === 'Escape') range.escape(); else if (range.key(e, true)) e.preventDefault(); return; }
   if (mode === 'pens') {
     if (e.code === 'Escape') pens.exit();
     // One kick per press: a held Space must not fire the next kick, or start a new round.
@@ -709,6 +744,7 @@ addEventListener('keydown', e => {
     lastCrouchTap = now;
   }
   keys.add(e.code);
+  if (mode === 'sit' && e.code === 'KeyE' && creatures.storyOffer()) { openBook('fire'); return; }
   if (mode === 'sit' && (e.code === 'KeyE' || e.code === 'Escape' || /^(Key[WASD]|Arrow)/.test(e.code))) { stand(); return; }
   if (e.code === 'KeyE' && mode === 'walk' && near) act(near);
   if (e.code === 'KeyH' && mode === 'walk') me.nextHead();
@@ -740,6 +776,7 @@ canvas.addEventListener('pointerup', e => {
   // Only the finger that started the drag counts, so a second finger never turns into a tap.
   if (!dragging || e.pointerId !== dragging.id) return;
   if (dragging.moved < 6 && mode === 'walk') tapMove(e);
+  else if (dragging.moved < 6 && mode === 'sit' && creatures.storyOffer()) { aim(e); if (creatures.hit(ray) === 'bh22') openBook('fire'); }
   // At the desk Aria answers a click on her, and Ferdowsi's note gives its line in English.
   else if (dragging.moved < 6 && mode === 'desk') { aim(e); if (aria?.hit(ray)) toast(aria.say()); else if (shah.noteHit(ray)) toast(shah.noteSay); }
   dragging = null;
@@ -828,6 +865,8 @@ makeCmdFill($('cmd'), screens.commands);
 $('use').addEventListener('click', () => {
   if (mode === 'desk') leaveDesk(); else if (mode === 'sit') stand(); else if (mode === 'range') range.exit(); else if (mode === 'scope') scope.exit(); else if (mode === 'pens') pens.exit(); else if (mode === 'saber') saber.exit(); else if (near) act(near);
 });
+$('story').addEventListener('click', () => openBook('fire'));
+$('up').addEventListener('click', stand);
 $('closet').addEventListener('click', () => wardrobe.toggle());
 const ray = new THREE.Raycaster(), floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 // What a click can land on to walk there: the house's zones, and the range's rooms once they are in.
@@ -1018,9 +1057,9 @@ const qualityNotice = makeQualityNotice({ seen: () => !!store.get('home.qnote'),
 function autoTierTo(next) { heldTier = null; qualityNotice.stepped(tierName, next); tierName = next; engine.setTier(next); }
 function step() {
   // Under my story, the films' corner, any panel but the printer's (you watch it print), the saber's card, a game or a plaque
-  // read up close the room holds still (a weak phone spends itself on what is in front, and nothing behind blinks
+  // read up close, or the storybook, the room holds still (a weak phone spends itself on what is in front, and nothing behind blinks
   // mid-read); the pause must not count as slow frames, or the automatic quality would step down.
-  if (film.playing || screening.isOpen || (panels.open && panels.variant !== 'printer') || saber?.still || isGameOpen() || plaqueOpen) {
+  if (film.playing || screening.isOpen || (panels.open && panels.variant !== 'printer') || saber?.still || isGameOpen() || plaqueOpen || book?.still) {
     // Walking would have let go of the prompt and the Use button under a panel (the two never overlap); held, it cannot.
     if (panels.open && mode === 'walk') { $('prompt').classList.remove('on'); if (coarse) { $('use').classList.remove('hot'); if ($('use').textContent !== 'Use') $('use').textContent = 'Use'; } }
     // Every hold but the two black films shows the room, so a new size redraws it once with everything at the new shape.
@@ -1105,6 +1144,7 @@ function step() {
   creatures.tick(dt, t, cctx);
   // Solid where it stands, unless something put the two of us inside each other: then I am let go while it rolls clear.
   phys?.moveBot(bot, !inside(pos, bot));
+  offerStory();
   outside.tick(dt, t);
   if (out3d) {
     out3d.tick(dt, t, camera);

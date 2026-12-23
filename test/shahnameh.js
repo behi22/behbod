@@ -13,6 +13,8 @@ const want = part => ONLY === 'all' || ONLY.split(',').includes(part);
 const DESK = { viewport: { width: 1280, height: 800 } };
 const UPRIGHT = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 const SIDEWAYS = { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true };
+// Each wallpaper, its painting and what Settings calls it.
+const WALLS = [['persepolis', 'jamshid-3', 'jamshid'], ['simorgh', 'zal-1', 'simorgh'], ['isfahan', 'rakhsh-1', 'rakhsh']];
 const OUTSIDE = /youtube|google|gstatic|ytimg|ggpht|doubleclick|open-meteo/;
 
 function watch(p, tag) {
@@ -42,6 +44,46 @@ const onScreen = (p, name) => p.evaluate(n => {
   const x = (c.x + 1) / 2 * innerWidth, y = (1 - c.y) / 2 * innerHeight, top = document.elementFromPoint(x, y);
   return { x, y, z: c.z, top: top ? top.tagName + (top.className ? '.' + String(top.className).split(' ')[0] : '') : null };
 }, name);
+const cmdShown = p => p.evaluate(() => getComputedStyle(document.getElementById('cmd')).display);
+// With a story open whose names are the longest, the mouse on each piece of its line: do its name and the button apart?
+const namesClear = async (p, reader) => {
+  await p.evaluate(() => __loft.screens.desktop.readerGo('read:labours')); await p.evaluate(() => __loft.screens.desktop.readerGo('part:3')); await p.waitForTimeout(500);
+  const n = await p.locator(`${reader} .rd-piece`).count(), over = [];
+  let thin = Infinity, gap = Infinity;
+  for (let i = 0; i < n; i++) {
+    await p.hover(`${reader} .rd-piece[data-act="part:${i}"]`);
+    const r = await p.evaluate(s => { const q = document.querySelector(s), box = x => q.querySelector(x).getBoundingClientRect(), w = box('[data-id=where]'), g = box('.rd-go'), v = q.getBoundingClientRect(), k = v.width / q.offsetWidth, f = box('.rd-flow'); return { say: q.querySelector('[data-id=where]').textContent, gap: g.left - w.right, up: w.top - f.bottom, thin: box('.rd-piece').width / k }; }, reader);
+    thin = Math.min(thin, r.thin); gap = Math.min(gap, r.gap);
+    if (r.gap < 4 || r.up < -2 || !r.say.startsWith(`Part ${i + 1}: `)) over.push(r.say);
+  }
+  return { ok: n > 8 && !over.length && thin >= 23, say: `${n} pieces, the thinnest ${thin.toFixed(0)}, the nearest name ${gap.toFixed(0)} off ${over.join(' / ')}` };
+};
+// Does something and looks at every frame until it is over: how much of a painting is in its place, the one before or the new one.
+const darkest = async (p, reader, act) => {
+  await p.evaluate(s => {
+    const q = document.querySelector(s), clear = e => +getComputedStyle(e).opacity, seen = window.__place = [];
+    const look = () => {
+      if (window.__place !== seen) return;
+      const main = q.querySelector('.rd-pic[data-main]'), was = q.querySelector('.rd-was');
+      const now = main?.querySelector('img') ? clear(main.querySelector('img')) : 0, ground = main && !/, 0\)$|transparent/.test(getComputedStyle(main).backgroundColor);
+      seen.push(Math.max(now, was?.querySelector('img') && !ground ? clear(was) * clear(was.querySelector('img')) : 0));
+      requestAnimationFrame(look);
+    };
+    look();
+  }, reader);
+  await act();
+  return p.evaluate(() => { const seen = window.__place; window.__place = null; return { least: Math.min(...seen), frames: seen.length }; });
+};
+// A story opened with its next two paintings held back; `come(n)` lets one through.
+const slowLine = async (ctx, p, story, arrived) => {
+  const lets = {}, urls = [1, 2].map(n => `**/assets/shah/tales/${story}-${n}*`);
+  for (const [i, url] of urls.entries()) { const held = new Promise(r => { lets[i + 1] = r; }); await ctx.route(url, r => held.then(() => r.continue()).catch(() => {})); }
+  await p.evaluate(s => __loft.screens.desktop.readerGo(`read:${s}`), story);
+  await arrived();
+  return { come: n => lets[n](), done: async () => { lets[1](); lets[2](); for (const url of urls) await ctx.unroute(url); } };
+};
+// Enter held down on the button that has the focus, as a keyboard repeats it.
+const holdEnter = async p => { for (let i = 0; i < 8; i++) { await p.keyboard.down('Enter'); await p.waitForTimeout(40); } await p.keyboard.up('Enter'); await p.waitForTimeout(150); };
 const type = async (p, text) => { await p.keyboard.type(text); await p.keyboard.press('Enter'); await p.waitForTimeout(150); };
 const termLines = p => p.evaluate(() => __loft.screens.desktop.term.lines.slice());
 
@@ -137,23 +179,126 @@ const termLines = p => p.evaluate(() => __loft.screens.desktop.term.lines.slice(
     const { ctx, p } = await open(b, DESK, 'desk-apps');
     await p.evaluate(() => { try { localStorage.removeItem('home.wallpaper'); } catch (e) { /* none */ } });
     await sit(p);
-    const lit = sel => p.evaluate(s => { const c = document.querySelector(s); if (!c) return 0; const g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 120) n++; return n; }, sel);
     if (want('reader')) {
+      const READER = '.dt-win[data-app="shahnameh"] .rd', at = () => p.evaluate(() => { const r = __loft.screens.desktop.reader; return `${r.story} ${r.part}`; });
+      const arrived = () => p.waitForFunction(s => { const im = [...document.querySelectorAll(`${s} .rd-pic:not(.rd-was) img`)].filter(i => { const q = i.parentNode.getBoundingClientRect(), v = document.querySelector(s).getBoundingClientRect(); return q.bottom > v.top && q.top < v.bottom; }); return im.length && im.every(i => i.complete && i.naturalWidth && i.classList.contains('here')); }, READER, { timeout: 10000 }).then(() => true, () => false);
       await p.click('.dt-icon[aria-label="Open Shahnameh"]'); await p.waitForTimeout(400);
-      const r = await p.evaluate(() => { const w = document.querySelector('.dt-win[data-app="shahnameh"]'); return w && { focus: w.classList.contains('focus'), tabs: [...w.querySelectorAll('.dt-pill')].map(b => b.textContent), title: [...w.querySelectorAll('.dt-t')].map(t => t.textContent)[0], pic: w.querySelector('canvas.dt-pic')?.getAttribute('aria-label') }; });
-      check('the Shahnameh opens from the dock with its four stories', r && r.focus && r.tabs.join() === 'Zal,Seven Labours,Siavash,Sohrab' && r.title === 'Zal and the Simorgh' && /Simorgh/.test(r.pic), JSON.stringify(r));
-      check('its picture is painted', (await lit('.dt-win[data-app="shahnameh"] canvas.dt-pic')) > 5000, `${await lit('.dt-win[data-app="shahnameh"] canvas.dt-pic')} lit pixels`);
-      await p.screenshot({ path: `${OUT}/reader-zal.png` });
+      const r = await p.evaluate(s => { const w = document.querySelector('.dt-win[data-app="shahnameh"]'), cards = [...w.querySelectorAll('.rd-card')]; return { focus: w.classList.contains('focus'), head: w.querySelector('h2').textContent, names: cards.map(c => c.querySelector('b').textContent.replace(/\n/g, ' ')), fa: cards.every(c => c.querySelector('[lang=fa]')?.textContent), lines: cards.every(c => c.getAttribute('aria-label').startsWith(c.querySelector('b').textContent.replace(/\n/g, ' ') + '. ')), pics: new Set(cards.map(c => c.querySelector('img').src)).size }; }, READER);
+      check('the Shahnameh opens from the dock on its fourteen stories, each with its painting, both names and a line', r.focus && r.names.length === 14 && r.names[1] === 'Zahhak and Kaveh' && r.fa && r.lines && r.pics === 14, JSON.stringify(r));
+      check('the paintings in view arrive', await arrived());
+      await p.screenshot({ path: `${OUT}/reader-all.png` });
+      // The browser made larger: the same page, its paintings sharper.
+      const files = () => p.evaluate(s => [...document.querySelectorAll(`${s} .rd-card img`)].slice(0, 4).map(i => i.src.match(/cover(-\w)?/)[1] || 'full').join(), READER);
+      const smallOnes = await files();
+      await p.setViewportSize({ width: 2400, height: 1300 }); await p.waitForTimeout(1500);
+      const largeOnes = await files(), stillUp = await arrived();
+      await p.setViewportSize(DESK.viewport); await p.waitForTimeout(700);
+      check('with the browser made larger its paintings come sharper', smallOnes === '-t,-t,-t,-t' && /-m/.test(largeOnes) && stillUp, `${smallOnes}, then ${largeOnes}`);
+      // Scrolled to its foot and into a story there, then back: the list is where it was.
+      await p.mouse.move(640, 400); await p.mouse.wheel(0, 4000); await p.waitForTimeout(400);
+      const foot = await p.evaluate(s => document.querySelector(`${s} .rd-flow`).scrollTop, READER);
+      await p.click(`${READER} .rd-card[data-act="read:chess"]`); await p.waitForTimeout(500);
+      check('a story opens at its first part, with its painting', (await at()) === 'chess 0' && await arrived(), await at());
+      await p.click(`${READER} [data-act="contents"]`); await p.waitForTimeout(400);
+      const kept = await p.evaluate(s => document.querySelector(`${s} .rd-flow`).scrollTop, READER);
+      check('back at all the stories the list is where it was left', foot > 300 && Math.abs(kept - foot) < 3, `${foot.toFixed(0)}, then ${kept.toFixed(0)}`);
+      // The parts: the button says what comes next, the line opens any of them, the last one leads into the next story.
+      await p.evaluate(() => __loft.screens.desktop.readerGo('read:sohrab')); await p.waitForTimeout(400);
+      const next = await p.evaluate(s => document.querySelector(`${s} .rd-go`).getAttribute('aria-label'), READER);
+      await p.click(`${READER} .rd-go`); await p.waitForTimeout(400);
+      const one = await p.evaluate(s => { const r = document.querySelector(s); return { h: r.querySelector('h3').textContent.replace(/\n/g, ' '), where: r.querySelector('[data-id=where]').textContent, said: document.querySelector('.dt-live').textContent, own: !!r.querySelector('.rd-said'), scrolls: r.querySelector('.rd-flow').scrollHeight - r.querySelector('.rd-flow').clientHeight }; }, READER);
+      check('Next turns to the part it named, and a screen reader hears which', next === `Next part: ${one.h}` && one.where === 'Part 2 of 8' && one.said === `Rostam and Sohrab. Part 2 of 8: ${one.h}` && !one.own, JSON.stringify({ next, ...one }));
+      await p.hover(`${READER} .rd-piece[data-act="part:7"]`); await p.waitForTimeout(100);
+      const named = await p.evaluate(s => document.querySelector(`${s} [data-id=where]`).textContent, READER);
+      await p.click(`${READER} .rd-piece[data-act="part:7"]`); await p.waitForTimeout(400);
+      const opened = await at();
+      // In the longest story the names are longest and the pieces shortest: a name stays clear of the way on.
+      const clear = await namesClear(p, READER);
+      check('the name of the piece under the mouse stays clear of the button beside it, and each piece is wide enough to hit', clear.ok, clear.say);
+      await p.evaluate(() => __loft.screens.desktop.readerGo('read:sohrab')); await p.evaluate(() => __loft.screens.desktop.readerGo('part:7')); await p.waitForTimeout(400);
+      check('a piece of the line says its part and opens it', /^Part 8: /.test(named) && opened === 'sohrab 7', `${named}, then ${opened}`);
+      const over = await p.evaluate(s => document.querySelector(`${s} .rd-go`).getAttribute('aria-label'), READER);
+      await p.click(`${READER} .rd-go`); await p.waitForTimeout(400);
+      check('past the last part the next story starts', over === 'Next story: Siavash and the Fire' && (await at()) === 'siavash 0', `${over}, then ${await at()}`);
+      const dark = await darkest(p, READER, async () => { await p.click(`${READER} .rd-go`); await p.waitForTimeout(1200); });
+      check('a page turns from painting to painting, never through dark', dark.least > 0.95 && dark.frames > 10, JSON.stringify(dark));
+      // A slow line: the third part is turned to before the second's painting is here, and that one comes first.
+      const slow = await slowLine(ctx, p, 'rakhsh', arrived);
+      const quick = await darkest(p, READER, async () => {
+        await p.click(`${READER} .rd-go`); await p.waitForTimeout(150); await p.click(`${READER} .rd-go`); await p.waitForTimeout(150);
+        slow.come(1); await p.waitForTimeout(1200);
+      });
+      const waiting = await p.locator(`${READER} .rd-was`).count();
+      const last = await darkest(p, READER, async () => { slow.come(2); await arrived(); await p.waitForTimeout(800); });
+      await slow.done();
+      const under = await p.locator(`${READER} .rd-was`).count();
+      check('two quick turns on a slow line keep the old painting up until the last one is in, then let it go', (await at()) === 'rakhsh 2' && quick.least > 0.95 && last.least > 0.95 && waiting === 1 && under === 0, JSON.stringify({ quick, waiting, last, under }));
+      // The page laid out anew, here for a narrower browser, with its painting up and with it still on the way.
+      const slower = await slowLine(ctx, p, 'zahhak', arrived), narrow = async () => { await p.setViewportSize({ width: 700, height: 800 }); await p.waitForTimeout(800); };
+      const still = await darkest(p, READER, narrow);
+      await p.setViewportSize(DESK.viewport); await p.waitForTimeout(800);
+      const coming = await darkest(p, READER, async () => { await p.click(`${READER} .rd-go`); await p.waitForTimeout(150); await narrow(); });
+      await slower.done(); await p.setViewportSize(DESK.viewport); await p.waitForTimeout(800);
+      check('a page laid out anew keeps a painting up too, its own or the one before', still.least > 0.95 && coming.least > 0.95, JSON.stringify({ still, coming }));
+      // Enter held down on a focused button presses it once, Space too, and neither goes to the terminal behind.
+      const front = () => p.evaluate(() => __loft.screens.desktop.st.focus);
+      await p.evaluate(() => __loft.screens.desktop.readerGo('read:siavash')); await p.waitForTimeout(200);
+      await p.focus(`${READER} .rd-go`); await holdEnter(p);
+      const entered = [await at(), await front()];
+      await p.focus(`${READER} [data-act="contents"]`); await p.keyboard.press('Space'); await p.waitForTimeout(200);
+      entered.push(await at(), await front());
+      check('Enter held on Next turns one page and Space on All stories opens them, the Shahnameh still in front', entered.join() === 'siavash 1,shahnameh,null 0,shahnameh', entered.join());
+      // An arrow held down turns one page.
+      await p.evaluate(() => __loft.screens.desktop.readerGo('read:siavash')); await p.waitForTimeout(200);
+      for (let i = 0; i < 6; i++) await p.keyboard.down('ArrowRight');
+      await p.keyboard.up('ArrowRight'); await p.waitForTimeout(150);
+      const held = await at();
+      check('an arrow held down turns one page, not all of them', held === 'siavash 1', held);
+      await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(150);
+      // The keys: on, back, all the stories, along them, into one; a letter still goes to the terminal.
       const seen = [];
-      for (const tab of ['Seven Labours', 'Siavash', 'Sohrab']) {
-        await p.click(`.dt-win[data-app="shahnameh"] .dt-pill:text-is("${tab}")`); await p.waitForTimeout(300);
-        seen.push(await p.evaluate(() => [...document.querySelectorAll('.dt-win[data-app="shahnameh"] .dt-t')].map(t => t.textContent)));
-        await p.screenshot({ path: `${OUT}/reader-${tab.split(' ').at(-1).toLowerCase()}.png` });
-      }
-      check('each tab shows its story, whole on one page', seen.map(s => s[0]).join(' | ') === 'The Seven Labours of Rostam | Siavash and the Fire | Rostam and Sohrab' && seen.every(s => !s.some(t => /^page /.test(t))) && seen[2].at(-1).endsWith('and Sohrab died.'), seen.map(s => `${s[0]} (${s.length - 1} lines)`).join(', '));
-      // The monitor shows the same window when I stand.
-      const painted = await p.evaluate(() => __loft.screens.desktop.st.focus);
-      check('the monitor has it in front', painted === 'shahnameh', painted);
+      for (const k of ['ArrowRight', 'ArrowRight', 'ArrowLeft', 'End', 'Home', 'Backspace', 'ArrowRight', 'ArrowRight', 'Enter']) { await p.keyboard.press(k); await p.waitForTimeout(120); seen.push(await at()); }
+      check('the keys turn the parts, go back to the stories and open one', seen.join(', ') === 'siavash 1, siavash 2, siavash 1, siavash 6, siavash 0, null 0, null 0, null 0, akvan 0', seen.join(', '));
+      check('its page has no words cut and no Tab stop', await p.evaluate(s => { const r = document.querySelector(s), q = r.getBoundingClientRect(); return [...r.querySelectorAll('button')].every(b => b.tabIndex === -1) && [...r.querySelectorAll('.rd-t')].every(t => { const x = t.getBoundingClientRect(); return x.left >= q.left - 1 && x.right <= q.right + 1; }); }, READER));
+      await arrived(); await p.screenshot({ path: `${OUT}/reader-part.png` });
+      // The calculator open behind it keeps quiet while a story is read.
+      await p.click('.dt-icon[aria-label="Open Calculator"]'); await p.waitForTimeout(200);
+      await p.click('.dt-icon[aria-label="Open Shahnameh"]'); await p.waitForTimeout(200);
+      await p.keyboard.press('ArrowRight'); await p.waitForTimeout(150);
+      await p.evaluate(() => __loft.screens.desktop.changed()); await p.waitForTimeout(150);
+      const spoken = await p.evaluate(() => document.querySelector('.dt-live').textContent);
+      check('the page just turned to stays the last thing said, a calculator open behind it or not', spoken.startsWith('Rostam and the Akvan Div. Part 2 of '), spoken);
+      await p.keyboard.type('hi'); await p.waitForTimeout(200);
+      const typed = await p.evaluate(() => [__loft.screens.desktop.st.focus, __loft.screens.desktop.term.input]);
+      check('a letter still goes to the terminal', typed.join() === 'terminal,hi', typed.join());
+      for (let i = 0; i < 2; i++) await p.keyboard.press('Backspace');
+      // The monitor shows the same page with the same painting: its colours are there, not only the painting's own ground.
+      await p.click('.dt-icon[aria-label="Open Shahnameh"]'); await p.waitForTimeout(1500);
+      const colours = await p.evaluate(() => { const w = __loft.screens.desktop.st.wins.at(-1), g = __loft.screens.textures.main.image.getContext('2d'), d = g.getImageData(w.x + 10, w.y + 60, 300, 400).data, s = new Set(); for (let i = 0; i < d.length; i += 64) s.add(`${d[i] >> 4} ${d[i + 1] >> 4} ${d[i + 2] >> 4}`); return [w.app, s.size]; });
+      check('the monitor has it in front, its painting too', colours[0] === 'shahnameh' && colours[1] > 60, colours.join(' '));
+      // A painting that is not there leaves its own ground, and nothing broken.
+      await ctx.route('**/assets/shah/tales/bizhan-*', r => r.abort());
+      const had = errs.length;
+      await p.evaluate(() => __loft.screens.desktop.readerGo('read:bizhan'));
+      await p.waitForFunction(r => !document.querySelector(`${r} .rd-was, ${r} .rd-pic[data-main] img`), READER, { timeout: 5000 }).catch(() => {});
+      const bare = await p.evaluate(s => { const r = document.querySelector(s); return [r.querySelectorAll('.rd-pic:not(.rd-was) img').length, r.querySelector('h3').textContent, r.querySelectorAll('.rd-was').length]; }, READER);
+      errs.length = had;
+      check('a painting that does not come leaves the page as it is', bare[0] === 0 && bare[1].length > 2 && bare[2] === 0, bare.join(' | '));
+      await ctx.unroute('**/assets/shah/tales/bizhan-*');
+      // Escape: out of the story, not out of the chair, however long it is held; from the list it stands up as before.
+      const place = () => p.evaluate(s => [document.querySelectorAll(`${s} .rd-card`).length, __loft.mode, !!document.querySelector('.dt.on')].join(), READER);
+      await p.keyboard.down('Escape'); await p.keyboard.down('Escape'); await p.keyboard.up('Escape'); await p.waitForTimeout(300);
+      const list = await place(), seated = await p.evaluate(() => __loft.mode);
+      await p.keyboard.press('Escape');
+      await p.waitForFunction(() => __loft.mode === 'walk', null, { timeout: 15000 }).catch(() => {});
+      const up = await place();
+      check('Escape in a story goes back to all fourteen, and only from there does it stand up', list === `14,${seated},true` && up === '0,walk,false', `${list}, then ${up}`);
+      await sit(p);
+      // The window's own close button still closes the window, a story open or not.
+      await p.evaluate(() => __loft.screens.desktop.readerGo('read:zal')); await p.waitForTimeout(200);
+      await p.click('.dt-win[data-app="shahnameh"] .dt-dot'); await p.waitForTimeout(300);
+      check('its close button closes the window from inside a story', await p.evaluate(() => !document.querySelector('.dt-win[data-app="shahnameh"]') && !!document.querySelector('.dt.on')));
+      await p.evaluate(() => __loft.screens.desktop.readerGo('contents')); await p.waitForTimeout(200);
     }
     if (want('wallpaper')) {
       await p.click('.dt-icon[aria-label="Open Settings"]'); await p.waitForTimeout(300);
@@ -162,19 +307,19 @@ const termLines = p => p.evaluate(() => __loft.screens.desktop.term.lines.slice(
       const monitorPixel = () => [...__loft.screens.textures.main.image.getContext('2d').getImageData(20, 500, 1, 1).data.slice(0, 3)];
       const plainPx = await p.evaluate(monitorPixel);
       const pills = await p.evaluate(() => [...document.querySelectorAll('.dt-win[data-app="settings"] .dt-pill')].map(b => b.textContent).slice(-4));
-      check('Settings offers the wallpapers', pills.join() === 'plain,persepolis,simorgh,isfahan', pills.join(' '));
-      for (const id of ['persepolis', 'simorgh', 'isfahan']) {
-        await p.click(`.dt-win[data-app="settings"] .dt-pill:text-is("${id}")`); await p.waitForTimeout(500);
-        const s = await p.evaluate(() => [__loft.screens.desktop.wallpaper, getComputedStyle(document.querySelector('.dt')).backgroundImage.slice(0, 26), localStorage.getItem('home.wallpaper'), [...document.querySelectorAll('.dt-win[data-app="settings"] .dt-pill.on')].map(b => b.textContent).join()]);
+      check('Settings offers the wallpapers', pills.join() === 'plain,jamshid,simorgh,rakhsh', pills.join(' '));
+      for (const [id, pic, said] of WALLS) {
+        await p.click(`.dt-win[data-app="settings"] .dt-pill:text-is("${said}")`); await p.waitForTimeout(700);
+        const s = await p.evaluate(() => [__loft.screens.desktop.wallpaper, getComputedStyle(document.querySelector('.dt')).backgroundImage.match(/tales\/(\w+-(?:cover|\d+))/)?.[1], localStorage.getItem('home.wallpaper'), [...document.querySelectorAll('.dt-win[data-app="settings"] .dt-pill.on')].map(b => b.textContent).join()]);
         await p.waitForTimeout(700);
         const px = await p.evaluate(monitorPixel);
-        check(`${id}: behind the windows, kept, lit in Settings, and on the monitor`, s[0] === id && s[1].startsWith('url("data:image/jpeg') && s[2] === id && s[3].split(',').includes(id) && px.join() !== plainPx.join(), `${s.slice(0, 3).join(' | ')} | lit ${s[3]} | monitor ${px.join(',')}`);
+        check(`${id}: its painting behind the windows, kept, lit in Settings, and on the monitor`, s[0] === id && s[1] === pic && s[2] === id && s[3].split(',').includes(said) && px.join() !== plainPx.join(), `${s.slice(0, 3).join(' | ')} | lit ${s[3]} | monitor ${px.join(',')}`);
         await p.screenshot({ path: `${OUT}/wall-${id}.png` });
       }
       await p.click('.dt-win[data-app="settings"] .dt-pill:text-is("plain")'); await p.waitForTimeout(1200);
-      const plain = await p.evaluate(() => [localStorage.getItem('home.wallpaper'), __loft.screens.desktop.wallpaperURL(), getComputedStyle(document.querySelector('.dt')).backgroundImage.slice(0, 30)]);
+      const plain = await p.evaluate(() => [localStorage.getItem('home.wallpaper'), getComputedStyle(document.querySelector('.dt')).backgroundImage.slice(0, 30)]);
       const back = await p.evaluate(monitorPixel);
-      check('plain goes back to the old background, on the monitor too', plain[0] === 'plain' && plain[1] === null && before.startsWith('radial-gradient') && plain[2] === before && back.every((v, i) => Math.abs(v - plainPx[i]) <= 3), `${before} | ${plain.join(' ')} | monitor ${back.join(',')} was ${plainPx.join(',')}`);
+      check('plain goes back to the old background, on the monitor too', plain[0] === 'plain' && before.startsWith('radial-gradient') && plain[1] === before && back.every((v, i) => Math.abs(v - plainPx[i]) <= 3), `${before} | ${plain.join(' ')} | monitor ${back.join(',')} was ${plainPx.join(',')}`);
     }
     await ctx.close();
   }
@@ -235,58 +380,35 @@ const termLines = p => p.evaluate(() => __loft.screens.desktop.term.lines.slice(
 
   if (want('bh22')) {
     const { ctx, p } = await open(b, DESK, 'bh22');
-    const visits = [];
-    // Each visit starts with a different story: three page loads.
-    for (let v = 0; v < 3; v++) {
-      if (v) { await p.reload(); await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 }); await p.evaluate(() => { const g = document.getElementById('gate'); if (g) g.style.display = 'none'; }); await p.waitForTimeout(800); }
-      // Stand by the fire, BH-22 beside me, its turn to talk.
-      await p.evaluate(() => { const l = __loft; l.pos.set(2.0, 0.05, -11.8); l.creatures.bh22.pos.set(2.3, 0, -11.5); });
-      await p.waitForTimeout(900);
-      const label = await p.evaluate(() => document.getElementById('prompt').lastChild.nodeValue);
-      await p.keyboard.press('KeyE'); await p.waitForTimeout(400);
-      const first = await toast(p);
-      visits.push(first);
-      if (!v) {
-        check('by the fire, BH-22 offers a story', label === 'Ask BH-22 for a story', label);
-        check('and tells one, starting with where it is from', /^BH-22: A story from the Shahnameh\. /.test(first), first);
-        await p.screenshot({ path: `${OUT}/bh22-fire.png` });
-        await p.waitForTimeout(5200);
-        const second = await toast(p);
-        check('a line at a time', second.startsWith('BH-22: ') && second !== first && !second.includes('A story from'), second);
-      }
-    }
-    check('each visit begins with a different story', new Set(visits).size === 3, visits.map(s => s.slice(43, 80)).join(' | '));
-    // Walking off ends the story; away from the fire it gives its tips as before.
+    const near = () => p.evaluate(() => document.getElementById('prompt').lastChild.nodeValue);
+    // On my feet by the fire, BH-22 beside me, its turn to talk.
+    await p.evaluate(() => { const l = __loft; l.pos.set(2.0, 0.05, -11.8); l.creatures.bh22.pos.set(2.3, 0, -11.5); });
+    await p.waitForTimeout(900);
+    const label = await near();
+    await p.keyboard.press('KeyE');
+    const opened = await p.waitForFunction(() => /BH-22 recommends/.test(document.querySelector('.sbk')?.innerText || ''), null, { timeout: 20000 }).then(() => true, () => false);
+    check('by the fire, asking BH-22 for a story opens the storybook at what it recommends', label === 'Ask BH-22 for a story' && opened, label);
+    await p.keyboard.press('Escape');
+    await p.waitForFunction(() => !document.querySelector('.sbk'), null, { timeout: 5000 }).catch(() => {});
+    await p.waitForTimeout(600);
+    const shut = await p.evaluate(() => [__loft.mode, __loft.progress.has('bh22')]);
+    check('shut, I am on my feet and it counts as saying hi', shut[0] === 'walk' && shut[1], shut.join(' '));
+    // Away from the fire it gives its tips, turn by turn with its pats and play: bring it over and hold it still each time.
     await p.evaluate(() => { const s = __loft.meta.points.spawn; __loft.pos.set(s[0], s[2] + 0.05, -s[1]); });
-    await p.waitForTimeout(1200);
-    const left = await p.evaluate(() => __loft.creatures.bh22.state);
-    const quiet = await toast(p); await p.waitForTimeout(5000);
-    check('walking off ends the story', left !== 'story' && (await toast(p)) === quiet, `state ${left}`);
-    const hi = await p.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('loft.progress') || '{}')).includes('bh22'));
-    check('asking for it still counts as saying hi to BH-22, though I walked off', hi, String(hi));
-    // BH-22 has gone back to its rounds by now: bring it over and hold it still while it is asked, turn by turn.
     const here = async () => {
       await p.evaluate(() => { const s = __loft.meta.points.spawn; Object.assign(__loft.creatures.bh22, { state: 'pause', timer: 30, route: [] }); __loft.creatures.bh22.pos.set(s[0] + 0.4, s[2], -s[1]); });
       await p.waitForFunction(() => document.getElementById('prompt').classList.contains('on') && /BH-22/.test(document.getElementById('prompt').lastChild.nodeValue), null, { timeout: 4000 }).catch(() => {});
+      await p.waitForTimeout(400);
     };
     for (let i = 0; i < 3; i++) {
-      await here(); await p.waitForTimeout(400);
-      const lab = await p.evaluate(() => document.getElementById('prompt').lastChild.nodeValue);
-      if (lab === 'Talk to BH-22') break;
+      await here();
+      if (await near() === 'Talk to BH-22') break;
       await p.keyboard.press('KeyE'); await p.waitForTimeout(4200);
     }
-    await here(); await p.waitForTimeout(400);
+    await here();
     await p.keyboard.press('KeyE'); await p.waitForTimeout(300);
-    const tip = await toast(p), st = await p.evaluate(() => __loft.creatures.bh22.state), why = await p.evaluate(() => [__loft.mode, document.getElementById('prompt').lastChild.nodeValue, __loft.pos.toArray().map(v => v.toFixed(2)).join(','), __loft.creatures.bh22.pos.toArray().map(v => v.toFixed(2)).join(',')].join(' / '));
-    check('away from the fire, a tip as before', /^BH-22: /.test(tip) && st === 'talk', `${st}: ${tip} (${why})`);
-    // Sitting on the couch by the fire calls it over (no tea this time).
-    await p.evaluate(() => { const l = __loft, at = l.meta.interact.find(i => i.id === 'couch_east').at; Math.random = () => 0.9; Object.assign(l.creatures.bh22, { state: 'home', route: [] }); l.creatures.bh22.pos.set(7, -0.45, -10.2); l.pos.set(at[0], at[2] + 0.05, -at[1]); });
-    await p.waitForTimeout(600);
-    await p.evaluate(() => { window.__r2log = []; const r2 = __loft.creatures.bh22; window.__r2t = setInterval(() => __r2log.push(__loft.mode + ':' + r2.state), 1000); __loft.act('couch_east'); });
-    await p.waitForFunction(() => /^BH-22: A story from the Shahnameh/.test(document.getElementById('toast').textContent), null, { timeout: 60000 }).catch(() => {});
-    const sat = await p.evaluate(() => [__loft.mode, document.getElementById('toast').textContent, __loft.creatures.bh22.state]);
-    check('sitting by the fire, BH-22 comes over and tells a story', sat[0] === 'sit' && sat[1].startsWith('BH-22: A story from the Shahnameh') && sat[2] === 'story', sat.join(' | ') + ' / ' + (await p.evaluate(() => __r2log.slice(0, 8).join(' '))));
-    await p.screenshot({ path: `${OUT}/bh22-couch.png` });
+    const tip = await toast(p), st = await p.evaluate(() => __loft.creatures.bh22.state);
+    check('away from the fire, a tip as before', /^BH-22: /.test(tip) && st === 'talk', `${st}: ${tip}`);
     await ctx.close();
   }
 
@@ -299,31 +421,109 @@ const termLines = p => p.evaluate(() => __loft.screens.desktop.term.lines.slice(
     const lines = await termLines(p);
     check(`${tag}: ferdowsi and nowruz from the phone's command box`, lines.includes('$ ferdowsi') && lines.includes('$ nowruz') && lines.some(l => l.startsWith('Nowruz 14')), lines.slice(-4).join(' | '));
     await p.screenshot({ path: `${OUT}/${tag}-terminal.png` });
-    // On a phone the story runs on under its picture and scrolls; a new story starts at the top.
+    // On a phone the stories are a list, the words scroll under the finger, and the way on stays in reach.
     await p.evaluate(() => document.activeElement?.blur());
     await p.tap('.dt-icon[aria-label="Open Shahnameh"]'); await p.waitForTimeout(500);
-    const r = await p.evaluate(() => {
-      const w = document.querySelector('.dt-win[data-app="shahnameh"]'), q = w.getBoundingClientRect(), pic = w.querySelector('canvas.dt-pic').getBoundingClientRect();
-      const inView = [...w.querySelectorAll('.dt-pill')].every(b => { const x = b.getBoundingClientRect(); return x.left >= q.left - 1 && x.right <= q.right + 1; });
-      return { left: q.left, right: q.right, vw: innerWidth, scrolls: w.scrollHeight > w.clientHeight, pic: pic.width > 100 && pic.height > 50, inView, last: [...w.querySelectorAll('.dt-t')].at(-1).textContent };
-    });
-    check(`${tag}: the reader fills the screen, its picture on top, the whole story below`, r.left >= 0 && r.right <= r.vw && r.pic && r.inView && r.last.endsWith('the mother and the child.'), JSON.stringify(r));
-    // Read down to the end of a story long enough to scroll on this screen, then the next story from a tab (pressed
-    // where it is, without scrolling back up first).
-    // (A tall enough screen shows every story whole; then there is nothing to scroll, and only the switch is checked.)
-    const tabs = await p.evaluate(() => [...document.querySelectorAll('.dt-win[data-app="shahnameh"] .dt-pill')].map(b => b.textContent).filter(t => t !== 'Siavash'));
-    let scrolls = false;
-    for (const t of tabs) {
-      await p.tap(`.dt-win[data-app="shahnameh"] .dt-pill:text-is("${t}")`); await p.waitForTimeout(300);
-      if ((scrolls = await p.evaluate(() => { const w = document.querySelector('.dt-win[data-app="shahnameh"]'); return w.scrollHeight > w.clientHeight + 40; }))) break;
-    }
-    await p.evaluate(() => { const w = document.querySelector('.dt-win[data-app="shahnameh"]'); w.scrollTop = w.scrollHeight; }); await p.waitForTimeout(150);
-    const down = await p.evaluate(() => document.querySelector('.dt-win[data-app="shahnameh"]').scrollTop);
-    await p.evaluate(() => [...document.querySelectorAll('.dt-win[data-app="shahnameh"] .dt-pill')].find(b => b.textContent === 'Siavash').click()); await p.waitForTimeout(300);
-    const s2 = await p.evaluate(() => [__loft.screens.desktop.reader.story, document.querySelector('.dt-win[data-app="shahnameh"] .dt-t').textContent, document.querySelector('.dt-win[data-app="shahnameh"]').scrollTop]);
-    check(`${tag}: its tabs switch the story, and a new one starts at the top`, (down > 20 || !scrolls) && s2[0] === 'siavash' && s2[1] === 'Siavash and the Fire' && s2[2] === 0, `scrolled ${down}${scrolls ? '' : ' (every story fits)'}, then ${s2.join(' | ')}`);
+    const RD = '.dt-win[data-app="shahnameh"] .rd';
+    const r = await p.evaluate(s => {
+      const w = document.querySelector(s), q = w.getBoundingClientRect(), cards = [...w.querySelectorAll('.rd-card')];
+      return { left: q.left, right: q.right, vw: innerWidth, cards: cards.length, across: cards.every(c => { const x = c.getBoundingClientRect(); return x.left >= q.left - 1 && x.right <= q.right + 1; }), size: Math.min(...[...w.querySelectorAll('.rd-card .rd-t')].map(t => parseFloat(t.style.fontSize) * q.width / w.offsetWidth)) };
+    }, RD);
+    check(`${tag}: the reader fills the screen with its fourteen stories, in words big enough to read`, r.left >= 0 && r.right <= r.vw && r.cards === 14 && r.across && r.size >= 12, JSON.stringify(r));
+    // A finger's scroll (the browser's own, not the page's), not stopped by the desktop redrawing under it.
+    const cdp = await ctx.newCDPSession(p), top = () => p.evaluate(s => document.querySelector(`${s} .rd-flow`).scrollTop, RD);
+    const middle = () => p.evaluate(s => { const q = document.querySelector(`${s} .rd-flow`).getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height * 0.8, q.height * 0.6]; }, RD);
+    let mid = await middle();
+    const drag = async (x, y, dx, dy) => { const at = k => [{ x: x + dx * k, y: y + dy * k }]; await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) }); for (let i = 1; i <= 12; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(i / 12) }); await p.waitForTimeout(24); } await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(500); };
+    await drag(mid[0], mid[1], 0, -mid[2]);
+    const by = (await top()) * await p.evaluate(s => { const w = document.querySelector(s); return w.getBoundingClientRect().width / w.offsetWidth; }, RD);
+    check(`${tag}: a finger scrolls the stories all the way it moves`, by > mid[2] * 0.6, `${by.toFixed(0)} of ${mid[2].toFixed(0)}`);
+    await p.evaluate(() => __loft.screens.desktop.readerGo('read:sohrab')); await p.waitForTimeout(500);
+    const words = await p.evaluate(s => { const w = document.querySelector(s), q = w.getBoundingClientRect(), f = w.querySelector('.rd-flow').getBoundingClientRect(), k = q.width / w.offsetWidth; return { px: parseFloat([...w.querySelectorAll('p.rd-t')].at(-1).style.fontSize) * k, room: f.height, buttons: [...w.querySelectorAll('.rd-go, .rd-line')].map(b => { const x = b.getBoundingClientRect(); return Math.round(Math.min(x.width, x.height)); }) }; }, RD);
+    check(`${tag}: a part's words are big enough and its buttons fit a finger`, words.px >= 15 - 0.01 && words.room > 60 && words.buttons.every(n => n >= 35), JSON.stringify(words));
+    mid = await middle();
+    await drag(mid[0], mid[1], 0, -mid[2]);
+    const down = await top();
+    await drag(mid[0] + 60, mid[1], -150, 4);
+    const s2 = await p.evaluate(s => [__loft.screens.desktop.reader.part, document.querySelector(`${s} .rd-flow`).scrollTop], RD);
+    check(`${tag}: a swipe turns to the next part, from its top`, down > 10 && s2.join() === '1,0', `scrolled ${down.toFixed(0)}, then part ${s2.join(' at ')}`);
+    await p.tap(`${RD} .rd-go`); await p.waitForTimeout(400);
+    check(`${tag}: so does its button`, await p.evaluate(() => __loft.screens.desktop.reader.part) === 2);
     await p.screenshot({ path: `${OUT}/${tag}-reader.png` });
     await ctx.close();
+  }
+
+  // Phones whose browser keeps its bars: the painting, the first words and the way on, all in the little there is.
+  for (const [w, h, least] of [[375, 553, 1.5], [390, 664, 3.5]]) {
+    if (!want('phone')) break;
+    const tag = `${w}x${h}`, { ctx, p } = await open(b, { ...UPRIGHT, viewport: { width: w, height: h } }, tag), RD = '.dt-win[data-app="shahnameh"] .rd';
+    await sit(p);
+    await p.tap('.dt-icon[aria-label="Open Shahnameh"]'); await p.waitForTimeout(500);
+    await p.evaluate(() => __loft.screens.desktop.readerGo('read:labours')); await p.evaluate(() => __loft.screens.desktop.readerGo('part:3')); await p.waitForTimeout(1500);
+    const r = await p.evaluate(s => {
+      const q = document.querySelector(s), v = q.getBoundingClientRect(), k = v.width / q.offsetWidth, box = x => q.querySelector(x).getBoundingClientRect();
+      const pic = box('[data-main]'), first = q.querySelector('p.rd-t'), flow = box('.rd-flow'), go = box('.rd-go'), chips = document.querySelector('.touch').getBoundingClientRect();
+      return {
+        painting: Math.round(pic.height), whole: pic.left >= v.left - 1 && Math.abs(pic.width - v.width) < 2,
+        lines: +((Math.min(flow.bottom, v.bottom) - first.getBoundingClientRect().top) / (parseFloat(first.style.lineHeight) * k)).toFixed(1),
+        inside: [...q.querySelectorAll('.rd-t, button')].every(e => { const x = e.getBoundingClientRect(); return x.left >= v.left - 4 && x.right <= v.right + 4; }),
+        next: [0.04, 0.3, 0.6, 0.96].every(at => document.elementFromPoint(go.left + go.width * at, go.top + go.height / 2)?.closest('.rd-go')),
+        box: getComputedStyle(document.getElementById('cmd')).display, clear: document.querySelector('.dt').getBoundingClientRect().bottom <= chips.top,
+      };
+    }, RD);
+    check(`${tag}: a part shows its painting, its first words and a way on that nothing lies over`, r.painting > 75 && r.whole && r.lines >= least && r.inside && r.next && r.clear, JSON.stringify(r));
+    await p.screenshot({ path: `${OUT}/${tag}-reader.png` });
+    await p.tap('.dt-icon[aria-label="Open Terminal"]'); await p.waitForTimeout(400);
+    const back = await cmdShown(p);
+    await p.tap('.dt-icon[aria-label="Open Shahnameh"]'); await p.waitForTimeout(400);
+    const again = await cmdShown(p);
+    check(`${tag}: the command box makes room for the stories and is back with the terminal`, [r.box, back, again].join() === 'none,block,none', [r.box, back, again].join());
+    await ctx.close();
+  }
+
+  // The reader in the two other browsers. No finger can be put on their screens from here, so its press is sent as they
+  // send it when they take a scroll over (down, then cancelled): the window must be left as it is, not built again.
+  for (const [name, kind] of [['firefox', pw.firefox], ['webkit', pw.webkit]].filter(([n]) => want(n))) {
+    const o = await launch(kind), { ctx, p } = await open(o, DESK, name), RD = '.dt-win[data-app="shahnameh"] .rd';
+    await sit(p);
+    await p.click('.dt-icon[aria-label="Open Shahnameh"]');
+    const shown = (q, at = p) => at.waitForFunction(sel => { const i = document.querySelector(sel); return i?.complete && i.naturalWidth > 0 && i.classList.contains('here') && i.naturalWidth; }, q, { timeout: 15000 }).then(h => h.jsonValue(), () => 0);
+    const card = await shown(`${RD} .rd-card img`);
+    check(`${name}: the stories open, their paintings shown`, card > 0 && await p.locator(`${RD} .rd-card`).count() === 14, `${card} wide`);
+    await p.mouse.move(640, 400); await p.mouse.wheel(0, 300); await p.waitForTimeout(700);
+    const left = await p.evaluate(async s => {
+      const f = document.querySelector(`${s} .rd-flow`), was = f.scrollTop, r = f.getBoundingClientRect();
+      let built = 0;
+      const seen = new MutationObserver(l => { built += l.length; });
+      seen.observe(document.querySelector('.dt'), { childList: true });
+      for (const type of ['pointerdown', 'pointercancel']) { f.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 7, pointerType: 'touch', clientX: r.x + 200, clientY: r.y + 100 })); await new Promise(d => setTimeout(d, 150)); }
+      seen.disconnect();
+      return { was, now: f.scrollTop, built };
+    }, RD);
+    check(`${name}: the list scrolls, and a finger's scroll is not cut short`, left.was > 50 && left.now === left.was && left.built === 0, JSON.stringify(left));
+    await p.evaluate(() => __loft.screens.desktop.readerGo('read:sohrab'));
+    const part = await shown(`${RD} .rd-pic[data-main] img`);
+    check(`${name}: a part's painting is shown`, part > 0, `${part} wide`);
+    await p.click(`${RD} .rd-go`); await p.waitForTimeout(400); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(600);
+    const page = await p.evaluate(s => { const r = document.querySelector(s), q = r.getBoundingClientRect(), f = r.querySelector('.rd-flow'); return { part: __loft.screens.desktop.reader.part, inside: [...r.querySelectorAll('.rd-t')].every(t => { const x = t.getBoundingClientRect(); return x.left >= q.left - 1 && x.right <= q.right + 1; }), over: f.scrollHeight - f.clientHeight }; }, RD);
+    check(`${name}: its button and the arrow turn the parts, no words cut`, page.part === 2 && page.inside && page.over <= 1, JSON.stringify(page));
+    await p.screenshot({ path: `${OUT}/${name}-reader.png` });
+    // The panel keeps the focus on its button from page to page.
+    await p.evaluate(() => __loft.leaveDesk()); await p.waitForFunction(() => __loft.mode === 'walk', null, { timeout: 15000 });
+    await p.evaluate(() => __loft.act('shahnameh_book')); await p.waitForSelector('.pn .rd-go');
+    await p.focus('.pn .rd-go'); await holdEnter(p);
+    const held = await p.evaluate(() => __loft.screens.desktop.reader.part);
+    check(`${name}: in the panel Enter held on Next turns one page`, held === 3, `part ${held}`);
+    await ctx.close();
+    const ph = await open(o, name === 'firefox' ? { ...UPRIGHT, isMobile: undefined } : UPRIGHT, `${name} phone`);
+    await sit(ph.p);
+    await ph.p.tap('.dt-icon[aria-label="Open Shahnameh"]');
+    const small = await shown(`${RD} .rd-card img`, ph.p);
+    await ph.p.evaluate(() => __loft.screens.desktop.readerGo('read:sohrab'));
+    const one = await shown(`${RD} .rd-pic[data-main] img`, ph.p);
+    check(`${name}: on a phone the paintings are shown too`, small > 0 && one > 0, `${small} and ${one} wide`);
+    await ph.p.screenshot({ path: `${OUT}/${name}-phone-reader.png` });
+    await ph.ctx.close(); await o.close();
   }
 
   await b.close();

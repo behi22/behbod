@@ -452,18 +452,19 @@ const solid = async (p, how) => {
     if (want('way')) {
       const seat = id => W.interact.find(i => i.id === id);
       for (const [id, side] of [['stool'], ['couch_east'], ['mezz_bean1'], ['couch_south', [3.9, 9.6, -0.45]]]) {
-        const { at } = seat(id);
+        // By the fire it comes to offer a story; anywhere else it brings tea.
+        const { at } = seat(id), fire = id.startsWith('couch');
         await C(at => { __put('bh22', [14.6, 9.0, 0], 'pause'); __me(at); window.__rand = Math.random; Math.random = () => 0.1; }, side || at);
         await p.waitForTimeout(400);
         await C(id => __loft.act(id), id);
-        const pours = await until(p, () => __loft.creatures.bh22.state === 'tea', null, 4000);
+        const pours = await until(p, state => __loft.creatures.bh22.state === state, fire ? 'toStory' : 'tea', 4000);
         await C(() => { Math.random = window.__rand; });
-        const came = pours && await until(p, () => { const b = __loft.creatures.bh22; return b.cup.visible && !b.pending && !b.route.length && b.pos.distanceTo(__loft.pos) < 2.2; }, null, 60000);
+        const came = pours && await until(p, fire => { const b = __loft.creatures.bh22; return (fire ? b.state === 'offer' : b.cup.visible) && !b.pending && !b.route.length && b.pos.distanceTo(__loft.pos) < 2.2; }, fire, 60000);
         await C(() => { __see(); __loft.stand(); });
         await until(p, () => __loft.mode === 'walk', null, 5000);
         await p.waitForTimeout(500);
         const r = await C(() => __seen());
-        check(`way: BH-22's tea at the ${id}${side ? ', sat down on from its end,' : ''} comes beside me, and I stand up onto clear floor`, came && !r.inside && r.near >= TOUCH && away(r.me, at) < 0.05 && r.mode === 'walk', JSON.stringify(r));
+        check(`way: BH-22's ${fire ? 'offer of a story' : 'tea'} at the ${id}${side ? ', sat down on from its end,' : ''} comes beside me, and I stand up onto clear floor`, came && !r.inside && r.near >= TOUCH && away(r.me, at) < 0.05 && r.mode === 'walk', JSON.stringify(r));
       }
       // It stands right where I sit down from and stand up to: it rolls clear first, then I sit; and the same leaving the desk.
       for (const id of ['window_seat', 'couch_north', 'read_chair']) {
@@ -474,7 +475,9 @@ const solid = async (p, how) => {
         await p.waitForTimeout(2600);
         await C(() => { Math.random = window.__rand; });
         const down = await C(() => __seen());
-        await C(() => { __see(); __loft.stand(); });
+        // The reading chair opens the storybook, and shutting it stands me up.
+        const book = id === 'read_chair' && await until(p, () => document.querySelector('.sbk-x')?.offsetParent, null, 20000);
+        await C(book => { __see(); if (book) document.querySelector('.sbk-x').click(); else __loft.stand(); }, book);
         await until(p, () => __loft.mode === 'walk', null, 5000);
         const up = await C(() => __seen());
         check(`way: BH-22 on the spot in front of the ${id}: it rolls clear, I sit and stand up again`, down.mode === 'sit' && !down.inside && up.mode === 'walk' && !up.inside && away(up.me, at) < 0.05, JSON.stringify([down, up]));
@@ -520,7 +523,7 @@ const solid = async (p, how) => {
           await p.mouse.click(at.x, at.y);
           clicked = await until(p, () => __loft.route > 0, null, 700);
         }
-        const answered = clicked && await until(p, () => ['talk', 'petted', 'play', 'story'].includes(__loft.creatures.bh22.state), null, 20000);
+        const answered = clicked && await until(p, () => ['talk', 'petted', 'play'].includes(__loft.creatures.bh22.state), null, 20000);
         const r = await C(() => __seen());
         check(`way: a click on BH-22 ${name} walks me up beside it and it answers`, answered && r.apart <= 1.1 && !r.inside, JSON.stringify(r));
         await p.keyboard.press('w');
@@ -534,8 +537,8 @@ const solid = async (p, how) => {
     // ---------- its story by the fire ----------
     if (want('story')) {
       await C(() => __calm());
-      // Sat down by the fire from every place its seat is offered at (a hand's breadth apart), the story comes: BH-22 finds
-      // its way over each time, and at the last of each seat it is told.
+      // Sat down by the fire from every place its seat is offered at (a hand's breadth apart), BH-22 finds its way over each
+      // time, and at the last of each seat it offers a story.
       const things = makeInteract(W.interact), walls = makeCollision(W);
       for (const it of W.interact.filter(i => i.seat && byFire(...i.at))) {
         const from = [], none = [];
@@ -548,24 +551,22 @@ const solid = async (p, how) => {
           await C(at => { __put('bh22', [7.6, 10.2, -0.45], 'pause'); __me(at); }, at);
           await p.waitForTimeout(150);
           const got = await C(id => new Promise(done => {
-            const b = __loft.creatures.bh22, rand = Math.random, t0 = performance.now();
+            const b = __loft.creatures.bh22, t0 = performance.now();
             let asked = false;
-            Math.random = () => 0.99;
             __loft.act(id);
             (function look() {
               asked ||= b.state === 'toStory';
               if (!(asked && (b.state !== 'toStory' || (!b.pending && b.route.length))) && performance.now() - t0 < 5000) return requestAnimationFrame(look);
-              Math.random = rand;
-              done(['toStory', 'story'].includes(b.state) ? null : asked ? 'no way' : 'never asked');
+              done(['toStory', 'offer'].includes(b.state) ? null : asked ? 'no way' : 'never asked');
             })();
           }), it.id);
           if (got) none.push(`${got} from ${at.map(v => +v.toFixed(2)).join()}`);
-          const last = at === from.at(-1), told = !last || await until(p, () => __loft.creatures.bh22.state === 'story', null, 20000);
-          if (!told) none.push('not told');
+          const last = at === from.at(-1), offered = !last || await until(p, () => __loft.creatures.bh22.state === 'offer', null, 20000);
+          if (!offered) none.push('not offered');
           await C(() => __loft.stand());
           await until(p, () => __loft.mode === 'walk', null, 5000);
         }
-        check(`story: BH-22 comes with a story to the ${it.id} wherever I sat down on it from`, from.length > 5 && !none.length, none.length ? `${none.length} of ${from.length}: ${none.slice(0, 4).join(' | ')}` : `${from.length} places`);
+        check(`story: BH-22 comes to offer a story at the ${it.id} wherever I sat down on it from`, from.length > 5 && !none.length, none.length ? `${none.length} of ${from.length}: ${none.slice(0, 4).join(' | ')}` : `${from.length} places`);
       }
       const bad = clipped(await walksOf(p));
       check('story: no furniture rolled through', bad.length === 0, bad.slice(0, 3).join(' | '));
