@@ -16,6 +16,22 @@ const DIM = new Set(['paper', 'oak', 'white', 'felt', 'kit_white']);
 const isScreen = n => n.startsWith('screen_') || n === 'backdrop' || n === 'postit' || n === 'onair' || n === 'desk_mat' || n === 'neon';
 const screenKey = n => (n === 'desk_mat' ? 'mat' : n.replace('screen_', '').replace(/_b$/, ''));
 
+// The mirror's plain glass, for when it is not live: a tint over what is behind it, the lamps' glint and the haze. The
+// model's own glass sees through itself (`transmission`), and for one such pane three draws the whole house again.
+function paneMaterial(tint) {
+  const m = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.02, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ConstantColorFactor });
+  const middle = new THREE.Vector3();
+  m.onBeforeRender = (renderer, scene, camera, geometry, pane) => {
+    if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+    const deep = middle.copy(geometry.boundingSphere.center).applyMatrix4(pane.modelViewMatrix).z;
+    m.blendColor.copy(tint).multiplyScalar(0.95);
+    // Straight to the screen, colours mix as the screen shows them.
+    if (!renderer.getRenderTarget()) m.blendColor.convertLinearToSRGB();
+    m.blendColor.multiplyScalar(Math.exp(-((scene.fog.density * deep) ** 2)));
+  };
+  return m;
+}
+
 // Lava lamp glass: slow rising and sinking wax blobs.
 function lavaMaterial(o) {
   o.geometry.computeBoundingBox();
@@ -116,6 +132,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
         o.material = lavaMaterial(o);
         lavas.push(o);
       } else if (name === 'mirror') {
+        o.material = paneMaterial(m.color);
         mirrorMesh = o;
       } else if (isScreen(name)) {
         const key = screenKey(name);
