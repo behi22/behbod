@@ -4,7 +4,7 @@ import { makeRng, hashSeed } from '../../web/src/audio/pure/rng.js';
 import { midiToFreq, noteToMidi, MODES, degree, inMode, CHORDS, voiceChord, makeKeyMap } from '../../web/src/audio/pure/notes.js';
 import { RECORDS, generateRecord } from '../../web/src/audio/pure/records.js';
 import { SONGS, parsePart, buildSong } from '../../web/src/audio/pure/songs.js';
-import { TEXTURES, seamLoop, reverbIR } from '../../web/src/audio/pure/textures.js';
+import { reverbIR } from '../../web/src/audio/pure/reverb.js';
 import { makeAudio } from '../../web/src/audio/index.js';
 import { stats } from '../../web/src/audio/core.js';
 
@@ -179,28 +179,6 @@ test('a duet adds BH-22 an octave up and leaves the piano part alone', () => {
       assert.ok(solo.notes.some(p => p.part === 'lead' && p.midi + 12 === n.midi && Math.abs(p.t - n.t) < 1e-9));
     }
   }
-});
-
-test('loop textures stay in range, repeat exactly and join without a click', () => {
-  for (const [name, fn] of Object.entries(TEXTURES)) {
-    const a = fn(8000), b = fn(8000);
-    assert.deepEqual(a, b, name);
-    for (const ch of a) {
-      let peak = 0, step = 0;
-      for (let i = 0; i < ch.length; i++) { assert.ok(Number.isFinite(ch[i]), name); peak = Math.max(peak, Math.abs(ch[i])); if (i) step += Math.abs(ch[i] - ch[i - 1]); }
-      assert.ok(peak > 0.01 && peak <= 1, `${name} peak ${peak}`);
-      assert.ok(Math.abs(ch[0] - ch[ch.length - 1]) < Math.max(0.05, 8 * step / ch.length), `${name} seam`);
-    }
-  }
-});
-
-test('the seam fold makes the last sample flow into the first', () => {
-  const src = Float32Array.from({ length: 110 }, (_, i) => i);
-  const out = seamLoop(src, 100, 10);
-  assert.equal(out.length, 100);
-  assert.equal(out[0], 100);
-  assert.equal(out[99], 99);
-  assert.equal(out[50], 50);
 });
 
 // A sound engine of nothing but nodes that remember what they are connected to and what their gains were told.

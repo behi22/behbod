@@ -1,4 +1,4 @@
-import { reverbIR, TEXTURES } from './pure/textures.js';
+import { reverbIR } from './pure/reverb.js';
 import { makeRng } from './pure/rng.js';
 
 // Live counts, so a dev page can prove nothing piles up over a long session.
@@ -45,15 +45,10 @@ export function makeEngine(ctx, dest) {
   sfxSend.connect(reverbIn);
   const ambIn = gain(1);
   ambIn.connect(out);
-  const cache = new Map();
   return {
     ctx, out, musicIn, musicSend, analyser, pianoIn, pianoPan, sfxIn, sfxSend, ambIn,
     noise: toBuffer(ctx, [noiseData]),
     waves: new Map(),
-    texture(name) {
-      if (!cache.has(name)) cache.set(name, toBuffer(ctx, TEXTURES[name](sr)));
-      return cache.get(name);
-    },
   };
 }
 

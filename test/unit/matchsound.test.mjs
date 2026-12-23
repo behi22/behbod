@@ -332,9 +332,8 @@ function mp3Secs(b) {
   assert.ok(tag > 0 && tag - i < 64 && b.readUInt32BE(tag + 4) & 1, 'a frame count');
   return (b.readUInt32BE(tag + 8) * 1152) / rate;
 }
-test('every sound the match plays is a recording the runtime names, the loops the length it loops, all small and credited', () => {
+test('every sound the match plays is a recording the runtime names, the loops the length it loops, all small', () => {
   const root = new URL('../../web/', import.meta.url), runtime = readFileSync(new URL('src/audio/stadium.js', root), 'utf8');
-  const credits = readFileSync(new URL('assets/stadium/CREDITS.txt', root), 'utf8');
   let bytes = 0;
   for (const n of soundsToMake('match')) {
     const path = `assets/stadium/${n}.mp3`, file = new URL(path, root);
@@ -345,10 +344,6 @@ test('every sound the match plays is a recording the runtime names, the loops th
     else assert.ok(secs > 1 && secs < 20, `${n}: ${secs} s`);
   }
   assert.ok(bytes < 2e6, `${bytes} bytes`);
-  assert.match(credits, /CC0 1\.0/);
-  assert.equal((credits.match(/https:\/\/freesound\.org\/people\/[^/]+\/sounds\/\d+\//g) || []).length >= 6, true, 'each recording credited');
-  const named = credits.split(/\r?\n/).filter(l => /^[a-z]+(, [a-z]+)*(\s{2,}|$)/.test(l)).flatMap(l => l.split(/\s{2,}/)[0].split(', '));
-  assert.deepEqual(named.sort(), soundsToMake('match').sort(), 'all twelve credited by name');
 });
 
 test('the stadium at work: the house held at once, nothing fetched before the sound starts, the bed first and looped in its middle, the cries once fetched, all let go on leaving, its recordings and its limiter too', async () => {

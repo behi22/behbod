@@ -7,43 +7,39 @@ import { stats } from '../../web/src/audio/core.js';
 import { mp3 } from './mp3.mjs';
 
 const WEB = new URL('../../web/', import.meta.url), read = p => readFileSync(new URL(p, WEB), 'utf8');
-// His picks (2026-12-21): the moment, the recording it plays and that recording's number on Freesound. `soon`: no moment in the house yet.
+// His picks (2026-12-21): the moment and the recording it plays. `soon`: no moment in the house yet.
 const PICKS = [
-  ['pishi', 'treat', 'maow', 412017], ['pishi', 'seat', 'mrrp', 64017], ['pishi', 'pen', 'meh', 646955], ['pishi', 'birds', 'maow-birds', 333916], ['pishi', 'hiss', 'hiss', 146963],
-  ['jessi', 'hello', 'woof-soft', 372521], ['jessi', 'throw', 'woof-sharp', 270586], ['jessi', 'drop', 'woof', 372526], ['jessi', 'trick', 'woof', 372526], ['jessi', 'done', 'woof-twice', 372525],
-  ['jessi', 'jar', 'woof-twice', 372525], ['jessi', 'biscuit', 'woof', 372526], ['jessi', 'toy', 'woof-twice', 372525], ['jessi', 'tail', 'woof', 372526], ['jessi', 'welcome', 'woof-twice', 372525],
-  ['jessi', 'beg', 'whine', 350593], ['jessi', 'door', 'woof-twice', 372525, 'soon'], ['jessi', 'tag', 'woof-soft', 372521, 'soon'], ['jessi', 'ball', 'woof', 372526, 'soon'],
-  ['pen', 'floor', 'pen-floor', 391353], ['pen', 'desk', 'pen-desk', 321487],
+  ['pishi', 'treat', 'maow'], ['pishi', 'seat', 'mrrp'], ['pishi', 'pen', 'meh'], ['pishi', 'birds', 'maow-birds'], ['pishi', 'hiss', 'hiss'],
+  ['jessi', 'hello', 'woof-soft'], ['jessi', 'throw', 'woof-sharp'], ['jessi', 'drop', 'woof'], ['jessi', 'trick', 'woof'], ['jessi', 'done', 'woof-twice'],
+  ['jessi', 'jar', 'woof-twice'], ['jessi', 'biscuit', 'woof'], ['jessi', 'toy', 'woof-twice'], ['jessi', 'tail', 'woof'], ['jessi', 'welcome', 'woof-twice'],
+  ['jessi', 'beg', 'whine'], ['jessi', 'door', 'woof-twice', 'soon'], ['jessi', 'tag', 'woof-soft', 'soon'], ['jessi', 'ball', 'woof', 'soon'],
+  ['pen', 'floor', 'pen-floor'], ['pen', 'desk', 'pen-desk'],
 ];
 // The ones with a function of their own (the purr is petted, on my lap and kneading).
-const OWN = [['purr', 260881], ['howl', 456750], ['fan', 191580], ['jar', 554886]];
+const OWN = ['purr', 'howl', 'fan', 'jar'];
 
 test('every moment plays the recording he picked for it, and nothing else has one', () => {
   const TABLE = { pishi: PISHI, jessi: JESSI, pen: PEN };
   for (const [who, what, file] of PICKS) assert.equal(TABLE[who][what], file, `${who} ${what}`);
   assert.equal(Object.values(TABLE).flatMap(t => Object.keys(t)).length, PICKS.length);
-  assert.deepEqual(Object.keys(SOUNDS).sort(), [...new Set([...PICKS.map(p => p[2]), ...OWN.map(o => o[0])])].sort());
+  assert.deepEqual(Object.keys(SOUNDS).sort(), [...new Set([...PICKS.map(p => p[2]), ...OWN])].sort());
 });
 
 test('each moment in the house asks for a sound by a name that exists, and every name but those for moments to come is asked for', () => {
   const src = read('src/creatures.js'), asked = fn => [...src.matchAll(new RegExp(`\\b${fn}\\('(\\w+)'`, 'g'))].map(m => m[1]).sort();
   assert.deepEqual(asked('maow'), Object.keys(PISHI).sort());
-  assert.deepEqual(asked('bark'), PICKS.filter(p => p[0] === 'jessi' && !p[4]).map(p => p[1]).sort());
+  assert.deepEqual(asked('bark'), PICKS.filter(p => p[0] === 'jessi' && !p[3]).map(p => p[1]).sort());
   // A call left over from the made-up voices would throw in the frame loop and stop the picture for good.
   assert.deepEqual(src.match(/\b(?:s?fx\.(?:meow|bark|hiss|woof|chatter)|sfx\.purr|sound\.(?:tone|burst))\b|\bpurr\((?:true|false)\b/g), null);
 });
 
-test('the recordings are the ones named, small, as long as the code says, and each credited to its page', () => {
-  const dir = new URL('assets/residents/', WEB), credits = read('assets/residents/CREDITS.txt').split(/\r?\n/);
-  assert.deepEqual(readdirSync(dir).sort(), [...Object.keys(SOUNDS).map(n => `${n}.mp3`), 'CREDITS.txt'].sort());
+test('the recordings are the ones named, small, and as long as the code says', () => {
+  const dir = new URL('assets/residents/', WEB);
+  assert.deepEqual(readdirSync(dir).sort(), Object.keys(SOUNDS).map(n => `${n}.mp3`).sort());
   assert.ok(Object.keys(SOUNDS).reduce((sum, n) => sum + statSync(new URL(`${n}.mp3`, dir)).size, 0) < 300e3);
   const secs = n => mp3(readFileSync(new URL(`${n}.mp3`, dir))).secs;
   assert.ok(Math.abs(secs('purr') - (PURR.loop + 2 * PURR.wrap)) < 0.002, `purr ${secs('purr')} s`);
   assert.ok(Math.abs(secs('howl') - HOWL_SECS) < 0.02, `howl ${secs('howl')} s`);
-  for (const [name, id] of [...PICKS.map(p => [p[2], p[3]]), ...OWN]) {
-    const at = credits.findIndex(l => l.split(/\s{2,}/)[0] === name);
-    assert.ok(at > 0 && new RegExp(`freesound\\.org/people/[^/]+/sounds/${id}/$`).test(credits[at + 1]), `${name} credited to ${id}`);
-  }
 });
 
 test('a sound played again differs a little, never enough to sound unnatural', () => {

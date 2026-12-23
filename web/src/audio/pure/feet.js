@@ -25,7 +25,7 @@ export const LANDS = [0.98, 0.48];
 // softest. The files are all at FILE.
 export const FILE = -30;
 const LOUD = { wood: -47, rug: -52, stair: -46, deck: -47, stone: -47 };
-export const stepLoud = (floor, speed) => LOUD[floor] + (speed < 1.5 ? -6 : speed < 2.6 ? 0 : speed < 4.5 ? 2.5 : 4);
+export const stepLoud = (floor, speed) => LOUD[floor] + (speed < 1.5 ? -6 : speed < 2.6 ? 0 : speed < 4.5 ? 2 : 3);
 
 // Any take but the last two, so no step is the same as the one before it or as that foot's last.
 export function nextTake(last, random = Math.random) {
