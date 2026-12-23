@@ -23,7 +23,6 @@ import { makeOutside3d } from './src/outside3d.js';
 import { makeRange } from './src/range/index.js';
 import { makeTelescope } from './src/telescope.js';
 import { makePianoMode } from './src/pianomode.js';
-import { makeMetronome } from './src/metronome.js';
 import { makePianoLamp } from './src/pianolamp.js';
 import { makeSheetMusic } from './src/sheetmusic.js';
 import { makePanels } from './src/panel.js';
@@ -130,7 +129,7 @@ const NAVS = {
   open: makeNav(meta, { off: n => n === 'slider_slide' || n === 'secret_door' }),
 };
 const buildNav = () => { nav = world.doors.secret?.open ? NAVS.open : NAVS.shut; };
-const audio = makeAudio(sound);
+const audio = makeAudio(sound, meta.rugs, coarse);
 let doorsReady = false;
 // Doors tell the collision, the physics and the walk grid when they stop or start being solid.
 world = makeWorld(scene, zoneGltfs.map(g => g.scene), meta, screens, (name, on) => {
@@ -197,12 +196,12 @@ function dressing(on) {
 }
 wardrobe = makeWardrobe(me, { unlocked: () => progress.unlocked(), onOpen: () => { dressing(true); me.warm(renderer, camera, scene); }, onClose: () => dressing(false) });
 addEventListener('resize', wardrobeView);
-const legs = window.__legs = makeLegs(me, col, { onStep: () => sound.burst(250 + Math.random() * 90, 1.2, 0.07, 0.1) });
+const legs = window.__legs = makeLegs(me, col, { onStep: () => audio.feet.shuffle(pos) });
 const creatures = makeCreatures(scene, meta, {
-  findPath, clear: (a, b) => nav.clear(a, b), groundAt: col.groundAt, sound, fx: audio.sfx, toast,
+  findPath, clear: (a, b) => nav.clear(a, b), groundAt: col.groundAt, fx: audio.sfx, toast,
   fan: world.fanAt && { spot: FAN_SPOT, at: world.fanAt }, holo: params.has('holo'), story: { ready: () => fetchBook().then(b => b.left), open: () => openBook('fire') },
   house: { piano: audio.piano, music: () => (audio.piano.playing || audio.piano.idle < 2 ? 'piano' : sound.on && audio.music.current ? 'record' : null), sun: () => (sunbeams.on && sunbeams.k > 0.3 ? sunbeams.sun : null), dark: () => !!out3d && out3d.light.dayK < 0.15, clear: () => outside.weather === 'clear', about: () => progress.has('about') },
-  onEvent: name => { if (name === 'fan') { deskBits.fanOn(performance.now() / 1000); audio.sfx.click(world.fanAt); } else earn(name); },
+  onEvent: name => { if (name === 'fan') { deskBits.fanOn(performance.now() / 1000); audio.sfx.fan(world.fanAt); } else earn(name); },
 });
 function toast(text) { notes.push(text); }
 function earn(id) {
@@ -286,16 +285,15 @@ const scope = makeTelescope(scene, camera, meta, {
   onSpot: () => { toast('That is no moon.'); earn('telescope'); },
   onExit: () => { mode = 'walk'; me.root.visible = true; },
 });
-// The metronome on the piano's lid, the piano lamp that warms while it plays and the sheet music that turns its pages.
-const metronome = makeMetronome({ scene, arm: world.pianoParts.arm, sound, audio, store });
+// The piano lamp that warms while it plays and the sheet music that turns its pages.
 const pianoLamp = makePianoLamp({ scene, bulb: world.pianoParts.lamp });
 const sheetMusic = makeSheetMusic({ scene, meta, sheet: world.pianoParts.sheet, texture: screens.textures.sheet, leaf: screens.textures.sheet_leaf });
-const pianoMode = makePianoMode(audio.piano, { onExit: () => stand(), onPlay: () => earn('piano'), onSilent: () => toast('Turn the sound on (top right) to hear a song.'), onLearned: title => toast(`You played ${title} all the way through.`), metronome, store });
-window.__piano = { metronome, lamp: pianoLamp, sheet: sheetMusic };
+const pianoMode = makePianoMode(audio.piano, { onExit: () => stand(), onPlay: () => earn('piano'), onSilent: () => toast('Turn the sound on (top right) to hear a song.'), onLearned: title => toast(`You played ${title} all the way through.`), store });
+window.__piano = { lamp: pianoLamp, sheet: sheetMusic };
 const panels = makePanels(store);
 const fleet = makeFleet(scene, meta);
 const persia = makePersia(scene, { feast: persiaAt.feast, day: () => out3d?.light.dayK ?? 0 }); window.__persia = persia;
-const printer = makePrinter({ scene, meta, parts: world.printParts, store, b2t, renderer, sfx: audio.sfx, coarse });
+const printer = makePrinter({ scene, meta, parts: world.printParts, store, b2t, renderer, coarse });
 const rubik = meta.points.rubik ? makeRubik(scene, b2t(...meta.points.rubik)) : null;
 const aria = makeAria(scene, meta);
 const shah = makeShahnameh(scene, meta);
@@ -741,7 +739,7 @@ addEventListener('keydown', e => {
   if (!e.repeat && e.code === 'KeyC' && mode === 'walk') {
     const now = performance.now();
     // Double tap C to roll; hold it to crouch. (Ctrl is avoided on purpose: Ctrl+W closes the tab.)
-    if (now - lastCrouchTap < 300 && grounded && rollT <= 0) { rollT = 0.85; me.playOnce('Roll'); }
+    if (now - lastCrouchTap < 300 && grounded && rollT <= 0) { rollT = 0.85; me.playOnce('Roll'); audio.feet.roll(pos); }
     lastCrouchTap = now;
   }
   keys.add(e.code);
@@ -946,7 +944,7 @@ function walk(dt, now) {
   const k = grounded ? 10 : 2.5;
   vel.x += (target.x - vel.x) * Math.min(1, k * dt);
   vel.z += (target.z - vel.z) * Math.min(1, k * dt);
-  if (keys.has('Space') && grounded && rollT <= 0) { vy = 5.1; grounded = false; airT = 0; me.playOnce('Jump_Start'); sound.jump(); keys.delete('Space'); }
+  if (keys.has('Space') && grounded && rollT <= 0) { vy = 5.1; grounded = false; airT = 0; me.playOnce('Jump_Start'); audio.feet.jump(pos); keys.delete('Space'); }
   vy -= 18 * dt;
   const wasGrounded = grounded;
   if (phys) {
@@ -967,7 +965,7 @@ function walk(dt, now) {
   }
   physAt.copy(pos);
   // Landing on the run, the landing's first moment and then the run again; standing, the whole of it.
-  if (grounded && !wasGrounded && airT > 0.25) { me.playOnce('Jump_Land', false, Math.hypot(vel.x, vel.z) > 1.5 ? LAND_ON_THE_RUN : 0); sound.land(); }
+  if (grounded && !wasGrounded && airT > 0.25) { me.playOnce('Jump_Land', false, Math.hypot(vel.x, vel.z) > 1.5 ? LAND_ON_THE_RUN : 0); audio.feet.land(pos); }
   // Safety net: if anything ever lets me slip out of the world, put me back where I last stood.
   if (grounded) { lastSafe.copy(pos); airT = 0; }
   else if (pos.y < -2) { pos.copy(lastSafe); vy = 0; vel.set(0, 0, 0); }
@@ -987,8 +985,8 @@ function walk(dt, now) {
   else if (hs > 0.3 && me.oneShot === me.acts.Interact) me.endOneShot();
   me.root.position.copy(pos);
   me.root.rotation.set(0, facing, lean, 'YXZ');
-  if (grounded && rollT <= 0 && !me.oneShot && hs > 0.3) sound.stepTick(hs > 4.5 ? me.acts.Sprint_Loop : hs > 2.6 ? me.acts.Jog_Fwd_Loop : me.acts.Walk_Loop, hs);
-  else sound.stepRest();
+  if (grounded && rollT <= 0 && !me.oneShot && hs > 0.3) audio.feet.tick(hs > 4.5 ? me.acts.Sprint_Loop : hs > 2.6 ? me.acts.Jog_Fwd_Loop : me.acts.Walk_Loop, hs, pos);
+  else audio.feet.rest();
   // Let the camera drift back behind me while I move and nobody is steering it.
   if (hs > 0.5 && now - lastLook > 1600 && !coarse) { let d = (facing + Math.PI) - yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); yaw += d * Math.min(1, 1.2 * dt); }
   if (-pos.z > meta.regions[1].min[1]) earn('balcony');
@@ -1015,10 +1013,14 @@ function walk(dt, now) {
   return hs;
 }
 
-// ---------- sound of the room: the city through the glass, the sea and wind outside, rain, the fire ----------
-let ambT = 0;
+// ---------- sound of the house: the fire, the city through the glass, the sea and wind outside, rain, its hum ----------
+let ambT = 0, hearT = 0;
 let pianoPlaced = false, musicDucked = false;
 function ambience(dt) {
+  if ((hearT -= dt) <= 0) {
+    hearT = 0.1;
+    audio.background.follow(pos, outside.weather === 'rain', printer?.sounding);
+  }
   if ((ambT -= dt) > 0) return;
   ambT = 0.5;
   // The piano's sound comes from the piano; its recordings load once the sound is on.
@@ -1026,12 +1028,6 @@ function ambience(dt) {
   // The records fade out while the piano is in use or playing, and come back a few seconds after it stops.
   const pianoBusy = pianoMode.active || audio.piano.playing || audio.piano.idle < 3;
   if (pianoBusy !== musicDucked) { musicDucked = pianoBusy; audio.duckMusic(pianoBusy ? 0 : 1, pianoBusy ? 0.9 : 3); }
-  const north = -pos.z, out = north > 15.1, rainy = outside.weather === 'rain';
-  audio.ambience.set('city', out ? 0.9 : Math.max(0.15, 0.6 - Math.max(0, 15 - north) * 0.05));
-  audio.ambience.set('waves', out ? 0.6 : 0);
-  audio.ambience.set('wind', out ? 0.5 : 0);
-  audio.ambience.set('rain', rainy ? (out ? 1 : 0.45) : 0);
-  audio.ambience.set('fire', Math.max(0, 1 - Math.hypot(pos.x - 4.35, north - 10.6) / 5));
 }
 
 // ---------- frame loop ----------
@@ -1160,7 +1156,7 @@ function step() {
   lights.tick(dt, out3d ? out3d.light.dayK : 0, pos);
   // After the switch, so the sun takes this frame's lamp level back out, not the last one's.
   if (out3d) sunbeams.tick(dt);
-  metronome.tick(dt); pianoLamp.tick(dt, audio.piano.playing, pianoMode.struck); sheetMusic.tick(dt, audio.piano.song || pianoMode.lesson, pianoMode.active);
+  pianoLamp.tick(dt, audio.piano.playing, pianoMode.struck); sheetMusic.tick(dt, audio.piano.song || pianoMode.lesson, pianoMode.active);
   audio.setListener(camera.position, camera.getWorldDirection(tmpP));
   audio.tick();
   ambience(dt);

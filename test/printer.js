@@ -200,28 +200,34 @@ const lineAfter = (lines, cmd) => lines[lines.lastIndexOf('$ ' + cmd) + 1] || ''
       check('the screen: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
     }
-    // ---------- the hum: only while a print runs ----------
+    // ---------- its sound: only while a print runs, and only close to it ----------
     if (want('hum')) {
       const { ctx, p, errs } = await open(b, DESK, { auto: false, ear: true, save: null });
       await standAt(p, DESK_AT); await facePrinter(p);
       await p.waitForTimeout(2500);
       const idle = await level(p), idleState = await state(p);
-      // Whatever the printer might be playing is stopped, to hear the room without it.
-      await p.evaluate(() => __loft.audio.sfx.printer(false));
-      await p.waitForTimeout(1500);
+      const heard = () => p.evaluate(() => __loft.audio.background.playing().printer || 0);
+      check('at the desk with nothing printing, the printer makes no sound', !idleState.sounding && !(await heard()), `${idle} dB`);
+      await standAt(p, SPOT); await facePrinter(p); await p.waitForTimeout(1500);
       const room = await level(p);
-      check('at the desk with nothing printing, the printer makes no sound', !idleState.sounding && Math.abs(idle - room) < 1.0, `idle ${idle} dB, room without the printer ${room} dB`);
       await p.evaluate(() => __loft.printer.ask('rocket'));
       await p.waitForFunction(() => __loft.printer.progress > 0.2, null, { timeout: 30000 }).catch(() => {});
-      const busy = await level(p), busyState = await state(p);
-      check('while it prints, it is heard at the desk, but not over the room', busyState.sounding && busy > room + 0.5 && busy < room + 6, `printing ${busy} dB against the room ${room} dB`);
-      await standAt(p, SPOT); await facePrinter(p);
-      const close = await level(p);
-      check('beside it, it is louder than at the desk', close > busy, `beside it ${close} dB, at the desk ${busy} dB`);
+      await p.waitForFunction(() => __loft.audio.background.playing().printer > 0.9, null, { timeout: 20000 }).catch(() => {});
+      await p.waitForTimeout(2500);
+      const close = await level(p), closeState = await state(p), closeHeard = await heard();
+      check('beside it while it prints, it is heard, softly', closeState.sounding && closeHeard > 0.9 && close > room + 0.5 && close < room + 8, `printing ${close} dB against the room ${room} dB`);
+      // A print lasts 15 s, so this is a second one.
+      await p.evaluate(() => __loft.printer.ask('rocket'));
+      await standAt(p, DESK_AT); await p.waitForTimeout(2500);
+      const desk = await heard(), deskState = await state(p);
+      await standAt(p, [18, 4, 0.45]); await p.waitForTimeout(2500);
+      const away = await heard(), awayState = await state(p);
+      check('next to nothing at the desk and nothing four metres off, though it still prints', deskState.sounding && desk < 0.1 && awayState.sounding && away === 0, `at the desk ${desk.toFixed(2)} of it, four metres off ${away}`);
+      await standAt(p, SPOT);
       await untilDone(p);
       await p.waitForTimeout(1800);
       const after = await level(p), afterState = await state(p);
-      check('when the print is done, the sound stops', !afterState.sounding && Math.abs(after - room) < 1.0, `after ${after} dB, room ${room} dB`);
+      check('when the print is done, the sound stops', !afterState.sounding && !(await heard()) && Math.abs(after - room) < 1.5, `after ${after} dB, room ${room} dB`);
       check('the hum: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
     }

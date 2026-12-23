@@ -2,7 +2,7 @@ import { makeRng } from './rng.js';
 import { MODES, CHORDS, degree, voiceChord } from './notes.js';
 
 export const RECORDS = [
-  { id: 'night-shift', title: 'Night Shift', mood: 'Chill lo-fi hip hop: dusty drums, warm Rhodes chords, vinyl crackle', bpm: 80, beatsPerBar: 4, bars: 32 },
+  { id: 'night-shift', title: 'Night Shift', mood: 'Chill lo-fi hip hop: dusty drums and warm Rhodes chords', bpm: 80, beatsPerBar: 4, bars: 32 },
   { id: 'lions-gate', title: 'Lions Gate', mood: 'Synthwave night drive: arpeggios, pads, gated snare', bpm: 100, beatsPerBar: 4, bars: 40 },
   { id: 'dastgah', title: 'Dastgah', mood: 'Persian-inspired: santur in Shur over tombak and a soft drone', bpm: 60, beatsPerBar: 2, bars: 46 },
   { id: 'rain-piano', title: 'Rain Piano', mood: 'Soft solo piano', bpm: 68, beatsPerBar: 4, bars: 26 },
