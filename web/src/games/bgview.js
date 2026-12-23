@@ -466,7 +466,7 @@ async function build({ room, phone, calm }, rest, own) {
 
   // ---------- drawing ----------
   // `behind`: the room's last picture is held behind the board; `haze` (0 to 1): how far it has gone soft.
-  let behind = false, haze = 0, last = 0;
+  let behind = false, haze = 0, last = 0, shownTwice = false;
   // The picture on the screen now is that one. The first time it goes soft in a moment, after that (a new window size) at once.
   function keepRoom(first) {
     stage.hold();
@@ -477,14 +477,17 @@ async function build({ room, phone, calm }, rest, own) {
   // Once a frame, after the house's own picture while the house lives; `shown` (0 to 1): how much of the board is in it yet.
   function draw(now, shown) {
     const took = Math.min(0.05, last ? (now - last) / 1000 : 0), moving = tick(took), pulsing = marksGroup.children.length > 0, clearing = behind && haze < 1;
+    const still = !(moving || pulsing || dirty || clearing);
     last = now;
+    // At rest nothing is drawn, but for the last picture once more: WebKit may leave the one before it on the screen.
+    if (!shown || (behind && still && shownTwice)) return;
+    shownTwice = still;
     if (pulsing) glow.opacity = hinted.opacity = calm ? 0.85 : 0.75 + 0.2 * Math.sin(now / 260);
     if (clearing) haze = Math.min(1, haze + took / 0.3);
-    if (!shown) return;
     if (moving || pulsing || dirty) {
       stage.paint(scene, camera, shadowsDirty || moving);
       dirty = shadowsDirty = false;
-    } else if (behind && !clearing) return;
+    }
     if (behind) stage.all(ease(haze)); else stage.over(shown);
   }
   const daylight = () => { lamp.day(Math.max(0, Math.min(1, room.day()))); dirty = true; };
@@ -496,8 +499,8 @@ async function build({ room, phone, calm }, rest, own) {
     lamp.glint(0, [0, 0, 0]);
     stage.letGo();
   }
-  // A lost graphics context comes back without the reflections; three makes everything else again by itself.
-  const restored = async () => { await lamp.reflect(breathe); dirty = shadowsDirty = true; };
+  // A lost graphics context comes back without the shadows and the reflections; three makes everything else again by itself.
+  const restored = async () => { dirty = shadowsDirty = true; await lamp.reflect(breathe); dirty = true; };
 
   // Every shader built and first used, every picture and shape sent to the graphics card, a little at a time, and the
   // board drawn once from your seat, so the first picture of it has nothing left to do; the marks and a badge (cleared by

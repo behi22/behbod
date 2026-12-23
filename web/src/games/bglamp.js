@@ -38,10 +38,8 @@ export function makeLamp(renderer, scene, { phone }) {
   return {
     // The reflections, made at first and again after a lost graphics context, which takes them with it.
     async reflect(rest) {
-      const was = mirrored;
       mirrored = await reflections(renderer, rest);
       scene.environment = mirrored.texture;
-      was?.dispose();
     },
     // `day`: 0 at night to 1.
     day(day) {

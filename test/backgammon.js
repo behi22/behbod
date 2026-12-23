@@ -21,7 +21,8 @@ const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const results = [], errs = [];
 const check = (name, ok, detail = '') => { results.push(ok); console.log(`${name}: ${detail} ${ok ? 'PASS' : 'FAIL'}`); };
 const DESK = { viewport: { width: 1280, height: 800 } };
-const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
+// Playwright's WebKit on Windows shows nothing of a canvas any more once it has a new size, and the board drawn finer is one.
+const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: WHICH === 'webkit' ? 1 : 2 };
 const OUTSIDE = /youtube|google|gstatic|ytimg|ggpht|doubleclick|open-meteo/;
 const get = url => new Promise((res, rej) => http.get(url, r => { let s = ''; r.on('data', d => { s += d; }); r.on('end', () => res(s)); }).on('error', rej));
 
@@ -236,7 +237,9 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     check('nothing the start screen says is on the board behind it as well', twice.card.length > 8 && !twice.both.length, JSON.stringify(twice));
     check('and neither what is going on nor the buttons of the game show yet', await shown(p) === 'hidden,hidden', await shown(p));
     const reached = new Set();
-    for (let i = 0; i < 12; i++) { await p.keyboard.press('Tab'); reached.add(await p.evaluate(() => { const e = document.activeElement; return e.closest('.g-bgx-pick') ? e.value || e.textContent : e.closest('.g-head') ? e.textContent : e.className || e.tagName; })); }
+    // From the first of them on: Firefox and WebKit leave the page after the last.
+    await p.locator('.g-head').getByText('Close').focus();
+    for (let i = 0; i < 12; i++) { reached.add(await p.evaluate(() => { const e = document.activeElement; return e.closest('.g-bgx-pick') ? e.value || e.textContent : e.closest('.g-head') ? e.textContent : e.className || e.tagName; })); await p.keyboard.press('Tab'); }
     check('Tab goes round the start screen and Close, nothing else', ['normal', 'Play', 'How to play', 'Close'].every(k => reached.delete(k)) && [...reached].every(k => k === 'BODY'), [...reached].join('|'));
     await p.screenshot({ path: `${OUT}/picker.png` });
 
@@ -245,13 +248,6 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     const help = await p.evaluate(() => [...document.querySelectorAll('.g-bgx-help h3')].map(e => e.textContent));
     check('How to play: bringing them home, rolling, landing, hitting, taking them off, winning, each with its picture', help.join('|') === 'Bring them home|Roll and move|Where you can land|Hit a lone checker|Take them off|Win', help.join('|'));
     await p.screenshot({ path: `${OUT}/help.png` });
-    for (const [width, height] of [[1920, 855], [1536, 730]]) {
-      await p.setViewportSize({ width, height });
-      await p.waitForTimeout(500);
-      const laid = await p.evaluate(() => { const c = document.querySelector('.g-bgx-help'), t = [...c.querySelectorAll('section')].map(e => e.getBoundingClientRect()), at = k => new Set(t.map(r => Math.round(r[k]))).size; return { across: at('left'), down: at('top'), below: c.scrollHeight - c.clientHeight }; });
-      check(`How to play in a window of ${width} by ${height}: three across, two down, nothing to scroll for`, laid.across === 3 && laid.down === 2 && laid.below <= 0, JSON.stringify(laid));
-    }
-    await p.setViewportSize(DESK.viewport);
     // Regression: Escape in How to play closed the whole game.
     await p.keyboard.press('Escape');
     check('Escape in How to play goes back one step, to the start screen', await p.evaluate(() => !document.querySelector('.g-bgx-help') && !!document.querySelector('.g-bgx-pick')));
@@ -285,6 +281,14 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     await p.getByText('Back to the game').click();
     check('How to play in the middle of a game: nothing it says is behind it as well, and the game goes on where it was', twice1.card.length > 12 && !twice1.both.length && away1 === 'hidden,hidden' && await shown(p) === 'visible,visible' && (await ds(p)).phase === 'move', JSON.stringify(twice1.both));
 
+    // Last here, for WebKit's sake (see PHONE).
+    await p.click('.g-bgx-dock .g-btn:text("How to play")');
+    for (const [width, height] of [[1920, 855], [1536, 730]]) {
+      await p.setViewportSize({ width, height });
+      await p.waitForTimeout(500);
+      const laid = await p.evaluate(() => { const c = document.querySelector('.g-bgx-help'), t = [...c.querySelectorAll('section')].map(e => e.getBoundingClientRect()), at = k => new Set(t.map(r => Math.round(r[k]))).size; return { across: at('left'), down: at('top'), below: c.scrollHeight - c.clientHeight }; });
+      check(`How to play in a window of ${width} by ${height}: three across, two down, nothing to scroll for`, laid.across === 3 && laid.down === 2 && laid.below <= 0, JSON.stringify(laid));
+    }
     await ctx.close();
   }
 
@@ -483,6 +487,7 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     await p.waitForTimeout(2600);
     const over2 = await p.evaluate(() => ({ end: !!document.querySelector('.g-bgx-end'), keys: !!document.activeElement.closest('.g-bgx-help') }));
     await p.keyboard.press('Escape');
+    await endCard(p);
     check('the game ending under How to play: its card waits, the keys stay on the help', !over2.end && over2.keys && await p.evaluate(() => document.activeElement.textContent) === 'Play again', JSON.stringify(over2));
 
     // ---------- resigned with the dice still in the cup ----------
@@ -729,13 +734,16 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
       const gl = document.querySelector('canvas.g-bgx-c')?.getContext('webgl2') || __loft.renderer.getContext(), ext = gl.getExtension('WEBGL_lose_context');
       ext.loseContext(); await new Promise(r => setTimeout(r, 400)); const lost = gl.isContextLost(); ext.restoreContext(); return lost;
     });
-    await p.waitForTimeout(6000);
-    const again = await looks(), apart = Math.max(...lit.map((v, i) => Math.abs(v - again[i])));
+    // Its light is made again a little at a time, which takes WebKit 8 s here. Right three seconds running, so not the old picture.
+    let apart = 255, right = 0;
+    for (let i = 0; i < 20 && right < 3; i++) { await p.waitForTimeout(1000); const again = await looks(); apart = Math.max(...lit.map((v, k) => Math.abs(v - again[k]))); right = apart <= 16 ? right + 1 : 0; }
     await p.screenshot({ path: `${OUT}/restored.png` });
-    check('a lost graphics context: the board and the room behind it come back as they were', gone && apart <= 16, `lost ${gone}, ${apart} of 255`);
-    errs.splice(0, errs.length, ...errs.filter(e => !/CONTEXT_LOST_WEBGL|Context Lost/i.test(e)));
+    check('a lost graphics context: the board and the room behind it come back as they were', gone && right === 3, `lost ${gone}, ${apart} of 255`);
     await p.keyboard.press('Escape');
+    await p.waitForTimeout(300);
     await ctx.close();
+    // The loss itself; and WebKit says so when three gives back what went with it.
+    errs.splice(0, errs.length, ...errs.filter(e => !/CONTEXT_LOST_WEBGL|Context Lost|does not belong to this context/i.test(e)));
   }
 
   await b.close();
