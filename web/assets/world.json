@@ -1625,44 +1625,86 @@
    "kind": "solid"
   },
   {
-   "name": "bistro",
+   "name": "backgammon_table",
    "min": [
-    14.55,
-    16.15,
+    14.475,
+    16.075,
     -1.0
    ],
    "max": [
-    15.45,
-    17.05,
+    15.525,
+    17.125,
     0.76
    ],
    "kind": "solid"
   },
   {
-   "name": "bistro_chair-1",
+   "name": "backgammon_chair_west",
    "min": [
-    13.98,
-    16.38,
+    13.945,
+    16.338,
     -1.0
    ],
    "max": [
-    14.42,
-    16.82,
-    0.48
+    14.36,
+    16.862,
+    0.49
    ],
    "kind": "solid"
   },
   {
-   "name": "bistro_chair1",
+   "name": "backgammon_chair_west_back",
    "min": [
-    15.58,
-    16.38,
+    13.815,
+    16.41,
     -1.0
    ],
    "max": [
-    16.02,
-    16.82,
-    0.48
+    13.945,
+    16.79,
+    0.92
+   ],
+   "kind": "solid"
+  },
+  {
+   "name": "backgammon_chair_east",
+   "min": [
+    15.64,
+    16.338,
+    -1.0
+   ],
+   "max": [
+    16.055,
+    16.862,
+    0.49
+   ],
+   "kind": "solid"
+  },
+  {
+   "name": "backgammon_chair_east_back",
+   "min": [
+    16.055,
+    16.41,
+    -1.0
+   ],
+   "max": [
+    16.185,
+    16.79,
+    0.92
+   ],
+   "kind": "solid"
+  },
+  {
+   "name": "nard_stand",
+   "min": [
+    13.52,
+    17.16,
+    -1.0
+   ],
+   "max": [
+    13.92,
+    17.56,
+    0.93
    ],
    "kind": "solid"
   },
@@ -3649,6 +3691,40 @@
     0.0
    ],
    "r": 0.55
+  },
+  {
+   "id": "backgammon_west",
+   "label": "Sit down",
+   "at": [
+    14.115,
+    15.85,
+    0.0
+   ],
+   "r": 0.5,
+   "seat": [
+    14.095,
+    16.6,
+    0.515
+   ],
+   "face": 0,
+   "kind": "bench"
+  },
+  {
+   "id": "backgammon_east",
+   "label": "Sit down",
+   "at": [
+    15.885,
+    15.85,
+    0.0
+   ],
+   "r": 0.5,
+   "seat": [
+    15.905,
+    16.6,
+    0.515
+   ],
+   "face": 180,
+   "kind": "bench"
   },
   {
    "id": "backgammon",
