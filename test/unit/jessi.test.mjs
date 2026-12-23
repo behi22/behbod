@@ -46,6 +46,16 @@ test('she stands her reach away from what she takes, on the side she comes from,
   assert.equal(besideOf([1, 0, 1], [3, 0, 1], 0.27, () => false), null);
 });
 
+test('on her side, on her back and rolling over she lies on the floor, never over it', () => {
+  const T = JSON.parse(readFileSync(new URL('../../blender/pets/jessi_ground.json', import.meta.url), 'utf8'));
+  // A moment as she tips over her shoulder; in the belly rub it was two seconds in all, 2.3 cm up.
+  for (const clip of ['belly', 'dead', 'roll']) {
+    let over = 0, most = 0;
+    for (const mm of T[clip].low) { over = mm > 5 ? over + 1 : 0; most = Math.max(most, over); }
+    assert.ok(most <= 4 && Math.max(...T[clip].low) < 14, `${clip}: ${most} frames together, ${Math.max(...T[clip].low)} mm`);
+  }
+});
+
 test('every trick comes up once each round and none twice running', () => {
   let s = 3;
   const next = dealer(['a', 'b', 'c', 'd'], () => (s = (s * 48271) % 2147483647) / 2147483647), got = Array.from({ length: 400 }, next);

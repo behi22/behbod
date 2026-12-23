@@ -1,8 +1,8 @@
 # Jessi's own clips and numbers; what both pets share is in clips.py. Each clip is written as keys (takes.py): times in
 # seconds, turns in degrees, lengths in metres.
 import math
-from clips import LEGS, Clip, bow, lie, sit, sit_base, stand, tail_round, tail_wave
-from takes import NECK, Take, bump, mouth, shake
+from clips import LEGS, Clip, bow, curl, lie, sit, sit_base, stand, tail_round, tail_wave
+from takes import NECK, Take, bump, into, mouth, shake
 
 
 def plume_tail_rest(p, body):
@@ -86,7 +86,7 @@ def belly(body):
     t.at(2.05, roll=168, twist=-4, left=0.12).at(2.3, roll=164, twist=0, left=0.118, nod=-10, look=12, tilt=6)
     t.swing('front.R', 1.05, 1.5, free=1, ahead=0.012, up=0.062, left=0.01, meta=78, toe=118, py=1, pz=-0.6)
     t.swing('front.L', 1.2, 1.65, free=1, ahead=0.012, up=0.062, left=0.012, meta=78, toe=118, py=1, pz=-0.6)
-    for leg, on in (('rear.R', 1.12), ('rear.L', 1.28)):
+    for leg, on in (('rear.R', 1.1), ('rear.L', 1.28)):
         t.swing(leg, on, on + 0.55, free=1, ahead=0.03, up=0.05, left=0.03, meta=30, toe=52, px=1.0, py=-0.8, pz=0.4)
     # On her back: she wriggles from end to end, her eyes shut, and one hind leg kicks at the air.
     a, b = 2.3, 4.7
@@ -107,7 +107,7 @@ def belly(body):
     t.step('front.R', 5.75, 6.0, stand(body)).step('front.L', 5.87, 6.12, stand(body))
     t.step('rear.L', 6.05, 6.4, stand(body), 0.004).step('rear.R', 6.1, 6.45, stand(body), 0.004)
     shake(t, 6.65, 7.65).at(8.0, up=0)
-    return Clip(t.frames(), hold=[a, b])
+    return Clip(t.frames(lies=(1.2, 5.6)), hold=[a, b])
 
 
 def lean(body):
@@ -174,7 +174,7 @@ def dead(body):
     t.at(4.7, up=-0.05, pitch=15, round=4, nod=10, roll=0, twist=0, left=0).end(4.7, 5.05, up)
     t.step('front.R', 4.36, 4.6, up).step('front.L', 4.47, 4.7, up).step('rear.L', 4.65, 4.98, up, 0.004).step('rear.R', 4.7, 5.03, up, 0.004)
     t.go(4.9, 5.05, wag=30, beat=4.5).go(5.3, 5.6, wag=0)
-    return Clip(t.frames())
+    return Clip(t.frames(lies=(1.1, 4.4)))
 
 
 def roll(body):
@@ -194,7 +194,7 @@ def roll(body):
     t.at(2.9, roll=360, twist=0, left=far, up=-0.06, pitch=15, round=4, nod=8).go(2.9, 3.25, up=0, pitch=0, round=0, nod=0, uncurl=0, tail=0)
     t.step('front.L', 2.6, 2.85, up).step('front.R', 2.7, 2.95, up).step('rear.R', 2.85, 3.2, up, 0.004).step('rear.L', 2.9, 3.25, up, 0.004)
     shake(t, 3.3, 4.1, amp=0.8).at(4.4, up=0)
-    return Clip(t.frames(), ends=[far, 0])
+    return Clip(t.frames(lies=(0.9, 2.5)), ends=[far, 0])
 
 
 def beg(body):
@@ -372,14 +372,31 @@ def tail(body):
 
 
 def nest(body):
-    # Making her bed: nose down, digging at the cushion with one front paw and then the other.
-    t = Take(body, 2.0, stand(body))
-    t.go(0.0, 0.35, nod=-34, up=-0.012, pitch=-7, round=8).add('up', wave(0.35, 1.65, 6, 0.003)).add('nod', wave(0.35, 1.65, 6, 3))
-    for i in range(6):
-        leg, on = FRONT[i % 2], 0.35 + i * 0.2
-        t.step(leg, on, on + 0.13, ahead=0.05, high=0.026).step(leg, on + 0.17, on + 0.3, ahead=-0.02, high=0.004)
-    t.step('front.L', 1.6, 1.78, stand(body)).step('front.R', 1.68, 1.86, stand(body)).end(1.6, 1.95, stand(body)).at(2.0, up=0)
-    return Clip(t.frames())
+    # To bed: her nose down to the cushion she goes round once to her right, tries it with a paw, and lets herself down in
+    # the middle of it, haunches first, rolling onto her left hip as her back curls; her head comes round to her hind
+    # paws, the tail over her nose, and her eyes close.
+    t, asleep = Take(body, 5.4, stand(body)), curl(body)
+    t.go(0.0, 0.4, nod=-30, up=-0.012, pitch=-5, round=6).at(0.15, yaw=0, bend=0, steady=1).at(0.65, yaw=-50, bend=-44, steady=0, look=-20, nod=-26, tilt=-8)
+    t.at(1.85, yaw=-318, bend=-44, steady=0, look=-20, nod=-26, tilt=-8).at(2.25, yaw=-360, bend=-14, steady=0, look=-8, nod=-30, tilt=0)
+    t.orbit([(0, -0.035), (5.4, -0.035)]).pace(0.15, 2.27, 2.7, beta=0.56, high=0.022)
+    t.go(0.3, 0.9, sweep=-25).at(1.8, sweep=-25).at(2.4, sweep=0)
+    # Is it soft? Two presses, her weight behind the second.
+    t.step('front.R', 2.36, 2.62, ahead=0.04, high=0.05).step('front.R', 2.7, 2.94, ahead=0.035, high=0.04)
+    t.go(2.3, 2.5, left=0.012, ahead=-0.025).go(2.62, 2.7, chest=-3).at(2.78, chest=0).at(2.98, chest=-5, up=-0.018)
+    # Down.
+    down = lambda s: 3.0 + 1.25 * s
+    t.at(3.0, yaw=-360, roll=0, twist=0, bend=-14, ahead=-0.025, pitch=-5)
+    t.at(down(0.4), up=-0.06, left=0.03, ahead=-0.02, pitch=3, roll=12, bend=-40, chest=0, look=-24, nod=-30, tilt=0)
+    t.at(down(0.8), up=-0.115, left=0.07, ahead=0.02, pitch=0, roll=54, bend=-22, look=-40, nod=-72, tilt=20)
+    t.at(down(1.25), up=-0.10, left=0.101, ahead=0.067, roll=88, bend=0, round=0, look=-60, nod=-122, tilt=42)
+    for s, v in (('spine1', -38), ('spine2', -38), ('chest', -34)):
+        t.keys[s + '.p'].update({down(0.35): 0, down(0.8): v * 0.5, down(1.25): v})
+    for leg, on in (('front.L', 0.25), ('front.R', 0.38)):
+        t.swing(leg, down(on), down(on + 0.6), free=1, ahead=-0.03, left=-0.016, up=0.075, meta=80, toe=30, py=1, pz=-0.2)
+    for leg, on in (('rear.R', 0.42), ('rear.L', 0.36)):
+        t.swing(leg, down(on), down(on + 0.65), free=1, ahead=0.05, left=-0.016, up=0.06, meta=-70, toe=-10, py=-1, pz=0.6)
+    t.go(down(0.2), down(0.9), uncurl=0.15).go(down(1.45), down(1.8), shut=1)
+    return Clip(into(body, t.frames(), asleep, down(0.9), down(1.6), (down(0.45), down(1.75))), to='curl')
 
 
 def over(body, t):

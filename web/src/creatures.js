@@ -1296,8 +1296,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     }));
   }
   // ---------- Jessi's moments ----------
-  // Into her bed: she digs it soft, goes once round on her feet, then down, curled up.
-  function lieDown() { Object.assign(jessi, { state: 'nap', onFloor: false, timer: rnd(40, 80), zz: 9 }); perform('nest', null, { then: () => moves.circle(jessi, 1, 1, 0.11, 0.35) }); }
+  // Into her bed: once round on her feet, a paw to see that it is soft, and down in the middle of it, curled up.
+  function lieDown() { Object.assign(jessi, { state: 'nap', onFloor: false, timer: rnd(40, 80), zz: 9 }); perform('nest'); }
   // I stand still a while: she fetches her rope toy from by her bed and drops it at my feet, then a play bow.
   let toy = null, toySt = 'home', toyAt = 0;
   const toyHome = () => { toySt = 'home'; toy.position.copy(b2t(...TOY)).setY(TOY[2] + 0.012); toy.rotation.set(0, 0.7, 0); };

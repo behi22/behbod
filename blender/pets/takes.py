@@ -341,8 +341,9 @@ class Take:
         wrist = S + d * L
         return {up: frames_of(knee - S, lat), low: frames_of(wrist - knee, lat), meta: frames_of(t['foot'] - wrist, lat), toe: frames_of(t['toe'], lat)}
 
-    def frames(self, touch=6):
-        # The frames as a clip wants them. `touch`: over how many frames she meets the floor.
+    def frames(self, touch=6, lies=None):
+        # The frames as a clip wants them. `touch`: over how many frames she meets the floor. `lies`: from when to when she
+        # lies on it, which holds her down where the lift for the deepest frame would leave the ones about it hanging.
         b, n, sk, few = self.body, self.n, self.body.sk, self.body.few
         C = {k: self.read(k) for k in BODY}
         S = {s + a: self.read(s + a) for s in SPINE for a in ('.p', '.y', '.r')}
@@ -440,6 +441,10 @@ class Take:
             for leg, g in G.items():
                 g['up'] = g['up'] + np.where(down[leg] | (g['free'] > 0.5), 0, np.maximum(0, 3e-4 - V[:, few.paw[leg]].min(1)))
         rested(~np.any([few.paw[l][None] & down[l][:, None] for l in LEGS], 0) & ~few.ear[None], 3)
+        if lies:
+            held = np.clip(np.minimum(self.T - lies[0], lies[1] - self.T) / 0.1, 0, 1)
+            for _ in range(3):
+                rise = rise - held * np.maximum(0, -over(-few.skin(*whole()[3])[:, ~few.ear, 2].min(1), 1))
         # Her ears last, and her head up a little where one of them lies between it and the floor.
         for k in range(6):
             W, move, paws, (R, P) = whole()
@@ -453,7 +458,7 @@ class Take:
             if k < 2:
                 lift['neck1'] = lift['neck1'] + over(short, 3)
             else:
-                rise = rise + over(np.maximum(0, 2e-4 - V[:, :, 2].min(1)), 3)
+                rise = rise + over(np.maximum(0, 2e-4 - V[:, :, 2].min(1)), 1 if lies else 3)
         out = []
         for i in range(n):
             p = Pose()
@@ -463,6 +468,11 @@ class Take:
             for s, open_ in (('L', 0), ('R', C['peek'][i])):
                 p.local['lid.' + s] = rx(rad(165 * C['shut'][i] * (1 - open_)))
             out.append((p, {leg: bool(down[leg][i]) for leg in LEGS}))
+        for _ in range(2 if lies else 0):
+            # Her whole skin has the last word, not only the points that stick out: a knee bent under her.
+            under = np.array([max(0.0, -5e-4 - b.skinned(p)[1][:, 2].min()) for p, _ in out])
+            for (p, _), up in zip(out, over(under, 1)):
+                p.move['hips'] = p.move['hips'] + np.array((0, 0, up))
         return out
 
     def ears(self, R, P, sub=6, drag=0.90):
@@ -516,6 +526,47 @@ def mouth(body, clip, t):
     # Where her mouth is, t seconds into a clip: [t, ahead, up], for what lies there to be taken or let go.
     m = body.pose(clip.frames[int(round(t * FPS))][0])['mouth'][:3, 3]
     return [t, round(float(-m[1]), 4), round(float(m[2]), 4)]
+
+
+def ease(t, t0, t1):
+    s = max(0.0, min(1.0, (t - t0) / (t1 - t0)))
+    return s * s * (3 - 2 * s)
+
+
+def into(body, frames, pose, t0, t1, tail=None):
+    # The frames of a move brought over into `pose` between t0 and t1, so that what comes next can take over from it
+    # unseen. Her tail follows in its own time, each bone a beat after the one before it, over the floor and not into it.
+    M = body.pose(pose)
+    carry = {b: M[b][:3, :3] @ body.sk.rest[b][:3, :3].T for b in M}
+    toward = {b: back(carry[body.sk.parent[b]]) @ carry[b] for b in body.tail}
+    toward.update(pose.turns)
+    a0, a1 = tail or (t0, t1)
+    for i, (p, _) in enumerate(frames):
+        w = ease(i / FPS, t0, t1)
+        for b in {*p.turns, *toward}:
+            late = 0.06 * body.tail.index(b) if b in body.tail else None
+            k = w if late is None else ease(i / FPS, a0 + late, a1 - 0.24 + late)
+            A = p.turns.get(b, np.eye(3))
+            p.turns[b] = A @ about(rotvec(A.T @ toward.get(b, np.eye(3))) * k)
+        p.move['hips'] = np.asarray(p.move['hips']) * (1 - w) + np.asarray(pose.move['hips']) * w
+        for leg, q in p.legs.items():
+            p.legs[leg] = {k: v * (1 - w) + pose.legs[leg][k] * w if k in ('foot', 'pole') else unit(v * (1 - w) + pose.legs[leg][k] * w) for k, v in q.items()}
+    root, up = body.tail[0], np.zeros(len(frames))
+    for _ in range(5):
+        short = np.zeros(len(frames))
+        for i in range(int(a0 * FPS), len(frames)):
+            N, V = body.skinned(frames[i][0])
+            low, far = V[body.tailskin, 2].min(), N[body.tail[-1]][:3, 3] - N[root][:3, 3]
+            short[i] = math.degrees(max(0.0, 2e-4 - low) / max(0.05, math.hypot(far[0], far[1])))
+        if short.max() < 0.3:
+            break
+        more = over(short, 5)
+        for i, (p, _) in enumerate(frames):
+            if more[i] > 1e-3:
+                N = body.pose(p)
+                d, c = N[body.tail[-1]][:3, 3] - N[root][:3, 3], N['hips'][:3, :3] @ body.sk.rest['hips'][:3, :3].T
+                p.turns[root] = c.T @ about(unit((d[1], -d[0], 0)) * rad(more[i])) @ c @ p.turns[root]
+    return frames
 
 
 def shake(take, t0, t1, rate=5.0, amp=1.0):

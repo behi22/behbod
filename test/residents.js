@@ -612,11 +612,18 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       check('jessi: she trots over to the piano and howls', howled && hEnd && Math.hypot(hAt[0] - HOWL[0], hAt[1] - HOWL[1]) < 0.4, String(hAt));
       // Round and round, then down, curled up.
       await C(() => { __put('jessi', [12.6, 12.4, 0], 'sniff', { timer: 60 }); __me([12, 10.8, 0]); __loft.creatures.force('nap'); });
-      const spin = await until(p, () => __loft.creatures.jessi.state === 'nap' && __loft.creatures.jessi.moving, null, 12000);
-      const f0 = await C(() => __loft.creatures.jessi.facing);
-      await p.waitForTimeout(1200);
-      const f1 = await C(() => __loft.creatures.jessi.facing);
-      check('jessi: she walks round once before lying down', spin && Math.abs(f1 - f0) > 1.5, `${(f1 - f0).toFixed(2)} rad in 1.2 seconds`);
+      // How far round she goes on her feet, and how far any part of her moves once she is down: nothing puts her straight.
+      const bed = await C(() => new Promise(done => {
+        const j = __loft.creatures.jessi, at = b => j.body.bone(b).getWorldPosition(j.pos.clone()), all = () => ['hips', 'head', 'mouth', 'tail5', 'paw.L', 'foot.R'].map(at), t0 = performance.now();
+        let was = null, sum = 0, down = null, downAt = 0;
+        const look = () => {
+          const c = j.m.clip, now = performance.now();
+          if (j.state === 'nap' && c?.name === 'nest') { const a = at('hips'), b = at('neck1'), th = Math.atan2(b.x - a.x, b.z - a.z); if (was !== null && c.t < 2.6) sum += Math.atan2(Math.sin(th - was), Math.cos(th - was)); was = th; if (c.t > 5.3) { down = all(); downAt = now; } }
+          if (now - t0 > 30000 || (down && c?.name !== 'nest' && now - downAt > 600)) { const to = all(); done({ round: +Math.abs(sum).toFixed(2), moved: down ? +Math.max(...down.map((p, i) => p.distanceTo(to[i]))).toFixed(3) : null, mid: +Math.hypot(j.pos.x - __loft.meta.points.jessi_bed[0], j.pos.z + __loft.meta.points.jessi_bed[1]).toFixed(3) }); } else requestAnimationFrame(look);
+        };
+        look();
+      }));
+      check('jessi: into bed, she walks round once and lies down in the middle of it in one go', bed.round > 5.5 && bed.round < 7.5 && bed.moved !== null && bed.moved < 0.02 && bed.mid < 0.02, JSON.stringify(bed));
       await until(p, () => __loft.creatures.jessi.sleepK > 0.98, null, 9000);
       const curl = await C(() => {
         const j = __loft.creatures.jessi, h = j.body.bone('head').getWorldPosition(j.pos.clone());
