@@ -11,6 +11,25 @@ def _chunks(b):
     return j, b[28 + jl:28 + jl + bl]
 
 
+def _write(path, j, binc):
+    js = json.dumps(j, separators=(',', ':')).encode()
+    js += b' ' * (-len(js) % 4)
+    blob = struct.pack('<III', 0x46546C67, 2, 28 + len(js) + len(binc)) + struct.pack('<II', len(js), 0x4E4F534A) + js + struct.pack('<II', len(binc), 0x004E4942) + bytes(binc)
+    open(path, 'wb').write(blob)
+    return len(blob)
+
+
+def note(path, key, value):
+    # A word the model carries for the page and for later scripts, where the page's loader finds it (scene.userData).
+    j, binc = _chunks(open(path, 'rb').read())
+    j['scenes'][0].setdefault('extras', {})[key] = value
+    _write(path, j, binc)
+
+
+def noted(path, key):
+    return _chunks(open(path, 'rb').read())[0]['scenes'][0].get('extras', {}).get(key)
+
+
 def strip_normals(path):
     b = open(path, 'rb').read()
     j, binc = _chunks(b)
@@ -58,12 +77,7 @@ def strip_normals(path):
         if 'bufferView' in im:
             im['bufferView'] = vmap[im['bufferView']]
     j['buffers'][0]['byteLength'] = len(out)
-    js = json.dumps(j, separators=(',', ':')).encode()
-    js += b' ' * (-len(js) % 4)
-    total = 12 + 8 + len(js) + 8 + len(out)
-    blob = struct.pack('<III', 0x46546C67, 2, total) + struct.pack('<II', len(js), 0x4E4F534A) + js + struct.pack('<II', len(out), 0x004E4942) + bytes(out)
-    open(path, 'wb').write(blob)
-    return len(b) - len(blob)
+    return len(b) - _write(path, j, out)
 
 
 if __name__ == '__main__':
