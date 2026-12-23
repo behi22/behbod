@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { piece, mesh, glow, sph, cyl, box, rbox, torus, PAINT } from './shapes.js';
 import { b2t } from './engine.js';
 import { firesideAt, byFire } from './pure/shahnameh.js';
-import { MOODS, heart, arch, cross, holoNow, HOLO_TIME, HOLO_TEXT, NUDGE, makeNudge } from './pure/bh22.js';
+import { JOINTS, MOODS, heart, arch, cross, holoNow, HOLO_TIME, HOLO_TEXT, NUDGE, makeNudge } from './pure/bh22.js';
 import { makeMoments, MOMENTS, pickMoment, zoomiesBoost, lowPower } from './pure/moments.js';
 import { TREE, inPocket, airBoxes, PEN, PLANTS, SCOPE, TOY, HOWL, STILL, AWAY, atTea } from './pure/residents.js';
 import { vanTime } from './pure/calendar.js';
@@ -12,6 +12,7 @@ import { makeMoves } from './petmoves.js';
 import { makePishi } from './pishi.js';
 import { makeRoom } from './pure/petclear.js';
 import { prepare } from './range/room.js';
+import { drawAhead } from './drawahead.js';
 
 // The loft's residents: BH-22 the droid, the mouse droid it chases, Pishi the tabby and white cat and Jessi the white
 // Shih Tzu. They walk the same path grid I do and run small daily routines. BH-22's and the pets' bodies are models
@@ -30,10 +31,10 @@ const light = (r, g, b) => { const m = glow(r, g, b); m.userData.lamp = 'glow'; 
 function buildBH22() {
   const root = new THREE.Group(), body = new THREE.Group(), dome = new THREE.Group(), eye = new THREE.Group(), tip = new THREE.Group();
   root.add(body); body.add(dome); dome.add(eye, tip);
-  dome.position.y = 0.17;
-  eye.position.set(0, 0.075, 0.0725);
-  tip.position.set(0.066, 0.206, -0.01);
-  const wheels = [1, -1].map(s => { const w = new THREE.Group(); w.position.set(s * 0.083, 0.045, 0.004); root.add(w); return w; });
+  dome.position.y = JOINTS.dome;
+  eye.position.set(...JOINTS.eye);
+  tip.position.set(...JOINTS.tip);
+  const wheels = [1, -1].map(s => { const w = new THREE.Group(), [x, y, z] = JOINTS.wheel; w.position.set(s * x, y, z); root.add(w); return w; });
   const eyeMat = light(0.2, 1.03, 0.94);
   // The glass of tea it carries on its head.
   const cup = mesh([piece(cyl(0.025, 0.02, 0.06, 14), '#c7902f', [0, 0.034, 0]), piece(cyl(0.038, 0.038, 0.005, 16), '#cdb77d')], PAINT, dome);
@@ -67,7 +68,7 @@ function buildMouse() {
 
 // The poses a pet can ease into on top of walking, sitting and sleeping (see pure/petpose.js): `up` lifts the head
 // (a yawn, a howl).
-const POSES = ['bow', 'paw', 'roll', 'beg', 'groom', 'lean', 'blink', 'up'];
+const POSES = ['bow', 'paw', 'roll', 'beg', 'groom', 'lean', 'blink', 'up', 'open'];
 
 // Pishi the tabby and white cat and Jessi the Shih Tzu in her puppy cut: their bodies (petbody.js) arrive after the
 // house is up; until then `root` holds nothing. `mouth` is where she carries the ball and the toy.
@@ -92,8 +93,9 @@ function blob(scene, r) {
   return m;
 }
 
-// A speech bubble over a head. `quiet` bubbles (snoring, purring) are dark and small.
-function bubble(parent, y) {
+// A speech bubble over a head. `quiet` bubbles (snoring, purring) are dark and small. `off`: where there is something close
+// over that head it is said beside it, on the side away from this place (me).
+function bubble(parent, y, camera) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 112;
   const g = c.getContext('2d'), tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -101,8 +103,9 @@ function bubble(parent, y) {
   sp.scale.set(0.5, 0.22, 1); sp.position.y = y; sp.visible = false; sp.renderOrder = 6;
   parent.add(sp);
   let until = 0;
+  const right = new THREE.Vector3(), at = new THREE.Vector3();
   return {
-    say(text, t, dur = 2.8, quiet = false) {
+    say(text, t, dur = 2.8, quiet = false, off = null) {
       g.clearRect(0, 0, 256, 112);
       // A line too long for the bubble is set smaller to fit, never squeezed.
       g.font = '600 38px system-ui, sans-serif';
@@ -112,8 +115,10 @@ function bubble(parent, y) {
       g.fillStyle = quiet ? 'rgba(18,22,30,.8)' : 'rgba(250,250,248,.95)';
       g.beginPath();
       if (g.roundRect) g.roundRect(x, 6, w, 74, 30); else g.rect(x, 6, w, 74);
-      g.moveTo(116, 79); g.lineTo(128, 104); g.lineTo(142, 79);
+      const side = !off || !camera ? 0 : parent.getWorldPosition(at).sub(off).dot(right.setFromMatrixColumn(camera.matrixWorld, 0)) < 0 ? -1 : 1, foot = 128 - side * (w / 2 - 4);
+      if (side) { g.moveTo(foot, 30); g.lineTo(foot - side * 24, 52); g.lineTo(foot, 60); } else { g.moveTo(116, 79); g.lineTo(128, 104); g.lineTo(142, 79); }
       g.fill();
+      sp.center.set(side ? (foot - side * 64) / 256 : 0.5, side ? 1 : 0.5);
       g.fillStyle = quiet ? '#cfe9ff' : '#141820'; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText(text, 128, 44);
       tex.needsUpdate = true; until = t + dur; sp.visible = true;
@@ -144,7 +149,7 @@ const WORDS = ['beep', 'boop', 'bwee!', 'brrt', 'dweet', 'bip bip'];
 // hologram on the first chat (?holo). `house`: the piano (its notes), and what is going on: music(), 'piano' or 'record'
 // or null; sun(), the sun's direction while its beams shine in, or null; dark() and clear(), the sky outside; about(),
 // whether the about page has been read. Each frame's `ctx.free`: I am out in the house with nothing open.
-export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, fx, onEvent = () => {}, toast = () => {}, fan = null, holo = false, house = {}, renderer = null, camera = null, adopt = () => {} }) {
+export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, fx, onEvent = () => {}, toast = () => {}, fan = null, holo = false, house = {}, renderer = null, camera = null, adopt = () => {}, coarse = false, toScreen = () => false }) {
   const P = meta.points, agents = [], waits = [], lastPlayer = new THREE.Vector3();
   const items = Object.fromEntries(['bh22', 'pishi', 'jessi'].map(id => [id, { id, r: 1.1, label: '', x: 0, y: 0, z: 0 }]));
   // Pressing E takes turns through each one's things to do, so a visit is never the same thing twice running.
@@ -172,7 +177,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   // Checked every frame, so no new array or list each time.
   const me2 = [0, 0];
   const teaNow = p => { me2[0] = p.x; me2[1] = -p.z; return atTea(me2); };
-  const blip = (fn, a, player) => { if (!player || a.pos.distanceTo(player) < 9) fn(a.pos); };
+  const blip = (fn, a, player) => { if (a.here !== false && (!player || a.pos.distanceTo(player) < 9)) fn(a.pos); };
   let purring = 0;
   const sfx = {
     chirp: p => { if (fx) { fx.bh22(pick(['', 'curious', 'curious']), p); return; } const n = 2 + Math.floor(rnd(0, 3)); for (let i = 0; i < n; i++) { const f = rnd(1400, 3000); sound.tone(f, f * rnd(0.6, 1.7), 0.07, 0.04, i * 0.09); } },
@@ -187,10 +192,16 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
 
   // How the pets get about (petmoves.js); the doors open for them.
   const opens = n => n === 'slider_slide' || n === 'secret_door';
-  const moves = makeMoves({ groundAt, room: makeRoom(meta.colliders, opens), air: makeRoom(airBoxes(meta.colliders), opens) });
+  const room = makeRoom(meta.colliders, opens), moves = makeMoves({ groundAt, room, air: makeRoom(airBoxes(meta.colliders), opens), others: () => about });
+  // Whom the pets mind on their way: me (on my feet; seated, the seat is in the way already) and BH-22, and how each moves.
+  const walkers = [0.2, 0.18].map(r => ({ x: 0, y: 0, z: 0, vx: 0, vz: 0, r })), about = [];
+  function watch(o, p, dt) {
+    const x = (p.x - o.x) / dt, z = (p.z - o.z) / dt, on = Math.hypot(x, z) < 6 ? 1 - Math.exp(-dt * 12) : 1, k = on === 1 ? 0 : 1;
+    o.vx += (x * k - o.vx) * on; o.vz += (z * k - o.vz) * on; o.x = p.x; o.y = p.y; o.z = p.z;
+  }
   function agent(model, speed, headY, shadowR) {
     const a = { ...model, pos: new THREE.Vector3(), facing: 0, speed, base: speed, route: [], then: null, pending: null, hop: null,
-      moving: false, state: '', timer: 0, phase: 0, sitK: 0, sleepK: 0, epoch: 0, onFloor: true, bub: bubble(model.root, headY), shadow: blob(scene, shadowR),
+      moving: false, state: '', timer: 0, here: true, sitK: 0, sleepK: 0, epoch: 0, onFloor: true, bub: bubble(model.root, headY, camera), shadow: blob(scene, shadowR),
       pose: Object.fromEntries(POSES.map(k => [k, 0])), want: {} };
     scene.add(model.root); agents.push(a);
     return a;
@@ -402,7 +413,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       return;
     }
     r2.state = 'patrol';
-    const visit = Math.random() < 0.3 && jessi.onFloor;
+    const visit = Math.random() < 0.3 && jessi.here && jessi.onFloor;
     goTo(r2, visit ? tb(jessi.pos) : pick(STOPS), ok => {
       r2.state = 'pause'; r2.timer = ok ? rnd(3, 6) : 0.5;
       if (!ok) return;
@@ -659,7 +670,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     r2.body.rotation.x += ((r2.moving ? 0.07 : 0) - r2.body.rotation.x) * Math.min(1, dt * 5);
     // Wheels roll with the ground covered; the body bobs a little on its legs; the LED eyes blink.
     if (r2.moving) for (const w of r2.wheels) w.rotation.x += dt * r2.speed / 0.045;
-    r2.dome.position.y = 0.17 + (r2.moving ? Math.abs(Math.sin(now * 11)) * 0.006 : Math.sin(now * 2) * 0.002);
+    r2.dome.position.y = JOINTS.dome + (r2.moving ? Math.abs(Math.sin(now * 11)) * 0.006 : Math.sin(now * 2) * 0.002);
     r2.eye.scale.y = (now % 3.1) < 0.12 ? 0.15 : 1;
     // In goal for penalties: square to the spot, sliding and hopping across the goal mouth to where it guessed.
     if (r2.state === 'keeper' && r2.keep) {
@@ -709,7 +720,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       r2.state = 'chase'; r2.timer = 6; r2.repath = 0; r2.speed = 1.5; r2.chaseCool = 60; mouse.flee = 6;
       r2.bub.say('!!', now); blip(sfx.alert, r2, ctx.player);
     }
-    if (fan && ctx.fanCall && FREE.includes(r2.state) && now - fanMiss > 20) toFan();
+    if (fan && ctx.fanCall && r2.here && FREE.includes(r2.state) && now - fanMiss > 20) toFan();
     // Walked into, it says so, x x; only if I am still moving a moment after the touch, so walking up to say hello is none.
     const moving = playerSpeed > 1.3 && playerSpeed < 12;
     if (!touchAt && moving && now - bumpAt > 4 && Math.hypot(ctx.player.x - r2.pos.x, ctx.player.z - r2.pos.z) < 0.3 && Math.abs(ctx.player.y - r2.pos.y) < 0.6) touchAt = now;
@@ -745,11 +756,11 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   const pishi = agent(petShell(), 0.6, 0.48, 0.16);
   moves.join(pishi, 'pishi');
   const cat = makePishi(scene, meta, {
-    pishi, moves, place, goTo, hops, groundAt, clear, love, moments, onEvent, house, jessi: () => jessi, busy: () => r2.state === 'pen', blob: r => blob(scene, r), toast,
-    voice: what => { if (!lastCtx || pishi.pos.distanceTo(lastCtx.player) < 9) (what === 'hiss' ? sfx.hiss : sfx.meow)(pishi.pos); },
-    purr: secs => sfx.purr(pishi.pos, secs),
+    pishi, moves, place, goTo, hops, groundAt, clear, room, love, moments, onEvent, house, jessi: () => jessi, busy: () => r2.state === 'pen', blob: r => blob(scene, r), toast,
+    voice: what => blip(what === 'hiss' ? sfx.hiss : sfx.meow, pishi, lastPlayer),
+    purr: secs => { if (pishi.here) sfx.purr(pishi.pos, secs); },
     clink: (on, at) => { if (at.distanceTo(lastPlayer) < 9) sound.tone(2600, 1900, 0.03, on === 'glass' ? 0.005 : 0.012, 0, 'triangle'); },
-    fright: () => { const near = FREE.includes(r2.state) && holoT < 0 && r2.pos.distanceTo(pishi.pos) < 2.2; if (near) r2Startle(); return near; },
+    fright: () => { const near = r2Free() && r2.pos.distanceTo(pishi.pos) < 2.2; if (near) r2Startle(); return near; },
   });
 
   // ---------- Jessi ----------
@@ -757,8 +768,9 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   const bed = b2t(...P.jessi_bed), bedFloor = [13.6, 13.5, 0];
   place(jessi, bed); jessi.state = 'nap'; jessi.timer = rnd(25, 50); jessi.onFloor = false;
   moves.join(jessi, 'jessi');
-  const ball = new THREE.Mesh(sph(0.032, 14, 10), new THREE.MeshStandardMaterial({ color: '#cde23c', roughness: 0.8 }));
-  ball.visible = false; scene.add(ball);
+  // It comes with her (tennisball.js); until then nobody can throw it.
+  const ball = new THREE.Group(), ballShadow = blob(scene, 0.048);
+  ball.visible = ballShadow.visible = false; scene.add(ball);
   let flight = null, ballGone = 0, roll = null;
   const JESSI_GO = [[11.5, 12.6, 0], [14.6, 9.4, 0], [10.4, 7.0, 0], [3.0, 13.0, 0], [16.5, 12.0, 0], meta.spots.lounge].filter(Boolean);
   function jessiWake(then, as = 'waking') {
@@ -1059,8 +1071,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   }
 
   // ---------- moments: one at a time, rare, calm by default ----------
-  const jessiFree = () => jessi.onFloor && !jessi.hop && !jessi.carry && ['sniff', 'follow', 'wander', 'happy'].includes(jessi.state);
-  const r2Free = () => FREE.includes(r2.state) && holoT < 0;
+  const jessiFree = () => jessi.here && jessi.onFloor && !jessi.hop && !jessi.carry && ['sniff', 'follow', 'wander', 'happy'].includes(jessi.state);
+  const r2Free = () => r2.here && FREE.includes(r2.state) && holoT < 0;
   const within = (a, p, d) => a.pos.distanceTo(p) < d;
   // Each moment: its resident, the states that belong to it, when it can happen and how it starts (and tidies up
   // when cut short).
@@ -1155,13 +1167,15 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   function animatePet(a, dt) {
     const q = a.pose, w = a.want;
     if (now > (a.blinkAt || 0)) { a.blinkUntil = now + 0.13; a.blinkAt = now + rnd(2.5, 6); }
-    const blink = Math.max(a.sleepK > 0.5 ? 1 : 0, now < (a.blinkUntil || 0) ? 1 : 0, w.blink || 0);
-    for (const k of POSES) q[k] += ((k === 'blink' ? blink : w[k] || 0) - q[k]) * Math.min(1, dt * (k === 'blink' ? 12 : 5));
+    const blink = Math.max(a.sleepK > 0.85 ? 1 : 0, now < (a.blinkUntil || 0) ? 1 : 0, w.blink || 0);
+    for (const k of POSES) q[k] += ((k === 'blink' ? blink : w[k] || 0) - q[k]) * Math.min(1, dt * (k === 'blink' || k === 'open' ? 12 : 5));
     a.body?.pose(a, dt, now, groundAt);
   }
 
-  // The bodies are fetched once the house is drawing, one at a time in its quiet moments, and made ready to draw
-  // (their shaders built, their pictures sent to the graphics card a piece at a time) before they show.
+  // The bodies are fetched once the house is drawing, one at a time in its quiet moments, and made ready to draw (their
+  // shaders built and used once, their pictures sent to the graphics card, a piece at a time) before they show. Until
+  // its body is in, a resident is not here: nothing of it is drawn, heard or offered.
+  for (const a of [r2, pishi, jessi]) a.here = a.root.visible = false;
   let bodies = null;
   async function ready(group) {
     adopt(group);
@@ -1170,36 +1184,44 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     const pics = new Set();
     group.traverse(o => { for (const k of ['map', 'normalMap', 'matcap']) if (o.material?.[k]) pics.add(o.material[k]); });
     for (const t of pics) { await whenIdle(); renderer.initTexture(t); }
+    await drawAhead(renderer, group, scene, { screen: toScreen(), rest: whenIdle });
   }
   async function loadBodies() {
     try {
       await whenIdle();
       const { loadBH22Body } = await import('./bh22body.js');
-      const body = await loadBH22Body(r2);
+      const body = await loadBH22Body(r2, whenIdle);
       await ready(r2.root);
       r2.legs = body;
+      r2.here = r2.root.visible = true;
     } catch (e) { console.warn('[loft] BH-22\'s body could not be loaded', e); }
-    try {
-      const { loadPetBody } = await import('./petbody.js');
-      for (const a of [pishi, jessi]) {
+    for (const [a, kind] of [[pishi, 'pishi'], [jessi, 'jessi']]) {
+      try {
         await whenIdle();
-        const body = await loadPetBody(a === pishi ? 'pishi' : 'jessi');
+        const { loadPetBody } = await import('./petbody.js');
+        const body = await loadPetBody(kind, whenIdle, coarse || toScreen());
         await whenIdle();
         await ready(body.group);
+        if (a === jessi) {
+          const { tennisBall } = await import('./tennisball.js'), felt = await tennisBall(0.032);
+          await ready(felt);
+          ball.add(felt);
+        }
         a.mouth.position.set(0, 0, 0);
         body.mouth.add(a.mouth);
         a.root.add(body.group);
         a.body = body;
-      }
-    } catch (e) { console.warn('[loft] the pets could not be loaded', e); }
+        a.here = a.root.visible = true;
+      } catch (e) { console.warn(`[loft] ${kind}'s body could not be loaded`, e); }
+    }
   }
 
   const api = {
     pishi, jessi, bh22: r2, mouse, moves,
     // BH-22 in goal for penalties at the mini goal: it rolls to `at` (three.js), faces `face`, and stays until released.
-    // Returns false when it is busy (out with a glass of tea).
+    // Returns false when it is busy (out with a glass of tea) or not here yet.
     keeper(at, face, onReady) {
-      if (r2.state === 'tea') return false;
+      if (r2.state === 'tea' || !r2.here) return false;
       endR2Fun();
       r2.speed = r2.base;
       r2.state = 'keeperGo'; r2.route = []; r2.bub.say('my goal!', now);
@@ -1247,6 +1269,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       if (purring && now > purring) { fx?.purr(false); purring = 0; }
       playerSpeed = dt > 0 ? ctx.player.distanceTo(lastPlayer) / dt : 0;
       lastPlayer.copy(ctx.player);
+      if (dt > 0) { watch(walkers[0], ctx.player, dt); watch(walkers[1], r2.pos, dt); }
+      about.length = 0; if (ctx.mode === 'walk') about.push(walkers[0]); about.push(walkers[1]);
       for (let i = waits.length - 1; i >= 0; i--) { const w = waits[i]; if (w.at > t) continue; waits.splice(i, 1); if (w.a.epoch === w.epoch) w.fn(); }
       if (ctx.mode === 'sit' && lastMode !== 'sit' && ctx.stand) { if (Math.random() < 0.6) bringTea(ctx.stand); else if (byFire(...ctx.stand)) comeTell(ctx.stand); }
       lastMode = ctx.mode;
@@ -1258,9 +1282,15 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         a.bub.tick(t);
         // Resting on something (her bed, a shelf), her shadow lies on it under her; curled up, it is as wide as she is.
         const gy = a.onFloor || a.hop ? groundAt(a.pos.x, a.pos.z, a.pos.y + 0.05) : a.pos.y;
-        a.shadow.visible = a.pos.y - gy < 0.6;
+        a.shadow.visible = a.here && a.pos.y - gy < 0.6;
         a.shadow.position.set(a.pos.x, gy + 0.012, a.pos.z);
         a.shadow.scale.setScalar(1 + 0.4 * a.sleepK);
+      }
+      // Under the ball too, fainter the higher it is.
+      if ((ballShadow.visible = ball.visible && !jessi.carry)) {
+        const by = groundAt(ball.position.x, ball.position.z, ball.position.y);
+        ballShadow.position.set(ball.position.x, by + 0.012, ball.position.z);
+        ballShadow.material.opacity = THREE.MathUtils.clamp(1 - (ball.position.y - 0.032 - by) / 0.8, 0, 1) ** 2;
       }
       cat.after(dt);
       r2.legs?.stand();
@@ -1276,7 +1306,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     nearest(p) {
       let best = null, bd = Infinity;
       for (const [a, id] of [[r2, 'bh22'], [pishi, 'pishi'], [jessi, 'jessi']]) {
-        if (a.hop || Math.abs(p.y - a.pos.y) > 1.0 || (id === 'jessi' && a.state === 'fetch')) continue;
+        if (!a.here || a.hop || Math.abs(p.y - a.pos.y) > 1.4 || (id === 'jessi' && a.state === 'fetch')) continue;
         // In goal, or while its message plays (the prompt would cover it), it is not offered.
         if (id === 'bh22' && (r2.state.startsWith('keeper') || holoT >= 0)) continue;
         const label = id === 'jessi' && jessi.state === 'nap' ? 'Wake Jessi' : id === 'bh22' && actionFor(id) === 'talk' && nearFire(p) ? 'Ask BH-22 for a story' : LABELS[id][actionFor(id)];
@@ -1310,7 +1340,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       if (id === 'pishi') {
         if (pishi.onFloor) turnAt.pishi++;
         if (what === 'treat') { cat.treatFor(); return { crouch: true }; }
-        return { crouch: cat.pet() };
+        cat.pet();
+        return null;
       }
       if (id === 'jessi') {
         if (jessi.state === 'nap') { jessiWake(() => { jessi.state = 'happy'; jessi.timer = 2; love(jessi.pos.clone().add(new THREE.Vector3(0, 0.5, 0))); }); return null; }
@@ -1324,8 +1355,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     },
     // Which resident a click landed on, if any.
     hit(ray) {
-      for (const [a, id] of [[pishi, 'pishi'], [jessi, 'jessi'], [r2, 'bh22']]) if (ray.intersectObject(a.root, true).some(h => !h.object.isSprite)) return id;
-      return null;
+      for (const [a, id] of [[pishi, 'pishi'], [jessi, 'jessi']]) if (a.body?.touched(ray)) return id;
+      return r2.here && ray.intersectObject(r2.root, true).some(h => !h.object.isSprite) ? 'bh22' : null;
     },
     // For the tests: the scheduler, the moment running, starting one (`force` skips the rules), the hour, the pen, the
     // about page nudge's clock.
@@ -1336,7 +1367,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     get hour() { return hourNow(); },
     set hour(h) { hourPin = h; },
     get pen() { return cat.pen.at; },
-    get lap() { return cat.lap; },
+    get hands() { return cat.hands; },
+    beyond: (id, p) => id === 'pishi' && cat.beyond(p), near: (id, p) => id === 'pishi' && cat.near(p), meet: id => (id === 'pishi' ? cat.meet() : api[id].pos.clone()),
     // Any of Pishi's clips by its name (or a moment by its own), for a walkthrough of them all.
     start: id => (cat.clips[id] ? (cat.clips[id](), true) : api.force(id)),
     toy: cat.toy,

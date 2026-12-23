@@ -1,10 +1,12 @@
 # Jessi and Pishi for the house, from their sculpts (his picks: Jessi A, the puppy cut; Pishi B, tabby and white):
 #   model   the sculpt (high), the game mesh cut from it, its UVs, and its pictures: the coat drawn hair by hair from
 #           the sculpt's shape and the way its fur lies, and the normal map
-#   rig     the skeleton, its weights, the eyes, lids and trimmings, and the skin table the clips are posed with
-#   export  the clips (pets/clips.py and clips_<pet>.py) keyed on the skeleton, and the glTF the page loads (web/assets/pets)
+#   rig     the skeleton, its weights, the eyes, lids and trimmings, the mouth that opens (pets/mouth.py), and the skin
+#           table the clips are posed with
+#   export  the clips (pets/clips.py and clips_<pet>.py) as two tables, and the glTF the page loads (web/assets/pets)
 #   blender -b --factory-startup --python blender/build_pets.py -- <jessi|pishi> <model|rig|export|all> <scratch dir>
-import sys, os, math, json
+# Built with Blender 5.2; an older one stops at the export, whose small-file option it does not have.
+import sys, os, math, json, hashlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace(os.sep, '/')
 sys.path.insert(0, ROOT + '/blender/pets')
 import bpy, bmesh
@@ -12,7 +14,8 @@ import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.geometry import barycentric_transform
-import kit, fur, jessi, pishi, motion, clips, clips_jessi, clips_pishi
+from io_scene_gltf2.io.exp import meshopt
+import kit, fur, jessi, pishi, mouth, motion, clips, clips_jessi, clips_pishi
 
 kit.below_normal()
 
@@ -203,13 +206,20 @@ def armature():
         sg = 1 if c[0] > 0 else -1
         add('lid.' + ('L' if sg > 0 else 'R'), 'head', tuple(c), tuple(c + MOD.look_of(sg) * MOD.EYE_R * 1.5), deform=False)
     add('mouth', 'head', tuple(MOD.MOUTH), tuple(MOD.MOUTH + np.array((0, -0.03, 0))), deform=False)
+    # The jaw turns about its hinge at the back of the lips, and the corners of the mouth about the same (see mouth.py); the
+    # tongue lies on the jaw, its tip a bone of its own.
+    lip, (root, bend, tip) = MOD.JAW['lip'][0], [MOD.JAW['tongue'][k] for k in ('root', 'bend', 'tip')]
+    for b in ('jaw', 'corners') if 'corners' in MOD.JAW else ('jaw',):
+        add(b, 'head', MOD.JAW['hinge'], (0, lip[1], lip[2] - 0.004), deform=False)
+    add('tongue1', 'jaw', root, bend, deform=False)
+    add('tongue2', 'tongue1', bend, tip, deform=False)
     bpy.ops.object.mode_set(mode='OBJECT')
     return arm
 
 
-def eye_picture(size=256):
+def eye_picture():
     # The front of the eyeball seen straight on: the iris with a darker rim and faint fibres, the pupil, the white.
-    e = MOD.EYE
+    e, size = MOD.EYE, 256
     v, u = (np.mgrid[0:size, 0:size] + 0.5) / size * 2 - 1
     rad, a = np.sqrt(u * u + v * v), np.arctan2(v, u)
     iris_r = 0.9
@@ -224,10 +234,10 @@ def eye_picture(size=256):
     return np.dstack([np.clip(srgb(c), 0, 1), np.ones((size, size))])
 
 
-def ball(r, rows, nu=24, nv=16):
-    # The front of a ball whose axis is local -y (it looks forward): `rows` of its `nv` rows from the pole back, as
-    # quads and pole triangles.
-    V = [(0, -r, 0)]
+def ball(r, rows):
+    # The front of a ball whose axis is local -y (it looks forward): `rows` of its 16 rows from the pole back, 24 round,
+    # as quads and pole triangles.
+    nu, nv, V = 24, 16, [(0, -r, 0)]
     for j in range(1, rows + 1):
         t = math.pi * j / nv
         for i in range(nu):
@@ -407,11 +417,94 @@ def weigh(body, arm):
         near = np.zeros_like(W)
         np.add.at(near, E[:, 0], W[E[:, 1]])
         W = (W + near / n) / 2
+    # The rims of her eyes stay with her head, or a turned ear would pull them off the lids: the ears' share goes to the
+    # head there, more of it kept the nearer the ear.
+    V, ears, head = kit.verts(body), [names.index(f'{b}.{s}') for b in ('ear1', 'ear2') for s in 'LR'], names.index('head')
+    eye = np.linalg.norm(V[:, None] - np.array(MOD.EYES), axis=2).min(1)
+    ear = np.linalg.norm(np.array(MOD.EYES)[:, None] - [arm.data.bones[f'ear1.{s}'].head_local for s in 'LR'], axis=2).min()
+    lost = W[:, ears] * fur.smooth(0.85 * ear, 1.5 * MOD.EYE_R, eye)[:, None]
+    W[:, ears] -= lost
+    W[:, head] += lost.sum(1)
     W = np.maximum(0, W - np.sort(W, 1)[:, -5, None])
     W[W < 0.01] = 0
     W /= W.sum(1, keepdims=True)
     body.vertex_groups.clear()
     groups(body, dict(zip(names, W.T)))
+
+
+def figure(body):
+    # A light copy of her skin on the same skeleton, its mouth shut, for the desk shelf's little figure of her and for a
+    # tap to land on (it has no glints).
+    fig = body.copy()
+    fig.data = body.data.copy()
+    shine = [i for i, m in enumerate(fig.data.materials) if m.name.startswith('wet')]
+    bm = bmesh.new(); bm.from_mesh(fig.data)
+    bmesh.ops.delete(bm, geom=[p for p in bm.faces if p.material_index in shine], context='FACES')
+    bm.to_mesh(fig.data); bm.free()
+    fig.name = fig.data.name = PET + '_figure'
+    body.users_collection[0].objects.link(fig)
+    bpy.context.view_layer.objects.active = fig
+    dec = fig.modifiers.new('dec', 'DECIMATE')
+    dec.ratio = 0.15
+    bpy.ops.object.modifier_move_to_index(modifier='dec', index=0)
+    bpy.ops.object.modifier_apply(modifier='dec')
+    log('figure', len(fig.data.polygons), 'faces')
+
+
+def open_mouth(body):
+    # Her skin parted along the lips, with the jaw's share of it and what is seen inside (pets/mouth.py). Everything else
+    # of her stays as it is, point for point.
+    me, J = body.data, MOD.JAW
+    names, mats = [g.name for g in body.vertex_groups], [m.name for m in me.materials]
+    V, W = kit.verts(body), np.zeros((len(me.vertices), len(names)))
+    for v in me.vertices:
+        for g in v.groups:
+            W[v.index, g.group] = g.weight
+    N = np.array([n.vector[:] for n in me.vertex_normals])
+    me.calc_loop_triangles()
+    F, L = [np.array([getattr(t, k)[:] for t in me.loop_triangles]) for k in ('vertices', 'loops')]
+    mat = np.array([t.material_index for t in me.loop_triangles])
+    uv = np.empty(len(me.loops) * 2, dtype=np.float32); me.uv_layers.active.data.foreach_get('uv', uv)
+    uv = uv.reshape(-1, 2).astype(float)[L]
+    coat = mat == mats.index(PET + '_coat')
+    skin, side, line = mouth.part(J, (V, F[coat], uv[coat], N, W))
+    share = mouth.jaw_share(J, skin[0], side)
+    share[np.setdiff1d(np.arange(len(V)), F[coat])] = 0
+    held = np.array([[share[p[k]] for p in line] for k in (0, 1)])
+    W, names = mouth.give_jaw(J, skin[0], skin[4], names, share), names + ['jaw', 'corners', 'tongue1', 'tongue2']
+    skin, inner, inward = mouth.band(J, (*skin[:4], W), line)
+    iV, iF, iN, col, iW = mouth.inside(J, inner, inward, held)
+    V, cF, cuv, N, W = skin
+    n = len(V)
+    V, N, F = np.concatenate([V, iV]), np.concatenate([N, iN]), np.concatenate([cF, F[~coat], iF + n])
+    uv = np.concatenate([cuv, uv[~coat], np.zeros((len(iF), 3, 2))])
+    mat = np.concatenate([np.full(len(cF), mats.index(PET + '_coat')), mat[~coat], np.full(len(iF), len(mats))])
+    W = np.pad(W, ((0, len(iV)), (0, 2)))
+    for b, w in iW.items():
+        W[n:, names.index(b)] = w
+    new = kit.make_mesh('new', V, F, mats=[*me.materials, mouth_material()])
+    out = new.data
+    assert len(out.polygons) == len(F), f'{len(F) - len(out.polygons)} faces were lost'
+    out.polygons.foreach_set('material_index', mat.astype(np.int32))
+    out.uv_layers.new(name='UVMap').data.foreach_set('uv', uv.astype(np.float32).ravel())
+    kit.color_attr(new, 'mouth', np.concatenate([np.ones((n, 3)), col]))
+    # Her own normals kept, or the light would break along the lips.
+    out.normals_split_custom_set_from_vertices(N.astype(np.float32))
+    body.vertex_groups.clear()
+    body.data = out
+    bpy.data.objects.remove(new)
+    groups(body, {b: w for b, w in zip(names, W.T) if w.any()})
+    got = np.array([out.corner_normals[i].vector[:] for i in range(len(out.loops))])
+    log('mouth', len(line), 'points a lip,', len(F) - len(coat), 'faces more, normals off by', round(float(np.abs(got - N[F.ravel()]).max()), 5))
+
+
+def mouth_material():
+    m = kit.principled('mouth', (1, 1, 1))
+    N, L = m.node_tree.nodes, m.node_tree.links
+    c = N.new('ShaderNodeVertexColor')
+    c.layer_name = 'mouth'
+    L.new(c.outputs['Color'], next(n for n in N if n.type == 'BSDF_PRINCIPLED').inputs['Base Color'])
+    return m
 
 
 def rig():
@@ -423,9 +516,10 @@ def rig():
     body.data.materials.append(kit.textured(PET + '_coat', imgs['col'], imgs['nrm']))
     arm = armature()
     weigh(body, arm)
-    # The lids were left out of the skin's weights; only the lid shells follow them.
-    for side in ('L', 'R'):
-        arm.data.bones['lid.' + side].use_deform = True
+    # The lids and the mouth were left out of the skin's weights; what follows them is given to them one by one.
+    for b in arm.data.bones:
+        if b.name in ('lid.L', 'lid.R', 'jaw', 'corners', 'tongue1', 'tongue2'):
+            b.use_deform = True
     trims = trimmings()
     extra = eyes_and_lids() + trims + [wet(next((ob for ob in trims if ob.name.startswith('bow')), None))]
     # The lids take their fur from the coat beside each eye and their line from its dark margin, the nose its own colour.
@@ -473,6 +567,8 @@ def rig():
     body.select_set(True)
     bpy.context.view_layer.objects.active = body
     bpy.ops.object.join()
+    figure(body)
+    open_mouth(body)
     log('rigged', len(body.data.vertices), 'vertices', len(body.data.polygons), 'faces', len(arm.data.bones), 'bones')
     return body, arm
 
@@ -494,190 +590,117 @@ def skin_table(body, arm):
                         rest=np.array([np.array(b.matrix_local) for b in bones]), length=np.array([b.length for b in bones]))
 
 
-def keyed(arm, name, frames, loops, sk):
-    # One clip as an action on the skeleton: every bone that moves keyed on every frame (a loop gets its first frame
-    # again at the end), as rotations, and the hips' place.
-    poses = [sk.pose(p)[1] for p, _ in frames]
-    if loops and len(poses) > 1:
-        poses.append(poses[0])
-    act = bpy.data.actions.new(name)
-    arm.animation_data.action = act
-    moving = [n for n in sk.names if any(not np.allclose(b[n], np.eye(4), atol=1e-6) for b in poses)]
-    last = {}
-    for f, basis in enumerate(poses):
-        for n in moving:
-            pb = arm.pose.bones[n]
-            q = motion.quat(basis[n][:3, :3])
-            # The shorter way round from the frame before, so the page's blending never spins a bone.
-            if n in last and np.dot(q, last[n]) < 0:
-                q = -q
-            last[n] = q
-            pb.rotation_quaternion = q
-            pb.keyframe_insert('rotation_quaternion', frame=f + 1, group=n)
-            if np.abs(basis[n][:3, 3]).max() > 1e-7 or n == 'hips':
-                pb.location = basis[n][:3, 3]
-                pb.keyframe_insert('location', frame=f + 1, group=n)
-    track = arm.animation_data.nla_tracks.new()
-    track.name = name
-    track.strips.new(name, 1, act)
-    arm.animation_data.action = None
-    return set(moving)
+def packed(sk, built):
+    # Every clip's frames as the page reads them (petbody.js), in two tables: `turns`, bone after bone that moves in the
+    # clip, each one's turn (x, y, z, w, in its parent's space) frame by frame; and `places`, the same for the bones that
+    # also leave their place. Each clip's `bones` and `movers` name the ones it has, by their number in sk.names, and
+    # `turns` and `places` say where its own begin.
+    up = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)
+    turns, places, info = [], [], {}
+    for name, c in built.items():
+        moves = [sk.pose(p)[1] for p, _ in c.frames]
+        info[name] = dict(turns=len(turns), places=len(places), bones=[], movers=[])
+        for k, n in enumerate(sk.names):
+            rest = sk.rel[n] if sk.parent[n] else np.block([[up @ sk.rest[n][:3, :3], (up @ sk.rest[n][:3, 3])[:, None]], [np.zeros((1, 3)), 1]])
+            at, last = [rest @ m[n] for m in moves], None
+            # Only a bone the clip turns: one laid over another (the blink) must leave her hips as they lie.
+            if any(np.abs(m[n][:3, :3] - np.eye(3)).max() > 1e-5 for m in moves):
+                info[name]['bones'].append(k)
+                for M in at:
+                    w, x, y, z = motion.quat(M[:3, :3])
+                    # The shorter way round from the frame before, so the page's blending never spins a bone.
+                    q = np.array([x, y, z, w])
+                    last = -q if last is not None and np.dot(q, last) < 0 else q
+                    turns.append(last)
+            if n == 'hips' or any(np.abs(m[n][:3, 3]).max() > 1e-7 for m in moves):
+                info[name]['movers'].append(k)
+                places += [M[:3, 3] for M in at]
+    return np.array(turns), np.array(places), info
 
 
 def ground_table(B, frames, hang=None):
     # Per frame: which paws are planted (a bit each, in clips.LEGS order), each paw's lowest skin and the lowest of
     # all (but for a leg that hangs over an edge), in millimetres above the floor; the page reads the first, the unit
-    # test all three.
+    # test all of it. And `ears`, over the whole clip: how far one of them turns forward, and both at once, in degrees.
     on = B.rig.share(clips.bones_of(hang)) < 0.02 if hang else slice(None)
-    planted, paws, low = [], [], []
+    planted, paws, low, ears, rest = [], [], [], [], {n: R[:3, :3] for n, R in B.sk.rest.items()}
     for p, pl in frames:
-        _, V = B.skinned(p)
+        M, V = B.skinned(p)
+        turns = [motion.quat(rest['head'] @ M['head'][:3, :3].T @ M[n][:3, :3] @ rest[n].T) for n in ('ear1.L', 'ear1.R')]
+        ears.append(sorted(math.degrees(2 * math.atan(q[1] / q[0])) for q in turns))
         planted.append(sum(1 << i for i, l in enumerate(clips.LEGS) if pl.get(l)))
         paws.append([round(float(V[B.paw[l], 2].min()) * 1000, 2) for l in clips.LEGS])
         low.append(round(float(V[on, 2].min()) * 1000, 2))
-    return {'planted': planted, 'paws': paws, 'low': low}
+    both, one = np.max(ears, 0)
+    return {'planted': planted, 'paws': paws, 'low': low, 'ears': [round(float(one), 1), round(float(both), 1)]}
 
 
-def compact(doc, rest):
-    # Keeps only the accessors, views and bytes something still uses, numbered again. A view the exporter compressed
-    # (meshopt) keeps its compressed bytes; its uncompressed fallback buffer holds no data, only a size.
-    refs = []
-    for m in doc['meshes']:
-        for pr in m['primitives']:
-            refs += list(pr['attributes'].values()) + [pr['indices']]
-    refs += [s_['inverseBindMatrices'] for s_ in doc.get('skins', [])]
-    refs += [i for a in doc['animations'] for s_ in a['samplers'] for i in (s_['input'], s_['output'])]
-    acc_new = {o: i for i, o in enumerate(sorted(set(refs)))}
-    views = sorted({doc['accessors'][o]['bufferView'] for o in acc_new} | {im['bufferView'] for im in doc.get('images', [])})
-    view_new = {o: i for i, o in enumerate(views)}
-    main, src = doc['buffers'][0], rest[8:]
-    fallback = next((i for i, b_ in enumerate(doc['buffers']) if b_.get('extensions', {}).get('EXT_meshopt_compression', {}).get('fallback')), None)
-    data, flat = bytearray(), 0
-    out_views = []
-    for o in views:
-        v = dict(doc['bufferViews'][o])
-        ext = v.get('extensions', {}).get('EXT_meshopt_compression')
-        data += b'\0' * ((4 - len(data) % 4) % 4)
-        if ext:
-            ext = dict(ext)
-            data_at = len(data)
-            data += src[ext.get('byteOffset', 0):ext.get('byteOffset', 0) + ext['byteLength']]
-            ext['buffer'], ext['byteOffset'] = 0, data_at
-            v['extensions'] = {'EXT_meshopt_compression': ext}
-            flat += (4 - flat % 4) % 4
-            v['buffer'], v['byteOffset'] = 1, flat
-            flat += v['byteLength']
-        else:
-            data_at = len(data)
-            data += src[v.get('byteOffset', 0):v.get('byteOffset', 0) + v['byteLength']]
-            v['buffer'], v['byteOffset'] = 0, data_at
-        out_views.append(v)
-    doc['bufferViews'] = out_views
-    doc['accessors'] = [dict(doc['accessors'][o], bufferView=view_new[doc['accessors'][o]['bufferView']]) for o in sorted(acc_new)]
-    for m in doc['meshes']:
-        for pr in m['primitives']:
-            pr['attributes'] = {k: acc_new[v] for k, v in pr['attributes'].items()}
-            pr['indices'] = acc_new[pr['indices']]
-    for sk_ in doc.get('skins', []):
-        sk_['inverseBindMatrices'] = acc_new[sk_['inverseBindMatrices']]
-    for a in doc['animations']:
-        for s_ in a['samplers']:
-            s_['input'], s_['output'] = acc_new[s_['input']], acc_new[s_['output']]
-    for im in doc.get('images', []):
-        im['bufferView'] = view_new[im['bufferView']]
-    data += b'\0' * ((4 - len(data) % 4) % 4)
-    main['byteLength'] = len(data)
-    bufs = [main]
-    if fallback is not None:
-        bufs.append(dict(doc['buffers'][fallback], byteLength=flat))
-    doc['buffers'] = bufs
-    doc['_bin'] = bytes(data)
-
-
-def finish_glb(path, extras, moving):
-    # The exporter keys every bone of every clip; only what moves is kept (a missing track means the bone rests),
-    # and the clips' tables go in as each animation's extras.
+def finish_glb(path, sk, built, table):
+    # The clips go in as two tables (packed), squeezed as the exporter squeezes its own but finer: at its 8 bits a turn
+    # is a third of a degree off, which shows in a paw that should stay put.
     b = open(path, 'rb').read()
     n = int.from_bytes(b[12:16], 'little')
-    doc = json.loads(b[20:20 + n])
-    rest = b[20 + n:]
-    for a in doc['animations']:
-        keep = []
-        for c in a['channels']:
-            node, path_ = doc['nodes'][c['target']['node']], c['target']['path']
-            if path_ == 'scale' or (path_ == 'translation' and node['name'] != 'hips') or node['name'] not in moving[a['name']]:
-                continue
-            keep.append(c)
-        used = sorted({c['sampler'] for c in keep})
-        remap = {s_: i for i, s_ in enumerate(used)}
-        a['samplers'] = [a['samplers'][i] for i in used]
-        a['channels'] = [dict(c, sampler=remap[c['sampler']]) for c in keep]
-        if a['name'] in extras:
-            a['extras'] = extras[a['name']]
-    compact(doc, rest)
-    doc.setdefault('extras', {})['legs'] = clips.LEGS
-    data = doc.pop('_bin')
+    doc, data = json.loads(b[20:20 + n]), bytearray(b[28 + n:])
+    # The exporter gives every part a colour a point; only the inside of her mouth has any.
+    for pr in (pr for m in doc['meshes'] for pr in m['primitives']):
+        if doc['materials'][pr['material']]['name'] != 'mouth':
+            pr['attributes'].pop('COLOR_0', None)
+    ext = 'EXT_meshopt_compression'
+    main, flat = [next(i for i, u in enumerate(doc['buffers']) if bool(u.get('extensions', {}).get(ext)) == back) for back in (False, True)]
+    meshopt.QUAT_FILTER_BITS, meshopt.EXP_FILTER_BITS = 12, 14
+
+    def add(what, rows, stride, **accessor):
+        small, how = meshopt.MeshoptEncoder.encode_attribute(what, rows.astype(np.float32), stride, {'gltf_meshopt_extension': ext})
+        data.extend(b'\0' * (-len(data) % 4))
+        size = doc['buffers'][flat]['byteLength']
+        doc['bufferViews'].append(dict(buffer=flat, byteOffset=size, byteLength=stride * len(rows), byteStride=stride, extensions={ext: dict(
+            buffer=main, byteOffset=len(data), byteLength=len(small), byteStride=stride, count=len(rows), mode='ATTRIBUTES', filter=how)}))
+        doc['accessors'].append(dict(accessor, bufferView=len(doc['bufferViews']) - 1, count=len(rows)))
+        doc['buffers'][flat]['byteLength'] = size + stride * len(rows)
+        data.extend(small)
+        return len(doc['accessors']) - 1
+
+    turns, places, info = packed(sk, built)
+    doc['extras'] = dict(legs=clips.LEGS, names=sk.names, turns=add('ROTATION', turns, 8, componentType=5122, normalized=True, type='VEC4'),
+                         places=add('POSITION', places, 12, componentType=5126, type='VEC3'),
+                         clips={k: dict(info[k], planted=table[k]['planted'], loop=c.loop, **c.info) for k, c in built.items()})
+    data.extend(b'\0' * (-len(data) % 4))
+    doc['buffers'][main]['byteLength'] = len(data)
     js = json.dumps(doc, separators=(',', ':')).encode()
-    js += b' ' * ((4 - len(js) % 4) % 4)
+    js += b' ' * (-len(js) % 4)
     chunk = len(data).to_bytes(4, 'little') + b'BIN\0' + data
     head = b[:8] + (12 + 8 + len(js) + len(chunk)).to_bytes(4, 'little')
     open(path, 'wb').write(head + len(js).to_bytes(4, 'little') + b'JSON' + js + chunk)
 
 
-def figure(body):
-    # A light copy of her skin on the same skeleton, for the desk shelf's little figure of her (it has no glints).
-    fig = body.copy()
-    fig.data = body.data.copy()
-    shine = [i for i, m in enumerate(fig.data.materials) if m.name.startswith('wet')]
-    bm = bmesh.new(); bm.from_mesh(fig.data)
-    bmesh.ops.delete(bm, geom=[p for p in bm.faces if p.material_index in shine], context='FACES')
-    bm.to_mesh(fig.data); bm.free()
-    fig.name = fig.data.name = PET + '_figure'
-    body.users_collection[0].objects.link(fig)
-    bpy.context.view_layer.objects.active = fig
-    dec = fig.modifiers.new('dec', 'DECIMATE')
-    dec.ratio = 0.15
-    bpy.ops.object.modifier_move_to_index(modifier='dec', index=0)
-    bpy.ops.object.modifier_apply(modifier='dec')
-    log('figure', len(fig.data.polygons), 'faces')
-
-
 def export():
     kit.reset()
     bpy.ops.wm.open_mainfile(filepath=f'{OUT}/{PET}_rig.blend')
-    arm = bpy.data.objects[PET + '_skeleton']
     body = bpy.data.objects[PET]
     body.data.name = PET
     body.data.validate()
+    # The coat's two come from the folder the rig is in, wherever it was made: a rig that was moved would lose them unsaid.
+    for k in ('col', 'nrm'):
+        bpy.data.images[f'{PET}_{k}.png'].filepath = f'{OUT}/{PET}_{k}.png'
     # The eye's picture lives only in memory (a saved blend keeps its size, not its pixels), so it is drawn again.
     bpy.data.images[PET + '_eye'].pixels.foreach_set(eye_picture().astype(np.float32).ravel())
-    figure(body)
-    bpy.context.scene.render.fps = clips.FPS
     own = {'jessi': clips_jessi, 'pishi': clips_pishi}[PET]
     B = clips.Body(clips.Rig(f'{OUT}/{PET}_skin.npz'), own.SPEC)
-    sk = B.sk
-    for pb in arm.pose.bones:
-        pb.rotation_mode = 'QUATERNION'
-    arm.animation_data_create()
-    extras, moving, table = {}, {}, {}
-    for name, c in clips.build_all(B, own).items():
-        moving[name] = keyed(arm, name, c.frames, c.loop, sk)
-        table[name] = ground_table(B, c.frames, c.info.get('hang'))
-        extras[name] = dict(planted=table[name]['planted'], loop=c.loop, **c.info)
-        log('clip', name, len(c.frames), 'frames')
-    for pb in arm.pose.bones:
-        pb.matrix_basis.identity()
+    built = clips.build_all(B, own)
+    table = {name: ground_table(B, c.frames, c.info.get('hang')) for name, c in built.items()}
+    log(len(built), 'clips,', sum(len(c.frames) for c in built.values()), 'frames')
     os.makedirs(ASSETS, exist_ok=True)
     path = f'{ASSETS}/{PET}.glb'
     bpy.ops.object.select_all(action='SELECT')
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_extras=False,
-                              export_animations=True, export_animation_mode='NLA_TRACKS', export_force_sampling=True,
-                              export_optimize_animation_size=True, export_optimize_animation_keep_anim_armature=True,
+                              export_animations=False,
                               export_meshopt_compression_enable=True, export_def_bones=False, export_skins=True,
                               export_image_format='WEBP', export_image_quality=78, export_tangents=False,
                               export_yup=True, export_apply=False, export_cameras=False, export_lights=False)
-    finish_glb(path, extras, moving)
-    # The paws' and the skin's heights over the floor, frame by frame, for the unit test (test/unit/pets.test.mjs).
+    finish_glb(path, B.sk, built, table)
+    # The paws' and the skin's heights over the floor, frame by frame, for the unit test (test/unit/pets.test.mjs), with
+    # the mark of the file they were measured for.
+    table = {'glb': hashlib.sha256(open(path, 'rb').read()).hexdigest()[:16], **table}
     with open(f'{ROOT}/blender/pets/{PET}_ground.json', 'w') as f:
         json.dump(table, f, separators=(',', ':'))
     log('exported', path, os.path.getsize(path) // 1024, 'KB')

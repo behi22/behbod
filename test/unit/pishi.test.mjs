@@ -1,20 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { SILL, TANK, LAP, TOY, CLIP, heading, shortOf, bounce, skid, stalkFrom, batted, lookAt, stroking } from '../../web/src/pure/pishi.js';
+import { SILL, TANK, LAP, TOY, CLIP, heading, shortOf, bounce, skid, stalkFrom, batted } from '../../web/src/pure/pishi.js';
 import { PEN } from '../../web/src/pure/residents.js';
 
 const ROOT = new URL('../../', import.meta.url);
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) <= e, `${a} is not ${b}`);
 const glb = readFileSync(new URL('web/assets/pets/pishi.glb', ROOT));
 const doc = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString('utf8'));
-const clip = Object.fromEntries(doc.animations.map(a => [a.name, a.extras]));
+const clip = doc.extras.clips;
 
 test('what the page does at a moment of a clip, it does at the moment the model has', () => {
   assert.equal(clip.catch.bat, CLIP.catch.bat);
   assert.equal(clip.pick.take, CLIP.pick.take);
   assert.equal(clip.maow.call, CLIP.maow.call);
   assert.deepEqual(clip.tap.push, CLIP.tap.push);
+  assert.deepEqual([clip.tap.you, clip.tap.call], [CLIP.tap.you, CLIP.tap.call]);
   assert.deepEqual(clip.fish.taps, CLIP.fish.taps);
   for (const [name, secs] of [['treat', CLIP.treat.gone], ['stretch', CLIP.stretch.yawn], ['tap', CLIP.tap.push.at(-1)], ['fish', CLIP.fish.taps.at(-1)]])
     assert.ok(clip[name].planted.length / 30 > secs, `${name} is over before ${secs} s`);
@@ -70,25 +71,6 @@ test('a bat sends the mouse on, whichever way she faces, and never out of its co
     assert.ok(p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1, String(p));
     if (from === TOY.home) assert.ok(Math.hypot(p[0] - from[0], p[1] - from[1]) > 0.15, `${way} ${rand}: ${p}`);
   }
-});
-
-test('her head turns to a thing no further than a cat\'s can', () => {
-  near(lookAt(0, 0.5), 0.5); near(lookAt(3, -3), 2 * Math.PI - 6); near(lookAt(0, 2.5), 1.15); near(lookAt(0, -2.5), -1.15);
-});
-
-test('petting her on my lap: my hand goes to her head, strokes her down to her hips three times, and lies still again', () => {
-  let was = stroking(0), down = 0; const heads = [];
-  assert.deepEqual(stroking(-1), { at: 0.4, up: 0 }); assert.deepEqual(stroking(99), { at: 0.4, up: 0 });
-  for (let t = 0; t < 5; t += 1 / 60) {
-    const s = stroking(t);
-    assert.ok(Math.abs(s.at - was.at) < 0.075 && Math.abs(s.up - was.up) < 0.01, `it jumps at ${t.toFixed(2)} s`);
-    assert.ok(s.at >= 0.05 && s.at <= 0.87 && s.up >= 0 && s.up <= 0.05);
-    // Against her fur only from her head toward her hips, never up against the lie of it.
-    if (s.at < was.at - 1e-6) assert.ok(s.up > 0 || was.up > 0 || t < 1 / 30, `against her fur at ${t.toFixed(2)} s`);
-    if (s.at > was.at && s.up === 0) { if (!down) heads.push(+was.at.toFixed(2)); down = 1; } else down = 0;
-    was = s;
-  }
-  assert.deepEqual(heads, [0.06, 0.06, 0.06]);
 });
 
 test('her places: the sill beside my seat, the tank\'s lid, my lap, and the pen within her reach', () => {

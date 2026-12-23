@@ -2,7 +2,7 @@
 import math
 import numpy as np
 from act import Key, act, figure, paw_at, tail_clear, tail_shape, touch
-from clips import FPS, WALK, Clip, bisect, carried, ease, follow, gait, tail_round, tail_wave, wrap_tail
+from clips import FPS, WALK, Clip, bisect, carried, bump, ease, follow, gait, tail_round, tail_wave, wrap_tail
 from motion import SIDES, Pose, turn, unit
 
 
@@ -177,10 +177,22 @@ def stretch(body):
             p.turn('hips', roll=w)
             p.turn('chest', roll=-w * 0.7)
         y = ease((t - 2.75) / 0.45) * ease((4.35 - t) / 0.4)
-        p.turn('jaw', pitch=-34 * y)
+        p.turn('jaw', pitch=-47 * y)
+        p.turn('tongue2', pitch=30 * y)
         for s in SIDES:
             p.turn('ear1.' + s, pitch=26 * y)
     return Clip(act(body, keys, shiver), False, 'stand')
+
+
+def licks_at(times, long=0.2, jaw=11, out=0.015, root=0, up=6):
+    # The tongue out and back in at each of these times, turned up by `root` and at its tip by `up` more.
+    def lick(p, t):
+        k = max(bump((t - b) / long) for b in times)
+        if k > 0:
+            p.turn('jaw', pitch=-jaw * k)
+            p.slide('tongue1', ahead=out * k).turn('tongue1', pitch=root * k)
+            p.turn('tongue2', pitch=up * k)
+    return lick
 
 
 def groom(body):
@@ -192,11 +204,13 @@ def groom(body):
         return seated(body, tall=tall, look=look, neck=neck, lean=5, lid=lid)
 
     def lick(k, lid=1):
-        # k: 0 the tongue at the wrist, 1 at the toes.
-        p = base((-34 + 9 * k, -14, -9), lid=lid)
-        m = body.pose(p)['mouth'][:3, 3]
-        p.legs[paw] = {'foot': m + np.array((-0.004, -0.014, -0.002)), 'meta': (0.25, 0.12, 1), 'toe': (0.3, 0.3, 1), 'pole': np.array((-0.5, 0.7, -1.0)), 'across': (-0.35, 0.9, 0)}
-        return touch(body, p, paw, (0.1, 1, 0.1), m)
+        # k: 0 the tongue at the wrist, 1 at the toes: her head goes up along the paw, which waits
+        # where the tongue comes out, nearly a tongue's length off her lips.
+        p = base((-37 + 15 * k, -14, -9), lid=lid)
+        M = body.pose(p)['mouth']
+        m, ahead = M[:3, 3], M[:3, 1]
+        p.legs[paw] = {'foot': m + ahead * 0.02 + np.array((-0.004, 0, 0.008 - 0.022 * k)), 'meta': (0.25, 0.12, 1), 'toe': (0.3, 0.3, 1), 'pole': np.array((-0.5, 0.7, -1.0)), 'across': (-0.35, 0.9, 0)}
+        return touch(body, p, paw, -ahead, m, gap=0.001)
 
     path = np.array([(-0.034, -0.196, 0.315), (-0.036, -0.222, 0.312), (-0.034, -0.24, 0.292), (-0.021, -0.262, 0.272)])
 
@@ -213,11 +227,12 @@ def groom(body):
         p.turn('ear1.R', pitch=-34 * (1 - abs(2 * min(k * 1.4, 1) - 1)), roll=-18 * (1 - k))
         return touch(body, p, paw, -out, q)
 
-    keys = [Key(0, sit_pose(body)), Key(0.6, lick(0.1), up=(paw,))]
+    keys, strokes = [Key(0, sit_pose(body)), Key(0.6, lick(0.1), up=(paw,))], []
     t = 0.6
     for bout, (licks, wipes) in enumerate([(5, 2), (3, 2), (2, 0)]):
         for _ in range(licks):
             keys += [Key(t + 0.2, lick(1.0), up=(paw,)), Key(t + 0.34, lick(0.0), up=(paw,))]
+            strokes.append(t + 0.02)
             t += 0.34
         for w in range(wipes):
             keys += [Key(t + 0.32, wipe(0, (-30, -10, -20), 1), up=(paw,)), Key(t + 0.5, wipe(0.33, (-34, -4, -24), 1), up=(paw,)), Key(t + 0.66, wipe(0.66, (-30, 2, -20), 1), up=(paw,)), Key(t + 0.82, wipe(1, (-24, 2, -8), 1), up=(paw,))]
@@ -226,7 +241,8 @@ def groom(body):
             keys.append(Key(t + 0.25, lick(0.0), up=(paw,)))
             t += 0.25
     keys += [Key(t + 0.55, seated(body, look=(-8, 6, 0))), Key(t + 1.0, sit_pose(body))]
-    return Clip(act(body, keys), False, 'sit')
+    strokes.append(t + 0.62)
+    return Clip(act(body, keys, licks_at(strokes)), False, 'sit')
 
 
 def down(body, hips, chest, y=0.0, look=(0, 0, 0), neck=(0, 0), tail=None, front=-0.01, rear=-0.02, wide=0.004, sway=(0, 0), lid=0.0, blade=(0, 0), flat=True):
@@ -261,13 +277,19 @@ def eat(body):
         return head_to(lambda a: down(body, 0.108, 0.112, y=-0.012, look=(look - 0.1 * a, yaw, roll), neck=(-a * 0.8, -a * 0.3), tail=laid, front=-0.012, rear=-0.03, lid=lid), z)
     keys = [Key(0, figure(body)), Key(0.55, sniff(0.06)), Key(0.75, sniff(0.04, 5)), Key(0.95, sniff(0.055, -4)), Key(1.15, sniff(0.036))]
     keys += [Key(1.75, bite(0.03)), Key(2.0, bite(at[2])), Key(2.25, bite(0.03, 14, 4))]
-    t = 2.25
+    t, lips = 2.25, licks_at([3.88, 4.34], 0.36, jaw=10, out=0.013, root=8, up=85)
+
+    def chew(p, t):
+        # Open for the bite, then six chews, each a little different, and her lips licked once she is up.
+        beats = [(1.84, 13, 0.22)] + [(2.27 + 0.17 * i, a, 0.165) for i, a in enumerate((9, 11, 8, 10, 7, 5))] + [(3.55, 9, 0.12)]
+        p.turn('jaw', pitch=-sum(a * bump((t - b) / w) for b, a, w in beats))
+        lips(p, t)
     for i in range(6):
         t += 0.17
         side = 14 if i < 3 else -12
         keys.append(Key(t, bite(0.026 + 0.008 * (i % 2 == 0), side, side * 0.3)))
     keys += [Key(t + 0.3, bite(at[2], -4)), Key(t + 0.55, bite(0.05, 0, look=-14)), Key(t + 1.15, sit_pose(body)), Key(t + 1.4, seated(body, look=(8, 0, 0))), Key(t + 1.7, sit_pose(body))]
-    return Clip(act(body, keys), False, 'stand', 'sit')
+    return Clip(act(body, keys, chew), False, 'stand', 'sit')
 
 
 def creep(body):
@@ -364,7 +386,10 @@ def pick(body):
                                 legs={**{'front.' + s: paw_at(body, 'front.' + s, x=0.004, dy=0.004, pole=(0, 1, 0.4)) for s in SIDES}, **{'rear.' + s: paw_at(body, 'rear.' + s, dy=-0.008) for s in SIDES}})
         return make(bisect(lambda a: z - body.pose(make(a))['mouth'][2, 3], 0, 75, its=9))
     keys = [Key(0, figure(body)), Key(0.45, low(0.05)), Key(0.65, low(0.027)), Key(0.85, low(0.027)), Key(1.15, low(0.07)), Key(1.55, figure(body, look=(6, 0, 0), neck=(6, 0))), Key(1.8, figure(body))]
-    return Clip(act(body, keys), False, 'stand', 'stand', take=0.75)
+
+    def part(p, t):
+        p.turn('jaw', pitch=-19 * ease((t - 0.42) / 0.2) * ease((0.86 - t) / 0.16))
+    return Clip(act(body, keys, part), False, 'stand', 'stand', take=0.75)
 
 
 def tap(body):
@@ -388,25 +413,29 @@ def tap(body):
             Key(5.6, out(-0.018, -0.155, 0.012, at), up=(paw,)), Key(5.72, out(-0.016, -0.168, 0.004, at), up=(paw,)), Key(5.95, out(-0.012, -0.205, 0.006, (-38, 0, 0), neck=(-4, -2), tall=0.166), up=(paw,)),
             Key(6.3, out(-0.018, -0.17, 0.03, (-46, 0, 0), neck=(-14, -6), tall=0.166), up=(paw,)), Key(6.9, seated(body, tall=0.17, look=(-50, 0, 8), neck=(-16, -6))), Key(7.6, seated(body, tall=0.17, look=(-50, 0, -6), neck=(-16, -6))),
             Key(8.2, seated(body, look=(8, 0, 0))), Key(8.7, seated(body, look=(8, 0, 0), lid=1)), Key(9.2, sit_pose(body))]
-    return Clip(act(body, keys), False, 'sit', push=[1.6, 2.0, 3.72, 4.1, 5.62, 6.0])
+
+    def call(p, t):
+        p.turn('jaw', pitch=-16 * ease((t - 8.3) / 0.12) * ease((8.8 - t) / 0.25))
+    return Clip(act(body, keys, call), False, 'sit', push=[1.6, 2.0, 3.72, 4.1, 5.62, 6.0], you=[[2.3, 3.4], [4.4, 5.35], [7.9, 9.0]], call=8.3)
 
 
 def petted(body):
-    # A hand on her head: she comes up into it with her eyes shut, rubs one cheek and the other along it, and leans.
-    # Its middle goes round (`hold`) for as long as she is stroked.
-    def up(pitch, yaw, roll, lean=0, lid=1.0, neck=(16, 10)):
-        return seated(body, look=(pitch, yaw, roll), neck=neck, lean=lean, lid=lid)
-    keys = [Key(0, sit_pose(body)), Key(0.5, up(14, 0, 0, lid=0.7)), Key(1.0, up(26, 4, 6))]
-    t = 1.0
-    for _ in range(2):
-        keys += [Key(t + 0.55, up(20, 16, 26, lean=7)), Key(t + 1.05, up(30, 6, 10, lean=3)), Key(t + 1.6, up(18, -16, -26, lean=-7)), Key(t + 2.1, up(26, 4, 6))]
-        t += 2.1
-    keys += [Key(t + 0.5, up(12, 0, 0, lid=0.8)), Key(t + 1.0, seated(body, look=(4, 0, 0), lid=0.3)), Key(t + 1.4, sit_pose(body))]
-
-    def purr(p, t):
-        for s in SIDES:
-            p.turn('ear1.' + s, pitch=14 * ease(t / 0.6) * ease((5.9 - t) / 0.5))
-    return Clip(act(body, keys, purr), False, 'sit', hold=[1.0, 3.1])
+    # Under my hand, on her feet: her tail goes straight up with a hook at its end, her weight goes slowly from side to
+    # side and her front paws tread a little, never quite in time. What my hand does to her head, back and tail base is
+    # laid over this in the page (petfeel.js). The middle goes round (`hold`).
+    def on(k, lift=0.0, side=0.0, hook=70):
+        # k: 1 the right front paw up, -1 the left.
+        up_ = {} if not lift else {'front.' + ('R' if k > 0 else 'L'): paw_at(body, 'front.' + ('R' if k > 0 else 'L'), dy=-0.004, z=lift, meta=30, toe=24)}
+        return figure(body, at=(side, 0.0, -0.009), hips=(-2, side * 150, side * 200), back=((0, -side * 100, 0), (0, -side * 50, -side * 100), (2, 0, -side * 100)), look=(2, 0, 0), neck=(4, 2), legs=up_, tail=tail_shape(74, 14, sway=8 * k, hook=hook))
+    keys, t, start = [Key(0, figure(body)), Key(0.7, on(1, hook=40))], 0.7, None
+    for k, beat, lift in ((1, 0.62, 0.016), (-1, 0.7, 0.013), (1, 0.82, 0.018), (-1, 0.66, 0.012), (1, 0.74, 0.014)):
+        paw = 'front.' + ('R' if k > 0 else 'L')
+        keys += [Key(t + beat * 0.5, on(k, lift, 0.006 * k, 62 + 10 * k), up=(paw,)), Key(t + beat, on(k, 0, 0.004 * k, 66))]
+        t += beat
+        start = start or t
+    last = t
+    keys += [Key(t + 0.5, on(1, hook=50)), Key(t + 1.3, figure(body))]
+    return Clip(act(body, keys, tail_lag=0.25), False, 'stand', hold=[round(start, 2), round(last, 2)])
 
 
 def hiss(body):
@@ -422,7 +451,7 @@ def hiss(body):
 
     def ears(p, t):
         k = ease(t / 0.2)
-        p.turn('jaw', pitch=-22 * ease((t - 0.3) / 0.12) * ease((1.2 - t) / 0.15))
+        p.turn('jaw', pitch=-28 * ease((t - 0.3) / 0.12) * ease((1.2 - t) / 0.15))
         for s, g in zip(SIDES, (1, -1)):
             p.turn('ear1.' + s, pitch=46 * k, roll=g * 24 * k)
     return Clip(act(body, keys, ears), False, 'stand')
@@ -484,38 +513,35 @@ def fish(body):
 
 
 def maow(body):
-    # At the window, birds outside: her head goes forward and up, ears on them, and she calls once; the end of her tail
-    # beats.
-    keys = [Key(0, sit_pose(body)), Key(0.35, seated(body, look=(2, 0, 0), neck=(6, -2))), Key(0.9, seated(body, look=(4, 5, 0), neck=(4, -4))), Key(1.15, seated(body, look=(16, 4, 3), neck=(8, 4))),
-            Key(1.5, seated(body, look=(20, 3, 5), neck=(9, 5), lid=1)), Key(1.95, seated(body, look=(4, 0, 0), neck=(6, -2))), Key(2.8, seated(body, look=(3, -8, 0), neck=(5, -3))), Key(3.4, sit_pose(body))]
+    # At the window, birds outside: she goes still, her head low and forward and her eyes on them, her jaw chatters in two
+    # short bursts, the end of her tail twitches, and then she calls once. `call`: the meow.
+    def stare(more=0.0, yaw=0.0):
+        return seated(body, tall=0.17, reach=0.03, look=(-3 - more, yaw, 0), neck=(-12 - more, -10))
+    keys = [Key(0, sit_pose(body)), Key(0.4, seated(body, look=(6, 6, 0), neck=(12, 2))), Key(1.0, stare(0, 4)), Key(1.5, stare(2, 4)), Key(3.9, stare(4, 3)), Key(4.3, stare(1, 2)),
+            Key(4.62, seated(body, tall=0.174, reach=0.022, look=(13, 2, 4), neck=(2, -2), lid=0.35)), Key(5.0, seated(body, tall=0.176, reach=0.018, look=(17, 2, 5), neck=(5, 2), lid=0.5)), Key(5.5, stare(0, 0)), Key(6.5, stare(1, -7)), Key(7.2, sit_pose(body))]
+    # The beats of her jaw: when each opens it, and how far (degrees). Quick, never even.
+    beats = [(1.62, 5), (1.75, 8), (1.87, 6), (2.0, 9), (2.11, 5), (2.24, 7), (2.38, 4), (3.02, 6), (3.13, 9), (3.26, 7), (3.38, 8), (3.52, 5), (3.63, 6)]
+    twitch = [(0.7, 1.0), (1.3, 0.6), (1.75, 1.0), (2.2, 0.7), (2.65, 1.0), (3.1, 0.8), (3.5, 1.0), (4.0, 0.5), (5.6, 0.8), (6.2, 1.0)]
 
     def call(p, t):
-        k = ease((t - 1.0) / 0.12) * ease((1.75 - t) / 0.3)
-        p.turn('jaw', pitch=-24 * k)
-        b = ease(t / 0.4) * ease((3.3 - t) / 0.5)
-        for i, bone in enumerate(body.tail[-3:]):
-            p.aim[bone] = unit(p.aim[bone] + np.array((0, 0, 0.5 * b * (i + 1) / 3 * (0.5 + 0.5 * math.sin(9 * t)))))
-    return Clip(act(body, keys, call), False, 'sit', call=1.1)
-
-
-def nuzzle(body):
-    # Laid over whatever she does (`over`), curled up or sitting: her head pressed up into a hand and rubbed along it.
-    frames = []
-    for i in range(86):
-        t, p = i / 30, Pose()
-        k = ease(t / 0.6) * ease((2.8 - t) / 0.7)
-        rub = math.sin(2 * math.pi * 0.75 * (t - 0.3))
-        p.turn('neck1', pitch=7 * k, roll=3 * k * rub)
-        p.turn('neck2', pitch=6 * k, yaw=4 * k * rub, roll=4 * k * rub)
-        p.turn('head', pitch=8 * k, yaw=5 * k * rub, roll=13 * k * rub)
-        for side in SIDES:
-            p.turn('ear1.' + side, pitch=14 * k)
-        frames.append((p, {}))
-    return Clip(frames, False, 'stand', over=True)
+        jaw = sum(a * bump((t - b) / 0.085) for b, a in beats) + 20 * ease((t - 4.5) / 0.14) * ease((5.22 - t) / 0.34)
+        p.turn('jaw', pitch=-jaw)
+        # The whole head shakes a little with it, and her chin comes up with the call.
+        if t < 4:
+            p.turn('head', pitch=0.12 * jaw)
+        k = ease((t - 0.3) / 0.4) * ease((6.9 - t) / 0.5)
+        for s in SIDES:
+            p.turn('ear1.' + s, pitch=-9 * k)
+        w = sum(a * bump((t - b) / 0.3) * (1 if n % 2 else -1) for n, (b, a) in enumerate(twitch))
+        for i, bone in enumerate(body.tail[-4:]):
+            d = p.aim[bone]
+            side = np.array((-d[1], d[0], 0.0))
+            p.aim[bone] = unit(d + side * 0.55 * w * (i + 1) / 4 + np.array((0, 0, 0.22 * abs(w) * (i + 1) / 4)))
+    return Clip(act(body, keys, call), False, 'sit', call=4.5)
 
 
 CLIPS = {'sit': lambda body: Clip([(sit_pose(body), ALL)], True, 'sit'), 'stretch': stretch, 'groom': groom, 'treat': eat, 'creep': creep, 'crouch': lambda body: Clip([(crouched(body), ALL)], True, 'stand'), 'ready': ready, 'catch': catch, 'pick': pick,
-         'tap': tap, 'petted': petted, 'hiss': hiss, 'knead': knead, 'fish': fish, 'maow': maow, 'nuzzle': nuzzle}
+         'tap': tap, 'petted': petted, 'hiss': hiss, 'knead': knead, 'fish': fish, 'maow': maow}
 
 
 def clips(body):

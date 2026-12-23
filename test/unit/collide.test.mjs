@@ -67,7 +67,8 @@ test('cameraRoom shortens the arm in front of furniture', () => {
   assert.ok(Math.abs(room - (1.5 - 0.12)) < 1e-9);
 });
 
-test('cameraRoom looks through tall walls and never goes under 0.9', () => {
+test('cameraRoom looks through tall walls unless they are asked for, and never goes under 0.9', () => {
   assert.equal(col.cameraRoom({ x: 2, y: 1, z: -3.5 }, { x: 0, y: 0, z: -1 }, 3), 3);
+  assert.ok(col.cameraRoom({ x: 3, y: 1, z: -2.5 }, { x: 0, y: 0, z: -1 }, 3, true) < 1.5);
   assert.equal(col.cameraRoom({ x: 1.5, y: 0.5, z: -1.9 }, { x: 0, y: 0, z: -1 }, 3), 0.9);
 });

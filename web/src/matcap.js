@@ -16,7 +16,8 @@ export function matcap(look) {
     // Past the ball's edge, the edge again.
     if (r > 0.998) { x *= 0.998 / r; y *= 0.998 / r; }
     const v = LOOKS[look](x, y, Math.sqrt(1 - x * x - y * y));
-    img.data.set([srgb(v[0]), srgb(v[1]), srgb(v[2]), 255], (py * N + px) * 4);
+    const i = (py * N + px) * 4;
+    img.data[i] = srgb(v[0]); img.data[i + 1] = srgb(v[1]); img.data[i + 2] = srgb(v[2]); img.data[i + 3] = 255;
   }
   g.putImageData(img, 0, 0);
   const t = made[look] = new THREE.CanvasTexture(c);
@@ -24,9 +25,15 @@ export function matcap(look) {
   return t;
 }
 
+// Paints these looks ahead of their first use, one at a time with a rest before each.
+export async function paintAhead(looks, rest) { for (const look of looks) if (!made[look]) { await rest(); matcap(look); } }
+
 // A material in one of those looks, dimmed with the room's lamps. `shine`: only its glints, added over what is under it.
 export function lit(look, { shine = false, ...rest } = {}) {
-  const m = new THREE.MeshMatcapMaterial({ matcap: matcap(look), ...rest, ...(shine && { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }) });
+  const m = new THREE.MeshMatcapMaterial({ matcap: matcap(look), ...rest, ...(shine && { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, depthWrite: false, fog: false }) });
   m.userData.lamp = 'room';
+  // Straight on the screen (the lowest quality) even a faint shine is a big step, a white line round the nose on her
+  // white fur: there, what is bright already takes less of it.
+  if (shine) m.onBeforeRender = r => { m.blendDst = r.getRenderTarget() ? THREE.OneFactor : THREE.OneMinusSrcColorFactor; };
   return m;
 }

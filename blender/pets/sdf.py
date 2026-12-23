@@ -78,18 +78,6 @@ def chain(pts, rads, k=0.0):
     return group([round_cone(pts[i], pts[i + 1], rads[i], rads[i + 1]) for i in range(len(pts) - 1)], k)
 
 
-def rbox(c, half, r, R=None):
-    c, half, R = np.asarray(c, float), np.asarray(half, float), _rot(R)
-    e = np.linalg.norm(half)
-
-    def f(X, Y, Z):
-        x, y, z = _local(X, Y, Z, c, R)
-        qx, qy, qz = np.abs(x) - half[0] + r, np.abs(y) - half[1] + r, np.abs(z) - half[2] + r
-        out = np.sqrt(np.maximum(qx, 0) ** 2 + np.maximum(qy, 0) ** 2 + np.maximum(qz, 0) ** 2)
-        return out + np.minimum(np.maximum(qx, np.maximum(qy, qz)), 0) - r
-    return c - e, c + e, f
-
-
 def torus(c, R_, r, Rm=None):
     # Ring in the local XY plane, axis local Z.
     c, Rm = np.asarray(c, float), _rot(Rm)
@@ -229,16 +217,16 @@ def edges_of(Q):
     return np.concatenate([E, E[:, ::-1]])
 
 
-def taubin(V, Q, it=4, lam=0.5, mu=-0.53, weight=None):
+def taubin(V, Q, it):
+    # Smooths without shrinking: a step in, then a slightly longer step out.
     E = edges_of(Q)
     deg = np.bincount(E[:, 0], minlength=len(V)).astype(float)
     deg[deg == 0] = 1
-    w = 1.0 if weight is None else weight[:, None]
     for _ in range(it):
-        for f in (lam, mu):
+        for f in (0.5, -0.53):
             acc = np.zeros_like(V)
             np.add.at(acc, E[:, 0], V[E[:, 1]])
-            V = V + w * f * (acc / deg[:, None] - V)
+            V = V + f * (acc / deg[:, None] - V)
     return V
 
 

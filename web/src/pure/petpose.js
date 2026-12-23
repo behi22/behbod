@@ -10,16 +10,18 @@ export function nlerp(out, o, a, ao, b, bo, w) {
   return out;
 }
 
-// When frame k of a clip is, in its track: Blender's first frame is 1, so the first key is not at 0.
-export const rowTime = (k, times, fps) => Math.min(times[0] + k / fps, times[times.length - 1]);
+// The clips she cannot be without: standing, the gaits, and the poses she rests in with the ways between them. Gives those
+// a file lacks.
+const NEEDS = ['stand', 'walk', 'trot', 'run', 'sit', 'lie', 'curl', 'stand_sit', 'sit_stand', 'sit_lie', 'lie_sit', 'stand_lie', 'lie_stand', 'lie_curl', 'curl_lie'];
+export const lacking = clips => NEEDS.filter(n => !clips[n]);
 
 // Where time t (seconds) falls in a clip of `frames` frames at `fps`: the frame before it, the one after, and how
-// far between. A loop wraps (its table holds the first frame again at the end); a one-off holds its last frame.
+// far between. A loop wraps to its first frame; a one-off holds its last frame.
 export function frameAt(t, frames, fps, loop, out = [0, 0, 0]) {
   let f = t * fps;
   if (loop) { f %= frames; if (f < 0) f += frames; } else f = Math.min(Math.max(f, 0), frames - 1);
   const i = Math.min(Math.floor(f), frames - 1);
-  out[0] = i; out[1] = loop ? i + 1 : Math.min(i + 1, frames - 1); out[2] = f - i;
+  out[0] = i; out[1] = loop ? (i + 1) % frames : Math.min(i + 1, frames - 1); out[2] = f - i;
   return out;
 }
 
@@ -58,19 +60,16 @@ export function support(points) {
   return [...keep];
 }
 
-// The clips laid over her gait, in order, with their weights (flat: name, weight, name, weight...), from what her
-// behaviour asks for: sitting, a play bow or a stretch (eating, when there is a treat), begging (Jessi) or washing a
-// paw (Pishi), a raised paw, over on her side, and asleep (lying down, then curled up: the only way they sleep).
+// The clips laid over her gait and the pose she stays in, in order, with their weights (flat: name, weight, name,
+// weight...), from what her behaviour asks for: a play bow or a stretch (eating, when there is a treat), begging (Jessi)
+// or washing a paw (Pishi), a raised paw, over on her side.
 export function postures(a, kind, out = []) {
   const q = a.pose, eat = a.state === 'treat';
   out.length = 0;
   const add = (clip, w) => { if (w > 0.002) out.push(clip, Math.min(1, w)); };
-  add('sit', a.sitK);
   add(eat ? 'eat' : 'bow', eat ? q.bow * 2 : q.bow);
   if (kind === 'jessi') add('beg', q.beg); else add('groom', q.groom);
   add('paw', q.paw);
   add('side', q.roll);
-  add('lie', a.sleepK * 2);
-  add('curl', a.sleepK * 2 - 1);
   return out;
 }

@@ -24,11 +24,12 @@ export function makeCollision(meta) {
     }
   }
 
-  // How far the camera can sit along its arm before something solid is in the way.
-  function cameraRoom(o, d, want) {
+  // How far the camera can sit along its arm before something solid is in the way. The house's tall walls count only if
+  // asked for: the camera is kept in its room another way.
+  function cameraRoom(o, d, want, walls = false) {
     let best = want;
     for (const b of boxes) {
-      if (b.off || (b.y1 - b.y0 > 4.5 && b.name.startsWith('wall'))) continue;
+      if (b.off || (!walls && b.y1 - b.y0 > 4.5 && b.name.startsWith('wall'))) continue;
       let t0 = 0, t1 = want;
       for (const [oo, dd, lo, hi] of [[o.x, d.x, b.x0, b.x1], [o.y, d.y, b.y0, b.y1], [o.z, d.z, b.z0, b.z1]]) {
         if (Math.abs(dd) < 1e-6) { if (oo < lo || oo > hi) { t0 = Infinity; break; } continue; }

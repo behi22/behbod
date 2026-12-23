@@ -632,6 +632,8 @@ def build_all(body, own):
     out['sit'] = Clip(held(sit(body, body.bend)), True, 'sit')
     out['lie'] = Clip(held(lie(body)), True, 'lie')
     out['curl'] = Clip(held(curl(body), {}), True, 'curl')
+    from ways import ways
+    out.update(ways(body, {n: out[n].frames[0] for n in ('stand', 'sit', 'lie', 'curl')}))
     out['side'] = Clip(held(side(body), {}), True)
     out['bow'] = Clip(held(bow(body)), True)
     out['paw'] = Clip(held(paw(body, body.bend), {'rear.L': True, 'rear.R': True, 'front.L': True}), True, 'sit')

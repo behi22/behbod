@@ -14,12 +14,14 @@ export const TOY = { home: [1.7, 12.05, 0], box: [1.2, 11.55, 2.2, 12.45], from:
 // ahead of her middle her mouth or paws are then.
 export const CLIP = {
   treat: { reach: 0.245, gone: 2.02 }, catch: { reach: 0.2, bat: 3.13 }, pick: { reach: 0.25, take: 0.75 },
-  tap: { push: [1.6, 2.0, 3.72, 4.1, 5.62, 6.0] }, fish: { taps: [6.22, 6.57, 7.72] }, maow: { call: 1.1 }, stretch: { yawn: 3 },
+  tap: { push: [1.6, 2.0, 3.72, 4.1, 5.62, 6.0], you: [[2.3, 3.4], [4.4, 5.35], [7.9, 9]], call: 8.3 }, fish: { taps: [6.22, 6.57, 7.72] }, maow: { call: 4.5 }, stretch: { yawn: 3 },
 };
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 // Which way b lies from a, as she faces (three's axes: 0 is south, a quarter turn is east).
 export const heading = (a, b) => Math.atan2(b[0] - a[0], -(b[1] - a[1]));
+// The place `far` metres on from `p` along the heading `way`.
+export const ahead = (p, way, far) => [p[0] + Math.sin(way) * far, p[1] - Math.cos(way) * far, p[2]];
 // `far` metres short of `to` on the straight way from `from`.
 export function shortOf(from, to, far) {
   const dx = to[0] - from[0], dy = to[1] - from[1], d = Math.hypot(dx, dy) || 1;
@@ -60,18 +62,4 @@ export function batted(toy, way, rand, [x0, y0, x1, y1] = TOY.box) {
     if (d > most + 0.02) { most = d; best = p; }
   }
   return best;
-}
-// How far she turns her head to look at `way` while she faces `facing`: never further than a cat can.
-export const lookAt = (facing, way, most = 1.15) => Math.max(-most, Math.min(most, wrap(way - facing)));
-
-// My hand on her back `t` seconds after I began to pet her: how far along it (0 the crown of her head, 1 her hips) and how
-// far up off her. It lies on her shoulders, goes up to her head, strokes her `times` times and lies still again.
-const REST = 0.4, HEAD = 0.06, HIPS = 0.86, DOWN = 0.9, BACK = 0.35;
-export function stroking(t, times = 3) {
-  const lift = (k, from, to) => ({ at: from + (to - from) * k * k * (3 - 2 * k), up: 0.05 * Math.sin(Math.PI * k) });
-  if (t < 0 || t >= BACK + times * (DOWN + BACK)) return { at: REST, up: 0 };
-  if (t < BACK) return lift(t / BACK, REST, HEAD);
-  const n = Math.floor((t - BACK) / (DOWN + BACK)), s = t - BACK - n * (DOWN + BACK);
-  if (s < DOWN) { const k = s / DOWN; return { at: HEAD + (HIPS - HEAD) * k * k * (3 - 2 * k), up: 0 }; }
-  return lift((s - DOWN) / BACK, HIPS, n === times - 1 ? REST : HEAD);
 }

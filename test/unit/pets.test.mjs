@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { nlerp, rowTime, frameAt, bodyFit, pawFloor, support, postures } from '../../web/src/pure/petpose.js';
+import { createHash } from 'node:crypto';
+import { nlerp, frameAt, lacking, bodyFit, pawFloor, support, postures } from '../../web/src/pure/petpose.js';
 import { BUILD, gaitMix } from '../../web/src/pure/petgait.js';
 
 const ROOT = new URL('../../', import.meta.url);
@@ -9,7 +10,8 @@ const glbJson = name => {
   const b = readFileSync(new URL(`web/assets/pets/${name}.glb`, ROOT));
   return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8'));
 };
-const table = name => JSON.parse(readFileSync(new URL(`blender/pets/${name}_ground.json`, ROOT), 'utf8'));
+const ground = name => JSON.parse(readFileSync(new URL(`blender/pets/${name}_ground.json`, ROOT), 'utf8'));
+const table = name => Object.fromEntries(Object.entries(ground(name)).filter(([clip]) => clip !== 'glb'));
 
 // Every frame of every clip, from the table the Blender build writes beside the model: a planted paw's lowest point
 // is between 2 mm under the floor and 5 mm over it, and no part of her is more than 2 mm under it.
@@ -25,36 +27,69 @@ for (const pet of ['jessi', 'pishi']) {
     assert.deepEqual(bad, []);
   });
 
+  test(`${pet}: the table beside the model is that model's own, and she has every clip she cannot be without`, () => {
+    assert.equal(createHash('sha256').update(readFileSync(new URL(`web/assets/pets/${pet}.glb`, ROOT))).digest('hex').slice(0, 16), ground(pet).glb, 'model and table are from two exports: export her again');
+    const { clips } = glbJson(pet).extras, { trot, ...without } = clips;
+    assert.deepEqual(lacking(clips), []); assert.ok(trot); assert.deepEqual(lacking(without), ['trot']);
+  });
+
+  test(`${pet}: her ears turn no further forward than the fur between them can follow`, () => {
+    // Pishi's stand close together: one alone may go 35 degrees, both at once 12, or the fur on her brow folds.
+    const [one, both] = pet === 'pishi' ? [35, 12] : [60, 60];
+    assert.deepEqual(Object.entries(table(pet)).filter(([, { ears }]) => !(ears[0] <= one && ears[1] <= both)).map(([clip, { ears }]) => `${clip}: ${ears}`), []);
+  });
+
   test(`${pet}: the model carries the clips her behaviours use, each with its planted paws, and is light`, () => {
     const doc = glbJson(pet), T = table(pet);
-    const names = doc.animations.map(a => a.name);
-    const want = ['stand', 'walk', 'trot', 'run', 'sit', 'lie', 'curl', 'side', 'bow', 'paw', 'eat', 'blink',
-      ...(pet === 'jessi' ? ['beg'] : ['groom', 'stretch', 'treat', 'creep', 'crouch', 'ready', 'catch', 'pick', 'tap', 'petted', 'hiss', 'knead', 'fish', 'maow', 'nuzzle'])];
+    const names = Object.keys(doc.extras.clips), ways = ['stand_sit', 'sit_stand', 'sit_lie', 'lie_sit', 'stand_lie', 'lie_stand', 'lie_curl', 'curl_lie'];
+    const want = ['stand', 'walk', 'trot', 'run', 'sit', 'lie', 'curl', ...ways, 'side', 'bow', 'paw', 'eat', 'blink',
+      ...(pet === 'jessi' ? ['beg'] : ['groom', 'stretch', 'treat', 'creep', 'crouch', 'ready', 'catch', 'pick', 'tap', 'petted', 'hiss', 'knead', 'fish', 'maow'])];
     assert.deepEqual([...names].sort(), [...want].sort());
-    for (const a of doc.animations) {
-      assert.deepEqual(a.extras.planted, T[a.name].planted, a.name);
-      const gait = BUILD[pet].gaits[a.name];
+    for (const [name, c] of Object.entries(doc.extras.clips)) {
+      assert.deepEqual(c.planted, T[name].planted, name);
+      const gait = BUILD[pet].gaits[name];
       // The page plans the paws by the same strides the clips were made with.
-      if (gait) assert.deepEqual([a.extras.stride, a.extras.beta, a.extras.lift, a.extras.loop], [...gait.slice(0, 3), true], a.name);
-      else assert.ok(typeof a.extras.at === 'string', `${a.name}: no pose it starts from`);
+      if (gait) assert.deepEqual([c.stride, c.beta, c.lift, c.loop], [...gait.slice(0, 3), true], name);
+      else assert.ok(typeof c.at === 'string', `${name}: no pose it starts from`);
     }
+    // Each way takes her from the one held pose to the other.
+    for (const w of ways) assert.deepEqual([doc.extras.clips[w].at, doc.extras.clips[w].to], w.split('_'), w);
     assert.deepEqual(doc.extras.legs, ['front.L', 'front.R', 'rear.L', 'rear.R']);
     // No back sleep: the curl is how they sleep, and stood up it is not.
     assert.ok(!names.includes('back'));
-    assert.deepEqual(doc.materials.map(m => m.name).sort(), [`${pet}_coat`, `${pet}_eye`, pet === 'jessi' ? 'bow' : 'whisker', 'wet'].sort());
+    assert.deepEqual(doc.materials.map(m => m.name).sort(), [`${pet}_coat`, `${pet}_eye`, pet === 'jessi' ? 'bow' : 'whisker', 'wet', 'mouth'].sort());
+    // Her coat's two pictures came along: a rig file moved to another folder loses them without a word, and she would be bare.
+    assert.deepEqual(doc.images.map(i => i.name).sort(), [`${pet}_col`, `${pet}_eye`, `${pet}_nrm`]);
     const bytes = readFileSync(new URL(`web/assets/pets/${pet}.glb`, ROOT)).length;
-    assert.ok(bytes < (pet === 'jessi' ? 900 : 1100) * 1024, `${bytes} bytes`);
-    const tris = doc.meshes.flatMap(m => m.primitives).reduce((n, p) => n + doc.accessors[p.indices].count / 3, 0);
-    assert.ok(tris > 10000 && tris < 20000, `${tris} triangles`);
+    assert.ok(bytes < 900 * 1024, `${bytes} bytes`);
+    // What is drawn, and the light copy that never is (the desk shelf's figure and the taps read it).
+    const tris = name => doc.meshes.find(m => m.name === name).primitives.reduce((n, p) => n + doc.accessors[p.indices].count / 3, 0);
+    assert.deepEqual(doc.meshes.map(m => m.name).sort(), [pet, `${pet}_figure`]);
+    assert.ok(tris(pet) > 10000 && tris(pet) < 20000, `${tris(pet)} triangles`);
+    assert.ok(tris(`${pet}_figure`) < 2500, `${tris(`${pet}_figure`)} in the light copy`);
   });
 
-  test(`${pet}: the page reads every clip from its first key to its last, a frame at a time`, () => {
-    const doc = glbJson(pet);
-    for (const a of doc.animations) for (const s of a.samplers) {
-      const { min: [first], max: [last] } = doc.accessors[s.input], frames = a.extras.planted.length, at = k => rowTime(k, [first, last], 30);
-      assert.equal(at(0), first, a.name); assert.ok(at(0) < at(1), `${a.name}: a frozen frame`);
-      if (a.extras.loop && frames > 1) assert.ok(Math.abs(at(frames) - last) < 1e-6 && at(frames) - at(frames - 1) > 0.033, `${a.name}: does not close`);
+  test(`${pet}: a jaw on her head, a tongue on it, and an inside of the mouth that her light copy does without`, () => {
+    const doc = glbJson(pet), parent = n => doc.nodes.find(o => o.children?.includes(doc.nodes.findIndex(c => c.name === n)))?.name;
+    assert.deepEqual(['jaw', 'tongue1', 'tongue2', 'mouth'].map(parent), ['head', 'jaw', 'tongue1', 'head']);
+    // A cat's mouth has corners that open last (petbody.js), turning where the jaw turns.
+    const at = n => { const o = doc.nodes.find(c => c.name === n); return o && [parent(n), o.translation, o.rotation]; };
+    assert.deepEqual(at('corners'), pet === 'pishi' ? at('jaw') : undefined);
+    const parts = doc.meshes.flatMap(m => m.primitives.map(p => ({ mesh: m.name, material: doc.materials[p.material].name, coloured: 'COLOR_0' in p.attributes })));
+    assert.deepEqual(parts.filter(p => p.material === 'mouth' || p.coloured), [{ mesh: pet, material: 'mouth', coloured: true }]);
+  });
+
+  test(`${pet}: the two tables hold every frame of every bone a clip moves, one clip after the other, and no more`, () => {
+    const { extras, accessors } = glbJson(pet), bones = extras.names;
+    let turns = 0, places = 0;
+    for (const [name, c] of Object.entries(extras.clips)) {
+      assert.deepEqual([c.turns, c.places], [turns, places], name);
+      turns += c.bones.length * c.planted.length; places += c.movers.length * c.planted.length;
+      assert.ok([...c.bones, ...c.movers].every(k => bones[k]) && c.movers.some(k => bones[k] === 'hips'), name);
     }
+    assert.deepEqual([turns, places], [accessors[extras.turns].count, accessors[extras.places].count]);
+    // The blink is laid over whatever she does: shutting her eyes to sleep, it turned her hips upright once.
+    assert.deepEqual(extras.clips.blink.bones.map(k => bones[k].slice(0, 3)).filter(n => n !== 'lid'), []);
   });
 
   test(`${pet}: walking, the gaits share out by speed and always add up to one`, () => {
@@ -85,7 +120,7 @@ test('turns mix the shorter way round and stay unit length', () => {
 
 test('a loop wraps to its first frame again; a one-off holds its last', () => {
   assert.deepEqual(frameAt(1.0, 30, 30, true), [0, 1, 0]);
-  assert.deepEqual(frameAt(29.5 / 30, 30, 30, true).slice(0, 2), [29, 30]);
+  assert.deepEqual(frameAt(29.5 / 30, 30, 30, true).slice(0, 2), [29, 0]);
   assert.deepEqual(frameAt(5, 31, 30, false), [30, 30, 0]);
   assert.deepEqual(frameAt(-1, 31, 30, false), [0, 1, 0]);
 });
@@ -113,13 +148,11 @@ test('the skin\'s support points are its furthest in each direction: a cube\'s e
   assert.deepEqual(support(new Float32Array(0)), []);
 });
 
-test('what she is doing picks her clips: a sit with a treat eats, sleep lies down and then curls, no back sleep', () => {
+test('what she is doing picks the clips over the pose she stays in: with a treat she eats, Jessi begs and Pishi washes', () => {
   const pose = { bow: 0, paw: 0, roll: 0, beg: 0, groom: 0, lean: 0, blink: 0, up: 0 };
-  assert.deepEqual(postures({ pose, state: 'sit', sitK: 1, sleepK: 0 }, 'pishi'), ['sit', 1]);
-  assert.deepEqual(postures({ pose: { ...pose, bow: 0.55 }, state: 'treat', sitK: 1, sleepK: 0 }, 'pishi'), ['sit', 1, 'eat', 1]);
-  assert.deepEqual(postures({ pose, state: 'nap', sitK: 0, sleepK: 0.25 }, 'jessi'), ['lie', 0.5]);
-  assert.deepEqual(postures({ pose, state: 'nap', sitK: 0, sleepK: 1 }, 'jessi'), ['lie', 1, 'curl', 1]);
-  assert.deepEqual(postures({ pose: { ...pose, beg: 1, groom: 1 }, state: 'beg', sitK: 1, sleepK: 0 }, 'jessi'), ['sit', 1, 'beg', 1]);
-  assert.deepEqual(postures({ pose: { ...pose, beg: 1, groom: 1 }, state: 'sit', sitK: 1, sleepK: 0 }, 'pishi'), ['sit', 1, 'groom', 1]);
-  assert.deepEqual(postures({ pose: { ...pose, roll: 1 }, state: 'petted', sitK: 1, sleepK: 0 }, 'jessi'), ['sit', 1, 'side', 1]);
+  assert.deepEqual(postures({ pose, state: 'sit', sitK: 1, sleepK: 0 }, 'pishi'), []);
+  assert.deepEqual(postures({ pose: { ...pose, bow: 0.55 }, state: 'treat', sitK: 1, sleepK: 0 }, 'pishi'), ['eat', 1]);
+  assert.deepEqual(postures({ pose: { ...pose, beg: 1, groom: 1 }, state: 'beg', sitK: 1, sleepK: 0 }, 'jessi'), ['beg', 1]);
+  assert.deepEqual(postures({ pose: { ...pose, beg: 1, groom: 1 }, state: 'sit', sitK: 1, sleepK: 0 }, 'pishi'), ['groom', 1]);
+  assert.deepEqual(postures({ pose: { ...pose, roll: 1 }, state: 'petted', sitK: 1, sleepK: 0 }, 'jessi'), ['side', 1]);
 });
