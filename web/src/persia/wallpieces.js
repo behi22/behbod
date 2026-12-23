@@ -75,7 +75,7 @@ async function piece(name, U, phone, held) {
     if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float')) return;
     const [x, y, z] = PLACES[name === 'sun' ? 'simorgh' : 'miniature'].center;
     const make = makeFlatPicture(renderer, near, away, own, { middle: [x, z, -y], front: name === 'sun' ? [1, 0, 0] : [0, 0, -1], half: f.half, deep: 0.1, size: phone ? 1024 : 2048, passes: phone ? 24 : 36, from: f.from.map(d => d * rough), even: swap.size * 0.95, fog });
-    await make(rest);
+    if (!await make(rest)) return;
     swap.renderer = renderer;
     renderer.domElement.addEventListener('webglcontextrestored', () => make());
   };

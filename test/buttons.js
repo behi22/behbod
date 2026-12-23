@@ -1,5 +1,6 @@
 // Every thing one can use, asked of the page's own prompt, camera and reach, from where I stand to use it and facing it:
 // it has a point of its own, the ring is on that point and the E just over it, never low in the middle.
+// Drawn by the processor on purpose, as on a computer without a graphics card: the house must open there too, and soon.
 //   LOFT_URL=http://127.0.0.1:8814 node test/buttons.js
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
@@ -8,8 +9,11 @@ const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
   const b = await launch(pw.chromium), p = await (await b.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
   // The page keeps these to itself; the copy this test loads hands them out.
   await p.route(/\/main\.js(\?.*)?$/, async r => { const q = await r.fetch(); await r.fulfill({ response: q, body: (await q.text()).replace('window.__loft = {', 'window.__loft = { __q: { things, prompt, followPose },') }); });
+  const from = Date.now();
   await p.goto(`${BASE}/?auto&q=low`);
   await p.waitForFunction(() => window.__loft?.__q && window.__persia && __loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
+  const took = (Date.now() - from) / 1000, slow = took > 90;
+  console.log(`open without a graphics card after ${took.toFixed(0)} s ${slow ? 'FAIL' : 'PASS'}`);
   await p.waitForTimeout(4000);
   const rows = await p.evaluate(() => {
     const { things, prompt, followPose } = __loft.__q, c = __loft.camera, q = document.getElementById('prompt'), g = document.getElementById('pring'), at = __loft.pos.clone(), v = at.clone();
@@ -28,5 +32,5 @@ const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
   for (const r of bad) console.log(`${r.id}, "${r.label}": ${!r.own ? 'no point of its own' : r.low ? 'its point is out of view' : `ring ${r.off.toFixed(0)} px off, words ${r.over.toFixed(0)} px over it`} FAIL`);
   console.log(`the ring on the thing and the E over it, ${rows.length - bad.length} of ${rows.length} ${bad.length || rows.length < 60 ? 'FAIL' : 'PASS'}`);
   await b.close();
-  process.exit(bad.length || rows.length < 60 ? 1 : 0);
+  process.exit(bad.length || rows.length < 60 || slow ? 1 : 0);
 })().catch(e => { console.error('FAILED', e); process.exit(1); });

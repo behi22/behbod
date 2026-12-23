@@ -7,6 +7,9 @@ import * as THREE from 'three';
 const TRIANGLE = new THREE.BufferGeometry();
 TRIANGLE.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
 
+// The small picture that is timed: its side in dots, and the milliseconds it may take.
+const TRIAL = 512, SLOW = 40;
+
 // Evenly spread pairs between 0 and 1.
 const spread = (i, base) => { let x = 0, f = 1; for (let k = i + 1; k > 0; k = Math.floor(k / base)) { f /= base; x += f * (k % base); } return x; };
 
@@ -31,7 +34,20 @@ export function makeFlatPicture(renderer, mesh, plain, U, { middle, front, half,
   // The house's haze is in the shader; here it is none, and the shader stays the same one.
   if (fog) { stage.fog = fog.clone(); stage.fog.density = 0; }
 
-  // Made again from nothing when the graphics card has lost it; with `rest`, spread over many frames.
+  // Without a graphics card the processor would stand still for minutes over the picture, so a small one is timed first.
+  function quick() {
+    const trial = new THREE.WebGLRenderTarget(TRIAL, TRIAL), was = renderer.getRenderTarget(), px = new Uint8Array(4), drawn = () => renderer.readRenderTargetPixels(trial, 0, 0, 1, 1, px);
+    let took = 0;
+    try {
+      stage.children = [mesh]; renderer.setRenderTarget(trial);
+      // The first is the warm-up.
+      for (let i = 0; i < 2; i++) { const from = performance.now(); renderer.render(stage, cam); drawn(); took = performance.now() - from; }
+    } finally { stage.children = []; renderer.setRenderTarget(was); trial.dispose(); }
+    return took < SLOW;
+  }
+
+  // Made again from nothing when the graphics card has lost it; with `rest`, spread over many frames. False when it would
+  // take too long: then the piece stays as it is at every distance.
   async function make(rest) {
     mesh.updateWorldMatrix(true, false); plain.updateWorldMatrix(true, false);
     const one = new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
@@ -56,6 +72,7 @@ export function makeFlatPicture(renderer, mesh, plain, U, { middle, front, half,
       renderer.setRenderTarget(one);
       stage.children = [mesh, screen];
       if (rest) { const built = renderer.compileAsync(stage, cam); put(); await built; }
+      if (!quick()) return false;
       for (let i = 0; i < passes; i++) {
         // Three at a time, with a breath for the page between.
         if (rest && i && i % 3 === 0) { put(); await rest(); }
@@ -84,6 +101,7 @@ export function makeFlatPicture(renderer, mesh, plain, U, { middle, front, half,
     }
     U.uFlat.value = out.texture; U.uEven.value = heights.texture; U.uEvened.value.set(from[1], even);
     U.uFar.value.set(from[0], from[1], 1, eyes.reduce((s, e) => s + mirrored(seen, small, e, f), 0) / passes);
+    return true;
   }
   return make;
 }
