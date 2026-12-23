@@ -9,8 +9,8 @@ import { makeInteract } from '../../web/src/pure/interact.js';
 const { center, w, h, lamp } = PLACES.miniature, PIECE = { w, foot: h / 2, top: lamp };
 // The views it is seen in: phones both ways up, a tablet, windows, laptops, a wide monitor; the lens is 60 on a phone.
 const SHAPES = [[360, 640, 60], [360, 800, 60], [390, 844, 60], [844, 390, 60], [640, 360, 60], [768, 1024, 60], [700, 900, 55], [1366, 650, 55], [1440, 900, 55], [1920, 1080, 55], [3440, 1440, 55]];
-// What the controls at the bottom take: the walking circle on a phone held upright, beside it held sideways, the way out on a desk.
-const low = (W, H, lens) => (lens !== 60 ? 66 : W < H ? 216 : 0) / H;
+// What the controls at the bottom take: the way out, and the walking circle over it on a phone held upright.
+const low = (W, H, lens) => (lens === 60 && W < H ? 216 : 66) / H;
 const each = f => { for (const [W, H, lens] of SHAPES) f(gazeView(PIECE, W / H, lens, low(W, H, lens)), W / H, lens, `${W}x${H}`, H, low(W, H, lens)); };
 
 // Where a point of the piece lands on the view, -1 to 1 each way: x along the wall and y up it from the piece's middle,

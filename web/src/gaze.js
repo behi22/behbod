@@ -15,16 +15,15 @@ const IN = 1.5, OUT = 1.3, ROUND = 0.6;
 const PAST = new THREE.Vector3(-0.46, 0.26, -0.05);
 const spot = SPOTS.find(s => s.id === 'miniature'), { center, w, h, lamp } = PLACES[spot.id];
 const { lerp: mix, smoothstep } = THREE.MathUtils;
-// How far up the screen the controls reach (pixels): the walking circle and its button on an upright phone, which lie
-// beside the painting on one held sideways, and the way out on a desk.
-const CONTROLS = { phone: 216, desk: 66 };
+// How far up the screen the controls reach (pixels): the way out, and on an upright phone the walking circle over it.
+const CONTROLS = { way: 66, circle: 216 };
 
 export function makeGaze({ camera, me, follow, coarse }) {
   const middle = b2t(...center), piece = { w, foot: h / 2, top: lamp }, lens = camera.fov;
   const glide = makeGlide({ camera, me }), way = new THREE.CatmullRomCurve3([], false, 'centripetal');
   way.arcLengthDivisions = 40;
   let words = null, seen = false;
-  const covered = () => (!coarse ? CONTROLS.desk : camera.aspect < 1 ? CONTROLS.phone : 0) / innerHeight;
+  const covered = () => (coarse && camera.aspect < 1 ? CONTROLS.circle : CONTROLS.way) / innerHeight;
   const view = () => gazeView(piece, camera.aspect, lens, covered());
   const aim = v => middle.clone().add(new THREE.Vector3(0, v.up, 0)), eye = v => aim(v).add(new THREE.Vector3(0, 0, -v.back));
 
