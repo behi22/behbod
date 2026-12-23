@@ -50,8 +50,8 @@ test('at a drop deeper than a step (the pit edge, the studio edge) the foot stay
 
 test('a body hanging over an edge stands its feet at its own height, and a foot never climbs a box it could not step on', () => {
   assert.equal(foot(...at(6, 13.4), ...at(6, 13.5), 0), 0);
-  // The dog bed (0.18) is a step the body can take; the crate (0.32) is not.
-  assert.equal(foot(...at(13.6, 14.25), ...at(13.6, 13.75), 0), 0.18);
+  // The dog bed (0.16) is a step the body can take; the crate (0.32) is not.
+  assert.equal(foot(...at(13.6, 14.25), ...at(13.6, 13.75), 0), 0.16);
   assert.equal(foot(...at(17.4, 14.35), ...at(17.4, 14), 0), 0);
 });
 

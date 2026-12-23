@@ -625,7 +625,7 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       const glow = pool[0].mean / pool[1].mean;
       check('the floor round the arc lamp keeps its warm pool', pool.every(f => f.n > 100) && pool[0].mean >= POOL_LIT && glow > POOL,
         `against the floor 2 m west ${glow.toFixed(2)} (${pool.map(f => `${f.mean.toFixed(1)} over ${f.n} points`).join(', ')})`);
-      // Each strip but its outermost millimetre, whose pixels the screen blends with the step round it.
+      // Each strip but a millimetre above and below and a centimetre at its ends, whose pixels the screen blends with the step.
       const steps = await sweep(p, [7.0, 9.3, 1.3], [7.0, 11.3, 1.3], [9.6, 9.8, -0.15], [9.6, 10.8, -0.15], [
         [[9.7785, 9.7805], [8.87, 11.73], [-0.0225, -0.0165]], [[9.4965, 9.4985], [8.87, 11.73], [-0.1725, -0.1665]], [[9.1965, 9.1985], [8.87, 11.73], [-0.3225, -0.3165]]]);
       check('the top step strip shows whole and lit in every frame, as thick as the one below it', steps.every(([top, mid]) => top.n > 0 && top.lit >= 0.99 * top.n && top.lit >= 0.6 * mid.lit),

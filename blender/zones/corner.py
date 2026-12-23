@@ -258,7 +258,7 @@ def bed(M):
     for o in bone:
         for v in o.data.vertices:
             v.co.z += top + half_h + 0.0015
-    collider('dog_bed', (C.x - R, C.y - R, -1), (C.x + R, C.y + R, 0.18))
+    collider('dog_bed', (C.x - R, C.y - R, -1), (C.x + R, C.y + R, 0.16))
     point('jessi_bed', (C.x, C.y, 0.16))
 
 

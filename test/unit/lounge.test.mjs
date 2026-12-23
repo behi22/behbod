@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { makeCollision } from '../../web/src/pure/collide.js';
 
 const WORLD = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8'));
 // A zone's meshes as the page gets them, in Blender axes (x east, y north, z up), each triangle with its mesh's name.
@@ -112,8 +113,8 @@ test('the glass wall\'s frame, the stairs and the skirting have no two faces lyi
   // Out of sight: what stands on the ground's underside, the south wall's outside and the frame's top over the ceiling.
   const seen = triangles('shell').filter(t => { const n = normal(t); return t.name === 'shell_baked' && !(n[2] < -0.9 && t.p[0][2] < 1e-3) && !(n[1] < -0.9 && t.p[0][1] < 1e-3) && !(n[2] > 0.9 && t.p[0][2] > 6.499); });
   assert.ok(seen.length > 2000);
-  // Under half a square centimetre is two walls meeting at one line, rounded a micron over each other in the file.
-  const shared = [...lyingOnEachOther(seen)].filter(([, a]) => a >= 0.5e-4).map(([k, a]) => `${k}: ${(a * 1e4).toFixed(1)} cm2`);
+  // Under a tenth of a square centimetre is two walls meeting at one line, rounded a micron over each other in the file.
+  const shared = [...lyingOnEachOther(seen)].filter(([, a]) => a >= 0.1e-4).map(([k, a]) => `${k}: ${(a * 1e4).toFixed(1)} cm2`);
   assert.deepEqual(shared, []);
 });
 
@@ -210,6 +211,21 @@ test('the skylight is a deep walnut-lined well, its glass on top, a light line a
   assert.ok(!triangles('shell').some(t => /^skylight_(frame|glass)/.test(t.name)), 'the old frame and glass are gone');
   const shared = lyingOnEachOther([...tris, ...triangles('downlight')]);
   assert.equal(shared.size, 0, [...shared].map(([k, a]) => `${k}: ${(a * 1e4).toFixed(1)} cm2`).join('; '));
+});
+
+test('the round piano step and platform hold you right out to the rim you see, and not a step past it', () => {
+  const X = 18.3, Y = 11, col = makeCollision({ ...WORLD, colliders: [] }), points = triangles('shell').filter(t => t.name === 'shell_baked').flatMap(t => t.p);
+  for (const z of [0.15, 0.3]) {
+    const rim = Math.max(...points.filter(p => Math.abs(p[2] - z) < 1e-3).map(p => Math.hypot(p[0] - X, p[1] - Y)).filter(r => r < 2.5));
+    assert.ok(rim > 1.5, `the rim at ${z} m is ${rim} m out`);
+    const wrong = [];
+    for (let d = 0; d < 360; d += 0.5) {
+      const holds = r => col.groundAt(X + r * Math.cos(d * Math.PI / 180), -(Y + r * Math.sin(d * Math.PI / 180)), z) >= z;
+      if (!holds(rim - 0.03) || !holds(rim - 0.3)) wrong.push(`short at ${d} degrees`);
+      if (holds(rim + 0.002)) wrong.push(`on air at ${d} degrees`);
+    }
+    assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} of 720 directions at ${z} m`);
+  }
 });
 
 test('the cat tree has no two faces lying on each other, so its den\'s edges never show a black line', () => {

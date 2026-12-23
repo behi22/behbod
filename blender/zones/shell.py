@@ -8,14 +8,17 @@ from zones.layout import *
 from zones import ceiling
 
 
-def disc_floors(cx, cy, r, z, bands=14):
-    # A round platform as walkable strips, each as wide as the circle is at its narrowest point in the strip.
-    for i in range(bands):
-        y0, y1 = cy - r + 2 * r * i / bands, cy - r + 2 * r * (i + 1) / bands
-        yn = max(abs(y0 - cy), abs(y1 - cy))
-        hw = math.sqrt(max(0.0, r * r - yn * yn))
-        if hw > 0.05:
-            floor(cx - hw, y0, cx + hw, y1, z)
+def disc_floors(cx, cy, r, z, gap=0.028):
+    # A round platform as walkable rectangles about its middle, every corner on its edge: each next one as much flatter and
+    # wider as leaves the edge at most `gap` past the notch between the two.
+    k = 1 - gap / r
+    t = math.acos(k)
+    while True:
+        x, y = r * math.sin(t), r * math.cos(t)
+        floor(cx - x, cy - y, cx + x, cy + y, z)
+        if x >= k * r:
+            return
+        t = math.acos(math.sqrt(max(0.0, k * k - math.sin(t) ** 2)))
 
 
 # Each floor level is a plate this thick laid over the slabs below it.
