@@ -419,6 +419,33 @@ def ring(P, name, r, prof, colour, shine, metal, kind, n):
     P.add(name, V, K.face_out(V, K.grid_faces(n + 1, len(p)), N), N, colour, shine, metal, D.reshape(-1, 2), kind)
 
 
+def rim(P, k, q):
+    """The frame, `k` faces round and every `q`th place of its curves: a brass bead, a walnut hollow and round, a thin brass
+    line, a walnut foot that ends short of the wall, so the strip of light behind it shows round the whole sun."""
+    ring(P, 'bead', 1.1235, [(-0.0065, 0.030), *arc((0, 0.040), 0.0065, 180, 0, 7)[::q], (0.0065, 0.030)], GOLD, 0.8, 1, 'plain', k)
+    ring(P, 'hollow', 1.130, [(0.0, 0.028), (0.0, 0.043), (0.003, 0.0468), (0.008, 0.0475), (0.016, 0.0447), (0.025, 0.0432), (0.034, 0.0445), (0.042, 0.0485), (0.047, 0.0530), (0.052, 0.0560)], WALNUT, 0.45, 0, 'wood', k)
+    ring(P, 'line', 1.1855, [(-0.0045, 0.050), *arc((0, 0.0575), 0.0045, 180, 0, 7)[::q], (0.0045, 0.050)], GOLD, 0.8, 1, 'plain', k)
+    ring(P, 'round', 1.190, [(0.0, 0.050), (0.0015, 0.0575), *arc((0.026, 0.044), 0.026, 150, 0, 9)[::q], (0.052, 0.030), (0.057, 0.027), (0.057, 0.0), (0.050, -0.0015)], WALNUT * 1.1, 0.5, 0, 'wood', k)
+
+
+def far(near):
+    """What stands there from across the room, a few thousand faces: the page lays a picture of the whole sun over it, so it
+    needs only the frame's shape and the height of the tiles, which stand a little proud of each other."""
+    P = K.Piece()
+    V = near['V'] - [*SUN['at'], SUN['off']]
+    top = (near['N'][:, 2] > 0.9) & (np.hypot(V[:, 0], V[:, 1]) < 1.118) & (V[:, 2] < 0.2)
+    n, m = 17, 73
+    r, a = np.linspace(0, 1.122, n), np.linspace(0, 2 * np.pi, m)
+    g = np.stack([r[:, None] * np.cos(a), r[:, None] * np.sin(a)], -1).reshape(-1, 2)
+    # The height of the tiles round about, evened over a hand's breadth.
+    z = np.array([np.average(V[top, 2], weights=np.exp(-((V[top, :2] - q) ** 2).sum(1) / (2 * 0.035 ** 2)) + 1e-9) for q in g])
+    at, up = np.column_stack([g, z]), np.tile(UP, (len(g), 1))
+    P.add('mortar', at, K.face_out(at, K.grid_faces(n, m), up), up, GROUT, 0.05, 0, g, 'plain')
+    rim(P, 72, 2)
+    P.move((*SUN['at'], SUN['off']))
+    return P
+
+
 def build(fine=True):
     P = K.Piece()
     D = draw()
@@ -429,13 +456,7 @@ def build(fine=True):
     V = np.stack([r[:, None] * np.cos(a), r[:, None] * np.sin(a), np.full((n, m), DEPTH + 0.0015)], -1).reshape(-1, 3)
     N = np.tile(UP, (len(V), 1))
     P.add('mortar', V, K.face_out(V, K.grid_faces(n, m), N), N, GROUT, 0.05, 0, V[:, :2], 'plain')
-    # The frame: a brass bead, a walnut hollow and round, a thin brass line, a walnut foot that ends short of the wall, so
-    # the strip of light behind it shows round the whole sun.
-    k, q = (140, 1) if fine else (72, 2)
-    ring(P, 'bead', 1.1235, [(-0.0065, 0.030), *arc((0, 0.040), 0.0065, 180, 0, 7)[::q], (0.0065, 0.030)], GOLD, 0.8, 1, 'plain', k)
-    ring(P, 'hollow', 1.130, [(0.0, 0.028), (0.0, 0.043), (0.003, 0.0468), (0.008, 0.0475), (0.016, 0.0447), (0.025, 0.0432), (0.034, 0.0445), (0.042, 0.0485), (0.047, 0.0530), (0.052, 0.0560)], WALNUT, 0.45, 0, 'wood', k)
-    ring(P, 'line', 1.1855, [(-0.0045, 0.050), *arc((0, 0.0575), 0.0045, 180, 0, 7)[::q], (0.0045, 0.050)], GOLD, 0.8, 1, 'plain', k)
-    ring(P, 'round', 1.190, [(0.0, 0.050), (0.0015, 0.0575), *arc((0.026, 0.044), 0.026, 150, 0, 9)[::q], (0.052, 0.030), (0.057, 0.027), (0.057, 0.0), (0.050, -0.0015)], WALNUT * 1.1, 0.5, 0, 'wood', k)
+    rim(P, *((140, 1) if fine else (72, 2)))
     for i in range(72):
         t = 2 * np.pi * i / 72
         K.dome(P, f'stud{i}', (1.156 * np.cos(t), 1.156 * np.sin(t), 0.0435), 0.0062, colour=GOLD, metal=1, shine=0.85, seg=10 if fine else 6, rings=3 if fine else 2, h=0.8)

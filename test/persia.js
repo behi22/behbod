@@ -53,19 +53,42 @@ async function mirrorFromSpot() {
   const hit = new THREE.Raycaster(from, to.sub(from).normalize()).intersectObject(__persia.table.group, true)[0];
   return hit ? +hit.point.x.toFixed(3) : null;
 }
-// Dots that are no number in the sun seen from across the house with its edges smoothed, as the mezzanine's mirror draws
-// it. One was enough for the glow to black out half the screen.
+// Dots that are no number, and the brightest one, in the two pieces with their edges smoothed, as the mezzanine's mirror
+// draws them. One was enough for the glow to black out half the screen, and light read past a tile's corner sparkled.
 async function badDots() {
   const THREE = await import('three'), L = __loft, r = L.renderer, [w, h] = [960, 540];
   const t = new THREE.WebGLRenderTarget(w, h, { type: THREE.FloatType, samples: 4 }), px = new Float32Array(w * h * 4), c = new THREE.PerspectiveCamera(30, w / h, 0.05, 120);
   let bad = 0, most = 0;
-  for (const x of [12.5, 10.1, 7.7, 5.3]) {
-    c.position.set(x, 5.2, -3.6); c.lookAt(0, 4.8, -7.06); c.updateMatrixWorld();
+  for (const [eye, at] of [...[12.5, 10.1, 7.7, 5.3].map(x => [[x, 5.2, -3.6], [0, 4.8, -7.06]]), ...[3.9, 4.6, 5.3, 6.6].map(x => [[x, 4.7, -1.1], [5.1, 4.6, 0]])]) {
+    c.position.set(...eye); c.lookAt(...at); c.updateMatrixWorld();
     r.setRenderTarget(t); r.clear(); r.render(L.scene, c); r.readRenderTargetPixels(t, 0, 0, w, h, px); r.setRenderTarget(null);
     for (const v of px) if (Number.isFinite(v)) most = Math.max(most, v); else bad++;
   }
   t.dispose();
   return { bad, most: Math.round(most) };
+}
+// What the pieces are drawn with. `upright`: how alike the painting on the wall and its file are, and the file turned over.
+// `rooms`: whether each mirrors its own room. `blossom`: how much the drawing on the tiles changes a tile close by. `day`: how
+// far they brighten with the daylight.
+async function drawnWith() {
+  const L = __loft, r = L.renderer, THREE = await import('three'), g = id => __persia.group.getObjectByName(`persia_${id}`);
+  const uniforms = id => { let m; g(id).traverse(o => { if (o.name === `${id}_far`) m = o.parent.children[0].material; }); return r.properties.get(m).uniforms; };
+  const S = uniforms('sun'), F = uniforms('frame');
+  const pixels = (img, w, h, sx = 0, sw = img.width) => { const c = new OffscreenCanvas(w, h).getContext('2d'); c.drawImage(img, sx, 0, sw, img.height, 0, 0, w, h); return c.getImageData(0, 0, w, h).data; };
+  const file = async url => createImageBitmap(await (await fetch(`assets/persia/${url}`)).blob());
+  const grey = (d, w, h, turned) => Array.from({ length: w * h }, (_, i) => { const y = Math.floor(i / w), k = ((turned ? h - 1 - y : y) * w + i % w) * 4; return d[k] * 0.3 + d[k + 1] * 0.6 + d[k + 2] * 0.1; });
+  const alike = (a, b) => { const m = x => x.reduce((s, v) => s + v, 0) / x.length, [p, q] = [m(a), m(b)]; let ab = 0, aa = 0, bb = 0; a.forEach((v, i) => { ab += (v - p) * (b[i] - q); aa += (v - p) ** 2; bb += (b[i] - q) ** 2; }); return +(ab / Math.sqrt(aa * bb)).toFixed(2); };
+  const draw = (cam, w, h) => { const t = new THREE.WebGLRenderTarget(w, h, { colorSpace: THREE.SRGBColorSpace }), px = new Uint8Array(w * h * 4); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); r.setRenderTarget(t); r.render(L.scene, cam); r.readRenderTargetPixels(t, 0, 0, w, h, px); r.setRenderTarget(null); t.dispose(); return px; };
+  const flat = new THREE.OrthographicCamera(-0.3, 0.3, 0.33735, -0.33735, 0.05, 1.2);
+  flat.position.set(5.1, 4.55, -0.6); flat.lookAt(5.1, 4.55, 0);
+  const [w, h] = [53, 60], hung = grey(draw(flat, w, h), w, h, true), its = pixels(await file('painting.webp'), w, h, 0, 1060);
+  const same = async (img, url) => { const a = pixels(img, 32, 16), b = pixels(await file(url), 32, 16); return a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length < 2; };
+  const close = new THREE.PerspectiveCamera(30, 1, 0.05, 10); close.position.set(0.9, 4.0, -7.1); close.lookAt(0, 4.0, -7.1);
+  const was = S.uBloom.value, withIt = draw(close, 900, 900);
+  S.uBloom.value = new THREE.DataTexture(new Uint8Array(4), 1, 1); S.uBloom.value.needsUpdate = true;
+  const without = draw(close, 900, 900); S.uBloom.value = was;
+  return { upright: [alike(hung, grey(its, w, h)), alike(hung, grey(its, w, h, true))], rooms: [await same(S.uRoom.value.image, 'sun-room.webp'), await same(F.uRoom.value.image, 'frame-room.webp')],
+    blossom: withIt.filter((v, i) => Math.abs(v - without[i]) > 20).length / withIt.length, day: +S.uDay.value.x.toFixed(2) };
 }
 // The most the light on the paper round the painting differs, of 255, between the phone's frame and the full one. A phone's
 // paper that had read its light off the gilded lip above it showed two upright edges.
@@ -102,6 +125,32 @@ async function wallLight() {
     room.copy(lamps); out[id].again = seen();
   }
   target.dispose();
+  return out;
+}
+// Which of the two shapes of each piece is drawn, from this close and from across the house, and how many corners' worth.
+async function shapes() {
+  const L = __loft, r = L.renderer, THREE = await import('three'), t = new THREE.WebGLRenderTarget(1200, 800, { colorSpace: THREE.SRGBColorSpace }), c = new THREE.PerspectiveCamera(55, 1.5, 0.05, 120), out = {};
+  for (const [id, eye, at] of [['sun', [1.1, 4.8, -7.06], [0, 4.8, -7.06]], ['sun', [10, 1.65, -9], [0, 4.8, -7.06]], ['frame', [5.1, 4.55, -1.1], [5.1, 4.55, 0]], ['frame', [6, 1.65, -9], [5.1, 4.55, 0]]]) {
+    c.position.set(...eye); c.lookAt(...at); c.updateMatrixWorld();
+    r.setRenderTarget(t); r.render(L.scene, c); r.setRenderTarget(null);
+    const g = __persia.group.getObjectByName(`persia_${id}`), far = g.getObjectByName(`${id}_far`);
+    (out[id] ||= []).push(far.visible, far.parent.children.filter(o => o.visible).reduce((s, o) => s + o.geometry.index.count / 3, 0));
+  }
+  // At the very place where the one gives way to the other: how far the two pictures differ, of 255, over blocks of 4 dots.
+  const px = new Uint8Array(1200 * 800 * 4), soft = () => {
+    r.setRenderTarget(t); r.render(L.scene, c); r.readRenderTargetPixels(t, 0, 0, 1200, 800, px); r.setRenderTarget(null);
+    const a = new Float32Array(300 * 200);
+    for (let y = 0; y < 800; y++) for (let x = 0; x < 1200; x++) { const i = (y * 1200 + x) * 4; a[(y >> 2) * 300 + (x >> 2)] += (px[i] * 0.3 + px[i + 1] * 0.6 + px[i + 2] * 0.1) / 16; }
+    return a;
+  };
+  for (const [id, way, at] of [['sun', [1, -0.2, -0.35], [0, 4.8, -7.06]], ['frame', [0.35, 0.05, -1], [5.1, 4.55, 0]]]) {
+    const swap = __persia.group.getObjectByName(`${id}_far`).parent, size = swap.size, l = Math.hypot(...way), away = size * c.projectionMatrix.elements[5] * 800 / 2 + 0.05;
+    c.position.set(...at.map((v, i) => v + way[i] / l * away)); c.lookAt(...at); c.updateMatrixWorld();
+    swap.size = 1; const near = soft(); swap.size = 0; const far = soft(); swap.size = size;
+    const d = near.map((v, i) => Math.abs(v - far[i])).filter(v => v > 0).sort();
+    out[id].push({ mean: +(d.reduce((s, v) => s + v, 0) / d.length).toFixed(2), most: +d[Math.floor(d.length * 0.99)].toFixed(1) });
+  }
+  t.dispose();
   return out;
 }
 const shot = async (p, name, eye, at, w = 960, h = 600) => {
@@ -143,7 +192,7 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       });
       console.log(`cost: the shelf ${cost.shelf} meshes, ${Math.round(cost.shelfTris)} triangles; ${JSON.stringify(cost.walls)}; files ${got.join(' ')}`);
       check('the shelf is in the house, cheaply', cost.shelf >= 1 && cost.shelf <= 6 && cost.shelfTris < 30000, `${cost.shelf} meshes, ${Math.round(cost.shelfTris)} triangles`);
-      const sheets = cost.held ? 2 : 4;
+      const sheets = cost.held ? 3 : 5;
       check('the sun and the painting hang in full, each in a few meshes', cost.walls.persia_sun.meshes === sheets && cost.walls.persia_sun.tris > 100000 && cost.walls.persia_frame.meshes === sheets && cost.walls.persia_frame.tris > 90000, JSON.stringify(cost.walls));
       check('the shelf stands in the walls and the walk grid', cost.colliders === 1);
       check(`no holiday table today unless it is one (${today || 'none'})`, cost.feast === today && got.includes('feasts.js') === !!today, `${cost.feast}; feasts.js fetched: ${got.includes('feasts.js')}`);
@@ -176,8 +225,13 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       const glow = await p.evaluate(wallLight);
       check('the sun and the painting go dark with the lamps, and come back with them', glow.sun.off < glow.sun.on * 0.6 && glow.painting.off < glow.painting.on * 0.6 && Math.abs(glow.sun.again - glow.sun.on) < 3 && Math.abs(glow.painting.again - glow.painting.on) < 3, JSON.stringify(glow));
       check('from the side the painting is as clear as from the front, its own shade behind it', glow.slanted.on > 42, JSON.stringify(glow.slanted));
+      const stand = await p.evaluate(shapes);
+      check('close by each is itself, and from across the house a plain shape stands in for it', ['sun', 'frame'].every(id => !stand[id][0] && stand[id][1] > 100000 && stand[id][2] && stand[id][3] < 8000), JSON.stringify(stand));
+      check('where the one gives way to the other nobody could tell', ['sun', 'frame'].every(id => stand[id][4].mean < 3 && stand[id][4].most < 14), JSON.stringify([stand.sun[4], stand.frame[4]]));
       const dots = await p.evaluate(badDots);
-      check('no dot of the sun is no number or a flash, with its edges smoothed', !dots.bad && dots.most < 100, JSON.stringify(dots));
+      check('no dot of either is no number or a flash, with its edges smoothed', !dots.bad && dots.most <= 6, JSON.stringify(dots));
+      const with_ = await p.evaluate(drawnWith);
+      check('the painting hangs the right way up, each piece mirrors its own room, and the tiles have their drawing', with_.upright[0] > 0.7 && with_.upright[1] < 0.4 && with_.rooms.every(Boolean) && with_.blossom > 0.02, JSON.stringify(with_));
       await shot(p, 'shelf', [10.1, 1.6, 1.45], [10.75, 0.15, 1.05]);
       await shot(p, 'painting', [5.1, 1.5, 4.55], [5.1, 0.0, 4.5]);
       // Frame cost in the lounge, the pieces shown and hidden.
@@ -190,6 +244,24 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       });
       console.log(`frame (median, looking at the stairs): ${frames.off} ms without, ${frames.on} ms with; draw calls ${frames.offCalls} without, ${frames.onCalls} with`);
       check('no error on a computer', errs.length === 0, errs.slice(0, 3).join(' | '));
+      await p.close();
+    }
+    // ---------- a file of theirs that never answers ----------
+    {
+      const p = await b.newPage(DESK), errs = [], wanted = [];
+      let send = null;
+      const answer = new Promise(done => { send = done; });
+      watch(p, errs, []);
+      await p.route(/persia\/(sun\.glb|frame-room\.webp)/, async r => { wanted.push(r.request().url().split('/').pop()); await answer; await r.continue(); });
+      await p.goto(`${BASE}/?auto&q=high&weather=clear&date=2027-05-20&time=13:00`, { waitUntil: 'commit' });
+      const up = await p.waitForFunction(() => window.__loft?.renderer.info.render.calls > 0, null, { timeout: 120000 }).then(() => true, () => false);
+      const hung = () => p.evaluate(() => ['persia_sun', 'persia_frame'].filter(id => __persia.group.getObjectByName(id)));
+      check('the house opens with bare walls when the sun and the frame do not come', up && wanted.length === 2 && (await hung()).length === 0, wanted.join(' '));
+      send();
+      const both = await p.waitForFunction(() => ['persia_sun', 'persia_frame'].every(id => __persia.group.getObjectByName(id)), null, { timeout: 60000 }).then(() => true, () => false);
+      check('and both are hung when they come after all', both && errs.length === 0, errs.slice(0, 3).join(' | '));
+      const day = both ? (await p.evaluate(drawnWith)).day : 0;
+      check('they brighten with the daylight', day >= 1.08, String(day));
       await p.close();
     }
     // ---------- the two holidays, previewed ----------
@@ -256,7 +328,7 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       const { p, errs } = await open(context, {});
       const meshes = await p.evaluate(() => ['persia_sun', 'persia_frame'].map(id => { let n = 0; __persia.group.getObjectByName(id)?.traverse(o => { n += o.isMesh ? 1 : 0; }); return n; }));
       const glow = await p.evaluate(wallLight);
-      check('walls that hold the pieces: no shade or glow is drawn over them, nor fetched', meshes.join() === '2,2' && !asked.length && glow.sun.on > 40 && glow.painting.on > 60 && !errs.length, `${meshes} ${asked.length} ${JSON.stringify(glow)} ${errs.slice(0, 2)}`);
+      check('walls that hold the pieces: no shade or glow is drawn over them, nor fetched', meshes.join() === '3,3' && !asked.length && glow.sun.on > 40 && glow.painting.on > 60 && !errs.length, `${meshes} ${asked.length} ${JSON.stringify(glow)} ${errs.slice(0, 2)}`);
       await context.close();
     }
     // ---------- the wall pieces in the other browsers, on a computer and at a phone's size ----------

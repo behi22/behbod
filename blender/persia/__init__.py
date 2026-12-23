@@ -28,7 +28,7 @@ HALO = dict(r=1.150, off=0.011, wide=0.010)
 # The picture light's strip, from the painting's middle: to the viewer's right, up, off the wall; its size; how far it leans
 # toward the wall and how wide its shade lets it shine, in degrees: over all of the frame, and in a soft pool on the wall round its top.
 LAMP = dict(at=(0.0, 0.63835, 0.19), size=(0.424, 0.017), lean=24, spread=150)
-# Watts, found with blender/build_persia.py so the pieces are as bright as in the picks he chose from.
+# Watts, found with blender/build_persia.py for the brightness that pack.py names as right.
 SPOT_POWER, HALO_POWER, LAMP_POWER = 50.0, 38.0, 11.9
 
 

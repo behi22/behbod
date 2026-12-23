@@ -58,8 +58,7 @@ def sheet(P, name, w, h, z, colour, kind, shine=0.12, n=(26, 30), hole=None, det
 
 
 def picture(P, z, w, h):
-    """The painting, cut to its own painted edge. The painter let Rakhsh's rump, leg and tail run out over the ruled border;
-    they run out over the mount here too."""
+    """The painting, cut to its own painted edge, and the part of the horse that runs out over the ruled border onto the mount."""
     uv = lambda g: np.stack([(g[:, 0] / w + 0.5) / WIDE, g[:, 1] / h + 0.5], 1)
     sheet(P, 'picture', w, h, z, '#ffffff', 'picture', det=uv)
     q = np.array(json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'spill.json'))))
@@ -110,6 +109,25 @@ def lamp(P, top, fine, long=0.46, out=0.19):
     N = np.tile([0, -1.0, 0], (4, 1))
     P.add('strip', V, K.face_out(V, K.grid_faces(2, 2), N), N, '#ffdcae', 0, 0, V[:, :2], 'lamp')
     assert np.allclose([0, y - 0.007, out, long - 0.036], [*LAMP['at'], LAMP['size'][0]]), 'the house lights the painting from another place'
+
+
+def far(near):
+    """What stands there from across the room: the page lays a picture of the whole frame over it, so it needs only the
+    shape of the mouldings, raised by what the carving adds to them, and the picture light."""
+    P = K.Piece()
+    w, h, long = w0 + 2 * PAPER, h0 + 2 * PAPER, 0.16
+    flat = lambda name, half, z: P.add(name, np.array([[-half[0], -half[1], z], [half[0], -half[1], z], [half[0], half[1], z], [-half[0], half[1], z]]), np.array([[0, 1, 2], [0, 2, 3]]), np.tile(UP, (4, 1)), lin('#e9dcbc'), 0.3, 0, None, 'paper')
+    flat('paper', (w / 2 + 0.002, h / 2 + 0.002), 0.0102)
+    moulding(P, 'slip', w, h, [run((-0.002, 0.0102), (0.012, 0.0190))], GOLD, 0.62, 1, 'gilt', long)
+    # How high the carving stands, from the opening outward, seen from the front.
+    V, up = near['V'], near['N'][:, 2] > 0.5
+    out = np.maximum(np.abs(V[:, 0]) - w / 2, np.abs(V[:, 1]) - h / 2)
+    height = lambda o: float(np.median(V[up & (np.abs(out - o) < 0.004) & (V[:, 2] < 0.1), 2]))
+    o = np.linspace(0.016, 0.116, 13)
+    moulding(P, 'hollow', w, h, [run((0.012, 0.0190), *[(x, height(x)) for x in o], (0.1215, 0.0580))], WALNUT * 0.75, 0.42, 0, 'wood', long)
+    moulding(P, 'outer', w, h, [run((0.1215, 0.0580), *arc((0.1215, 0.0400), 0.0180, 78, 8, 5), (0.1400, 0.0360)), run((0.1400, 0.0360), (0.1400, 0.0))], WALNUT * 1.1, 0.5, 0, 'wood', 0.06)
+    lamp(P, h / 2 + 0.140, False)
+    return P
 
 
 def build(fine=True):

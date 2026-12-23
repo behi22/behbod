@@ -32,7 +32,7 @@ export function makePersia(scene, { feast = null, day = () => 0, lamps, renderer
     group, feast, shelf, tableReady,
     get table() { return table; },
     // Up on their walls before the house's shaders are prepared.
-    hangWalls: () => walls.hang(group, renderer, breathe),
+    hangWalls: () => walls.hang(group, renderer, scene, breathe),
     poke: id => say(id),
     tick(dt, t) {
       U.uTime.value = t % 3600;

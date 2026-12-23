@@ -1,5 +1,5 @@
-// Packs the two Persian wall pieces from blender/persia/pack.py into web/assets/persia: meshopt models, in full and lighter
-// for phones, and webp pictures.
+// Packs the two Persian wall pieces from blender/persia/pack.py into web/assets/persia: meshopt models, in full, lighter for
+// phones and plain for far away, and webp pictures.
 //   GLTF_TRANSFORM=<node_modules with @gltf-transform/core, extensions, functions 4.5.1, meshoptimizer 0.22.0 and sharp> node blender/pack_persia.js
 const path = require('path'), fs = require('fs');
 const M = process.env.GLTF_TRANSFORM;
@@ -45,7 +45,7 @@ async function picture(name, options) {
 (async () => {
   await Promise.all([MeshoptEncoder.ready, MeshoptSimplifier.ready]);
   fs.mkdirSync(OUT, { recursive: true });
-  for (const name of ['sun', 'sun-phone', 'frame', 'frame-phone']) await model(name);
+  for (const name of ['sun', 'sun-phone', 'sun-far', 'frame', 'frame-phone', 'frame-far']) await model(name);
   for (const side of ['sun', 'frame']) {
     await picture(`${side}-room`, { quality: 92 });
     // Left out by pack.py once the house's own walls hold the piece's shade.

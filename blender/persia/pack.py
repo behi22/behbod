@@ -104,11 +104,11 @@ def lit_corners(side):
         top = (A['V'][:, 2] < 0.5) & (A['N'][:, 2] > .97)
         S = calm(B['spots'], A)
         room, more = np.median((L @ EYE)[top]), np.median((S @ EYE)[top])
-        print(side, 'room light on it', round(float(room), 3), 'the spots add', round(float(more / room), 3), 'of it (0.35 is the page he chose from)')
+        print(side, 'room light on it', round(float(room), 3), 'the spots add', round(float(more / room), 3), 'of it (0.35 is right)')
         L = L + S
     else:
         l = calm(B['lamp'], A) @ EYE / (np.array([1.18, .86, .54]) @ EYE)
-        print(side, 'lamp on the painting, middle', round(float(np.median(l[A['D'][:, 2] == KIND['picture']])), 3), '(0.62 is the page he chose from)')
+        print(side, 'lamp on the painting, middle', round(float(np.median(l[A['D'][:, 2] == KIND['picture']])), 3), '(0.62 is right)')
         lamp = ease(l, .70, .55)
     return A['V'], A['N'], L, lamp
 
@@ -118,7 +118,7 @@ def pack(name, light):
     V, N, C, D, kind = A['V'], A['N'], A['C'], A['D'], A['D'][:, 2]
     v, n, L, lamp = light
     if name != side:
-        # The lighter piece is the same shape with fewer corners: each takes the light of the nearest that look its way on
+        # The lighter piece and the far one are the same shape with fewer corners: each takes the light of the nearest that look its way on
         # the same part of the full one. A paper lit from the gilded lip above it shows an edge where nothing stands.
         full = np.load(f'{OUT}/{side}.npz')
         own = {str(k): j for j, k in enumerate(full['names'])}
@@ -146,7 +146,7 @@ def pack(name, light):
         # The blossom's places run a little outside its picture on a long tile, so they travel as thirds.
         arrays['bloom'] = np.round(np.clip((A['I'] + 1) / 3, 0, 1) * 65535).astype(np.uint16)
         spots = V[A['F'][:, 0], 2] > 0.5
-        groups = {'sun': A['F'][~spots], 'sun_spots': A['F'][spots]}
+        groups = {'sun': A['F'][~spots], **({'sun_spots': A['F'][spots]} if spots.any() else {})}
     else:
         groups = {'frame': A['F']}
     blob, about = bytearray(), {'arrays': {}, 'index': {}, 'extras': {'on': [round(float(x), 6) for x in (*lo, *size)], **({'glass': [w0 + 2 * PAPER, h0 + 2 * PAPER, GLASS]} if side == 'frame' else {})}}
@@ -168,7 +168,7 @@ def pack(name, light):
 if __name__ == '__main__':
     for side in sys.argv[1:] or ['sun', 'frame']:
         light = lit_corners(side)
-        for name in (side, f'{side}-phone'):
+        for name in (side, f'{side}-phone', f'{side}-far'):
             pack(name, light)
         bare, picture = lit(f'bare_{side}'), f'{OUT}/{side}-wall.png'
         if not held(os.path.dirname(HERE)):

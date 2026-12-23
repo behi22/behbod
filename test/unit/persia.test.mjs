@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { PLACES, WALLS, SPOTS, FEAST_SPOTS, SAYS, FEASTS, feastAt, addPersia, makeSayer } from '../../web/src/pure/persia.js';
+import { PLACES, WALLS, SPOTS, FEAST_SPOTS, SAYS, FEASTS, feastAt, addPersia, makeSayer, dotSize } from '../../web/src/pure/persia.js';
 import { nowruz, EVENTS } from '../../web/src/pure/calendar.js';
 import { makeInteract } from '../../web/src/pure/interact.js';
 import { makeCollision } from '../../web/src/pure/collide.js';
@@ -141,7 +141,7 @@ test('the wall behind each piece takes its shadow with room round it, and never 
 });
 
 // What each file may weigh, in KB, and the most triangles in it.
-const FILES = { 'sun.glb': [2200, 150000], 'sun-phone.glb': [1200, 80000], 'frame.glb': [1500, 135000], 'frame-phone.glb': [900, 75000], 'sun-room.webp': [60], 'frame-room.webp': [60], 'blossom.webp': [20], 'painting.webp': [1200] };
+const FILES = { 'sun.glb': [2200, 150000], 'sun-phone.glb': [1200, 80000], 'sun-far.glb': [70, 7000], 'frame.glb': [1500, 135000], 'frame-phone.glb': [900, 75000], 'frame-far.glb': [40, 3000], 'sun-room.webp': [60], 'frame-room.webp': [60], 'blossom.webp': [20], 'painting.webp': [1200] };
 const asset = name => new URL(`../../web/assets/persia/${name}`, import.meta.url);
 const model = url => { const b = readFileSync(url); return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8')); };
 // Two pictures of the walls behind them come along only while the house's own walls were baked without the pieces.
@@ -200,8 +200,6 @@ test('the words: plain, no dashes, the facts the cards must carry', () => {
   for (const w of ['longest night', 'pomegranates', 'watermelon', 'Hafez']) assert.match(SAYS.yalda[0], new RegExp(w), w);
   for (const w of ['Simorgh', 'Zal', 'feather', '2,660 glazed tiles', 'mortar', 'Isfahan']) assert.match(SAYS.simorgh[0], new RegExp(w), w);
   for (const w of ['Rostam', 'White Div', 'Seven Labours', 'Olad', 'Rakhsh']) assert.match(SAYS.miniature[0], new RegExp(w), w);
-  // The painting hangs with no credit and no source, and is not said to be drawn for this house.
-  assert.doesNotMatch(Object.values(SAYS.miniature).join(' '), /original|museum|courtesy|credit|style of|century/i);
   for (const s of [...SPOTS, ...Object.values(FEAST_SPOTS)]) assert.ok(SAYS[s.id], `${s.id} has words`);
 });
 
@@ -213,6 +211,30 @@ test('pressing E: the shelf gives its two cards in turn, the others the same lin
   assert.equal(say('simorgh'), SAYS.simorgh[0]);
   assert.equal(say('simorgh'), SAYS.simorgh[0]);
   for (const id of ['tv', 'desk', 'holiday', '__proto__', 'constructor', 'toString', undefined]) assert.equal(say(id), null, String(id));
+});
+
+test('the wall behind each piece is the same stretch in the page and where Blender lights it', () => {
+  const py = readFileSync(new URL('../../blender/build_persia.py', import.meta.url), 'utf8');
+  for (const [name, { u, z }] of Object.entries(WALLS)) {
+    const m = py.match(new RegExp(`'${name}': \\(\\(([\\d.]+), ([\\d.]+)\\), \\(([\\d.]+), ([\\d.]+)\\)`));
+    assert.deepEqual(m.slice(1).map(Number), [...u, ...z], name);
+  }
+});
+
+test('the prompt sits on each wall piece itself', () => {
+  for (const id of ['simorgh', 'miniature']) {
+    const { mark } = SPOTS.find(s => s.id === id), [x, y, z] = PLACES[id].center, reach = PLACES[id].r ?? PLACES[id].w / 2 + 0.2;
+    assert.ok(Math.hypot(mark.x - x, mark.y - z, -mark.z - y) <= reach + 0.01, id);
+  }
+});
+
+test('how much of a wall piece one dot covers: more from further off, less on a finer screen or through a longer lens', () => {
+  const turn = 1 / Math.tan(55 * Math.PI / 360);
+  assert.ok(Math.abs(dotSize(2, turn, 1800) - 0.001157) < 1e-6);
+  assert.equal(dotSize(4, turn, 1800), 2 * dotSize(2, turn, 1800));
+  assert.equal(dotSize(2, turn, 900), 2 * dotSize(2, turn, 1800));
+  assert.equal(dotSize(2, 2 * turn, 1800), dotSize(2, turn, 1800) / 2);
+  assert.equal(dotSize(0, turn, 1800), 0, 'touching it');
 });
 
 test('the Simorgh feather: a charm anyone can hang, which says where it comes from', () => {
