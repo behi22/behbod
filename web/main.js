@@ -1185,6 +1185,7 @@ endPacing();
 // The room warming up (the checks wait for this mark to lose the graphics context mid-way).
 door.progress(0.95); $('gate').dataset.stage = 'warming';
 lights.adopt();
+await rugs.wait(4000);
 await engine.warmUp();
 screens.contrib.start(() => !film.playing && !screening.isOpen);
 function goIn() { $('gate').classList.add('gone'); qualityNotice.opened(); sound.start(); earn('welcome'); controls.start(); rangeLater(); }

@@ -1,11 +1,13 @@
 import * as THREE from 'three';
-import { RUGS, frame, spot } from './pure/rugs.js';
-import { makeShape, makeFringe, makeLoops } from './pure/rugshape.js';
+import { RUGS, laid, spot } from './pure/rugs.js';
+import { makeFringe, makeLoops } from './pure/rugshape.js';
 import { TILES, makeSurface } from './pure/tufts.js';
+import { settle, soon } from './pace.js';
 
 // The rugs. A rug's picture holds one dot a knot, pure dyes, with the pile's height in its alpha; the light on it is a
 // second small picture, baked in the finished house. So its colours stay sharp however near you come, and nothing of it
-// is in the rooms' own light. Far away the picture's smaller copies are all there is, and it lies calm.
+// is in the rooms' own light. Far away the picture's smaller copies are all there is, and it lies calm. The floor under a
+// rug has no light of its own, so every rug lies there from the start, plain in its own colour until its pictures come.
 const EDGE = { cord: 1, bound: 2, tray: 3, end: 4 }, LOOPS = 5;
 const FRINGE_TILE = 0.3;
 
@@ -56,21 +58,23 @@ const BODY = `{
   #else
     vec2 in2 = uHalf - abs(vAt.xy); bool side = in2.x < in2.y; float e = min(in2.x, in2.y), run = side ? vAt.y : vAt.x;
   #endif
-  float thread = fwidth(run), pile = 1.0;
+  float thread = fwidth(run), rim = fwidth(e), warps = fwidth(vAt.x), lo = max(e - rim * 0.5, 0.0), hi = e + rim * 0.5;
   int kind = side ? SIDES : ENDS;
-  if (kind == 1 && e < 0.0088) {
-    float wrap = sin((run + e * 0.35) * 2100.0) * (1.0 - smoothstep(0.0006, 0.0016, thread));
-    paint = uBind * (1.0 + 0.3 * wrap); relief = 1.0; pile = 0.0;
-  } else if (kind == 4 && e < 0.0128) {
-    float weave = sin(run * 1700.0) * sin(e * 2600.0) * (1.0 - smoothstep(0.0006, 0.002, thread));
-    paint = uWarp * (0.86 + 0.2 * weave); relief = 1.0; pile = 0.0;
-  } else if (kind == 2 && e < 0.0125) {
-    float rib = sin((run + abs(e - 0.0062) * 1.4) * 1900.0) * (1.0 - smoothstep(0.0006, 0.0018, thread)), stitch = step(0.0098, e) * step(e, 0.0112) * step(0.35, fract(run * 160.0)) * (1.0 - smoothstep(0.001, 0.004, thread));
-    paint = uBind * (0.96 + 0.13 * rib) * (1.0 + 0.5 * stitch); relief = 1.0; pile = 0.0;
-  } else if (kind == 3 && e < 0.0188) {
-    paint = vec3(0.021, 0.022, 0.024) * (1.0 + 0.3 * step(0.5, fract(e * 330.0)) * (1.0 - smoothstep(0.0008, 0.002, fwidth(e)))); relief = 1.0; pile = 0.0; shine = 0.16;
+  // The band along the edge, as much of it as this dot holds, so that it never breaks up while one moves far away.
+  float wide = kind == 1 ? 0.0088 : kind == 2 ? 0.0125 : kind == 3 ? 0.0188 : kind == 4 ? 0.0128 : 0.0;
+  float edge = kind == 5 ? 1.0 : clamp((min(wide, hi) - lo) / max(hi - lo, 1e-6), 0.0, 1.0), pile = 1.0 - edge;
+  if (edge > 0.0) {
+    vec3 band;
+    if (kind == 1) band = uBind * (1.0 + 0.3 * sin((run + e * 0.35) * 2100.0) * (1.0 - smoothstep(0.0006, 0.0016, thread)));
+    else if (kind == 2) {
+      float rib = sin((run + abs(e - 0.0062) * 1.4) * 1900.0) * (1.0 - smoothstep(0.0006, 0.0018, thread)), stitch = step(0.0098, e) * step(e, 0.0112) * step(0.35, fract(run * 160.0)) * (1.0 - smoothstep(0.001, 0.004, thread));
+      band = uBind * (0.96 + 0.13 * rib) * (1.0 + 0.5 * stitch);
+    } else if (kind == 3) {
+      band = vec3(0.021, 0.022, 0.024) * (1.0 + 0.3 * step(0.5, fract(e * 330.0)) * (1.0 - smoothstep(0.0008, 0.002, rim))); shine = 0.16 * edge;
+    } else if (kind == 4) band = uWarp * (0.86 + 0.2 * sin(run * 1700.0) * sin(e * 2600.0) * (1.0 - smoothstep(0.0006, 0.002, thread)));
+    else band = uWarp * (0.84 + 0.22 * sin(vAt.x * 1900.0) * (1.0 - smoothstep(0.0006, 0.002, warps)));
+    paint = mix(paint, band, edge); relief = mix(relief, 1.0, edge);
   }
-  if (kind == 5) { paint = uWarp * (0.84 + 0.22 * sin(vAt.x * 1900.0) * (1.0 - smoothstep(0.0006, 0.002, fwidth(vAt.x)))); relief = 1.0; pile = 0.0; }
   // The sides stand in their own shade, down to the floor.
   float low = clamp(vAt.z, 0.0, 1.0), graze = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
   light *= mix(0.42, 1.0, smoothstep(0.0, 0.85, low)) * clamp(1.0 + dot(n2, uSun) * 0.75, 0.45, 1.5);
@@ -116,32 +120,37 @@ function material(name, defines, uniforms, frag, head, extra = {}) {
 }
 
 // Knots are read as they were tied: no colour change, no alpha multiplied in, the first row first.
-const loader = new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+const AS_IS = { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
 function kept(t, wrapS, wrapT, more) {
   Object.assign(t, { minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: 8, wrapS, wrapT, needsUpdate: true, ...more });
   return t;
 }
-const picture = async (url, anisotropy) => kept(new THREE.Texture(await loader.loadAsync(url)), THREE.ClampToEdgeWrapping, THREE.ClampToEdgeWrapping, { flipY: false, colorSpace: THREE.SRGBColorSpace, anisotropy });
+// Nothing when it cannot be had.
+const picture = (url, anisotropy, size = {}) => new THREE.ImageBitmapLoader().setOptions({ ...AS_IS, ...size }).loadAsync(url).then(
+  image => kept(new THREE.Texture(image), THREE.ClampToEdgeWrapping, THREE.ClampToEdgeWrapping, { flipY: false, colorSpace: THREE.SRGBColorSpace, anisotropy }),
+  e => { console.error(`[loft] ${url} did not come, its rug stays plain`, e); });
+// What stands in for a picture that is not here: one dot.
+const dot = (rgba, colorSpace = THREE.NoColorSpace) => Object.assign(new THREE.DataTexture(new Uint8Array(rgba), 1, 1), { colorSpace, needsUpdate: true });
+const plain = ([r, g, b]) => { const c = new THREE.Color(r, g, b).getHex(); return dot([c >> 16, (c >> 8) & 255, c & 255, 255], THREE.SRGBColorSpace); };
+const pause = ms => new Promise(done => setTimeout(done, ms));
+const SMOOTH = dot([128, 128, 128, 128]), NONE = dot([0, 0, 0, 0]), MIDDLING = dot([184, 178, 172, 255], THREE.SRGBColorSpace);
+
 // The surfaces are made off the page's thread, or on it where that cannot be.
-function surfaces(fine) {
-  const asked = new Map(), here = kind => asked.get(kind).tell(makeSurface(kind, fine));
+function surfaces(kinds, fine) {
+  const open = new Map(), coming = Object.fromEntries(kinds.map(k => [k, new Promise(tell => { open.set(k, tell); })]));
   let worker = null;
+  const told = m => { open.get(m.kind)?.(m); open.delete(m.kind); if (!open.size) worker?.terminate(); };
+  // No worker, or none that answers: what is still open is made here, one at a time.
+  async function here() {
+    worker?.terminate(); worker = null;
+    for (const kind of [...open.keys()]) { await pause(30); await settle(); if (open.has(kind)) told(makeSurface(kind, fine)); }
+  }
   try {
     worker = new Worker(new URL('./rugworker.js', import.meta.url), { type: 'module' });
-    worker.onmessage = e => asked.get(e.data.kind).tell(e.data);
-    worker.onerror = () => { worker = null; for (const [kind, a] of asked) if (!a.told) here(kind); };
-  } catch (e) { worker = null; }
-  return {
-    get(kind) {
-      if (!asked.has(kind)) {
-        const a = { told: false }; asked.set(kind, a);
-        a.is = new Promise(tell => { a.tell = m => { a.told = true; tell(m); }; });
-        if (worker) worker.postMessage([kind, fine]); else here(kind);
-      }
-      return asked.get(kind).is;
-    },
-    done() { worker?.terminate(); },
-  };
+    worker.onmessage = e => told(e.data); worker.onerror = here;
+    for (const kind of kinds) worker.postMessage([kind, fine]);
+  } catch (e) { here(); }
+  return { coming, here };
 }
 // `at`: metres right and down on the picture and the height as a share of the thickness; `lay`: where its light is.
 function solid(at, pos, lay, idx) {
@@ -157,21 +166,19 @@ function solid(at, pos, lay, idx) {
 // `house`: world.json; `renderer`: takes each picture in before it is first seen; `lamps` the light switch's uniform; `day()` how light it is out; `coarse`: a small screen.
 export function makeRugs({ scene, house, lamps, day = () => 0, renderer, coarse = false, assets = 'assets/rugs/' }) {
   const group = new THREE.Group(); group.name = 'rugs'; scene.add(group);
-  const uDay = { value: new THREE.Vector3(1, 1, 1) }, made = surfaces(coarse ? 0.5 : 1), once = new Map(), api = { group, ready: false, tick };
-  // One of each surface, however many rugs are made of it.
-  async function surface(kind, wrapT = THREE.RepeatWrapping) {
-    const { data, w, h } = await made.get(kind);
-    if (!once.has(kind)) { once.set(kind, kept(new THREE.DataTexture(data, w, h), THREE.RepeatWrapping, wrapT)); renderer.initTexture(once.get(kind)); }
-    return once.get(kind);
-  }
+  const names = Object.keys(RUGS), uDay = { value: new THREE.Vector3(1, 1, 1) };
+  const made = surfaces([...new Set(names.flatMap(n => [RUGS[n].tile, ...(RUGS[n].fringe ? ['threads'] : [])]))], coarse ? 0.5 : 1);
+  const surface = Object.fromEntries(Object.entries(made.coming).map(([kind, m]) => [kind, m.then(({ data, w, h }) => kept(new THREE.DataTexture(data, w, h), THREE.RepeatWrapping, kind === 'threads' ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping))]));
+  // Puts a picture where its stand-in was, whenever it comes, in its turn on the graphics card.
+  const put = (key, coming, use) => coming.then(t => t && new Promise(done => { soon(key, () => { renderer.initTexture(t); use(t); done(); }); }));
   let dayK = 0;
-  async function lay(name) {
-    const g = RUGS[name], p = spot(name, house), f = frame(g, p.at), { half } = p;
-    const [knots, light, tile, threads] = await Promise.all([picture(`${assets}${name}.webp`, 8), picture(`${assets}light_${g.on}.webp`, 2), surface(g.tile), g.fringe ? surface('threads', THREE.ClampToEdgeWrapping) : null]);
-    renderer.initTexture(knots); renderer.initTexture(light);
-    const { width, height } = knots.image, seed = name.length;
-    const shape = makeShape({ half, r: p.r, thick: p.thick, sides: g.sides, ends: g.ends, stiff: g.stiff, hung: p.hung, seed,
-      feet: p.feet.map(([x, y, r]) => [...f.toRug([x, y, p.at[2]]).slice(0, 2), r]), lift: g.lift ? { at: [g.lift[0] * half[0], g.lift[1] * half[1]], up: 0.007, reach: 0.26 } : null });
+  // Asks for a rug's pictures now, lays it when `turn` comes, and gives back what is still on its way to it.
+  async function lay(name, turn) {
+    const { on } = RUGS[name], [west, , east] = spot(name, house).light;
+    // A small screen takes the light at half its size: it holds nothing fine.
+    const knots = picture(`${assets}${name}.webp`, 8), light = picture(`${assets}light_${on}.webp`, 2, coarse ? { resizeWidth: Math.round((east - west) / 0.015), resizeQuality: 'high' } : {});
+    await turn;
+    const { g, p, f, shape } = laid(name, house), { half } = p;
     const [x0, y0, x1, y1] = p.light, three = v => new THREE.Vector3(v[0], v[2], -v[1]);
     // From the rug's own plane into the house, with each point's place on its light.
     const piece = (at, pos, idx) => {
@@ -182,37 +189,49 @@ export function makeRugs({ scene, house, lamps, day = () => 0, renderer, coarse 
       }
       return solid(spots, out, uv, idx);
     };
-    const own = { uLight: { value: light }, uLamp: lamps, uDay }, warp = { value: dye(g.warp || '#000') };
+    const own = { uLight: { value: MIDDLING }, uLamp: lamps, uDay }, warp = { value: dye(g.warp || '#000') }, uThreads = { value: NONE };
     const U = {
-      ...own, uKnots: { value: knots }, uTile: { value: tile }, uWarp: warp, uBind: { value: dye(g.bind || '#000') },
-      uSize: { value: new THREE.Vector2(width, height) }, uHalf: { value: new THREE.Vector2(...half) }, uSun: { value: new THREE.Vector2(...(p.hung ? g.sun : f.turn([...g.sun, 0]))) }, uLie: { value: new THREE.Vector2(...f.turn(g.lie)) },
-      uRight: { value: three(g.right) }, uDown: { value: three(g.down) }, uKnot: { value: ((half[0] - (g.rim || 0)) * (g.quarter ? 1 : 2)) / width }, uPer: { value: TILES[g.tile].per }, uDeep: { value: g.deep || 1 }, uAbrash: { value: g.abrash || 0 },
+      ...own, uKnots: { value: plain(p.color) }, uTile: { value: SMOOTH }, uWarp: warp, uBind: { value: dye(g.bind || '#000') },
+      uSize: { value: new THREE.Vector2(1, 1) }, uHalf: { value: new THREE.Vector2(...half) }, uSun: { value: new THREE.Vector2(...(p.hung ? g.sun : f.turn([...g.sun, 0]))) }, uLie: { value: new THREE.Vector2(...f.turn(g.lie)) },
+      uRight: { value: three(g.right) }, uDown: { value: three(g.down) }, uKnot: { value: 1 }, uPer: { value: TILES[g.tile].per }, uDeep: { value: g.deep || 1 }, uAbrash: { value: g.abrash || 0 },
     };
+    // So many knots across and down.
+    const tied = (w, h) => { U.uSize.value.set(w, h); U.uKnot.value = ((half[0] - (g.rim || 0)) * (g.quarter ? 1 : 2)) / w; };
+    tied(...half.map(v => Math.round(v / 0.002)));
     const defines = { QUARTER: g.quarter ? 1 : 0, ROUND: p.r ? 1 : 0, CUT: g.cut ? 1 : 0, SIDES: EDGE[g.sides] || 0, ENDS: EDGE[g.ends || g.sides] || 0, SOFT: g.cut ? '1.0' : '0.28', FUZZ: g.cut ? '0.45' : g.tile === 'weave' ? '0.18' : '0.62', SHEEN: g.tile === 'pile' ? '1.0' : '0.25' };
     const add = (part, geo, mat) => { const m = new THREE.Mesh(geo, mat); m.name = part; m.matrixAutoUpdate = false; mat.userData.lamp = 'own'; group.add(m); return m; };
     add(`rug_${name}`, piece(shape.at, shape.pos, shape.idx), material(`rug_${name}`, defines, U, BODY, HEAD));
-    if (g.rod) {
-      const l = makeLoops({ half, rod: g.rod });
+    if (p.rod) {
+      const l = makeLoops({ half, rod: p.rod });
       add(`rug_${name}_loops`, piece(l.at, l.pos, l.idx), material('rug_loops', { ...defines, SIDES: LOOPS, ENDS: LOOPS }, U, BODY, HEAD, { side: THREE.DoubleSide }));
     }
     if (g.fringe) {
       const across = g.turned ? [half[1], half[0]] : half, src = g.turned ? { place: (x, y) => { const [a, b] = shape.place(y, x); return [b, a]; }, height: (x, y) => shape.height(y, x) } : shape;
       const e = makeFringe(src, { half: across, long: g.fringe, hung: p.hung, ends: p.hung ? [1] : [-1, 1] }), pos = e.pos.slice(), idx = e.idx.slice();
       if (g.turned) { for (let i = 0; i < pos.length; i += 3) [pos[i], pos[i + 1]] = [pos[i + 1], pos[i]]; for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]]; }
-      add(`rug_${name}_fringe`, piece(e.uv, pos, idx), material('rug_fringe', {}, { ...own, uWarp: warp, uThreads: { value: threads } }, THREADS, `${COMMON}uniform sampler2D uThreads;\nuniform vec3 uWarp;\n`, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })).renderOrder = -2;
+      add(`rug_${name}_fringe`, piece(e.uv, pos, idx), material('rug_fringe', {}, { ...own, uWarp: warp, uThreads }, THREADS, `${COMMON}uniform sampler2D uThreads;\nuniform vec3 uWarp;\n`, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })).renderOrder = -2;
     }
+    return [
+      put(`rug ${name}`, knots, t => { tied(t.image.width, t.image.height); U.uKnots.value = t; }),
+      put(`rug light ${name}`, light, t => { own.uLight.value = t; }),
+      put(`rug pile ${name}`, surface[g.tile], t => { U.uTile.value = t; }),
+      g.fringe && put(`rug fringe ${name}`, surface.threads, t => { uThreads.value = t; }),
+    ];
   }
   function tick() {
     const k = day();
     if (Math.abs(k - dayK) < 0.005) return;
     dayK = k; uDay.value.set(1 + 0.12 * k, 1 + 0.12 * k, 1 + 0.18 * k);
   }
-  // One after another, with a breath between, so the house never stands still for them.
-  api.done = (async () => {
-    for (const name of Object.keys(RUGS)) { await lay(name).catch(e => console.error(`[loft] the ${name} rug did not load`, e)); await new Promise(r => setTimeout(r, 30)); }
-    made.done();
-    api.ready = true;
-    return api;
-  })();
+  const api = { group, ready: false, tick, wait };
+  // Everything is asked for at once; the bodies are laid one after another, so the house never stands still for them.
+  const lying = Promise.all(names.map((name, i) => lay(name, pause(i * 30)).catch(e => { console.error(`[loft] the ${name} rug could not be laid`, e); return []; })));
+  const whole = lying.then(all => Promise.all(all.flat())).then(() => { api.ready = true; });
+  // Before the house is shown: until all of it is here, but no longer than `most` ms. What is late takes its place when it comes.
+  async function wait(most) {
+    await lying;
+    await Promise.race([whole, pause(most)]);
+    if (!api.ready) await made.here();
+  }
   return api;
 }

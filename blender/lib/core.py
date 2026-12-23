@@ -443,6 +443,7 @@ def collider(name, mn, mx, structure=False):
     META['colliders'].append({'name': name, 'min': L(mn), 'max': L(mx), 'kind': 'structure' if structure else 'solid'})
 
 
+RUG_CURL = {'up': 0.007, 'reach': 0.26}      # a corner that never lay flat: how high, and how far in it reaches
 RUG_LIGHT = 0.1       # the picture of the light on a rug (lib/ruglight.py) reaches this far past its edge, for the fringe
 
 
@@ -450,10 +451,11 @@ def lit_box(*box):
     return [round(v + (RUG_LIGHT if i > 1 else -RUG_LIGHT), 4) for i, v in enumerate(box)]
 
 
-def rug(name, loc, color, r=None, size=None, thick=0.012):
+def rug(name, loc, color, r=None, size=None, thick=0.012, curl=None):
     # A rug or a mat lies flat on one floor (the layout check makes sure it never runs over a step or an edge), and on the
     # page its top is the ground there. The page weaves it (web/src/rugs.js); here it is a guest that shades the floor and
-    # throws its own colour (`color`, its average) back into the room, and goes into no zone's bake or model.
+    # throws its own colour (`color`, its average) back into the room, and goes into no zone's bake or model. `curl`: which
+    # corner never lay flat, (1 east or -1 west, 1 north or -1 south).
     x, y, z = loc
     m = principled(name, color, 1.0)
     if r:
@@ -462,7 +464,9 @@ def rug(name, loc, color, r=None, size=None, thick=0.012):
     else:
         box(name, (*size, thick), (x, y, z + thick / 2), m, kind='guest')
     a, b = P((x - size[0] / 2, y - size[1] / 2, z)), P((x + size[0] / 2, y + size[1] / 2, z))
-    META['rugs'].append({'name': name, 'min': [round(a.x, 4), round(a.y, 4)], 'max': [round(b.x, 4), round(b.y, 4)], 'z': round(a.z, 4), 'thick': thick, **({'r': r} if r else {}), 'feet': [], 'light': lit_box(a.x, a.y, b.x, b.y)})
+    META['rugs'].append({'name': name, 'min': [round(a.x, 4), round(a.y, 4)], 'max': [round(b.x, 4), round(b.y, 4)], 'z': round(a.z, 4), 'thick': thick, **({'r': r} if r else {}), 'color': list(color),
+                         **({'lift': {'at': [round((b if curl[0] > 0 else a).x, 4), round((b if curl[1] > 0 else a).y, 4)], **RUG_CURL}} if curl else {}),
+                         'feet': [], 'light': lit_box(a.x, a.y, b.x, b.y)})
 
 
 def on_rug(x, y, z, r=0.03):
@@ -477,12 +481,13 @@ def on_rug(x, y, z, r=0.03):
     return 0.0
 
 
-def hanging(name, loc, w, h, color):
-    # Cloth on the west wall of a room, facing it: a guest like a rug. `loc` is its middle.
+def hanging(name, loc, w, h, color, rod):
+    # Cloth on the west wall of a room, facing it: a guest like a rug. `loc` is its middle; `rod` (x, z, radius) what it hangs from.
     x, y, z = loc
     box(name, (0.004, w, h), (x + 0.002, y, z), principled(f'hanging_{name}', color, 1.0), kind='guest')
     p = P(loc)
-    META['hangings'][name] = {'center': L(loc), 'w': w, 'h': h, 'light': lit_box(p.y - w / 2, p.z - h / 2, p.y + w / 2, p.z + h / 2)}
+    META['hangings'][name] = {'center': L(loc), 'w': w, 'h': h, 'color': list(color), 'rod': {'up': round(rod[1] - z - h / 2, 4), 'out': round(rod[0] - x, 4), 'r': rod[2]},
+                              'light': lit_box(p.y - w / 2, p.z - h / 2, p.y + w / 2, p.z + h / 2)}
 
 
 def wallspot(name, wall, u0, u1, z0, z1):

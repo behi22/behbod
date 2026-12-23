@@ -80,7 +80,7 @@ const kid = (g, x, y, size, way, { body, far, hoof, eye, spot }) => placed(g, x,
   paint(g, limb([[-26, -88], [-16, -88], [-7, -82]], [4, 8, 1]), body); dot(g, -40, -85, 2.6, eye); line(g, [[-52, -76], [-46, -75]], eye, 1.5);
 });
 
-// Pishi: grey with dark stripes, white from his chest to his paws and up his nose, green eyes, a ringed tail held high.
+// Pishi: grey with dark stripes, white from her chest to her paws and up her nose, green eyes, a ringed tail held high.
 function cat(g, x, y, way, D) {
   placed(g, x, y, 1, way, () => {
     const tail = [[44, -58], [60, -62], [71, -76], [67, -93], [71, -108], [80, -113]], thick = [10, 9.4, 9, 9, 8.6, 6.4];
@@ -95,7 +95,7 @@ function cat(g, x, y, way, D) {
       paint(g, soft([[-46, -70], [-24, -64], [-20, -52], [-19, -40], [-20, -24], [-46, -24]]), D.white);
     });
     paint(g, limb([[-28, -38], [-28, -20], [-29, -4]], [15, 11, 10]), D.white); paw(-29, D.white); paint(g, limb([[27, -38], [33, -24], [26, -14], [27, -4]], [17, 11, 9, 9.4]), D.white); paw(27, D.white);
-    // His face, turned to whoever sits there.
+    // Her face, turned to whoever sits there.
     const u = -38, at = (s, a, b) => [u + s * a, b];
     for (const s of [-1, 1]) { paint(g, poly([at(s, 23, -88), at(s, 21, -117), at(s, 3, -102)]), D.grey); paint(g, poly([at(s, 19, -94), at(s, 18, -110), at(s, 8, -101)]), D.pink); }
     dressed(g, soft([[u, -105], [u + 16, -101], [u + 25, -88], [u + 23, -74], [u + 12, -63], [u, -60], [u - 12, -63], [u - 23, -74], [u - 25, -88], [u - 16, -101]]), D.grey, () => {

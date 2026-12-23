@@ -1,4 +1,6 @@
-// The shape of a rug: thick, soft at its edge, never perfectly flat, never higher than `thick` where feet stand.
+import { risen } from './collide.js';
+
+// The shape of a rug: thick, soft at its edge, never perfectly flat, never higher than the ground on it (collide.js).
 // Lengths in metres; a rug lies in its own plane (x right and y down on its picture, 0,0 its middle), height upward.
 
 const ease = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -33,7 +35,7 @@ export function makeShape({ half, r, thick, sides = 'cord', ends = sides, feet =
   const wave = swell(seed), drift = swell(seed + 5), S = EDGES[sides], E = EDGES[ends], deep = Math.min(0.0024, thick * 0.2);
   // How far a point is in from the edge, along x and along y (a round rug: from its rim, twice).
   const inset = (x, y) => (r ? [r - Math.hypot(x, y), Infinity] : [half[0] - Math.abs(x), half[1] - Math.abs(y)]);
-  const rise = (x, y) => (lift ? lift.up * (1 - ease(0, lift.reach, Math.hypot(x - lift.at[0], y - lift.at[1]))) : 0);
+  const rise = (x, y) => (lift ? risen(lift, Math.hypot(x - lift.at[0], y - lift.at[1])) : 0);
   function height(x, y) {
     const [ex, ey] = inset(x, y), edge = Math.min(S.h(ex), ey === Infinity ? 1 : E.h(ey));
     let calm = stiff ? 0 : ease(0, 0.12, Math.min(ex, ey));
@@ -96,14 +98,15 @@ export function makeFringe(shape, { half, long = 0.075, sit = 0.0014, seed = 3, 
 }
 
 // The loops a hanging rug hangs by: warps drawn over the rod and sewn down behind. `rod`: its middle and radius, measured
-// down and out from the rug's own top edge. uv as the rug's own: metres right and down.
+// up and out from the rug's own top edge. uv as the rug's own: metres right and down.
 export function makeLoops({ half, count = 11, wide = 0.052, rod: { up, out, r } }) {
-  const pos = [], at = [], idx = [], n = 14, wrap = r + 0.0022, sit = 0.022;
+  // They hang: snug over the rod's top, loose under it.
+  const pos = [], at = [], idx = [], n = 14, wrap = r + 0.0022, mid = up - wrap + r + 0.0005, sit = 0.022;
   for (let c = 0; c < count; c++) {
     const x0 = -half[0] + wide / 2 + 0.012 + ((2 * half[0] - wide - 0.024) * c) / (count - 1);
     // Up the front, round the rod, down its back to where it started.
     const path = [[-half[1] + sit, 0.0048]];
-    for (let i = 0; i <= n; i++) { const a = -0.35 + ((Math.PI + 0.7) * i) / n; path.push([-half[1] - up - Math.sin(a) * wrap, out + Math.cos(a) * wrap]); }
+    for (let i = 0; i <= n; i++) { const a = -0.35 + ((Math.PI + 0.7) * i) / n; path.push([-half[1] - mid - Math.sin(a) * wrap, out + Math.cos(a) * wrap]); }
     path.push([-half[1] + sit * 0.6, -0.001]);
     let far = 0;
     const first = pos.length / 3;

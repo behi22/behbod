@@ -50,6 +50,14 @@ test('a rug or a mat is the ground on it, walked up and down over its edge a lit
   }
 });
 
+test('a corner of a rug that never lay flat is that much higher ground, and rises to it softly', () => {
+  const c = makeCollision({ floors: meta.floors.slice(0, 1), colliders: [], rugs: [{ name: 'curled', min: [0.5, 0.5], max: [2.5, 2.5], z: 0, thick: 0.012, lift: { at: [0.5, 2.5], up: 0.007, reach: 0.26 } }] });
+  assert.equal(c.groundAt(0.5, -2.5, 0), 0.019);
+  assert.equal(c.groundAt(0.5 + 0.27, -2.5, 0), 0.012);
+  assert.equal(c.groundAt(2.5, -0.5, 0), 0.012, 'the corner across from it lies flat');
+  for (let d = 0.01, last = 0.019; d <= 0.3; d += 0.01) { const g = c.groundAt(0.5 + d, -2.5, 0); assert.ok(g <= last && last - g < 0.0005, `${d}: ${g}`); last = g; }
+});
+
 test('a shadow lies on a rug as soon as any of it does, and only on its own floor', () => {
   const c = makeCollision({ ...meta, rugs: [{ name: 'round', min: [0.5, 0.5], max: [1.5, 1.5], z: 0, thick: 0.012, r: 0.5 }] });
   assert.equal(c.groundAt(1.89, -1, 0, 0.4), 0.012);
