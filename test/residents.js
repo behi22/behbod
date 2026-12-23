@@ -320,6 +320,15 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
           a.here = true; b.pose(a, 1 / 240, 0, () => 0); unseen.push(inner.visible);
           const jaw = b.bone('jaw'), shut = jaw.quaternion.clone(), side = b.bones.find(x => x.name === 'corners');
           const lips = side && [10, 20, 34].map(d => { jaw.quaternion.copy(shut).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), d / 57.3)); b.lips(a); return Math.round(side.quaternion.angleTo(shut) * 57.3); });
+          // How much of the skin within 15 mm of her eyes' middles hangs on her ears.
+          const coat = b.meshes.find(m => /_coat$/.test(m.material.name)), { position, skinIndex, skinWeight } = coat.geometry.attributes, at = new T.Vector3();
+          const eyes = b.bones.flatMap((x, i) => (/^lid/.test(x.name) ? [new T.Vector3().setFromMatrixPosition(coat.skeleton.boneInverses[i].clone().invert())] : []));
+          let rims = 0, by = 0;
+          for (let v = 0; v < position.count; v++) {
+            at.fromBufferAttribute(position, v).applyMatrix4(coat.bindMatrix);
+            if (Math.min(...eyes.map(e => e.distanceTo(at))) > 0.015) continue;
+            by++; rims = Math.max(rims, [0, 1, 2, 3].reduce((k, i) => k + (/^ear/.test(b.bones[skinIndex.getComponent(v, i)].name) ? skinWeight.getComponent(v, i) : 0), 0));
+          }
           for (let i = 0; i < 960; i++) { b.pose(a, 1 / 240, i / 240, () => 0); legs.forEach((x, k) => { if (i > 480) jump = Math.max(jump, x.quaternion.angleTo(was[k]) * 57.3); was[k].copy(x.quaternion); }); }
           a.moving = false;
           for (const set of [{ sitK: 1 }, { sleepK: 1 }, { roll: 1 }, { beg: 1 }, { groom: 1 }, { bow: 1 }, { paw: 1 }, { state: 'treat', sitK: 1, bow: 0.55 }]) {
@@ -338,13 +347,14 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
           ray.camera = __loft.camera;
           const hit = __loft.creatures.hit(ray);
           S.applyBoneTransform = turn;
-          res[kind] = { rests, unseen, lips, jump: +jump.toFixed(1), out: Math.round(out * 1000), hit, asked };
+          res[kind] = { rests, unseen, lips, rims: by > 100 ? +rims.toFixed(2) : -1, jump: +jump.toFixed(1), out: Math.round(out * 1000), hit, asked };
         }
         return res;
       });
       check('pets: their bodies are built a piece at a time', own.jessi.rests > 1 && own.pishi.rests > 1, JSON.stringify(own));
       check('pets: the inside of her mouth is made ready before she shows, and with her mouth shut it is not drawn', own.jessi.unseen.join() === 'true,false' && own.pishi.unseen.join() === 'true,false', `${own.jessi.unseen} ${own.pishi.unseen}`);
       check('pets: the corners of Pishi\'s mouth stay shut at a small opening and go all the way along with a wide one', own.pishi.lips.join() === '0,0,34', String(own.pishi.lips));
+      check('pets: a turned ear leaves the rims of her eyes where they are (the most any of it hangs on an ear)', own.jessi.rims >= 0 && own.jessi.rims < 0.02 && own.pishi.rims >= 0 && own.pishi.rims < 0.02, `${own.jessi.rims} ${own.pishi.rims}`);
       check('pets: no leg jumps where a stride begins again (degrees in 1/240 s)', own.jessi.jump < 16 && own.pishi.jump < 26, `${own.jessi.jump} ${own.pishi.jump}`);
       check('pets: in every pose, every part is inside what the camera looks for (mm outside it)', own.jessi.out < 0 && own.pishi.out < 0, `${own.jessi.out} ${own.pishi.out}`);
       check('pets: a tap finds her, asking only her light copy', own.jessi.hit === 'jessi' && own.pishi.hit === 'pishi' && own.jessi.asked < 12000 && own.pishi.asked < 12000, `${own.jessi.asked} ${own.pishi.asked}`);

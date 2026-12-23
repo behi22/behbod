@@ -416,6 +416,14 @@ def weigh(body, arm):
         near = np.zeros_like(W)
         np.add.at(near, E[:, 0], W[E[:, 1]])
         W = (W + near / n) / 2
+    # The rims of her eyes stay with her head, or a turned ear would pull them off the lids: the ears' share goes to the
+    # head there, more of it kept the nearer the ear.
+    V, ears, head = kit.verts(body), [names.index(f'{b}.{s}') for b in ('ear1', 'ear2') for s in 'LR'], names.index('head')
+    eye = np.linalg.norm(V[:, None] - np.array(MOD.EYES), axis=2).min(1)
+    ear = np.linalg.norm(np.array(MOD.EYES)[:, None] - [arm.data.bones[f'ear1.{s}'].head_local for s in 'LR'], axis=2).min()
+    lost = W[:, ears] * fur.smooth(0.85 * ear, 1.5 * MOD.EYE_R, eye)[:, None]
+    W[:, ears] -= lost
+    W[:, head] += lost.sum(1)
     W = np.maximum(0, W - np.sort(W, 1)[:, -5, None])
     W[W < 0.01] = 0
     W /= W.sum(1, keepdims=True)
