@@ -80,3 +80,15 @@ export function growOutline(geometry, half) {
   geometry.setAttribute('_grow', new THREE.BufferAttribute(grow, 3));
   return geometry;
 }
+
+// A small flat light's own _grow, for one built without: up and down from its middle, and half as much outwards.
+export function growSmall(geometry) {
+  geometry.computeBoundingBox();
+  const p = geometry.attributes.position, box = geometry.boundingBox, mid = box.getCenter(new THREE.Vector3()), half = (box.max.y - box.min.y) / 2, grow = new Float32Array(p.count * 3), v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).sub(mid);
+    const up = Math.sign(v.y) * half * 0.87;
+    v.setY(0).setLength(half / 2).setY(up).toArray(grow, i * 3);
+  }
+  geometry.setAttribute('_grow', new THREE.BufferAttribute(grow, 3));
+}

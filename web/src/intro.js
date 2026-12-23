@@ -8,7 +8,7 @@ export const HOUSE = ['M22 220 H378', 'M60 220 V126', 'M340 220 V126', 'M46 136 
 const LINES = ['Waking up BH-22', 'Feeding Pishi and Jessi', 'Tuning the piano', 'Brewing the tea', 'Plugging in the PC', 'Booting the terminal',
   'Stacking the game shelf', 'Pumping up the ball', 'Lining up the penalty', 'Checking the Real Madrid score', 'Setting up the backgammon board',
   'Dusting off the Shahnameh', 'Warming up the 3D printer', 'Restocking the range', 'Watering the succulent', 'Filling the fish tank',
-  'Turning on the LEDs', 'Waving at the ferry', 'Opening the blinds', 'Fluffing the bean bag', 'Locking the secret door', 'Asking Pishi to get off the keyboard'];
+  'Turning on the LEDs', 'Waving at the ferry', 'Opening the blinds', 'Fluffing the bean bag', 'Locking the secret door', 'Asking Pishi to share the window sill'];
 
 // BH-22, the Hopper, as in the house: a black dome with a lit rim, a face screen with dot eyes, an antenna, legs on wheels.
 const BH = `<svg viewBox="0 0 48 60" aria-hidden="true"><ellipse cx="24" cy="58.4" rx="13" ry="1.8" fill="rgba(0,0,0,.45)"/><g class="all"><g class="bodyg">
@@ -42,8 +42,9 @@ export function makeBH(el) {
 }
 
 // The door itself. progress(f) as the files arrive, ready(onIn) once the room is warmed up; any key or a tap on the
-// press plays the story (its sound starting once it is on screen), Enter goes straight in once home is ready.
-export function makeDoor({ gate, loading, film, coarse, startSound }) {
+// press plays the story (its sound starting once it is on screen; without any where `muted()`, the visitor having turned
+// the house's off), Enter goes straight in once home is ready.
+export function makeDoor({ gate, loading, film, coarse, muted, startSound }) {
   gate.querySelector('.i-house').innerHTML = HOUSE;
   loading.innerHTML = '<div class="i-gauge"><div class="base"></div><div class="done"></div><div class="ticks">'
     + Array.from({ length: 11 }, (_, i) => `<i style="left:${i * 10}%"${i % 10 ? '' : ' class="cap"'}></i>`).join('')
@@ -107,7 +108,7 @@ export function makeDoor({ gate, loading, film, coarse, startSound }) {
     if (soundFirst) startSound();
     // The house holds its loading till the story is on screen, which needs the page as it starts, or has had 3 s to.
     setTimeout(() => { on = true; }, 3000);
-    film.open({ door: { ready: () => isReady, whenReady }, started: () => { on = true; if (!soundFirst) startSound(); } }).then(how => { if (how === 'in') { gate.classList.add('instant'); goIn(); } else if (how === 'wait') { going = true; gate.classList.add('going'); } });
+    film.open({ muted: muted(), door: { ready: () => isReady, whenReady }, started: () => { on = true; if (!soundFirst) startSound(); } }).then(how => { if (how === 'in') { gate.classList.add('instant'); goIn(); } else if (how === 'wait') { going = true; gate.classList.add('going'); } });
   }
   // A click or a tap anywhere on the door plays it, bar the way straight in (which waits for home, never plays it).
   gate.addEventListener('click', e => { if (!e.target.closest('#enter')) play(); });

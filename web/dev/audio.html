@@ -136,7 +136,7 @@ const pos = () => posVal();
 const fx = [
   ['BH-22 happy', () => audio.sfx.bh22('happy', pos())], ['curious', () => audio.sfx.bh22('curious', pos())], ['sad', () => audio.sfx.bh22('sad', pos())], ['alert', () => audio.sfx.bh22('alert', pos())],
   ...['hello', 'Behbod', 'oh no', 'yay', 'follow me'].map(w => ['"' + w + '"', () => audio.sfx.bh22Word(w, pos())]),
-  ['mouse', () => audio.sfx.mouse(pos())], ['meow', () => audio.sfx.meow(pos())], ['woof', () => audio.sfx.woof(pos())], ['pant', () => audio.sfx.pant(pos())],
+  ['maow', () => audio.sfx.meow(pos())], ['woof', () => audio.sfx.woof(pos())],
   ['glass door', () => audio.sfx.door('glass', pos())], ['bookcase', () => audio.sfx.door('bookcase', pos())], ['wardrobe', () => audio.sfx.door('wardrobe', pos())],
   ['ball kick', () => audio.sfx.kick(pos())], ['target hit', () => audio.sfx.hit(pos())], ['miss', () => audio.sfx.miss(pos())],
   ['achievement', () => audio.sfx.achievement(pos())], ['DEPLOY', () => audio.sfx.deploy(pos())], ['click', () => audio.sfx.click(pos())], ['holo blip', () => audio.sfx.blip(pos())], ['pour tea', () => audio.sfx.pour(pos())],
@@ -230,11 +230,11 @@ window.audioCheck = {
   async sfx() {
     const calls = [['bh22 happy', s => s.bh22('happy')], ['bh22 curious', s => s.bh22('curious')], ['bh22 sad', s => s.bh22('sad')], ['bh22 alert', s => s.bh22('alert')],
       ...['hello', 'Behbod', 'oh no', 'yay', 'follow me'].map(w => ['word ' + w, s => s.bh22Word(w)]),
-      ['mouse', s => s.mouse()], ['meow', s => s.meow()], ['woof', s => s.woof()], ['pant', s => s.pant()],
+      ['maow', s => s.meow()], ['woof', s => s.woof()],
       ['door glass', s => s.door('glass')], ['door bookcase', s => s.door('bookcase')], ['door wardrobe', s => s.door('wardrobe')],
       ['kick', s => s.kick()], ['hit', s => s.hit()], ['miss', s => s.miss()], ['achievement', s => s.achievement()], ['deploy', s => s.deploy()],
       ['click', s => s.click()], ['blip', s => s.blip()], ['pour', s => s.pour()], ['purr', s => s.purr(true)], ['printer', s => s.printer(true)],
-      ['meow at 10 m', s => s.meow([0, 0, -10])], ['meow 4 m left', s => s.meow([-4, 0, 0])], ['meow 4 m right', s => s.meow([4, 0, 0])]];
+      ['maow at 10 m', s => s.meow([0, 0, -10])], ['maow 4 m left', s => s.meow([-4, 0, 0])], ['maow 4 m right', s => s.meow([4, 0, 0])]];
     const out = [];
     for (const [name, f] of calls) {
       const buf = await offline(3.2, e => { e.ctx.listener.positionX && (e.ctx.listener.positionX.value = 0); f(makeSfx(fakeEnv(e))); });

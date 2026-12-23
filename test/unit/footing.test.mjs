@@ -6,7 +6,7 @@ import { makeCollision } from '../../web/src/pure/collide.js';
 
 const meta = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url)));
 const col = makeCollision(meta);
-const { under, foot } = makeFooting(col.floors, col.boxes);
+const { under, foot } = makeFooting(col);
 // Blender's (x, y) to three's (x, z).
 const at = (x, y) => [x, -y];
 
@@ -53,6 +53,10 @@ test('a body hanging over an edge stands its feet at its own height, and a foot 
   // The dog bed (0.18) is a step the body can take; the crate (0.32) is not.
   assert.equal(foot(...at(13.6, 14.25), ...at(13.6, 13.75), 0), 0.18);
   assert.equal(foot(...at(17.4, 14.35), ...at(17.4, 14), 0), 0);
+});
+
+test('on a rug a foot stands on the rug, not on the floor under it', () => {
+  for (const g of col.rugs) assert.equal(foot(g.x + 0.1, g.z + 0.1, g.x, g.z, g.y), g.y + g.up);
 });
 
 test('under the mezzanine the floor is the room\'s, and on it the mezzanine\'s', () => {

@@ -6,6 +6,8 @@ import { livePicture } from './canvastex.js';
 import { prepare, readyBlur } from './range/room.js';
 import { whenIdle } from './pure/slices.js';
 import { settle } from './pace.js';
+import { softShadow } from './softshadow.js';
+import { underShoe } from './pure/shade.js';
 
 const HEADS = { hood: ['V3_head_void'], tv: ['V3_head_tv', 'V3_head_tv_neck'], visor: ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], emoji: ['V3_head_emoji'], mosaic: ['V3_head_toy', 'V3_head_toy_neck'] };
 // His picked proportions: 90% height overall and the head at 90%.
@@ -51,14 +53,6 @@ export async function readyGold(renderer) {
   await readyBlur(renderer, pm, studio().image.width / 4, 'equirect');
   await settle();
   readyStudio(renderer, pm);
-}
-
-function radialShadow() {
-  const c = document.createElement('canvas'); c.width = c.height = 128;
-  const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 4, 64, 64, 64);
-  gr.addColorStop(0, 'rgba(0,0,0,.7)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
-  return new THREE.CanvasTexture(c);
 }
 
 // The sitting styles' motions, built from the single poses in the SitPoses clip (blender/lib/sitposes.py): sitting
@@ -272,13 +266,24 @@ export function makeMe(scene, gltf, opts) {
     if (bones.Head && headRest) bones.Head.scale.copy(headRest).multiplyScalar(HEAD_SIZE);
   }
 
-  const blob = new THREE.Mesh(new THREE.CircleGeometry(0.42, 32), new THREE.MeshBasicMaterial({ map: radialShadow(), transparent: true, depthWrite: false, opacity: 0.75 }));
-  blob.rotation.x = -Math.PI / 2;
-  blob.renderOrder = 1;
-  scene.add(blob);
-  function placeBlob(groundAt) {
-    blob.position.set(root.position.x, groundAt(root.position.x, root.position.z, root.position.y + 0.05) + 0.012, root.position.z);
-    blob.scale.setScalar(1 - Math.min(0.5, (root.position.y - blob.position.y) * 0.6));
+  // My shadow: a faint wide one under me, and a darker one under each shoe that goes as the shoe lifts.
+  const SHOE = 0.28, DARK = 0.85;
+  const under = softShadow(0.45, 0.5), shoes = ['l', 'r'].map(k => ({ foot: bones['foot_' + k], ball: bones['ball_' + k], shade: softShadow(SHOE, DARK) }));
+  scene.add(under, ...shoes.map(s => s.shade));
+  const heel = new THREE.Vector3(), toe = new THREE.Vector3();
+  function placeShadow(groundAt) {
+    const at = root.position;
+    under.position.set(at.x, groundAt(at.x, at.z, at.y + 0.05, 0.45) + 0.012, at.z);
+    under.visible = root.visible;
+    under.scale.setScalar(1 - Math.min(0.5, (at.y - under.position.y) * 0.6));
+    for (const { foot, ball, shade } of shoes) {
+      foot.getWorldPosition(heel); ball.getWorldPosition(toe);
+      const x = (heel.x + toe.x) / 2, z = (heel.z + toe.z) / 2, y = groundAt(x, z, heel.y, SHOE);
+      shade.position.set(x, y + 0.012, z);
+      shade.rotation.z = Math.atan2(heel.x - toe.x, heel.z - toe.z); shade.scale.x = 0.62;
+      shade.material.opacity = DARK * underShoe(heel.y - y);
+      shade.visible = root.visible && shade.material.opacity > 0;
+    }
   }
 
   const headPos = new THREE.Vector3();
@@ -409,7 +414,7 @@ export function makeMe(scene, gltf, opts) {
 
   dress();
   return {
-    root, bones, acts, headNow, nextHead, dress, playOnce, holdPose, animate, placeBlob, lookAround, tickMosaic, drawFace, warm,
+    root, bones, acts, headNow, nextHead, dress, playOnce, holdPose, animate, placeShadow, lookAround, tickMosaic, drawFace, warm,
     endOneShot() { oneShot = null; },
     get oneShot() { return oneShot; },
     get crouchK() { return crouchK; },

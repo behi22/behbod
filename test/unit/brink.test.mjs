@@ -24,6 +24,11 @@ test('level ground is level as far as it is asked about', () => {
   assert.ok(level(-1, 1.8, 0, floor, 0.2), 'a step of 15 cm, asked about steps of 20');
 });
 
+test('the house asks for BH-22\'s ways that way, both on an errand and out of my way', () => {
+  const src = readFileSync(new URL('../../web/src/creatures.js', import.meta.url), 'utf8'), asks = [...src.matchAll(/\bfindPath\(tb\(.*/g)].map(m => m[0]);
+  assert.ok(asks.length === 2 && asks.every(a => a.includes('rim: RIM')), asks.join('\n'));
+});
+
 const W = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url))), nav = makeNav(W, { off: n => n === 'slider_slide' }), { groundAt } = makeCollision(W);
 
 test('a way asked to keep off the edges does, from anywhere to anywhere, and any other way is what it was', () => {

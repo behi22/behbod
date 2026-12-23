@@ -423,6 +423,7 @@ export function makeMoves({ groundAt, room = () => true, air = room, others = ()
   function waiting(a, dt) {
     const m = a.m, w = m.wait;
     if (a.route !== m.route || !a.route.length || a.hop) { m.wait = null; return; }
+    if (m.heed) return;
     w.t += dt;
     if ((w.next -= dt) < 0) {
       w.next = 0.12;
@@ -467,6 +468,7 @@ export function makeMoves({ groundAt, room = () => true, air = room, others = ()
   function walking(a, dt) {
     const m = a.m, b = m.build, P = m.path;
     if ((m.mindIn -= dt) <= 0) { m.mindIn = 0.1; mind(a); }
+    if (m.heed) m.cap = 0;
     if (m.cap < 0.05 && m.v < 0.06) { hold(a); resting(a, dt); return; }
     if (!m.pace && m.dash !== m.route && a.speed !== m.top) { m.top = a.speed; m.speedAt = paced(m, P, m.top); }
     // Up or down a step just ahead or under her.
@@ -552,7 +554,15 @@ export function makeMoves({ groundAt, room = () => true, air = room, others = ()
   }
 
   // A slow frame is taken in short steps, so a run at 20 frames a second still sets down every paw.
-  function tick(a, dt) { for (let n = dt > 0 ? Math.max(1, Math.ceil(dt * (a.m.v > 1.2 ? 120 : 60) - 0.05)) : 0, i = 0; i < n; i++) moment(a, dt / n); }
+  function tick(a, dt) {
+    for (let n = dt > 0 ? Math.max(1, Math.ceil(dt * (a.m.v > 1.2 ? 120 : 60) - 0.05)) : 0, i = 0; i < n; i++) moment(a, dt / n);
+    a.m.heed = false;
+  }
+  // For this frame she stays with whoever is at p and speaks to her: she stops on her way, keeps the rest of it, and turns to them.
+  function heed(a, p) {
+    a.m.heed = true;
+    if (a.m.mode !== 'walk') face(a, headingTo(a.pos.x, a.pos.z, p.x, p.z));
+  }
   function moment(a, dt) {
     const m = a.m;
     m.t += dt;
@@ -565,7 +575,7 @@ export function makeMoves({ groundAt, room = () => true, air = room, others = ()
     if (m.wait) waiting(a, dt);
     stepAside(a);
     if (a.hop && m.mode === 'rest' && (!m.busy || set(a)) && up(a) && !m.clip) { leap(a); if (m.jump) { jumping(a, 0); after(a, dt); return; } }
-    if (a.route.length && !a.hop && a.route !== m.route) { if (up(a)) begin(a); }
+    if (a.route.length && !a.hop && a.route !== m.route) { if (up(a) && !m.heed) begin(a); }
     else if (!a.route.length && m.route && !a.pending) { m.route = null; if (m.mode === 'walk') m.stopping = true; else if (m.offTo) { m.offTo = false; m.goal = a.facing; } }
     facing(a); playing(a, dt);
     m.stepping = m.mode !== 'rest' || m.down + a.pose.bow + a.pose.beg + a.pose.paw + a.pose.roll + a.pose.groom + (m.clip ? m.clip.w : 0) + (m.past ? m.past.w : 0) < 0.03;
@@ -689,5 +699,5 @@ export function makeMoves({ groundAt, room = () => true, air = room, others = ()
     }
     then?.(true);
   }
-  return { join, stand, tick, face, circle, along, jump, rest, play, finish, stop };
+  return { join, stand, tick, face, heed, ahead: a => (a.m.mode === 'walk' ? ahead(a) : a.route), circle, along, jump, rest, play, finish, stop };
 }

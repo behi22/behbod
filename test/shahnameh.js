@@ -25,6 +25,8 @@ async function open(b, ctxOpts, tag) {
   watch(p, tag);
   await p.goto(URL);
   await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
+  // BH-22 comes a while after the house.
+  await p.waitForFunction(() => __loft.creatures.bh22.here, null, { timeout: 120000 });
   await p.evaluate(() => { const g = document.getElementById('gate'); if (g) g.style.display = 'none'; });
   await p.waitForTimeout(800);
   return { ctx, p };
