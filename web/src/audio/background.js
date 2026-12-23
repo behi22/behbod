@@ -1,8 +1,10 @@
 import { makePanner, stats } from './core.js';
-import { SOUNDS, gainFor, HEARTH, cityTop, soon } from './pure/background.js';
+import { inTurn, soundFile, RETRY } from './recordings.js';
+import { SOUNDS, gainFor, HEARTH, heardAt, cityTop, soon } from './pure/background.js';
 
-// Seconds: how long a loop's end lies under its start, how fast a level moves, and before a file that did not come is asked for again.
-const JOIN = 1.5, FADE = 0.5, RETRY = 30;
+// Seconds: how long a loop's end lies under its start, how fast a level moves, and how long a phone keeps a loop unpacked
+// that is out of hearing (all eight are 41 MB, as files 1.6).
+const JOIN = 1.5, FADE = 0.5, KEEP = 60;
 const SILENT = 0.002;
 
 // A recording as a loop with no seam: its last JOIN seconds are laid under its first, so the end runs into the start.
@@ -18,22 +20,25 @@ export function seamless(ctx, buf, secs) {
 }
 
 // The house's background sounds, as recordings: each fetched the first time it is to be heard, and silence until it is here.
-export function makeBackground(env) {
-  const files = Object.fromEntries(Object.keys(SOUNDS).map(n => [n, { buf: null, tries: 0, next: 0 }])), live = {};
+export function makeBackground(env, phone = false) {
+  const files = Object.fromEntries(Object.keys(SOUNDS).map(n => [n, { buf: null, file: null, near: 0, tries: 0, next: 0 }])), live = {};
   let loading = false;
 
-  // One file at a time, so they never crowd out what the house itself is fetching. Unpacked at its own rate, not the
-  // speakers', which halves the memory it takes.
+  // Unpacked at its own rate, not the speakers', which halves the memory it takes. A phone keeps the file as it came, so
+  // that a loop it let go of is back at once, without the network.
   async function load(e, name) {
-    const f = files[name], { secs, rate } = SOUNDS[name];
-    if (loading || f.buf || f.tries === 2 || e.ctx.currentTime < f.next) return;
-    loading = true; f.tries++;
-    try {
-      const r = await fetch(`assets/background/${name}.mp3`);
-      if (r.ok) f.buf = seamless(e.ctx, await new OfflineAudioContext(1, 1, rate).decodeAudioData(await r.arrayBuffer()), secs);
-    } catch { /* silence for this one */ }
-    f.next = e.ctx.currentTime + RETRY;
-    loading = false;
+    const f = files[name], { secs, rate } = SOUNDS[name], kept = f.file;
+    if (f.buf || f.tries === 2 || e.ctx.currentTime < f.next || (loading && !kept)) return;
+    f.tries++; f.next = Infinity;
+    const { got, next } = inTurn(async signal => {
+      const file = kept || await soundFile(`assets/background/${name}.mp3`, signal);
+      const buf = seamless(e.ctx, await new OfflineAudioContext(1, 1, rate).decodeAudioData(phone ? file.slice(0) : file), secs);
+      if (phone) f.file = file;
+      return buf;
+    });
+    if (!kept) { loading = true; next.then(() => { loading = false; }); }
+    f.buf = await got;
+    if (f.buf) { f.tries = 0; f.next = 0; } else f.next = e.ctx.currentTime + RETRY;
   }
 
   function start(e, name) {
@@ -70,20 +75,24 @@ export function makeBackground(env) {
     a.g.gain.setTargetAtTime(level * gainFor(name), now, FADE);
   }
 
+  function hear(heard, north, rainy) {
+    const e = env.eng();
+    if (!e) return;
+    const ahead = soon(north, rainy), now = e.ctx.currentTime;
+    for (const name of Object.keys(SOUNDS)) {
+      const level = heard[name] || 0, f = files[name];
+      if (level >= SILENT || ahead.includes(name)) { f.near = now; if (env.ready()) load(e, name); }
+      else if (phone && now - f.near > KEEP) f.buf = null;
+      apply(e, name, level);
+    }
+    const c = live.city, hz = cityTop(north);
+    if (c && Math.abs(hz - c.hz) > 5) { c.hz = hz; c.top.frequency.setTargetAtTime(hz, now, FADE); }
+  }
+
   return {
-    // How much of each sound is heard where I stand (pure/background.js), a few times a second.
-    hear(heard, north, rainy) {
-      const e = env.eng();
-      if (!e) return;
-      const ahead = soon(north, rainy);
-      for (const name of Object.keys(SOUNDS)) {
-        const level = heard[name] || 0;
-        if (env.ready() && (level >= SILENT || ahead.includes(name))) load(e, name);
-        apply(e, name, level);
-      }
-      const c = live.city, hz = cityTop(north);
-      if (c && Math.abs(hz - c.hz) > 5) { c.hz = hz; c.top.frequency.setTargetAtTime(hz, e.ctx.currentTime, FADE); }
-    },
+    // How much of each sound is heard (pure/background.js), a few times a second: `follow` from where I am.
+    hear,
+    follow(pos, rainy, printing) { hear(heardAt(pos.x, -pos.z, pos.y, rainy, printing), -pos.z, rainy); },
     here: () => Object.keys(SOUNDS).filter(n => files[n].buf),
     playing: () => Object.fromEntries(Object.entries(live).map(([n, a]) => [n, a.level])),
   };

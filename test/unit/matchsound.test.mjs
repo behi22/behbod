@@ -422,3 +422,20 @@ test('without its bed the match has no stadium and the house is let back, and th
   assert.ok(!one.state.broken && one.state.loops.includes('bed') && t.holding && asked.length === soundsToMake('match').length && !one.state.played.length);
   one.stop();
 });
+
+test('a bed that never answers is given up after a minute, and the house is let back', async t => {
+  fakeAudio();
+  const { Sound } = await import('../../web/sound.js');
+  const { makeStadiumSound } = await import('../../web/src/audio/stadium.js?hangs');
+  globalThis.fetch = (url, { signal }) => new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason)));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = new Sound();
+  s.start();
+  const st = makeStadiumSound(s, { screen: 'match', half: 20 });
+  st.tick(0.02, null);
+  t.mock.timers.tick(59000); await settle(); st.tick(0.02, null);
+  assert.ok(!st.state.broken && s.holding);
+  t.mock.timers.tick(1000); await settle(); st.tick(0.02, null);
+  assert.ok(st.state.broken && !s.holding, JSON.stringify(st.state));
+  st.stop();
+});

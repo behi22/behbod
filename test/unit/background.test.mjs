@@ -88,7 +88,7 @@ test('a loop runs from its end into its start without a step', () => {
 });
 
 // The few browser parts it uses, each remembering what it was told.
-function house({ missing = [] } = {}) {
+function house({ missing = [], hang = [], phone = false } = {}) {
   const param = value => ({ value, told: [], setTargetAtTime(v, t) { this.told.push([v, t]); this.value = v; } });
   const node = extra => ({ outs: [], connect(n) { this.outs.push(n); return n; }, disconnect() { this.cut = true; }, ...extra });
   const buffer = (n, length, sampleRate) => { const d = new Float32Array(length); return { numberOfChannels: n, length, sampleRate, duration: length / sampleRate, getChannelData: () => d }; };
@@ -97,20 +97,26 @@ function house({ missing = [] } = {}) {
     currentTime: 0, createBuffer: buffer,
     createGain: () => node({ gain: param(1) }), createBiquadFilter: () => node({ frequency: param(0), Q: param(0) }),
     createPanner: () => node({ positionX: param(0), positionY: param(0), positionZ: param(0) }),
-    createBufferSource() { const n = node({ start() { this.started = true; }, stop(t) { this.stopped = t; } }); sources.push(n); return n; },
+    // `opens`: how far its gain is open as it starts.
+    createBufferSource() {
+      const n = node({ start() { this.started = true; let g = this; while (!g.gain) g = g.outs[0]; this.opens = g.gain.value; }, stop(t) { this.stopped = t; } });
+      sources.push(n); return n;
+    },
   };
-  globalThis.OfflineAudioContext = class { constructor(c, l, rate) { this.rate = rate; } async decodeAudioData(name) { return buffer(1, (SOUNDS[name].secs + 1.7) * this.rate, this.rate); } };
+  globalThis.OfflineAudioContext = class { constructor(c, l, rate) { this.rate = rate; } async decodeAudioData(file) { const name = file.pop(); return buffer(1, (SOUNDS[name].secs + 1.7) * this.rate, this.rate); } };
   let open = 0;
-  globalThis.fetch = async url => {
+  globalThis.fetch = async (url, { signal }) => {
     const name = url.match(/^assets\/background\/([a-z]+)\.mp3$/)[1];
-    asked.push(name); assert.equal(++open, 1, 'one at a time');
+    asked.push(name);
+    if (hang.includes(name)) return new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason)));
+    assert.equal(++open, 1, 'one at a time');
     await new Promise(r => setImmediate(r));
     open--;
-    return { ok: !missing.includes(name), arrayBuffer: async () => name };
+    return { ok: !missing.includes(name), arrayBuffer: async () => Object.assign([name], { slice: () => [name] }) };
   };
-  const e = { ctx, ambIn: node() }, env = { on: false, eng: () => e, ready: () => (env.on ? e : null) }, bg = makeBackground(env);
-  // Standing at p for a while: ten looks a second.
-  const stand = async (p, wet = false, looks = 30) => { for (let i = 0; i < looks; i++) { ctx.currentTime += 0.1; bg.hear(heardAt(...p, wet), p[1], wet); await new Promise(r => setImmediate(r)); } };
+  const e = { ctx, ambIn: node() }, env = { on: false, eng: () => e, ready: () => (env.on ? e : null) }, bg = makeBackground(env, phone);
+  // Standing at p (x, north, height) for a while: ten looks a second.
+  const stand = async (p, wet = false, looks = 30, printing = false) => { for (let i = 0; i < looks; i++) { ctx.currentTime += 0.1; bg.follow({ x: p[0], y: p[2], z: -p[1] }, wet, printing); await new Promise(r => setImmediate(r)); } };
   return { ctx, env, bg, sources, asked, stand };
 }
 
@@ -162,4 +168,70 @@ test('a file that does not come is silence, asked for once more half a minute la
   ctx.currentTime += 30; await stand([2.5, 1.2, 0]); assert.deepEqual(asked, ['hum', 'hum']);
   ctx.currentTime += 60; await stand([2.5, 1.2, 0]); assert.deepEqual(asked, ['hum', 'hum']);
   assert.deepEqual(bg.here(), []); assert.deepEqual(bg.playing(), {});
+});
+
+test('every loop starts closed and is opened over half a second, so none begins with a pop', async () => {
+  const { env, bg, sources, stand } = house();
+  env.on = true;
+  await stand([2, 10.6, -0.45], true, 60); await stand([20.72, 3.58, 0.45], true, 60, true); await stand([11.7, 16.8, 0], true, 60);
+  assert.equal(new Set(sources.map(s => s.buffer)).size, Object.keys(SOUNDS).length, 'all eight were heard');
+  assert.deepEqual(sources.map(s => s.opens), sources.map(() => 0));
+  assert.ok(Object.values(bg.playing()).every(v => v > 0));
+});
+
+test('the fire burns in its own wall, and its distance is counted once', async () => {
+  const { env, sources, stand } = house(), world = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8'));
+  env.on = true;
+  await stand([2, 10.6, -0.45]);
+  const pan = sources.flatMap(s => s.outs[0].outs).flatMap(n => n.outs).find(n => n.positionX), [x, north, height] = world.fire.at;
+  const there = [pan.positionX.value, pan.positionY.value, pan.positionZ.value];
+  assert.ok(Math.hypot(there[0] - x, there[1] - height, there[2] + north) < 0.5, `${there} and the fire at ${world.fire.at}`);
+  assert.equal(pan.rolloffFactor, 0, 'heardAt has already counted it');
+});
+
+test('a floor up, over the printer at work, it is not heard', async () => {
+  const { env, bg, stand } = house();
+  env.on = true;
+  await stand([20.72, 3.58, 0.45], false, 60, true); assert.ok(bg.playing().printer > 0.98);
+  await stand([20.72, 3.58, 3.4], false, 60, true); assert.ok(!('printer' in bg.playing()));
+});
+
+test('a file that never answers holds up none of the others, and is given up after a minute', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { env, bg, ctx, asked, stand } = house({ hang: ['fire'] }), by = [2.6, 9, -0.45];
+  env.on = true;
+  await stand(by); assert.deepEqual(asked, ['fire'], 'its turn first');
+  t.mock.timers.tick(3000);
+  await stand(by); assert.deepEqual(asked, ['fire', 'city', 'hum']);
+  assert.deepEqual(bg.here(), ['city', 'hum']);
+  ctx.currentTime += 50; await stand(by); assert.equal(asked.length, 3, 'still waited for, not asked for twice');
+  t.mock.timers.tick(57000);
+  await stand(by); assert.equal(asked.length, 3, 'given up');
+  ctx.currentTime += 30; await stand(by); assert.deepEqual(asked.slice(3), ['fire'], 'and asked for once more');
+});
+
+test('a phone lets go of a loop a minute out of hearing and has it back without the network, from silence; a computer keeps it', async () => {
+  for (const phone of [true, false]) {
+    const { env, bg, asked, sources, stand } = house({ phone }), fires = () => sources.filter(s => s.outs[0].outs.length === 2);
+    env.on = true;
+    await stand([2, 10.6, -0.45]); await stand([19.6, 1.2, 0.45], false, 550);
+    assert.ok(bg.here().includes('fire'), 'kept for a while');
+    await stand([19.6, 1.2, 0.45], false, 100);
+    assert.equal(bg.here().includes('fire'), !phone);
+    assert.ok(bg.here().includes('hum') && 'hum' in bg.playing(), 'never one that is heard');
+    const before = asked.length;
+    await stand([2, 10.6, -0.45], false, 3);
+    assert.ok('fire' in bg.playing() && fires().length === 2 && fires()[1].opens === 0, 'back within three looks');
+    assert.equal(asked.length, before);
+  }
+});
+
+test('a phone does not wait for another file on its way to have one back that it let go of', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { env, bg, asked, stand } = house({ phone: true, hang: ['rainin'] }), desk = [19.6, 1.2, 0.45];
+  env.on = true;
+  await stand([2, 10.6, -0.45]); await stand(desk, false, 650); assert.ok(!bg.here().includes('fire'));
+  await stand(desk, true, 3); assert.equal(asked.at(-1), 'rainin', 'the rain begins, and is on its way');
+  await stand([2, 10.6, -0.45], true, 5);
+  assert.ok('fire' in bg.playing());
 });

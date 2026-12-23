@@ -1,3 +1,4 @@
+import { inTurn, soundFile } from './recordings.js';
 import { soundsToMake, levelOf, LOOP, WRAP, isReaction, makeCrowd, crowdView, crowdTick, crowdHears, passesSave, FADE } from './pure/matchsound.js';
 
 // Through the house's game bus, so the Sound switch and a hidden page rule the stadium as they rule the house.
@@ -24,7 +25,7 @@ function pump(ctx) {
     for (const w of waiting) w(name, !!buf);
     pump(ctx);
   };
-  fetch(FILES[name]).then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status)))).then(b => ctx.decodeAudioData(b)).then(done, () => done(null));
+  inTurn(async signal => ctx.decodeAudioData(await soundFile(FILES[name], signal))).got.then(done);
 }
 
 // `screen`: 'match' (playing the team or in goal) or 'replay' (the save of the week); `half`: the pitch's half length.

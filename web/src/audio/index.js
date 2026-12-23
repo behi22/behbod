@@ -8,7 +8,7 @@ import { makeSaberAudio } from './saber.js';
 import { makeRunMusic } from './runmusic.js';
 
 // Rides on the Sound's own context and master gain, and stays silent until sound.start() has made them.
-export function makeAudio(sound, rugs) {
+export function makeAudio(sound, rugs, phone) {
   let eng = null;
   const env = {
     sound,
@@ -29,7 +29,7 @@ export function makeAudio(sound, rugs) {
     },
   };
   const ducks = { house: 1, run: 1 };
-  const music = makeMusic(env), piano = makePiano(env), sfx = makeSfx(env), background = makeBackground(env), feet = makeFeet(env, rugs), saber = makeSaberAudio(env), runMusic = makeRunMusic(env);
+  const music = makeMusic(env), piano = makePiano(env), sfx = makeSfx(env), background = makeBackground(env, phone), feet = makeFeet(env, rugs), saber = makeSaberAudio(env), runMusic = makeRunMusic(env);
 
   return {
     music, piano, sfx, saber, runMusic, background, feet,

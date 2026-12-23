@@ -18,7 +18,6 @@ import { makeWardrobe } from './src/wardrobe.js';
 import { makeCreatures } from './src/creatures.js';
 import { openGame, isGameOpen, hasOwnSound } from './src/games/index.js';
 import { makeAudio } from './src/audio/index.js';
-import { heardAt } from './src/audio/pure/background.js';
 import { makeOutside3d } from './src/outside3d.js';
 import { makeRange } from './src/range/index.js';
 import { makeTelescope } from './src/telescope.js';
@@ -129,7 +128,7 @@ const NAVS = {
   open: makeNav(meta, { off: n => n === 'slider_slide' || n === 'secret_door' }),
 };
 const buildNav = () => { nav = world.doors.secret?.open ? NAVS.open : NAVS.shut; };
-const audio = makeAudio(sound, meta.rugs);
+const audio = makeAudio(sound, meta.rugs, coarse);
 let doorsReady = false;
 // Doors tell the collision, the physics and the walk grid when they stop or start being solid.
 world = makeWorld(scene, zoneGltfs.map(g => g.scene), meta, screens, (name, on) => {
@@ -980,8 +979,7 @@ let pianoPlaced = false, musicDucked = false;
 function ambience(dt) {
   if ((hearT -= dt) <= 0) {
     hearT = 0.1;
-    const north = -pos.z, rainy = outside.weather === 'rain';
-    audio.background.hear(heardAt(pos.x, north, pos.y, rainy, printer?.sounding), north, rainy);
+    audio.background.follow(pos, outside.weather === 'rain', printer?.sounding);
   }
   if ((ambT -= dt) > 0) return;
   ambT = 0.5;

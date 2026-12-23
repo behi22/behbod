@@ -1,13 +1,13 @@
-// The house's own sounds in the real house: fetched only once the sound is on and only what is near; how loud each place
-// is against the rule (24 dB under my story alone, 20 together); in at the terrace door and out again without a jump; the
-// steps in time and quiet; the door, the record and the achievement's chime; the Sound switch; a phone. The browser stays
-// silent (test/quiet.js).
+// The house's own sounds in the real house: fetched only once the sound is on and only what is near, one file that never
+// comes holding up no other; how loud each place is against the rule (24 dB under my story alone, 20 together); in at the
+// terrace door and out again without a jump; the steps in time and quiet; the door, the record and the achievement's chime;
+// the Sound switch; a phone. The browser stays silent (test/quiet.js).
 //   LOFT_URL=http://127.0.0.1:8895 node test/background.js [parts]      BROWSER=firefox (the test WebKit has no Web Audio)
-// Parts: fetch, dry, rain, door, steps, record, switch, phone. Each one alone stays under two minutes and a half.
+// Parts: fetch, late, dry, rain, door, steps, record, switch, phone. Each one alone stays under two minutes and a half.
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810', WHICH = process.env.BROWSER || 'chromium';
-const ONLY = process.argv[2] || 'fetch,dry,rain,door,steps,record,switch,phone', want = part => ONLY.split(',').includes(part);
+const ONLY = process.argv[2] || 'fetch,late,dry,rain,door,steps,record,switch,phone', want = part => ONLY.split(',').includes(part);
 let fails = 0;
 const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name}${detail ? ': ' + detail : ''} ${ok ? 'PASS' : 'FAIL'}`); };
 const OUTSIDE = /youtube|google|gstatic|ytimg|ggpht|doubleclick|open-meteo|espn|profile-art|favicon|compute-pressure/;
@@ -87,6 +87,16 @@ const list = o => Object.keys(o).sort().join(' ');
       check('the sea and the wind are fetched on the way to the terrace, before they are heard', h.asked.includes('background sea') && h.asked.includes('background wind') && !p1.sea && !p1.wind, list(p1));
       check('and each file once, the rain not at all', new Set(h.asked).size === h.asked.length && !h.asked.some(a => /rain/.test(a)), h.asked.join(', '));
       check('the fetching: no error', !h.errs.length, h.errs.slice(0, 3).join(' | '));
+      await h.ctx.close();
+    }
+    if (want('late')) {
+      const h = await open(b, {}, { sound: false });
+      await h.p.route(/assets\/(background\/fire|feet\/wood)\.mp3/, () => {});
+      await h.stand(FIRE); await h.on();
+      await h.until(['city', 'hum']); await h.p.waitForTimeout(2000);
+      const now = await h.playing(), feet = h.asked.filter(a => a.startsWith('feet')).length;
+      check('the fire and the steps on wood never answer: the city and the hum are heard, the other steps come', list(now) === 'city hum' && feet === 5, `${list(now)}; ${feet} of 5 steps asked for`);
+      check('files that never answer: no error', !h.errs.length, h.errs.slice(0, 3).join(' | '));
       await h.ctx.close();
     }
     for (const wet of [false, true]) if (want(wet ? 'rain' : 'dry')) {

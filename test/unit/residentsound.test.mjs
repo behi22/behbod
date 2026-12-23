@@ -74,12 +74,14 @@ function engine() {
   };
   return { e: { ctx, sfxIn }, ctx, sources, sfxIn };
 }
-async function made({ missing = [], bad = [], down = [] } = {}) {
+async function made({ missing = [], bad = [], down = [], hang = [] } = {}) {
   const asked = [], w = engine(), env = { on: false, ready: () => (env.on ? w.e : null) };
   let open = 0;
-  globalThis.fetch = async url => {
+  globalThis.fetch = async (url, { signal }) => {
     const name = url.match(/^assets\/residents\/([a-z-]+)\.mp3$/)[1];
-    asked.push(name); assert.equal(++open, 1, 'one at a time');
+    asked.push(name);
+    if (hang.includes(name)) return new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason)));
+    assert.equal(++open, 1, 'one at a time');
     await new Promise(r => setImmediate(r));
     open--;
     if (down.includes(name)) throw new TypeError('Failed to fetch');
@@ -149,6 +151,19 @@ test('a recording that did not come is asked for once more, a while later, and n
   assert.ok(fx.howl({ x: 0, y: 0, z: 0 }), 'back');
   ctx.currentTime = 900; await fx.loadResidents();
   assert.equal(asked.length, n + 3);
+});
+
+test('a recording that never answers holds up none of the others, and is given up after a minute', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { fx, env, ctx, asked } = await made({ hang: ['mrrp'] }), names = Object.keys(SOUNDS), settle = async () => { for (let i = 0; i < 60; i++) await new Promise(r => setImmediate(r)); };
+  env.on = true;
+  fx.loadResidents();
+  await settle(); assert.equal(asked.length, names.indexOf('mrrp') + 1, 'its turn first');
+  t.mock.timers.tick(3000);
+  await settle(); assert.deepEqual(fx.residentsMade(), names.filter(n => n !== 'mrrp'));
+  ctx.currentTime = 57; fx.loadResidents(); await settle(); assert.equal(asked.length, names.length, 'still waited for');
+  t.mock.timers.tick(57000);
+  await settle(); ctx.currentTime = 90; fx.loadResidents(); assert.deepEqual(asked.slice(names.length), ['mrrp'], 'and asked for once more');
 });
 
 test('an animal has one voice: a new sound from it cuts the last one, the other\'s goes on', async () => {

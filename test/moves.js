@@ -437,6 +437,9 @@ async function timing(b) {
       await turn(d.p, 'desktop');
       await stop(d.p, 'desktop');
       await jump(d.p, 'desktop');
+      // My steps keep time on the sound's own clock: there are none to count with the sound off, as this page begins.
+      await d.p.click('#snd');
+      await d.p.waitForFunction(() => __loft.sound.ctx?.state === 'running', null, { timeout: 15000 });
       await runJump(d.p, 'desktop');
       await fidget(d.p, 'desktop');
       await blur(d.p, 'desktop', 1280 / 720);
