@@ -3,13 +3,14 @@
 The room's light and the candles' light bake apart, so the page can dim the one with the lamps and let the other
 flicker. Cloth reads its colours from its drawn picture; the other things get theirs in one picture, or by vertex when
 they are small. What no eye can reach (a dish's underside, the bottom of a heap) is left out."""
-import json, math, os, random
+import glob, hashlib, json, math, os, random, sys, time
 import bpy, bmesh
 import numpy as np
 from mathutils import Vector, Matrix
 from lib.bake import edge_aware, shut_lights, spread
 from lib.core import GROUPS
 from .kit import THINGS, in_sight, join, tree
+from .slivers import lend
 
 AT = (4.5, 10.5, -0.03)                       # the coffee table's top in the house
 MAKES_ROOM = ('coffee_book0', 'coffee_book1', 'coffee_bowl')
@@ -122,7 +123,7 @@ def layers():
     THINGS.clear()
     for layer, objs in by.items():
         for o in objs:
-            for mark in ('fine', 'ware'):
+            for mark in ('fine', 'ware', 'whole', 'near'):
                 if o.get(mark):
                     o.data.attributes.new(mark, 'BOOLEAN', 'FACE').data.foreach_set('value', [True] * len(o.data.polygons))
         o = join(objs)
@@ -139,7 +140,8 @@ def only(o):
 
 
 def lay_out(cloth, items, margin=0.0025):
-    """Room for every face in its picture: the cloth from its flat layout, the rest unfolded, book pages kept whole."""
+    """Room for every face in its picture: the cloth from its flat layout, the rest unfolded, but book pages and things
+    already laid flat in metres (`whole`) kept as they are."""
     only(cloth)
     cloth.data.uv_layers.active = cloth.data.uv_layers['light']
     bpy.ops.object.mode_set(mode='EDIT')
@@ -157,7 +159,7 @@ def lay_out(cloth, items, margin=0.0025):
     bpy.ops.object.mode_set(mode='OBJECT')
     # Metres to the unit, then the pages at three times the detail.
     lay, design = me.uv_layers['atlas'].data, me.uv_layers['design'].data
-    fine = me.attributes.get('fine')
+    fine, whole = me.attributes.get('fine'), me.attributes.get('whole')
     area3 = area2 = 0.0
     for p in me.polygons:
         q = [lay[i].uv for i in p.loop_indices]
@@ -165,9 +167,9 @@ def lay_out(cloth, items, margin=0.0025):
         area3 += p.area
     k = math.sqrt(area3 / area2)
     for p in me.polygons:
-        page = fine and fine.data[p.index].value
+        page, flat = fine and fine.data[p.index].value, whole and whole.data[p.index].value
         for i in p.loop_indices:
-            lay[i].uv = Vector((design[i].uv.x * 0.23 * 2.6 + 9, design[i].uv.y * 0.1625 * 2.6)) if page else lay[i].uv * k
+            lay[i].uv = Vector((design[i].uv.x * 0.23 * 2.6 + 9, design[i].uv.y * 0.1625 * 2.6)) if page else design[i].uv if flat else lay[i].uv * k
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
     bpy.ops.uv.select_all(action='SELECT')
@@ -207,6 +209,27 @@ def bake_points(o, name, samples):
     return out.reshape(-1, 4)[:, :3]
 
 
+def risen(L, part, light):
+    """A corner sunk in something else (a stalk's foot, a nut's belly) bakes black, and that black runs up to the next
+    corner, which shows. It takes the light of the corners beside it that an eye can reach."""
+    t, me = tree([o for k, o in L.items() if k not in ('glass', 'drink')]), L[part].data
+    known = np.array([in_sight(t, v.co, v.normal) for v in me.vertices])
+    ends = np.empty(len(me.edges) * 2, np.int32)
+    me.edges.foreach_get('vertices', ends)
+    a, b = np.concatenate([ends.reshape(-1, 2), ends.reshape(-1, 2)[:, ::-1]]).T
+    light = light.copy()
+    for _ in range(20):
+        lends = known[b] & ~known[a]
+        if not lends.any():
+            break
+        got, n = np.zeros_like(light), np.zeros(len(light))
+        np.add.at(got, a[lends], light[b[lends]])
+        np.add.at(n, a[lends], 1)
+        light[n > 0] = got[n > 0] / n[n > 0][:, None]
+        known |= n > 0
+    return light
+
+
 def srgb(x):
     return np.clip(np.where(x <= 0.0031308, 12.92 * x, 1.055 * np.power(np.clip(x, 0, None), 1 / 2.4) - 0.055), 0, 1)
 
@@ -239,6 +262,16 @@ def save(path, rgb):
     bpy.data.images.remove(img)
 
 
+def greys(path):
+    """A saved picture in grey, 0 to 1, its first row on top."""
+    img = bpy.data.images.load(path)
+    w, h = img.size
+    a = np.empty(w * h * 4, np.float32)
+    img.pixels.foreach_get(a)
+    bpy.data.images.remove(img)
+    return a.reshape(h, w, 4)[::-1, :, :3].mean(axis=2)
+
+
 def candles_only(flames):
     """Every lamp and glowing thing in the house off, a small warm light at each flame."""
     scn = bpy.context.scene
@@ -267,7 +300,8 @@ def candles_only(flames):
 
 
 def room_picture(path, eye, samples, w=512):
-    """The room as a polished thing on the table sees it, from `eye` over the cloth."""
+    """The room as a polished thing on the table sees it, from `eye` over the cloth. What stands right behind the eye (`near`)
+    is left out: a wall across half of every bowl."""
     scn = bpy.context.scene
     cam = bpy.data.cameras.new('feast_room')
     cam.type, cam.clip_start = 'PANO', 0.02
@@ -281,7 +315,19 @@ def room_picture(path, eye, samples, w=512):
     r.image_settings.file_format = 'OPEN_EXR'
     r.filepath = path + '.exr'
     scn.cycles.samples, scn.cycles.use_denoising = samples, True
+    whole = [(thing, thing.data) for thing in scn.objects if thing.type == 'MESH' and 'near' in thing.data.attributes]
+    for thing, me in whole:
+        thing.data = me.copy()
+        bm = bmesh.new()
+        bm.from_mesh(thing.data)
+        mark = bm.faces.layers.bool['near']
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f[mark]], context='FACES')
+        bm.to_mesh(thing.data)
+        bm.free()
     bpy.ops.render.render(write_still=True)
+    for thing, me in whole:
+        gone, thing.data = thing.data, me
+        bpy.data.meshes.remove(gone)
     scn.cycles.use_denoising = False
     img = bpy.data.images.load(path + '.exr')
     a = np.empty(w * w * 2, np.float32)
@@ -351,35 +397,105 @@ def write(name, out_dir, meshes, about):
         json.dump({**about, 'meshes': index}, f)
 
 
-def run(name, info, out_dir, px=1024, atlas_px=2048, samples=512):
+def made_of(L, *rest):
+    """A mark of all a bake is made from: the things' shapes, its settings and every script of the house."""
+    h = hashlib.sha1(repr(rest).encode())
+    for _, o in sorted(L.items()):
+        co, vi = np.empty(len(o.data.vertices) * 3, np.float32), np.empty(len(o.data.loops), np.int32)
+        o.data.vertices.foreach_get('co', co)
+        o.data.loops.foreach_get('vertex_index', vi)
+        h.update(co.tobytes() + vi.tobytes())
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for p in sorted(glob.glob(f'{here}/**/*.py', recursive=True) + [f'{here}/feast_pictures.mjs']):
+        with open(p, 'rb') as f:
+            h.update(f.read())
+    return h.hexdigest()
+
+
+def seal(path):
+    if not os.path.exists(path):
+        return None
+    with open(path, 'rb') as f:
+        return hashlib.sha1(f.read()).hexdigest()
+
+
+class Sittings:
+    """A bake in more than one go: every finished step is noted with a seal of the files it made, and a later run on the
+    same things goes on after the last one that is whole."""
+    def __init__(self, path, mark, until):
+        self.path, self.mark, self.until, self.done = path, mark, until, {}
+        try:
+            with open(path) as f:
+                old = json.load(f)
+        except (OSError, ValueError):
+            old = {}
+        for what, files in (old['done'] if old.get('mark') == mark else {}).items():
+            if any(seal(p) != s for p, s in files.items()):
+                print(f'{what} was cut off, made again from there', flush=True)
+                break
+            self.done[what] = files
+        print(f'going on after {", ".join(self.done)}' if self.done else 'from the start', flush=True)
+
+    def step(self, what, make, *files):
+        if what in self.done:
+            return
+        if self.until and time.time() > self.until:
+            print(f'stopped before {what}: run it again to go on', flush=True)
+            sys.exit(3)
+        make()
+        self.done[what] = {p: seal(p) for p in files}
+        with open(self.path + '.new', 'w') as f:
+            json.dump({'mark': self.mark, 'done': self.done}, f)
+        os.replace(self.path + '.new', self.path)
+        print(what, 'done', flush=True)
+
+
+def run(name, info, out_dir, px=1024, atlas_px=2048, samples=512, until=None):
     things = sorted(THINGS)
     L = layers()
-    lay_out(L['cloth'], L['items'])
+    base, drawn, dotted = f'{out_dir}/{name}', (('cloth', 'light'), ('items', 'atlas')), [k for k in ('small', 'fish') if k in L]
+    go = Sittings(f'{base}_steps.json', made_of(L, info, px, atlas_px, samples), until)
+
+    def lay():
+        lay_out(L['cloth'], L['items'])
+        for part, uv in drawn:
+            a = np.empty(len(L[part].data.loops) * 2, np.float32)
+            L[part].data.uv_layers[uv].data.foreach_get('uv', a)
+            np.save(f'{base}_{part}_lay.npy', a)
+    if 'the layout' in go.done:
+        for part, uv in drawn:
+            at = L[part].data.uv_layers
+            at.active = at.get(uv) or at.new(name=uv)
+            at.active.data.foreach_set('uv', np.load(f'{base}_{part}_lay.npy'))
+    go.step('the layout', lay, *(f'{base}_{part}_lay.npy' for part, _ in drawn))
     light = {'DIRECT', 'INDIRECT'}
     scn = bpy.context.scene
     scn.cycles.use_denoising = False
     scn.cycles.sample_clamp_indirect = 8.0
+    # Through a full glass bowl light crosses more sides than Blender follows by itself, and would end black.
+    scn.cycles.transparent_max_bounces = 64
     for o in shut_lights([o for o in scn.objects if o.type == 'LIGHT'], 'lounge'):
         o.hide_render = True
-    save(f'{out_dir}/{name}_items.png', srgb(cleaned(bake_picture(L['items'], 'atlas', atlas_px, {'COLOR'}, 12), 0)))
-    print('colours baked', flush=True)
-    room_picture(f'{out_dir}/{name}_room', info['eye'], max(32, samples // 4), info.get('room', 512))
-    drawn, dotted = (('cloth', 'light'), ('items', 'atlas')), [k for k in ('small', 'fish') if k in L]
-    points = {}
+    go.step('the colours', lambda: save(f'{base}_items.png', srgb(cleaned(bake_picture(L['items'], 'atlas', atlas_px, {'COLOR'}, 12), 0))), f'{base}_items.png')
+    go.step('the room', lambda: room_picture(f'{base}_room', info['eye'], max(32, samples // 4), info.get('room', 512)), f'{base}_room.png')
     # The candles' light is soft and faint: half the size is plenty.
     for source, wide, soft in (('light', px, 5), ('candle', px // 2, 3)):
         if source == 'candle':
             candles_only(info['flames'])
         for part, uv in drawn:
-            save(f'{out_dir}/{name}_{part}_{source}.png', squeezed(cleaned(bake_picture(L[part], uv, wide, light, samples), soft)))
-            print(part, source, 'baked', flush=True)
+            go.step(f'{part}, {source}', lambda: save(f'{base}_{part}_{source}.png', squeezed(cleaned(bake_picture(L[part], uv, wide, light, samples), soft))), f'{base}_{part}_{source}.png')
         for part in dotted:
-            points[part, source] = bake_points(L[part], source, samples * 4)
+            go.step(f'{part}, {source}', lambda: np.save(f'{base}_{part}_{source}.npy', bake_points(L[part], source, samples * 4)), f'{base}_{part}_{source}.npy')
+    points = {(part, source): risen(L, part, np.load(f'{base}_{part}_{source}.npy')) for part in dotted for source in ('light', 'candle')}
     grey = lambda c: (c @ np.array([0.2126, 0.7152, 0.0722], np.float32))[:, None]
     paint = lambda me: np.sqrt(np.clip(points_of(me, 'paint')[:, :3], 0, 1))
     me = {k: o.data for k, o in L.items()}
     data = {'cloth': (('uv', 'uv1'), corners(me['cloth'], uv_of(me['cloth'], 'design'), uv_of(me['cloth'], 'light'))),
             'items': (('uv', 'shine', 'ware'), corners(me['items'], uv_of(me['items'], 'atlas'), shine_of(me['items']), ware_of(me['items'])))}
+    keys, (cols, tri) = data['items']
+    cols, tri, poor = lend(cols, tri, 2, (px, atlas_px), greys(f'{base}_items_light.png'))
+    data['items'] = keys, (cols, tri)
+    print(poor, 'slivers read their neighbour', flush=True)
     for k in dotted:
         # What moves is kept round its own middle.
         middle = info['live'][k][:3] if k in info.get('live', {}) else (0, 0, 0)

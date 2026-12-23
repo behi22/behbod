@@ -4,7 +4,8 @@ blender/pack_feasts.js after, which makes web/assets/feasts/<name>.glb. Touches 
 blender -b --factory-startup -P blender/build_feasts.py -- yalda            (full quality)
 blender -b --factory-startup -P blender/build_feasts.py -- haftsin draft    (a quick look)
 blender -b --factory-startup -P blender/build_feasts.py -- yalda check      (only the checks; no bake)
-Add cpu=12 to bake on twelve processor cores instead of the graphics chip.
+Add cpu=12 to bake on twelve processor cores instead of the graphics chip, and until=5 to start no new step after five
+minutes (it ends with 3; run it again to go on, until it ends with 0).
 """
 import bpy, importlib, os, random, sys, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace(os.sep, '/')
@@ -12,6 +13,7 @@ sys.path.insert(0, ROOT + '/blender')
 ARGS = sys.argv[sys.argv.index('--') + 1:]
 NAME, DRAFT = ARGS[0], 'draft' in ARGS
 CPU = next((int(a[4:]) for a in ARGS if a.startswith('cpu=')), 0)
+UNTIL = next((float(a[6:]) for a in ARGS if a.startswith('until=')), 0)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 from feasts import bake, kit
@@ -41,5 +43,5 @@ if CPU:
     scn.render.threads_mode, scn.render.threads = 'FIXED', CPU
 else:
     use_gpu(scn)
-bake.run(NAME, info, kit.PICTURES, px=512 if DRAFT else 1024, atlas_px=1024 if DRAFT else 2048, samples=48 if DRAFT else 96)
+bake.run(NAME, info, kit.PICTURES, px=512 if DRAFT else 1024, atlas_px=1024 if DRAFT else 2048, samples=48 if DRAFT else 96, until=t0 + UNTIL * 60 if UNTIL else None)
 print(f'{NAME} baked in {time.time() - t0:.0f} s', flush=True)

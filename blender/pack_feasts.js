@@ -61,7 +61,7 @@ async function pack(name) {
     drink: tint,
   };
   const material = async (part, colours) => doc.createMaterial(part).setBaseColorTexture(colours)
-    .setEmissiveTexture(await picture(`${name}_${part}_light`, 72, { soft: 1.2 })).setOcclusionTexture(await picture(`${name}_${part}_candle`, 82));
+    .setEmissiveTexture(await picture(`${name}_${part}_light`, 92, { soft: 1.2 })).setOcclusionTexture(await picture(`${name}_${part}_candle`, 92));
   const looks = {
     cloth: await material('cloth', await picture(about.cloth, 50, { px: 768 })),
     items: await material('items', await picture(`${name}_items`, 60, { px: 1536 })),

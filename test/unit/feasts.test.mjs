@@ -45,10 +45,14 @@ test('a holiday table takes away exactly the two books and the bowl, and nothing
 
 const ON = {
   yalda: ['quilt', 'termeh', 'fruit', 'loose_pomegranate', 'split_a', 'split_b', 'seeds', 'watermelon', 'slices', 'ajil', 'hafez', 'sweets', 'loose_persimmon', 'teapot', 'tea_0', 'tea_1', 'sugar', 'candlestick_0', 'candlestick_1', 'votive_0', 'votive_1'],
+  // The seven that begin with the letter sin, then what goes with them.
+  haftsin: ['sabzeh', 'samanu', 'senjed', 'sir', 'sib', 'somaq', 'serkeh', 'termeh', 'mirror', 'candlestick_0', 'candlestick_1', 'eggs', 'fishbowl', 'fish', 'coins', 'hyacinth', 'shahnameh', 'sweets'],
 };
+// Bytes and triangles each may weigh: only one is ever loaded, and only while its holiday lasts.
+const MOST = { yalda: [1.5e6, 130000], haftsin: [2.1e6, 165000] };
 for (const [name, things] of Object.entries(ON)) test(`the ${name} table has everything that belongs on it, in one small file`, () => {
   const b = file(`feasts/${name}.glb`), j = json(b), about = j.scenes[0].extras;
-  assert.ok(b.length < 1.5e6, `${(b.length / 1e6).toFixed(2)} MB`);
+  assert.ok(b.length < MOST[name][0], `${(b.length / 1e6).toFixed(2)} MB`);
   for (const t of things) assert.ok(about.things.includes(t), `${name} has no ${t}`);
   assert.ok(about.flames.length >= 4 && about.flames.length <= FLAMES);
   // Every flame stands over the cloth, inside the table's edge.
@@ -56,5 +60,6 @@ for (const [name, things] of Object.entries(ON)) test(`the ${name} table has eve
   assert.ok(j.extensionsRequired.includes('EXT_meshopt_compression'));
   assert.ok(j.images.every(i => i.mimeType === 'image/webp'));
   const faces = j.meshes.reduce((s, m) => s + m.primitives.reduce((q, p) => q + j.accessors[p.indices].count / 3, 0), 0);
-  assert.ok(j.meshes.length <= 6 && faces < 130000, `${j.meshes.length} meshes, ${faces} triangles`);
+  assert.ok(j.meshes.length <= 6 && faces < MOST[name][1], `${j.meshes.length} meshes, ${faces} triangles`);
+  if (name === 'haftsin') { const [x, y, , reach] = about.fish; assert.ok(reach > 0.07 && Math.abs(x) + reach < w / 2 && Math.abs(y) + reach < d / 2); }
 });

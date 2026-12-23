@@ -137,7 +137,13 @@ def painted(layer):
         nt.links.new(a.outputs['Color'], b.inputs['Base Color'])
         if layer == 'glass':
             t = nt.nodes.new('ShaderNodeBsdfTransparent')
-            nt.links.new(a.outputs['Color'], t.inputs[0])
+            # A tint counts once, on the side the eye meets, as on the page: twice over, vinegar is black.
+            side, tint = nt.nodes.new('ShaderNodeNewGeometry'), nt.nodes.new('ShaderNodeMix')
+            tint.data_type = 'RGBA'
+            tint.inputs[7].default_value = (1, 1, 1, 1)
+            nt.links.new(side.outputs['Backfacing'], tint.inputs['Factor'])
+            nt.links.new(a.outputs['Color'], tint.inputs[6])
+            nt.links.new(tint.outputs[2], t.inputs[0])
             nt.links.new(t.outputs[0], nt.nodes['Material Output'].inputs[0])
     return m
 
