@@ -1154,6 +1154,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   }
   // A bark, her head thrown up with it.
   const bark = (what, player) => { moves.play(jessi, 'bark'); blip(sfx.bark, jessi, player); };
+  // Out of breath: over whatever she does next.
+  const pant = () => moves.play(jessi, 'pant');
   const loveHer = () => love(jessi.pos.clone().add(V.set(0, 0.5, 0)));
   // To within `far` of me; if I have moved on by the time she is there, after me again, twice at most.
   function toMe(far, then, again = 2) {
@@ -1212,9 +1214,10 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       wait(jessi, Math.max(0, secsOf(flight.at) - flight.t), () => perform('pickup', lies, { marks: { [MOUTH.pickup[0]]: take }, then: () => toMe(0.7, bringBall) }));
     });
   }
-  // Held in her teeth (the mouth's own axes: to her left, ahead, down).
-  function take() { flight = null; jessi.carry = true; jessi.mouth.add(ball); ball.position.set(0, 0.008, 0.014); jessi.bub.say('got it!', now); }
-  function letGo() { if (jessi.carry) { jessi.carry = false; scene.attach(ball); push(0); } }
+  // Held between her teeth (the mouth's own axes: to her left, ahead, down), her jaw open around it by so many degrees.
+  const HOLD = { at: [0, -0.012, 0.012], open: 24 };
+  function take() { flight = null; jessi.carry = true; jessi.mouth.add(ball); ball.position.set(...HOLD.at); jessi.want.open = HOLD.open; jessi.bub.say('got it!', now); }
+  function letGo() { if (jessi.carry) { jessi.carry = false; jessi.want.open = 0; scene.attach(ball); push(0); } }
   // The ball rolls off her way at `v` metres a second.
   function push(v) { flight = { at: fly(ball.position.toArray(), [Math.sin(jessi.facing) * v, 0, Math.cos(jessi.facing) * v], under), t: 0 }; }
   function bringBall(ok) {
@@ -1222,7 +1225,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     perform('drop', lastPlayer, { marks: { [MOUTH.drop[0]]: letGo, 0.68: () => push(0.5) }, then: () => {
       jessi.state = 'happy'; jessi.timer = 3;
       loveHer(); jessi.bub.say('woof!', now);
-      perform('invite'); bark('drop');
+      perform('invite', null, { then: pant }); bark('drop');
       if (ok) { toast('Good girl. Jessi gets a treat.'); onEvent('jessi'); }
       ballGone = now + 4;
     } });
@@ -1230,7 +1233,10 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   function stepBall(dt) {
     if (!flight) return;
     wayAt(flight.at, flight.t += dt, ballAt);
-    ball.position.fromArray(ballAt);
+    V.copy(ball.position); ball.position.fromArray(ballAt); V.subVectors(ball.position, V).setY(0);
+    // Its seam goes round as it rolls; thrown hard it would only flicker.
+    const far = V.length();
+    if (far > 1e-5) ball.rotateOnWorldAxis(V.set(V.z, 0, -V.x).divideScalar(far), Math.min(far / BALL_R, 30 * dt));
   }
   // Petting: she sits and leans into my hand with her eyes shut; now and then, where there is room for it, she goes down,
   // rolls onto her back and has her belly rubbed. Returns how long I crouch to her.
@@ -1263,6 +1269,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     perform(name, ctx.player, { then: () => {
       jessi.state = 'happy'; jessi.timer = 1.8;
       loveHer(); jessi.bub.say('woof!', now); bark('done');
+      if (name === 'spin') wait(jessi, 0.7, pant);
     } });
   }
   // Called by the treat jar: up from her bed if she is napping, then a run over to `spot` (Blender axes) and a treat.

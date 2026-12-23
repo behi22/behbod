@@ -92,6 +92,7 @@ def belly(body):
     a, b = 2.3, 4.7
     t.add('bend', ring(a, b, 2, 13)).add('twist', ring(a, b, 2, 9, 0.12)).add('roll', ring(a, b, 2, 7, 0.3))
     t.add('look', ring(a, b, 1, -16)).add('tilt', ring(a, b, 2, 9, 0.2)).go(1.9, 2.3, wag=22, beat=3.75).go(2.1, 2.22, shut=1)
+    t.go(1.8, 2.2, jaw=13, tongue=0.01).add('jaw', ring(a, b, 8, 3)).go(b, b + 0.15, tongue=0).go(b + 0.05, b + 0.3, jaw=0)
     kick = wave(a + 0.6, a + 1.8, 10, 1.0)
     t.add('rear.R:ahead', lambda x: 0.024 * kick(x)).add('rear.R:up', lambda x: -0.014 * kick(x)).add('rear.R:meta', lambda x: 18 * kick(x))
     for leg, late in (('front.L', 0.1), ('front.R', 0.35), ('rear.L', 0.6)):
@@ -162,7 +163,7 @@ def dead(body):
         fore = leg in FRONT
         t.swing(leg, on, 1.12, free=1, ahead=0.012 if fore else -0.008, up=0.004, left=0.012 if leg.endswith('R') else 0)
         t.swing(leg, 1.25, 1.75, ahead=0.03 if fore else 0.012, up=0.028, meta=34, toe=52 if fore else 40, left=-0.008 if leg.endswith('R') else 0.0)
-    t.go(1.7, 2.0, breath=2.5)
+    t.go(1.7, 2.0, breath=2.5).go(1.3, 1.6, jaw=8).go(3.65, 3.85, jaw=0)
     # The peek, two thumps of the tail, and up over her chest.
     t.go(2.6, 2.72, peek=1).go(2.65, 2.9, look=8, tilt=-8).go(2.95, 3.05, wag=26, beat=3).go(3.6, 3.75, wag=0)
     t.go(3.7, 3.85, shut=0, peek=0).go(3.6, 3.9, breath=0)
@@ -232,12 +233,15 @@ def howl(body):
     a, b = 0.95, 1.95
     t.go(0.0, 0.3, nod=-8, chest=-3).at(0.75, nod=57, chest=8, tilt=-5, look=4).at(0.95, nod=54)
     t.go(0.5, 0.62, shut=1).add('nod', ring(a, b, 5, 1.1)).add('look', ring(a, b, 1, 5)).add('chest', ring(a, b, 1, -1.5, 0.25))
+    t.go(0.45, 0.8, jaw=24).add('jaw', ring(a, b, 5, 1.5)).go(b, b + 0.35, jaw=0)
     t.go(b, 2.6, nod=6, chest=0, tilt=0, look=0).go(2.3, 2.42, shut=0).end(2.6, 2.95, s).at(3.0, up=t.last('up'))
     return Clip(t.frames(), at='sit', hold=[a, b])
 
 
 # Her nose to the floor ahead of her front paws, and to a ball lying there.
 REACH = dict(nod=-50, dip=45, pitch=-11, up=-0.01, round=6)
+# Where between her teeth she holds the ball (creatures.js, HOLD).
+HELD = (0, -0.012, 0.012)
 BALL = dict(nod=-45, dip=41, pitch=-10, up=-0.008, round=6)
 
 
@@ -247,6 +251,7 @@ def treat(body):
     t.at(0.22, nod=-24).at(0.6, **REACH).add('nod', wave(0.62, 1.2, 3, 5)).add('ahead', wave(0.62, 1.2, 1, 0.004))
     t.stay(1.35, *t.body_keys()).end(1.35, 1.8, stand(body)).at(1.8, nod=-14)
     t.add('nod', wave(1.8, 3.2, 5, 5)).add('tilt', wave(1.8, 3.2, 2.5, 9)).add('look', wave(1.8, 3.2, 2.5, 5, 0.2))
+    t.go(1.1, 1.24, jaw=16).at(1.36, jaw=3).go(1.7, 1.8, jaw=8).add('jaw', wave(1.8, 3.2, 7, 5)).go(3.4, 3.5, jaw=9, tongue=0.011).at(3.62, tongue=0.0).go(3.6, 3.8, jaw=0)
     t.go(3.15, 3.45, nod=22).add('nod', wave(3.4, 3.8, 1, 5)).go(3.2, 3.5, wag=26, beat=4.5).go(3.95, 4.3, nod=0, wag=0)
     t.step('front.L', 0.12, 0.4, ahead=0.024).step('front.L', 1.45, 1.7, ahead=0.0)
     return Clip(t.frames())
@@ -256,7 +261,7 @@ def pickup(body):
     # Nose down to something on the floor, takes it, and the head comes up with a toss to seat it.
     t = Take(body, 1.15, stand(body))
     t.at(0.42, **BALL).at(0.5, nod=BALL['nod'] + 5).end(0.54, 0.86, stand(body)).at(0.86, nod=17).at(1.0, nod=6).at(1.15, nod=0)
-    t.add('tilt', wave(0.62, 1.1, 1, 7))
+    t.go(0.2, 0.42, jaw=32).at(0.54, jaw=24).add('tilt', wave(0.62, 1.1, 1, 7))
     t.step('front.R', 0.08, 0.34, ahead=0.024).step('front.R', 0.62, 0.86, ahead=0.0)
     return Clip(t.frames())
 
@@ -265,6 +270,7 @@ def drop(body):
     # Something set down at your feet: the head lowers, lets go, a nudge, and up to see what you say.
     t = Take(body, 1.4, stand(body))
     t.at(0.46, **BALL).at(0.6, nod=BALL['nod'] + 8).at(0.72, nod=BALL['nod'] - 2).end(0.74, 1.1, stand(body)).at(1.1, nod=20).at(1.4, nod=8)
+    t.at(0, jaw=24).go(0.44, 0.52, jaw=34).go(0.56, 0.72, jaw=0)
     t.step('front.L', 0.1, 0.36, ahead=0.02).step('front.L', 0.8, 1.04, ahead=0.0)
     return Clip(t.frames())
 
@@ -278,6 +284,7 @@ def invite(body):
         t.like(up, t0, [leg]).like(pose, t1, [leg]).leg(leg, t1, ahead=t.last(leg + ':ahead') - away)
         t.stay(t1, leg, until=2.05).add(leg + ':up', bump(t0, t1, 0.03 if leg in FRONT else 0.016))
     t.go(0.4, 0.6, wag=30, beat=5).add('yaw', wave(0.7, 2.0, 4, 7)).add('bend', wave(0.7, 2.0, 4, -10, 0.05)).add('left', wave(0.7, 2.0, 4, -0.012))
+    t.go(0.3, 0.55, jaw=16).go(0.42, 0.62, tongue=0.013).add('jaw', wave(0.5, 2.7, 9, 3)).go(2.5, 2.7, tongue=0).go(2.6, 2.85, jaw=0)
     t.add('look', wave(0.7, 2.0, 2, 9)).add('tilt', wave(0.9, 1.9, 1, 14)).add('nod', wave(0.6, 1.0, 1, 5))
     t.end(2.05, 2.45, up).at(2.45, ahead=-away).at(2.3, pitch=5)
     t.step('front.L', 2.05, 2.32, high=0.028, ahead=-away).step('front.R', 2.1, 2.38, high=0.028, ahead=-away).go(2.5, 2.85, wag=0)
@@ -292,7 +299,7 @@ def ready(body):
     t = Take(body, 0.7, stand(body))
     t.go(0.03, 0.24, up=-0.03, pitch=-10, nod=26, round=4).go(0.24, 0.45, nod=16, up=-0.034, ahead=-0.012)
     t.step('front.L', 0.05, 0.24, ahead=0.03, high=0.02).step('front.R', 0.1, 0.3, ahead=0.03, high=0.02).go(0.0, 0.2, wag=24, beat=5)
-    t.end(0.45, 0.7, stand(body)).like(stand(body), 0.7, FRONT)
+    t.go(0.05, 0.2, jaw=12).end(0.45, 0.7, stand(body)).like(stand(body), 0.7, FRONT)
     return Clip(t.frames())
 
 
@@ -315,6 +322,7 @@ def stretch(body):
     t.at(1.3, ahead=t.last('ahead') - 0.016, nod=-8, round=-12).go(1.0, 1.12, shut=1).go(0.95, 1.3, tail=-14).at(1.75, nod=-4)
     t.stay(1.8, *t.body_keys()).end(1.8, 2.25, stand(body))
     t.step('front.L', 1.85, 2.15, stand(body), 0.02).step('front.R', 1.95, 2.25, stand(body), 0.02)
+    t.go(2.25, 2.6, jaw=30).go(2.95, 3.15, jaw=0)
     t.at(2.6, ahead=0.026, nod=30, round=-10, pitch=2, tail=10).at(3.0, ahead=0.03, nod=34, round=-12)
     t.go(3.0, 3.4, ahead=0, nod=0, round=0, pitch=0, tail=0).go(3.2, 3.32, shut=0)
     shake(t, 3.45, 4.25, amp=0.8).at(4.6, up=0)
@@ -328,6 +336,7 @@ def wag(body):
     t.go(0.05, 0.5, nod=16, up=-0.012, round=5, wag=34, beat=4.8)
     t.add('yaw', ring(a, b, 5, 11)).add('bend', ring(a, b, 5, -22, 0.03)).add('left', ring(a, b, 5, 0.014)).add('roll', ring(a, b, 5, 3, 0.1))
     t.add('look', ring(a, b, 5, 7, 0.1)).add('nod', ring(a, b, 10, 3)).add('up', ring(a, b, 10, 0.003, 0.25))
+    t.go(0.1, 0.4, jaw=16).go(0.25, 0.5, tongue=0.013).add('jaw', ring(a, b, 9, 3)).go(b + 0.3, b + 0.6, tongue=0).go(b + 0.45, b + 0.9, jaw=0)
     t.pace(0.35, b + 0.35, 2.4, beta=0.62, high=0.016)
     t.go(b, b + 0.5, up=0, round=0, nod=8, wag=20).go(b + 0.5, 4.1, nod=0, wag=0).at(4.2, up=0)
     return Clip(t.frames(), hold=[a, b])
@@ -360,6 +369,7 @@ def tail(body):
     t.at(3.95, yaw=720).at(4.25, yaw=665).at(4.95, yaw=415).at(5.3, yaw=360)
     t.go(4.95, 5.3, bend=0, look=0, nod=0, tilt=0, roll=0, sweep=0, up=0, steady=1)
     t.orbit([(0, 0.06), (3.3, 0.06), (3.9, -0.06), (7.6, -0.06)]).pace(1.05, 3.32, 3.7, beta=0.5, high=0.026).pace(3.95, 5.32, 3.6, beta=0.5, high=0.026, lands={'rear.R': 0.0, 'front.L': 0.06, 'rear.L': 0.5, 'front.R': 0.56})
+    t.go(1.05, 1.3, jaw=8).add('jaw', wave(1.1, 3.2, 6, 6)).go(3.2, 3.4, jaw=0).go(3.95, 4.15, jaw=8).add('jaw', wave(4.0, 5.2, 4, 6)).go(5.2, 5.4, jaw=0)
     # Dizzy.
     t.add('left', wave(5.3, 6.1, 1.5, 0.014)).add('roll', wave(5.3, 6.1, 1.5, -6, 0.05)).add('tilt', wave(5.3, 6.3, 1.5, 12, 0.15))
     t.stay(5.9, *t.body_keys())
@@ -399,12 +409,12 @@ def nest(body):
     return Clip(into(body, t.frames(), asleep, down(0.9), down(1.6), (down(0.45), down(1.75))), to='curl')
 
 
-def over(body, t):
+def over(body, t, keep=None):
     # Only what the head does, to lay over anything (see `over` in web/src/petmoves.js).
-    keep = [b for b, _ in NECK] + ['ear1.L', 'ear2.L', 'ear1.R', 'ear2.R']
+    keep = keep or [b for b, _ in NECK] + ['jaw', 'ear1.L', 'ear2.L', 'ear1.R', 'ear2.R']
     out = []
     for p, planted in t.frames():
-        p.turns = {b: p.turns[b] for b in keep}
+        p.turns = {b: p.turns[b] for b in keep if b in p.turns}
         out.append((p, planted))
     return Clip(out, over=True)
 
@@ -419,13 +429,21 @@ def tilt(body):
 def bark(body):
     # One bark: the head jerks up and forward and drops back.
     t = Take(body, 0.42, stand(body))
+    t.at(0.05, jaw=0).at(0.12, jaw=20).at(0.22, jaw=0)
     t.at(0.05, nod=-5).at(0.13, nod=17).at(0.24, nod=4).at(0.4, nod=0)
     return over(body, t)
 
 
+def pant(body):
+    # Out of breath: her mouth open and quick little breaths, the tongue out over her lip.
+    t = Take(body, 3.0, stand(body))
+    t.go(0.0, 0.25, jaw=16).go(0.12, 0.34, tongue=0.013).add('jaw', wave(0.2, 2.8, 12, 3)).add('tongue', wave(0.4, 2.6, 11, 0.0012, 0.1)).go(2.62, 2.8, tongue=0).go(2.7, 2.95, jaw=0)
+    return over(body, t, ['jaw', 'tongue1', 'tongue2'])
+
+
 def clips(body):
-    # `mouth`: where her mouth is as she takes or lets go of something, [seconds in, ahead, up].
-    out = {f.__name__: f(body) for f in (belly, lean, paw, smart, dead, roll, beg, howl, treat, pickup, drop, invite, ready, worry, stretch, wag, spin, tail, nest, tilt, bark)}
-    for name, t in (('pickup', 0.47), ('drop', 0.5), ('treat', 1.3)):
-        out[name].info['mouth'] = mouth(body, out[name], t)
+    # `mouth`: where something is as she takes it or lets go of it, [seconds in, ahead, up].
+    out = {f.__name__: f(body) for f in (belly, lean, paw, smart, dead, roll, beg, howl, treat, pickup, drop, invite, ready, worry, stretch, wag, spin, tail, nest, tilt, bark, pant)}
+    for name, t, held in (('pickup', 0.43, HELD), ('drop', 0.5, HELD), ('treat', 1.3, (0, 0, 0))):
+        out[name].info['mouth'] = mouth(body, out[name], t, held)
     return out

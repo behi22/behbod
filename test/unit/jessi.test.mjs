@@ -69,5 +69,7 @@ test('what she takes in her mouth is where her mouth is, in the clips as they we
   for (const [name, [t, ahead]] of Object.entries(MOUTH)) {
     assert.equal(clips[name].mouth[0], t, name);
     assert.ok(Math.abs(clips[name].mouth[1] - ahead) < 0.003, `${name}: ${clips[name].mouth}`);
+    // And as high as the ball lies: it does not jump into her mouth or out of it.
+    if (name !== 'treat') assert.ok(Math.abs(clips[name].mouth[2] - BALL_R) < 0.008, `${name}: ${clips[name].mouth}`);
   }
 });

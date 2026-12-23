@@ -56,9 +56,9 @@ export function wayAt(at, t, out = [0, 0, 0]) {
 }
 export const secsOf = at => (at.length - 1) * DT;
 
-// When her mouth is at something on the floor, seconds into each clip that takes or drops it, and how far ahead of her
-// it is then (the clips' own `mouth`, from Blender).
-export const MOUTH = { pickup: [0.47, 0.268], drop: [0.5, 0.265], treat: [1.3, 0.249] };
+// When she takes or lets go of something on the floor, seconds into the clip, and how far ahead of her it is then,
+// between her teeth (the clips' own `mouth`, from Blender).
+export const MOUTH = { pickup: [0.43, 0.246], drop: [0.5, 0.248], treat: [1.3, 0.249] };
 
 // Where she stands to have `to` just at her mouth, coming from `from`: on that side of it, or the nearest side with room.
 export function besideOf(to, from, gap, free) {

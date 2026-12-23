@@ -12,7 +12,7 @@ NECK = (('neck1', 0.55), ('neck2', 0.25), ('head', 0.2))
 SHARE = {'spine1': 0.4, 'spine2': 0.35, 'chest': 0.25}
 LEG = ('left', 'ahead', 'up', 'meta', 'toe', 'free', 'px', 'py', 'pz')
 BODY = ('left', 'ahead', 'up', 'yaw', 'pitch', 'roll', 'steady', 'round', 'bend', 'twist', 'chest', 'look', 'nod', 'tilt', 'dip',
-        'tail', 'uncurl', 'sweep', 'wag', 'beat', 'shut', 'peek', 'breath', 'drift')
+        'tail', 'uncurl', 'sweep', 'wag', 'beat', 'shut', 'peek', 'jaw', 'tongue', 'breath', 'drift')
 # How far each bone of her curled tail turns for it to lie straight out behind her.
 STRAIGHT = (56, 44, 49, 42, 27)
 
@@ -161,7 +161,8 @@ class Take:
         # from the hips; `chest` lifts the chest alone. Her head: `nod` up, `look` to her left, `tilt` onto her left, as
         # the room sees it (`steady` 1) or from her chest (0); `dip` lowers the neck alone, for a nose to the floor.
         # Tail: `tail` down at its root, `uncurl` 0 to 1, `sweep` to her left, `wag` how far and `beat` how many a
-        # second. `shut`: her eyes, `peek`: the right one open again. `breath`: how deep. `drift`: how far to her left
+        # second. `shut`: her eyes, `peek`: the right one open again. `jaw`: how far her mouth is open, `tongue`: how
+        # far out over her lip it is, its tip hanging once it is over. `breath`: how deep. `drift`: how far to her left
         # the floor under her paws is by now (rolling over). A channel keeps its last value until its next key; go()
         # holds it until the move starts.
         for k, v in ch.items():
@@ -245,7 +246,7 @@ class Take:
         yaw, pitch, roll = angles(pose.turns.get('hips', np.eye(3)))
         mv = np.asarray(pose.move.get('hips', (0, 0, 0)), float)
         self.at(t, left=mv[0], ahead=-mv[1], up=mv[2], yaw=yaw, pitch=pitch, roll=roll, steady=1.0, round=0, bend=0, twist=0, chest=0, dip=0,
-                tail=0, uncurl=0, sweep=0, wag=0, beat=3.0, shut=0, peek=0, breath=0, drift=0)
+                tail=0, uncurl=0, sweep=0, wag=0, beat=3.0, shut=0, peek=0, jaw=0, tongue=0, breath=0, drift=0)
         for s in SPINE:
             y, p, r = angles(pose.turns.get(s, np.eye(3)))
             self.at(t, **{s + '.p': p, s + '.y': y, s + '.r': r})
@@ -373,6 +374,7 @@ class Take:
                 W[bone] = about(w * k)
             W['neck1'] = turned(-C['dip'], o, o) @ W['neck1']
             W['head'] = back(W['neck1'] @ W['neck2']) @ about(w)
+            W['jaw'] = turned(-C['jaw'], o, o)
             for j, bone in enumerate(b.tail):
                 q = np.maximum(0, np.arange(n) - 1 - 2 * j)
                 yaw = C['wag'][q] * np.sin(beat - 0.45 * j) - C['sweep'][q] / len(b.tail) - 0.02 * sway[q]
@@ -467,6 +469,9 @@ class Take:
             p.legs = {leg: {k: v[i] for k, v in t.items()} for leg, t in paws.items()}
             for s, open_ in (('L', 0), ('R', C['peek'][i])):
                 p.local['lid.' + s] = rx(rad(165 * C['shut'][i] * (1 - open_)))
+            if C['tongue'][i] > 1e-4:
+                # Hanging before it is over the lip, it would sink into it.
+                p.slide('tongue1', C['tongue'][i]).turn('tongue2', pitch=-28 * min(1, max(0, C['tongue'][i] - 0.008) / 0.004))
             out.append((p, {leg: bool(down[leg][i]) for leg in LEGS}))
         for _ in range(2 if lies else 0):
             # Her whole skin has the last word, not only the points that stick out: a knee bent under her.
@@ -522,9 +527,10 @@ class Take:
         return out
 
 
-def mouth(body, clip, t):
-    # Where her mouth is, t seconds into a clip: [t, ahead, up], for what lies there to be taken or let go.
-    m = body.pose(clip.frames[int(round(t * FPS))][0])['mouth'][:3, 3]
+def mouth(body, clip, t, held=(0, 0, 0)):
+    # Where her mouth is, t seconds into a clip: [t, ahead, up], for what lies there to be taken or let go. `held`: where
+    # between her teeth she holds it, to her left, ahead and down as her mouth points.
+    m = (body.pose(clip.frames[int(round(t * FPS))][0])['mouth'] @ (*held, 1))[:3]
     return [t, round(float(-m[1]), 4), round(float(m[2]), 4)]
 
 
