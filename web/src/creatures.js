@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { piece, mesh, glow, sph, cyl, box, rbox, torus, PAINT } from './shapes.js';
 import { b2t } from './engine.js';
 import { firesideAt, byFire } from './pure/shahnameh.js';
+import { neverThin, watchThin, growOutline } from './bh22lights.js';
 import { JOINTS, MOODS, heart, arch, cross, holoNow, HOLO_TIME, HOLO_TEXT, NUDGE, makeNudge } from './pure/bh22.js';
 import { makeMoments, MOMENTS, pickMoment, zoomiesBoost, lowPower } from './pure/moments.js';
 import { TREE, inPocket, PIANO, SEATS, PEN, PLANTS, SCOPE, TOY, HOWL, STALK_HIT, SUN_SPOTS, STILL, AWAY, atTea, sunSpot, pawNotes } from './pure/residents.js';
@@ -21,22 +22,21 @@ const V = new THREE.Vector3(), V2 = new THREE.Vector3();
 
 // BH-22, the Hopper (his pick for step 5: B, in the near-black of the loading screen's robot): a rounded body with a
 // glass face and dot-matrix eyes, an antenna, a thin teal light line, and two legs that end in wheels. About 40 cm tall.
-// Its body arrives after the house is up (bh22body.js); until then these parts hold nothing but the glass of tea.
+// Its body arrives after the house is up (bh22body.js); until then these parts hold nothing.
 // `dome` is the upper body, which turns to look around; `eye` holds the eyes (squashed to blink); `rgb` is the
 // light line's material; the wheels sit on the robot itself, so the body can tip while they stay on the floor.
 const light = (r, g, b) => { const m = glow(r, g, b); m.userData.lamp = 'glow'; return m; };
 function buildBH22() {
-  const root = new THREE.Group(), body = new THREE.Group(), dome = new THREE.Group(), eye = new THREE.Group(), tip = new THREE.Group();
-  root.add(body); body.add(dome); dome.add(eye, tip);
+  const root = new THREE.Group(), body = new THREE.Group(), dome = new THREE.Group(), eye = new THREE.Group(), tip = new THREE.Group(), cup = new THREE.Group();
+  root.add(body); body.add(dome); dome.add(eye, tip, cup);
   dome.position.y = JOINTS.dome;
   eye.position.set(...JOINTS.eye);
   tip.position.set(...JOINTS.tip);
+  // The glass of tea it brings, on its head.
+  cup.position.set(...JOINTS.cup); cup.visible = false;
   const wheels = [1, -1].map(s => { const w = new THREE.Group(), [x, y, z] = JOINTS.wheel; w.position.set(s * x, y, z); root.add(w); return w; });
-  const eyeMat = light(0.2, 1.03, 0.94);
-  // The glass of tea it carries on its head.
-  const cup = mesh([piece(cyl(0.025, 0.02, 0.06, 14), '#c7902f', [0, 0.034, 0]), piece(cyl(0.038, 0.038, 0.005, 16), '#cdb77d')], PAINT, dome);
-  cup.position.set(-0.03, 0.142, 0); cup.visible = false;
-  return { root, body, dome, eye, round: [], eyeMat, eyeLit: eyeMat.color.clone(), tip, cup, wheels, rgb: light(0.24, 1.09, 1.0), tipMat: light(2.0, 1.65, 1.35), statusMat: light(2.2, 1.1, 0.12), legs: null };
+  const eyeMat = neverThin(light(0.4, 2.6, 2.3));
+  return { root, body, dome, eye, round: [], eyeMat, eyeLit: eyeMat.color.clone(), tip, cup, wheels, rgb: neverThin(light(0.2, 1.5, 1.35)), tipMat: light(2.0, 1.65, 1.35), statusMat: light(2.2, 1.1, 0.12), legs: null };
 }
 
 // The mouse droid: a low black box on hidden wheels with a slanted nose, panelled sides, a ridged top deck, a small
@@ -276,10 +276,10 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   function eyesFor(kind) {
     if (moodEyes[kind]) return moodEyes[kind];
     const outlines = kind === 'hearts' ? [heart()] : kind === 'arcs' ? [arch()] : cross(), geos = [];
-    for (const s of [-1, 1]) for (const o of outlines) geos.push(new THREE.ShapeGeometry(new THREE.Shape(o.map(([x, y]) => new THREE.Vector2(x, y)))).translate(s * 0.03, 0, 0.0025));
+    for (const s of [-1, 1]) for (const o of outlines) geos.push(growOutline(new THREE.ShapeGeometry(new THREE.Shape(o.map(([x, y]) => new THREE.Vector2(x, y)))), kind === 'arcs' ? 0.00225 : 0.00275).translate(s * 0.03, 0, 0.0025));
     const m = new THREE.Mesh(mergeGeometries(geos), r2.eyeMat);
     for (const g of geos) g.dispose();
-    m.visible = false; r2.eye.add(m);
+    m.visible = false; r2.eye.add(m); watchThin(m);
     return (moodEyes[kind] = m);
   }
   let mood = null, moodUntil = 0, bumpAt = -99, touchAt = 0, fondAt = -99;
@@ -699,7 +699,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       r2.state = 'chase'; r2.timer = 6; r2.repath = 0; r2.speed = 1.5; r2.chaseCool = 60; mouse.flee = 6;
       r2.bub.say('!!', now); blip(sfx.alert, r2, ctx.player);
     }
-    if (fan && ctx.fanCall && r2.here && FREE.includes(r2.state) && now - fanMiss > 20) toFan();
+    if (fan && ctx.fanCall && FREE.includes(r2.state) && now - fanMiss > 20) toFan();
     // Walked into, it says so, x x; only if I am still moving a moment after the touch, so walking up to say hello is none.
     const moving = playerSpeed > 1.3 && playerSpeed < 12;
     if (!touchAt && moving && now - bumpAt > 4 && Math.hypot(ctx.player.x - r2.pos.x, ctx.player.z - r2.pos.z) < 0.3 && Math.abs(ctx.player.y - r2.pos.y) < 0.6) touchAt = now;
@@ -831,7 +831,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   }
   // Called by the treat jar: down from wherever she is, then a trot over to `spot` (Blender axes) and a treat there.
   function pishiCome(spot) {
-    if (pishi.hop || ['keys', 'todesk', 'flee', 'down', 'totreat', 'treat', 'keywalk', 'knock', 'stretch'].includes(pishi.state)) return false;
+    if (!pishi.here || pishi.hop || ['keys', 'todesk', 'flee', 'down', 'totreat', 'treat', 'keywalk', 'knock', 'stretch'].includes(pishi.state)) return false;
     const from = pishi.state;
     stopPishi(); freshPishi();
     pishi.bub.say('!', now);
@@ -1256,7 +1256,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   let biscuit = null;
   const JESSI_TREAT = 3.2;
   function jessiCome(spot) {
-    if (jessi.hop || jessi.carry || ['fetch', 'waking', 'totreat', 'treat'].includes(jessi.state)) return false;
+    if (!jessi.here || jessi.hop || jessi.carry || ['fetch', 'waking', 'totreat', 'treat'].includes(jessi.state)) return false;
     jessi.route = []; jessi.pending = null; jessi.epoch++;
     for (const k of POSES) jessi.want[k] = 0;
     jessi.bub.say('!', now); blip(sfx.bark, jessi, lastPlayer);
@@ -1437,7 +1437,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   // when cut short).
   const SHOW = {
     keywalk: { a: pishi, states: ['topiano', 'keywalk'], go: keyWalk, can: ctx => pishiFree() && !house.music?.() && within(pishi, ctx.player, 14) && flatTo(ctx.player, SEATS.bench.seat) > 1.5 },
-    chatter: { a: pishi, states: ['chatter'], go: chatter, can: ctx => pishi.state === 'window' && !pishi.hop && within(pishi, ctx.player, 12) },
+    chatter: { a: pishi, states: ['chatter'], go: chatter, can: ctx => pishi.here && pishi.state === 'window' && !pishi.hop && within(pishi, ctx.player, 12) },
     steal: { a: pishi, states: ['toseat', 'seat'], go: stealSeat, can: ctx => pishiFree() && !!freeSeat(ctx) },
     stalk: { a: pishi, states: ['stalk'], go: stalk, stop: () => { pishi.wiggle = 0; pishi.speed = pishi.base; }, can: ctx => pishiFree() && mouse.state === 'wait' && within(pishi, mouse.pos, 5) && Math.abs(pishi.pos.y - mouse.pos.y) < 0.3 && r2.state !== 'chase' && within(pishi, ctx.player, 12) },
     zoomies: { a: pishi, states: ['zoomies'], go: zoomies, stop: () => { pishi.speed = pishi.base; }, can: ctx => pishiFree() && within(pishi, ctx.player, 10) },
@@ -1495,9 +1495,9 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     teaT = tea ? teaT + dt : 0;
     if (teaWas < 1.5 && teaT >= 1.5) startMoment('beg', ctx, 'roll');
     // Quiet touches: a head tilt at my typing, a hard wag when I come back.
-    if (now - typedAt < 0.4 && jessi.onFloor && ['sniff', 'follow', 'happy'].includes(jessi.state) && !jessi.moving && within(jessi, ctx.player, 5) && moments.start('tilt', now)) tilt();
+    if (now - typedAt < 0.4 && jessi.here && jessi.onFloor && ['sniff', 'follow', 'happy'].includes(jessi.state) && !jessi.moving && within(jessi, ctx.player, 5) && moments.start('tilt', now)) tilt();
     if (jessi.tiltOff && now > jessi.tiltOff) { jessi.want.lean = 0; jessi.tiltOff = 0; }
-    const by = inLoft(ctx.player) && within(jessi, ctx.player, 4);
+    const by = jessi.here && inLoft(ctx.player) && within(jessi, ctx.player, 4);
     if (by) { if (awayT >= AWAY && jessi.onFloor && jessi.state !== 'nap' && moments.start('wag', now)) welcome(); awayT = 0; }
     else if (!inLoft(ctx.player) || !within(jessi, ctx.player, 9)) awayT += dt;
     // Docked at night, BH-22 runs low on power: dim, half-closed eyes and a soft z z.
@@ -1608,7 +1608,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     },
     // The DEPLOY dance, wherever it is, unless it is out on an errand or playing its message.
     celebrate() {
-      if (holoT >= 0 || ![...FREE, 'talk', 'chase'].includes(r2.state)) return false;
+      if (!r2.here || holoT >= 0 || ![...FREE, 'talk', 'chase'].includes(r2.state)) return false;
       r2Fun('play'); r2.bub.say('shipped!', now);
       return true;
     },
@@ -1634,9 +1634,14 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       playerSpeed = dt > 0 ? ctx.player.distanceTo(lastPlayer) / dt : 0;
       lastPlayer.copy(ctx.player);
       for (let i = waits.length - 1; i >= 0; i--) { const w = waits[i]; if (w.at > t) continue; waits.splice(i, 1); if (w.a.epoch === w.epoch) w.fn(); }
-      if (ctx.mode === 'sit' && lastMode !== 'sit' && ctx.stand) { if (Math.random() < 0.6) bringTea(ctx.stand); else if (byFire(...ctx.stand)) comeTell(ctx.stand); }
+      if (r2.here && ctx.mode === 'sit' && lastMode !== 'sit' && ctx.stand) { if (Math.random() < 0.6) bringTea(ctx.stand); else if (byFire(...ctx.stand)) comeTell(ctx.stand); }
       lastMode = ctx.mode;
-      tickR2(dt, ctx); tickMood(); tickHolo(dt); tickMouse(dt, ctx); tickPishi(dt, ctx); tickJessi(dt, ctx); tickMoments(dt, ctx);
+      // Whoever is not here yet waits where they will first be seen, and does nothing.
+      if (r2.here) { tickR2(dt, ctx); tickMood(); tickHolo(dt); }
+      tickMouse(dt, ctx);
+      if (pishi.here) tickPishi(dt, ctx);
+      if (jessi.here) tickJessi(dt, ctx);
+      tickMoments(dt, ctx);
       for (const a of agents) {
         move(a, dt);
         a.root.position.copy(a.pos);

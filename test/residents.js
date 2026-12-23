@@ -1,13 +1,14 @@
-// Pishi, Jessi and BH-22's moments, in a real Chrome, each started by its test hook (or by what sets it off), with the
+// Pishi, Jessi and BH-22: their bodies and their moments, in a real Chrome, each started by its test hook (or by what sets it off), with the
 // one-at-a-time rule over all three and the cat tree fix:
 //   tree     Pishi climbs her cat tree to the perch over the fire, stretches after her nap and walks back out (failed
 //            before: the tree's foot was in a pocket the walk grid cannot enter)
 //   one      one showy moment at a time; then a calm gap
 //   pishi    stretch and yawn, sun nap, the piano keys (real notes), chattering, the stolen seat, stalking the mouse
 //            droid, zoomies (BH-22 startled), the pen knocked off (BH-22 puts it back)
+//   bodies   how the three look and stand, their eyes, his lights and his glass of tea, coming late or not at all
 //   edges    the pen errand after the knock ended holds the slot; she leaves a seat I sat in on her way
-//   jessi    the toy at my feet, howling with the piano, the spin and a nap on her back, the head tilt as I type,
-//            begging at the tea bar, the hard wag, chasing her tail
+//   jessi    the toy at my feet, howling with the piano, the head tilt as I type, begging at the tea bar, the
+//            hard wag, chasing her tail
 //   bh22     dancing, vacuuming, watering, the telescope, low power at night
 //   nudge    BH-22 comes over once to point me to the about page: never during a game, a panel, a seat or its own
 //            errand, and only once
@@ -279,31 +280,92 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
         return res;
       });
       check('pets: the shine lies over the whole eye, sunk into it nowhere (mm: the eye, the shine)', Object.values(over).every(([ball, layer]) => ball > 9 && ball < 13 && layer > ball), JSON.stringify(over));
-      // Pishi's whiskers, drawn alone from 1 and from 6 m: each is one unbroken line, and far away they are all but gone
-      // (failed before: dots and dashes).
-      const hairs = await C(async () => {
-        const T = await import('three'), L = __loft, R = L.renderer, b = L.creatures.pishi.body, m = b.meshes.find(x => x.material.name === 'whisker'), N = 400;
-        const cam = new T.PerspectiveCamera(20, 1, 0.05, 50), to = new T.WebGLRenderTarget(N, N), head = b.mouth.getWorldPosition(new T.Vector3()), px = new Uint8Array(N * N * 4), was = [R.getRenderTarget(), L.scene.background, m.layers.mask], out = {};
-        cam.layers.set(9); m.layers.set(9); L.scene.background = null;
-        for (const d of [1, 6]) {
-          cam.position.copy(head).add(new T.Vector3(0.8, 0.5, 0.33).setLength(d)); cam.fov = 20 / d; cam.lookAt(head); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
-          // As fine as a laptop's whole picture (1080 pixels tall, 55 degrees) shows them.
-          const tall = Math.round(1080 * Math.tan(cam.fov * Math.PI / 360) / Math.tan(27.5 * Math.PI / 180));
-          to.setSize(tall, tall); R.setRenderTarget(to); R.setClearColor(0, 0); R.clear(); R.render(L.scene, cam);
-          const buf = px.subarray(0, tall * tall * 4); R.readRenderTargetPixels(to, 0, 0, tall, tall, buf);
-          const on = Array.from({ length: tall * tall }, (_, i) => Math.max(buf[i * 4], buf[i * 4 + 1], buf[i * 4 + 2])), seen = new Set();
-          let pieces = 0;
+      // A few pieces drawn alone from `d` metres, as fine as a laptop's whole picture (1080 pixels tall, 55 degrees) shows
+      // them: how many separate pieces show over `least` of 255, and their pixels.
+      await C(async () => {
+        const T = await import('three'), L = __loft, R = L.renderer, cam = new T.PerspectiveCamera(20, 1, 0.05, 50), to = new T.WebGLRenderTarget(4, 4);
+        window.__alone = (meshes, at, dir, d, { wide = 0.35, least = 0 } = {}) => {
+          const was = [R.getRenderTarget(), L.scene.background, meshes.map(m => m.layers.mask)];
+          cam.layers.set(9); meshes.forEach(m => m.layers.set(9)); L.scene.background = null;
+          cam.position.copy(at).addScaledVector(dir.clone().normalize(), d); cam.fov = 2 * Math.atan(wide / 2 / d) * 180 / Math.PI; cam.lookAt(at); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+          const n = Math.round(1080 * Math.tan(cam.fov * Math.PI / 360) / Math.tan(27.5 * Math.PI / 180)), buf = new Uint8Array(n * n * 4);
+          to.setSize(n, n); R.setRenderTarget(to); R.setClearColor(0, 0); R.clear(); R.render(L.scene, cam); R.readRenderTargetPixels(to, 0, 0, n, n, buf);
+          R.setRenderTarget(was[0]); L.scene.background = was[1]; meshes.forEach((m, i) => { m.layers.mask = was[2][i]; });
+          const on = Array.from({ length: n * n }, (_, i) => Math.max(buf[i * 4], buf[i * 4 + 1], buf[i * 4 + 2])), seen = new Set(), pieces = [];
           for (let i = 0; i < on.length; i++) {
-            if (!on[i] || seen.has(i)) continue;
-            pieces++; const todo = [i]; seen.add(i);
-            while (todo.length) { const k = todo.pop(), x = k % tall, y = (k - x) / tall; for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) { const q = (y + dy) * tall + x + dx; if (x + dx >= 0 && x + dx < tall && on[q] && !seen.has(q)) { seen.add(q); todo.push(q); } } }
+            if (on[i] <= least || seen.has(i)) continue;
+            const one = [i], todo = [i]; seen.add(i); pieces.push(one);
+            while (todo.length) { const k = todo.pop(), x = k % n, y = (k - x) / n; for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) { const q = (y + dy) * n + x + dx; if (x + dx >= 0 && x + dx < n && on[q] > least && !seen.has(q)) { seen.add(q); todo.push(q); one.push(q); } } }
           }
-          out[d] = { pieces, drawn: on.filter(Boolean).length, brightest: on.reduce((x, y) => Math.max(x, y)) };
-        }
-        R.setRenderTarget(was[0]); L.scene.background = was[1]; m.layers.mask = was[2]; to.dispose();
-        return out;
+          return { n, on, pieces };
+        };
+      });
+      // Pishi's whiskers from 1 and from 6 m: each is one unbroken line, and far away they are all but gone (failed
+      // before: dots and dashes).
+      const hairs = await C(async () => {
+        const T = await import('three'), b = __loft.creatures.pishi.body, m = b.meshes.find(x => x.material.name === 'whisker'), head = b.mouth.getWorldPosition(new T.Vector3());
+        return Object.fromEntries([1, 6].map(d => { const { on, pieces } = __alone([m], head, new T.Vector3(0.8, 0.5, 0.33), d); return [d, { pieces: pieces.length, drawn: on.filter(Boolean).length, brightest: on.reduce((x, y) => Math.max(x, y)) }]; }));
       });
       check('pets: Pishi\'s whiskers are unbroken lines from 1 m, and soft from 6 m', hairs[1].pieces > 0 && hairs[1].pieces <= 30 && hairs[1].drawn > 200 && hairs[6].brightest < hairs[1].brightest / 2, JSON.stringify(hairs));
+      // BH-22's eyes and light lines, as it bobs up and down a few millimetres: near, 15 lights an eye; from across the
+      // room each eye is one clean block and each line unbroken, and so are the x and the arcs of its moods (failed
+      // before: ragged pieces and dashes that changed from frame to frame).
+      const face = await C(async () => {
+        const T = await import('three'), r = __loft.creatures.bh22, meshes = g => { const out = []; g.traverse(o => { if (o.isMesh) out.push(o); }); return out; };
+        // It goes on for a moment (at night it wakes from its dim dock first), then holds its head straight and its eyes open.
+        const still = async ms => { await new Promise(done => setTimeout(done, ms)); r.body.rotation.set(0, 0, 0); r.dome.rotation.set(0, 0, 0); r.eye.scale.y = 1; r.root.updateMatrixWorld(true); };
+        __put('bh22', [6.0, 2.5, 0], 'pause');
+        await still(600);
+        const eyes = r.round, lines = meshes(r.root).filter(m => m.material === r.rgb);
+        // From a little above, or level with the light line at its waist (`low`).
+        const look = (what, d, { low = 0, least = 110, block = false } = {}) => {
+          const out = [], at = r.eye.getWorldPosition(new T.Vector3()), ahead = new T.Vector3(0, low ? 0 : 0.12, 1).applyQuaternion(r.dome.getWorldQuaternion(new T.Quaternion()));
+          at.y -= low;
+          for (let i = 0; i < 12; i++) {
+            const { n, pieces } = __alone(what, at.clone().add(new T.Vector3(i * 0.00037, i * 0.00061, 0)), ahead, d, { least });
+            // A clean block misses its rounded corners at the most.
+            const whole = pieces.every(p => { const x = p.map(k => k % n), y = p.map(k => (k - k % n) / n); return p.length >= (Math.max(...x) - Math.min(...x) + 1) * (Math.max(...y) - Math.min(...y) + 1) - 4; });
+            out.push(block ? `${pieces.length}${whole ? ' whole' : ' ragged'}` : `${pieces.length}`);
+          }
+          return [...new Set(out)].join();
+        };
+        const res = { near: look(eyes, 0.6, { least: 160 }), far: look(eyes, 5, { block: true }), lines: [1, 2.4, 5].map(d => look(lines, d, { low: 0.0655 })) };
+        for (const mood of ['dizzy', 'happy']) {
+          __loft.creatures.feel(mood);
+          await still(200);
+          res[mood] = [1, 5].map(d => look(meshes(r.eye).filter(m => m.visible && !eyes.includes(m)), d));
+        }
+        return res;
+      });
+      check('bh22: 15 lights an eye from near, two clean blocks and unbroken lines from across the room', face.near === '30' && face.far === '2 whole' && face.lines.every(k => k === '2') && [...face.dizzy, ...face.happy].every(k => k === '2'), JSON.stringify(face));
+      // The glass of tea stands on its head, neither in it nor over it (failed before: the saucer was sunk into the new
+      // head), and goes where the head goes.
+      const tea = await C(async () => {
+        const T = await import('three'), r = __loft.creatures.bh22, up = new T.Vector3(), foot = [], shell = [], v = new T.Vector3(), gaps = [];
+        r.root.updateMatrixWorld(true);
+        r.dome.traverse(o => { if (o.isMesh) { let cup = false; o.traverseAncestors(a => { cup ||= a === r.cup; }); (cup ? foot : shell).push(o); } });
+        up.set(0, 1, 0).transformDirection(r.dome.matrixWorld);
+        const lowest = [];
+        for (const m of foot) for (let i = 0, P = m.geometry.attributes.position; i < P.count; i++) lowest.push(r.cup.worldToLocal(v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld)).clone());
+        const low = Math.min(...lowest.map(p => p.y));
+        for (const p of lowest) if (p.y < low + 0.0002) {
+          const at = r.cup.localToWorld(p.clone()), hit = new T.Raycaster(at.clone().addScaledVector(up, 0.05), up.clone().negate()).intersectObjects(shell, false)[0];
+          gaps.push(hit ? (hit.distance - 0.05) * 1000 : NaN);
+        }
+        const a = r.cup.getWorldPosition(new T.Vector3());
+        r.body.rotation.z = 0.2; r.root.updateMatrixWorld(true);
+        const moved = r.cup.getWorldPosition(new T.Vector3()).distanceTo(a);
+        r.body.rotation.z = 0;
+        return { round: gaps.length, least: +Math.min(...gaps).toFixed(2), most: +Math.max(...gaps).toFixed(2), moved: +moved.toFixed(3) };
+      });
+      check('bh22: its glass of tea stands on its head and goes with it (mm over it)', tea.round > 12 && tea.least >= 0 && tea.most < 1.2 && tea.moved > 0.03, JSON.stringify(tea));
+      // Everything of theirs that has no light of its own dims with the room's lamps.
+      const dims = await C(() => Object.fromEntries(['bh22', 'pishi', 'jessi'].map(w => {
+        const own = new Set();
+        __loft.creatures[w].root.traverse(o => { if (o.isMesh && o.material.userData.lamp === 'room') own.add(o.material); });
+        return [w, { of: own.size, dim: [...own].filter(m => /lamp/.test(m.customProgramCacheKey())).length }];
+      })));
+      check('bodies: every piece of the three dims with the lamps', dims.bh22.of >= 7 && dims.pishi.of >= 3 && dims.jessi.of >= 3 && Object.values(dims).every(d => d.dim === d.of), JSON.stringify(dims));
       // Each body once more, built here and put through its poses by hand: it comes a piece at a time; no leg jumps where a
       // stride begins again; every part stays inside what the camera looks for; a tap asks only the light copy.
       const own = await C(async () => {
@@ -355,7 +417,7 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       check('pets: the inside of her mouth is made ready before she shows, and with her mouth shut it is not drawn', own.jessi.unseen.join() === 'true,false' && own.pishi.unseen.join() === 'true,false', `${own.jessi.unseen} ${own.pishi.unseen}`);
       check('pets: the corners of Pishi\'s mouth stay shut at a small opening and go all the way along with a wide one', own.pishi.lips.join() === '0,0,34', String(own.pishi.lips));
       check('pets: a turned ear leaves the rims of her eyes where they are (the most any of it hangs on an ear)', own.jessi.rims >= 0 && own.jessi.rims < 0.02 && own.pishi.rims >= 0 && own.pishi.rims < 0.02, `${own.jessi.rims} ${own.pishi.rims}`);
-      check('pets: no leg jumps where a stride begins again (degrees in 1/240 s)', own.jessi.jump < 16 && own.pishi.jump < 26, `${own.jessi.jump} ${own.pishi.jump}`);
+      check('pets: no leg jumps where a stride begins again (degrees in 1/240 s)', own.jessi.jump > 0.2 && own.jessi.jump < 16 && own.pishi.jump > 0.2 && own.pishi.jump < 26, `${own.jessi.jump} ${own.pishi.jump}`);
       check('pets: in every pose, every part is inside what the camera looks for (mm outside it)', own.jessi.out < 0 && own.pishi.out < 0, `${own.jessi.out} ${own.pishi.out}`);
       check('pets: a tap finds her, asking only her light copy', own.jessi.hit === 'jessi' && own.pishi.hit === 'pishi' && own.jessi.asked < 12000 && own.pishi.asked < 12000, `${own.jessi.asked} ${own.pishi.asked}`);
       // BH-22's legs end on its wheels however its body stands (failed before: up to 8 cm off them), and its eyes and its
@@ -477,6 +539,30 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       const none = await q.evaluate(() => ({ body: !!__loft.creatures.pishi.body, built: __keeper.figures.built, steps: __keeper.figures.times.length }));
       check('pets: their models not arriving breaks nothing and keeps nothing busy', !threw.length && !none.body && !none.built && none.steps === 0, JSON.stringify({ ...none, threw }));
       await q.close();
+      // None of the three there: the treat jar, a deploy, sitting by the fire and at the desk get nothing out of them
+      // (failed before: "Pishi and Jessi come running", tea and a story from nobody, keys typed by nobody).
+      const n = await ctx.newPage();
+      for (const m of ['bh22.glb', 'pets/pishi.glb', 'pets/jessi.glb']) await n.route('**/assets/' + m, r => r.abort());
+      await n.goto(`${BASE}/?auto&q=low`);
+      await n.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
+      await lanes(n);
+      const nobody = await n.evaluate(async () => {
+        const L = __loft, C = L.creatures, all = ['bh22', 'pishi', 'jessi'], states = new Set(), rest = s => new Promise(done => setTimeout(done, s * 1000)), chance = Math.random;
+        const log = setInterval(() => all.forEach(w => states.add(`${w} ${C[w].state}`)), 50), me = (x, y, z) => L.pos.set(x, z + 0.05, -y);
+        const said = { treats: C.treats({ pishi: [8, 6, 0], jessi: [8, 6.5, 0] }), dances: C.celebrate(), keeps: C.keeper(L.pos.clone(), L.pos.clone()) };
+        for (const roll of [0.1, 0.7]) {
+          me(4.6, 9.6, -0.45); Math.random = () => roll;
+          L.act('couch_south'); await rest(3.5);
+          L.stand(); await rest(2.5);
+        }
+        me(19.6, 1.2, 0.45); Math.random = () => 0.1;
+        for (const id of ['keys', 'knock']) { C.moments.force(id, -9999); C.moments.end(id, -999); }
+        L.useDesk(); await rest(7);
+        Math.random = chance; clearInterval(log);
+        return { ...said, states: [...states].sort().join(), told: __lines.filter(x => /BH-22|Pishi|Jessi/.test(x)) };
+      });
+      check('bodies: none of them there, none of them acts', !nobody.treats.length && !nobody.dances && !nobody.keeps && nobody.states === 'bh22 dock,jessi nap,pishi window' && !nobody.told.length, JSON.stringify(nobody));
+      await n.close();
     }
 
     // ---------- edge cases ----------

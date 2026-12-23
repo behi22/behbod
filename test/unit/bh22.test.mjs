@@ -10,12 +10,12 @@ const area = pts => pts.reduce((a, [x, y], i) => { const [u, v] = pts[(i + 1) % 
 // The page bends its legs and places its eyes by these numbers; the model was built by blender/build_bh22.py's own.
 test('its joints are where the model has them, on both sides', () => {
   const b = readFileSync(new URL('../../web/assets/bh22.glb', import.meta.url)), doc = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8'));
-  const { dome, eye, tip, hip, knee, axle, wheel } = JOINTS, on = ([x, y, z]) => [x, y + dome, z];
+  const { dome, eye, tip, cup, hip, knee, axle, wheel } = JOINTS, on = ([x, y, z]) => [x, y + dome, z];
   const near = (name, want) => {
     const at = doc.nodes.find(n => n.name === name).translation;
     assert.ok(at.every((v, k) => Math.abs(v - want[k]) < 1e-6), `${name}: the model has ${at}, the page ${want}`);
   };
-  near('dome', [0, dome, 0]); near('tip', on(tip));
+  near('dome', [0, dome, 0]); near('tip', on(tip)); near('cup', on(cup));
   for (const [s, side] of [[1, 'L'], [-1, 'R']]) {
     const mirrored = ([x, y, z]) => [s * x, y, z];
     near(`thigh_${side}`, mirrored(hip)); near(`shin_${side}`, mirrored(knee)); near(`wheel_${side}`, mirrored(wheel));

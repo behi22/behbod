@@ -155,6 +155,18 @@ def chamfer(ob, width):
     return ob
 
 
+def lathe(name, prof, mat=None, loc=(0, 0, 0), n=28):
+    # A profile (radius, height), from the bottom out and up, turned round the upright axis; radius 0 closes it.
+    bm = bmesh.new()
+    rows = [[bm.verts.new((r * math.cos(2 * math.pi * k / n), r * math.sin(2 * math.pi * k / n), z)) for k in range(n)] if r > 0 else [bm.verts.new((0, 0, z))] for r, z in prof]
+    for a, b in zip(rows, rows[1:]):
+        for k in range(n):
+            bm.faces.new([v for v in dict.fromkeys((a[k % len(a)], a[(k + 1) % len(a)], b[(k + 1) % len(b)], b[k % len(b)]))])
+    ob = new(name, bm, mat, loc)
+    smooth(ob)
+    return ob
+
+
 def ring_rr(name, w, h, r, t, depth, loc, mat=None):
     # A thin rounded-rectangle ring (outer size w x h, band t), `depth` deep along Y.
     o = rrect(w, h, r, 8)

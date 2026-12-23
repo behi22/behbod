@@ -3,19 +3,20 @@ import { loadModel } from './model.js';
 import { JOINTS } from './pure/bh22.js';
 import { reach } from './pure/ik.js';
 import { lit, paintAhead } from './matcap.js';
+import { dots, watchThin } from './bh22lights.js';
 
 // BH-22's body (built by blender/build_bh22.py), put into the parts the house already moves (see buildBH22 in
-// creatures.js): the body, the dome, the eyes, the antenna's tip and the wheels, plus its legs, whose hips and knees
+// creatures.js): the body, the dome, the eyes, the antenna's tip, the wheels and its glass of tea, plus its legs, whose hips and knees
 // bend every frame so the wheels stay on the floor however the body tips, leans or reels.
 const { hip: [HIP, HIP_Y], knee: KNEE, axle: AXLE } = JOINTS, WHEEL_OUT = JOINTS.wheel[0] - AXLE[0];
 
 export async function loadBH22Body(r2, rest) {
   const gltf = await loadModel('assets/bh22.glb');
-  await paintAhead(['plastic', 'rubber', 'metal', 'chrome', 'glass'], rest);
+  await paintAhead(['plastic', 'rubber', 'metal', 'chrome', 'glass', 'china', 'tea', 'clear'], rest);
   await rest();
   const mats = {
-    ...Object.fromEntries(['plastic', 'rubber', 'metal', 'chrome'].map(k => ['bh_' + k, lit(k, { vertexColors: true })])), bh_glass: lit('glass', { shine: true }),
-    bh_eye: r2.eyeMat, bh_line: r2.rgb, bh_tip: r2.tipMat, bh_status: r2.statusMat,
+    ...Object.fromEntries(['plastic', 'rubber', 'metal', 'chrome', 'china', 'tea'].map(k => ['bh_' + k, lit(k, { vertexColors: true })])), bh_glass: lit('glass', { shine: true }), bh_clear: lit('clear', { shine: true }),
+    bh_eye: dots(r2.eyeMat), bh_line: r2.rgb, bh_tip: r2.tipMat, bh_status: r2.statusMat,
   };
   const part = name => gltf.scene.getObjectByName(name);
   // A part's shapes, moved into the house's group for it; `at` is where that group sits in the robot.
@@ -33,9 +34,12 @@ export async function loadBH22Body(r2, rest) {
   }
   gltf.scene.updateMatrixWorld(true);
   into('body', r2.body);
+  watchThin(into('waistline', r2.body));
   // Measured from where the dome rests: it bobs, so where it is now is not where it belongs.
   const domeAt = new THREE.Vector3(0, JOINTS.dome, 0);
   into('dome', r2.dome, domeAt.toArray());
+  watchThin(into('faceline', r2.dome, domeAt.toArray()));
+  into('cup', r2.cup, r2.cup.position.clone().add(domeAt).toArray());
   const eyeAt = r2.eye.position.clone().add(domeAt);
   for (const n of ['eye_L', 'eye_R']) {
     const h = into(n, r2.eye, eyeAt.toArray());

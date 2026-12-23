@@ -1,7 +1,7 @@
 # BH-22 for the house (his pick: B, today's Hopper built like a product, its shell taken from the picture's grey toward
 # the black of the loading screen's robot and the tab's icon): hard-surface pieces (pets/hs.py), each of one material,
 # joined into the parts that move (the body, the dome that turns, each eye, the antenna's tip, each thigh, shin and
-# wheel), each part's origin at its pivot, and written as web/assets/bh22.glb. The page gives each material its look
+# wheel, the glass of tea it brings), each part's origin at its pivot, and written as web/assets/bh22.glb. The page gives each material its look
 # (web/src/matcap.js); the colours here only shade one piece against another and darken what the light cannot reach.
 # Facing -Y, wheels on z = 0; the page's axes come from the export.
 #   blender -b --factory-startup --python blender/build_bh22.py -- <scratch dir>
@@ -17,11 +17,12 @@ import hs, kit
 OUT = sys.argv[sys.argv.index('--') + 1].replace(os.sep, '/')
 kit.below_normal()
 
-# Each piece's look: its material on the page, and how light a shade of it (or, for the brass, its tint).
+# Each piece's look: its material on the page, and how light a shade of it (or its tint; two: from its foot to its top).
 LOOK = {
     'shell': ('plastic', '#e6e6e6'), 'shell2': ('plastic', '#ffffff'), 'waist': ('plastic', '#d2d2d2'), 'leg': ('plastic', '#f2f2f2'),
     'rim': ('plastic', '#ffffff'), 'dark': ('plastic', '#5a5a5a'), 'joint': ('metal', '#ffffff'), 'chrome': ('chrome', '#ffffff'),
     'brass': ('chrome', '#c99a55'), 'rubber': ('rubber', '#ffffff'), 'glass': ('glass', '#ffffff'),
+    'china': ('china', '#f4ecdc'), 'red': ('china', '#a81f2c'), 'gilt': ('chrome', '#e8b95c'), 'tea': ('tea', '#4a0e04', '#c4601a'), 'clear': ('clear', '#ffffff'),
     'eye': ('eye', '#ffffff'), 'line': ('line', '#ffffff'), 'tip': ('tip', '#ffffff'), 'status': ('status', '#ffffff'),
 }
 # How far round a point looks for what hides it from the light, in metres.
@@ -95,7 +96,7 @@ def leg(M, s, hip, knee, axle):
 
 
 # The pivots: where each moving part turns (Blender axes). The dome's matches the page's 0.17 m.
-PIVOT = {'body': (0, 0, 0), 'dome': (0, 0, 0.17), 'eye_L': (0.03, -0.0725, 0.245), 'eye_R': (-0.03, -0.0725, 0.245), 'tip': (0.066, 0.01, 0.376)}
+PIVOT = {'body': (0, 0, 0), 'waistline': (0, 0, 0), 'dome': (0, 0, 0.17), 'faceline': (0, 0, 0.17), 'cup': (-0.03, 0, 0.3172), 'eye_L': (0.03, -0.0725, 0.245), 'eye_R': (-0.03, -0.0725, 0.245), 'tip': (0.066, 0.01, 0.376)}
 for s, n in ((1, 'L'), (-1, 'R')):
     PIVOT['thigh_' + n] = (s * 0.062, 0.0, 0.158)
     PIVOT['shin_' + n] = (s * 0.064, 0.014, 0.1)
@@ -116,11 +117,9 @@ def build():
     hs.prism('glass', hs.rrect(0.152, 0.092, 0.017, 6), 0.004, M['glass'], loc=(0, -0.0775, 0.242), bevel=0.0012, segs=2)
     hs.prism('backplate', hs.rrect(0.156, 0.096, 0.019, 6), 0.002, M['dark'], loc=(0, -0.071, 0.242))
     hs.ring_rr('faceline', 0.158, 0.098, 0.02, 0.003, 0.003, (0, -0.0775, 0.242), M['line'])
-    # Each eye: today's tall rounded block, made of 3 x 5 square lights behind the glass.
+    # Each eye: today's tall rounded block behind the glass. The page draws its 3 x 5 square lights on it.
     for sx in (-1, 1):
-        for i in range(3):
-            for j in range(5):
-                hs.rbox('led', (0.0051, 0.0008, 0.0051), (sx * 0.03 + (i - 1) * 0.0058, -0.0725, 0.245 + (j - 2) * 0.0058), 0.00035, M['eye'], segs=1)
+        hs.prism('eye', hs.rrect(0.0168, 0.0284, 0.0012, 3), 0.0008, M['eye'], loc=(sx * 0.03, -0.0725, 0.245))
     # Side vents, screws on the side panels, a rear hatch with its handle and the charging contacts; every cut edge of
     # the shell a fine chamfer that catches the light, so the seam, the vents and the hatch read on a black body.
     for sx in (-1, 1):
@@ -161,12 +160,34 @@ def build():
         wheel(M, 'wheel', s * 0.083, 0.045)
 
 
+    tea(M)
+
+
+def tea(M):
+    # A small waisted glass of tea with a gilt lip, on its saucer: white china, a red band, a gilt rim. It stands on the
+    # top cover, a hair over the speaker's grille.
+    at = PIVOT['cup']
+    hs.lathe('cup_foot', [(0, 0.0008), (0.0195, 0.0008), (0.0215, 0), (0.0225, 0.0010), (0.029, 0.0034), (0.0395, 0.0086)], M['china'], at)
+    hs.lathe('cup_rim', [(0.0395, 0.0086), (0.0405, 0.0089), (0.0407, 0.0097), (0.0400, 0.0101), (0.0385, 0.0092)], M['gilt'], at)
+    hs.lathe('cup_band', [(0.0385, 0.0092), (0.0345, 0.0073)], M['red'], at)
+    hs.lathe('cup_well', [(0.0345, 0.0073), (0.028, 0.0052), (0.0190, 0.0030), (0, 0.0030)], M['china'], at)
+    wall = [(0.0148, 0.0030), (0.0180, 0.0080), (0.0200, 0.0150), (0.0206, 0.0210), (0.0197, 0.0275), (0.0181, 0.0340), (0.0172, 0.0400), (0.0176, 0.0460), (0.0190, 0.0530), (0.0207, 0.0610), (0.0228, 0.0705)]
+    hs.lathe('cup_glass', wall, M['clear'], at)
+    hs.lathe('cup_lip', [(0.02215, 0.0668), (0.0222, 0.0668), (0.0232, 0.0704), (0.0230, 0.0712), (0.0222, 0.0711), (0.0217, 0.0700), (0.0209, 0.0668)], M['gilt'], at)
+    full = [(r - 0.0010, z) for r, z in wall if 0.005 < z < 0.062]
+    hs.lathe('cup_tea', [(0, 0.0048), (0.0140, 0.0048)] + full + [(0.0203, 0.0632), (0.0190, 0.0627), (0, 0.0627)], M['tea'], at)
+
+
 def part_of(ob):
     # Which moving part a piece belongs to, by its name and side.
     n, c = ob.name.split('.')[0], ob.matrix_world.translation
     side = 'L' if c.x > 0 else 'R'
-    if n == 'led':
+    if n == 'eye':
         return 'eye_' + side
+    if n.startswith('cup_'):
+        return 'cup'
+    if n in ('waistline', 'faceline'):
+        return n
     if n in ('tip', 'cage'):
         return 'tip'
     if n.startswith('wheel_'):
@@ -175,7 +196,7 @@ def part_of(ob):
         return 'thigh_' + side
     if n in ('shin', 'damper', 'rod', 'axle', 'fork'):
         return 'shin_' + side
-    if n in ('hip', 'hipcap', 'hipbolt', 'waist', 'waistline'):
+    if n in ('hip', 'hipcap', 'hipbolt', 'waist'):
         return 'body'
     return 'dome'
 
@@ -186,7 +207,7 @@ def shade(obs):
     from mathutils.bvhtree import BVHTree
     V, F = [], []
     for ob in obs:
-        if ob.active_material.name in ('look_glass', 'look_line', 'look_eye'):
+        if ob.active_material.name in ('look_glass', 'look_line', 'look_eye', 'look_clear'):
             continue
         n = len(V)
         V += [ob.matrix_world @ v.co for v in ob.data.vertices]
@@ -221,15 +242,36 @@ def shade(obs):
 
 def colour(ob, open_):
     # Each corner's shade: its piece's own, darker where the light cannot reach.
-    kind, tint = LOOK[ob.active_material.name[5:]]
+    kind, *tints = LOOK[ob.active_material.name[5:]]
     me = ob.data
     layer = me.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER')
-    k = np.ones(len(me.loops)) if kind in ('glass', 'eye', 'line', 'tip', 'status') else np.round(np.clip(open_, 0, 1) ** 2.4 * 32) / 32
-    rgb = np.tile(srgb(tint), (len(me.loops), 1)) * k[:, None]
+    k = np.ones(len(me.loops)) if kind in ('glass', 'clear', 'tea', 'eye', 'line', 'tip', 'status') else np.round(np.clip(open_, 0, 1) ** 2.4 * 32) / 32
+    z = kit.verts(ob)[[lo.vertex_index for lo in me.loops], 2]
+    up = (z - z.min()) / max(np.ptp(z), 1e-9)
+    rgb = (srgb(tints[0]) + (srgb(tints[-1]) - srgb(tints[0])) * up[:, None]) * k[:, None]
     layer.data.foreach_set('color', np.c_[rgb, np.ones(len(rgb))].astype(np.float32).ravel())
     me.color_attributes.active_color = layer
     me.color_attributes.render_color_index = me.color_attributes.active_color_index
     return kind
+
+
+def widen(ob):
+    # Half a light line's width at each of its corners, away from the line's middle (the page's axes): the page widens
+    # the line with it where it would be thinner than a pixel.
+    grow = np.zeros((len(ob.data.vertices), 3), np.float32)
+    for v, g in zip(ob.data.vertices, grow):
+        x, y, z = ob.matrix_world @ v.co
+        if ob.name == 'waistline':
+            g[1] = math.copysign(0.0012, z - 0.1795)
+        else:
+            # From the middle line of the band, a rounded rectangle 155 x 95 mm, straight out or in.
+            z -= 0.242
+            q = (max(abs(x) - 0.059, 0), max(abs(z) - 0.029, 0))
+            out = (q[0], q[1]) if min(q) > 0 else (1, 0) if abs(x) - 0.0775 > abs(z) - 0.0475 else (0, 1)
+            far = math.hypot(*q) - 0.0185
+            k = math.copysign(0.0015, far) / math.hypot(*out)
+            g[:2] = math.copysign(out[0] * k, x * far), math.copysign(out[1] * k, z * far)
+    ob.data.attributes.new('_grow', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', grow.ravel())
 
 
 def join_parts():
@@ -240,7 +282,12 @@ def join_parts():
     for ob in obs:
         hs.apply(ob)
     bpy.context.view_layer.update()
-    open_ = shade(obs)
+    # The tea is not always there, so it takes no light from its head.
+    cup = [o for o in obs if part_of(o) == 'cup']
+    open_ = shade([o for o in obs if o not in cup]) | shade(cup)
+    for ob in obs:
+        if part_of(ob) in ('waistline', 'faceline'):
+            widen(ob)
     for ob in obs:
         kind = colour(ob, open_[ob.name])
         if kind not in kinds:
@@ -280,7 +327,7 @@ def export(parts):
     bpy.ops.object.select_all(action='SELECT')
     path = ROOT + '/web/assets/bh22.glb'
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_extras=False, export_animations=False,
-                              export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_vertex_color_name='Col', export_meshopt_compression_enable=True,
+                              export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_vertex_color_name='Col', export_attributes=True, export_meshopt_compression_enable=True,
                               export_yup=True, export_apply=True, export_cameras=False, export_lights=False, export_materials='EXPORT')
     print('[bh22] exported', path, os.path.getsize(path) // 1024, 'KB')
     bpy.ops.wm.save_as_mainfile(filepath=OUT + '/bh22.blend', compress=True)
