@@ -20,7 +20,7 @@ export const WALLS = {
 export const SPOTS = [
   { id: 'simorgh', label: 'Look up at the Simorgh', at: [0.85, 4.15, 3.0], r: 0.6, mark: { x: 0.1, y: 6.05, z: -7.06 } },
   { id: 'persia_shelf', label: 'Look at the shelf', at: [10.75, 0.95, 0], r: 0.5 },
-  { id: 'miniature', label: 'Look at the painting', at: [5.1, 0.85, 3.0], r: 0.55, mark: { x: 5.1, y: 5.26, z: -0.1 } },
+  { id: 'miniature', label: 'Look at the painting', at: [5.1, 1.3, 3.0], r: 1, mark: { x: 5.1, y: 5.26, z: -0.1 } },
 ];
 export const FEAST_SPOTS = {
   haftsin: { id: 'haftsin', label: 'Look at the haft-sin', at: [3.85, 10.5, -0.45], r: 0.5 },
