@@ -7,6 +7,7 @@ import { MOODS } from '../pure/moods.js';
 import { inSlices, whenIdle, breathe as breath } from '../pure/slices.js';
 import { useAhead } from '../useahead.js';
 import { sendInBands } from '../canvastex.js';
+import { halfPicture } from '../halfpicture.js';
 
 // The range's rooms. Unlike the house, whose zones are baked pictures, these are real materials: each surface's own
 // colour and finish, lit by a lightmap that holds the light alone, with the room reflected in the floor and the
@@ -103,28 +104,14 @@ export async function readyBlur(renderer, pmrem, size, source = 'cubemap') {
 }
 
 async function picture(url, small) {
-  // Decoded off the main thread where the browser can, so a big lightmap never stalls a frame. `small` halves it
-  // each way: a quarter of the memory, for phones. A browser resizes on the page's own thread, so that is done in a
-  // worker; if the worker cannot, it is done here as before.
+  // Decoded off the main thread where the browser can, so a big lightmap never stalls a frame; at half size on phones.
   if (typeof createImageBitmap === 'function') {
-    if (small) { const shrunk = await shrinkInWorker(url, 2048).catch(() => null); if (shrunk) return new THREE.Texture(shrunk); }
+    if (small) return new THREE.Texture(await halfPicture(url));
     const res = await fetch(url);
     if (!res.ok) throw new Error(`could not load ${url} (${res.status})`);
-    const blob = await res.blob();
-    // A browser that cannot resize while decoding gets the picture whole.
-    if (small) { try { return new THREE.Texture(await createImageBitmap(blob, { resizeWidth: 2048, resizeHeight: 2048, resizeQuality: 'medium' })); } catch (e) { /* whole, below */ } }
-    return new THREE.Texture(await createImageBitmap(blob));
+    return new THREE.Texture(await createImageBitmap(await res.blob()));
   }
   return new THREE.TextureLoader().loadAsync(url);
-}
-function shrinkInWorker(url, size) {
-  if (typeof Worker !== 'function') return Promise.resolve(null);
-  return new Promise((resolve, reject) => {
-    const w = new Worker(new URL('./pictureworker.js', import.meta.url), { type: 'module' });
-    w.onmessage = ({ data }) => { w.terminate(); if (data.bitmap) resolve(data.bitmap); else reject(new Error(data.error)); };
-    w.onerror = e => { w.terminate(); reject(e); };
-    w.postMessage({ url: new URL(url, location.href).href, width: size, height: size });
-  });
 }
 
 export async function loadRangeRoom(meta, renderer, { small = false } = {}) {

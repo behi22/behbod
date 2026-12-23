@@ -4,13 +4,16 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { cutOut, FLAMES, TABLETOP } from '../pure/persia.js';
 import { breathe } from '../pure/slices.js';
 import { sendInBands } from '../canvastex.js';
+import { halfPicture } from '../halfpicture.js';
 import { useAhead } from '../useahead.js';
 import { look } from './feastlook.js';
 
 // One set for the coffee table (a cloth and everything on it, or what is kept on the low shelf), made and lit in Blender
-// (blender/build_feasts.py), its candles alive.
-export async function loadFeast(id, center, { renderer, camera, scene, lamp }) {
-  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`assets/feasts/${id}.glb`);
+// (blender/build_feasts.py), its candles alive. `small`: its pictures come in at half size.
+export async function loadFeast(id, center, { renderer, camera, scene, lamp, small }) {
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  if (small) loader.register(halfPictures);
+  const gltf = await loader.loadAsync(`assets/feasts/${id}.glb`);
   const group = new THREE.Group(), about = gltf.scene.userData;
   group.name = `feast_${id}`;
   group.position.set(center[0], center[2], -center[1]);
@@ -57,6 +60,12 @@ export async function loadFeast(id, center, { renderer, camera, scene, lamp }) {
     day(k) { U.uDay.value.set(1 + 0.12 * k, 1 + 0.12 * k, 1 + 0.18 * k); },
     tick(dt, t) { if (candles) U.uGlow.value = candles.tick(t); fish?.tick(t); },
   };
+}
+
+// The loader's own way in for the pictures inside a file, before any is decoded.
+function halfPictures(parser) {
+  parser.textureLoader = { isImageBitmapLoader: true, load: (url, done, _, failed) => halfPicture(url).then(done, failed) };
+  return { name: 'half_pictures' };
 }
 
 // Everything its first frame needs is on the graphics card before the table is shown: its pictures a band at a time, and

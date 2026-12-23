@@ -1,0 +1,33 @@
+// Pictures at half their size each way, a quarter of the memory: for phones, and for a computer on the lowest quality.
+// A small one (light that is soft anyway, the room that polished things mirror) stays whole.
+export const halfOf = (w, h) => (Math.max(w, h) > 512 ? [w / 2, h / 2] : [w, h]);
+
+export async function halved(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`could not load ${url} (${res.status})`);
+  const whole = await createImageBitmap(await res.blob()), [resizeWidth, resizeHeight] = halfOf(whole.width, whole.height);
+  if (resizeWidth === whole.width) return whole;
+  try {
+    const half = await createImageBitmap(whole, { resizeWidth, resizeHeight, resizeQuality: 'medium' });
+    whole.close();
+    return half;
+  } catch (e) { return whole; }                     // a browser that cannot resize
+}
+
+// A browser resizes on the page's own thread, which held a slowed phone for a fifth of a second, so a worker does it,
+// one picture at a time: only one is ever whole in memory. Where the worker cannot, the page does it after all.
+let worker = null, waiting = 0, turn = Promise.resolve();
+const inWorker = url => new Promise((done, failed) => {
+  worker ||= new Worker(new URL('./pictureworker.js', import.meta.url), { type: 'module' });
+  worker.onmessage = ({ data }) => (data.bitmap ? done(data.bitmap) : failed(new Error(data.error)));
+  worker.onerror = failed;
+  worker.postMessage(new URL(url, location.href).href);
+});
+const dismiss = () => { worker?.terminate(); worker = null; };
+
+export function halfPicture(url) {
+  waiting++;
+  const mine = turn.then(() => inWorker(url)).catch(() => { dismiss(); return halved(url); }).finally(() => { if (!--waiting) dismiss(); });
+  turn = mine.catch(() => {});
+  return mine;
+}

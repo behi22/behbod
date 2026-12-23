@@ -1183,7 +1183,7 @@ endPacing();
 door.progress(0.95); $('gate').dataset.stage = 'warming';
 lights.adopt();
 await engine.warmUp();
-persia.setTable();
+persia.setTable({ small: coarse || tierName === 'low' });
 screens.contrib.start(() => !film.playing && !screening.isOpen);
 function goIn() { $('gate').classList.add('gone'); qualityNotice.opened(); sound.start(); earn('welcome'); controls.start(); rangeLater(); }
 $('enter').classList.add('ready');

@@ -26,7 +26,7 @@ async function open(b, opts, query = '', missing = null) {
   const p = await b.newPage(opts), errs = [], got = [];
   if (missing) await p.route(`**/${missing}`, r => r.fulfill({ status: 404, body: '' }));
   watch(p, errs, got);
-  await p.goto(`${BASE}/?auto&q=${opts.isMobile ? 'medium' : 'high'}${query}`);
+  await p.goto(`${BASE}/?auto${query.includes('&q=') ? '' : `&q=${opts.isMobile ? 'medium' : 'high'}`}${query}`);
   await p.waitForFunction(() => window.__loft && window.__persia && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
   await p.waitForTimeout(800);
   return { p, errs, got };
@@ -46,6 +46,15 @@ async function mirrorBothWays() {
 async function onTable() {
   const THREE = await import('three'), lounge = __loft.scene.getObjectByName('lounge_baked');
   return [[4.54, 10.26], [4.48, 10.69]].map(([x, y]) => +new THREE.Raycaster(new THREE.Vector3(x, 0.5, -y), new THREE.Vector3(0, -1, 0)).intersectObject(lounge)[0].point.y.toFixed(3));
+}
+// The pictures of what is on the coffee table and under it, as the graphics card holds them: four bytes a dot, and a third
+// more for the smaller copies of each.
+async function pictures() {
+  await __persia.tableReady;
+  const held = new Set(), kept = __loft.renderer.properties;
+  for (const s of __persia.group.children) if (s.name.startsWith('feast_')) s.traverse(o => { if (o.material) for (const u of Object.values(kept.get(o.material).uniforms ?? {})) if (u?.value?.isTexture && u.value.image) held.add(u.value.image); });
+  const sizes = [...held].map(i => [i.width, i.height]);
+  return { mb: +(sizes.reduce((sum, [w, h]) => sum + (w * h * 16) / 3, 0) / 1e6).toFixed(1), widest: Math.max(...sizes.map(([w]) => w)), count: sizes.length };
 }
 // How bright the cloth is (the page's own picture of it), its candles left out of it, and of the sofa beside the table.
 async function brightness() {
@@ -245,6 +254,14 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       const sets = await p.evaluate(async () => { await __persia.tableReady; return __persia.group.children.filter(c => c.name.startsWith('feast_')).map(c => c.name.slice(6)).join(' '); });
       check('a holiday whose table does not arrive has the everyday one', sets === 'everyday shelf' && errs.some(e => e.includes('no yalda table')), sets);
       check('and nothing else goes wrong', errs.every(e => /yalda|status of 404/.test(e)), errs.join(' | ').slice(0, 300));
+      await p.close();
+    }
+    // ---------- every table's pictures: a quarter of the memory on a phone and on the lowest quality, whole on a computer ----------
+    const tables = fs.readdirSync(path.join(__dirname, '../web/assets/feasts')).map(f => f.replace('.glb', '')).filter(id => id !== 'shelf');
+    for (const [where, id, opts, q] of [...tables.map(id => ['a phone', id, UPRIGHT, '']), ['the lowest quality', 'everyday', DESK, '&q=low'], ['a computer', 'everyday', DESK, '']]) {
+      const { p, errs } = await open(b, opts, `${q}&holiday=${P.FEASTS[id]?.holidays.at(-1) ?? 'none'}`), got = await p.evaluate(pictures), laid = await p.evaluate(() => __persia.table?.id);
+      check(`${where}: the pictures of the ${id} table and the low shelf are ${where === 'a computer' ? 'whole' : 'small enough'}`, laid === id && (where === 'a computer' ? got.widest === 1536 && got.mb > 40 : got.widest === 768 && got.mb > 8 && got.mb < 17), JSON.stringify({ laid, ...got }));
+      check(`${where}, the ${id} table: no error`, errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();
     }
     // ---------- phones, both ways up: the Use button reads the cards ----------

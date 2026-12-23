@@ -30,10 +30,10 @@ export function makePersia(scene, { feast = null, day = () => 0, lamps, renderer
     group, feast, simorgh, shelf, mini, tableReady,
     get table() { return sets[0] ?? null; },
     // Fetched once the house is up: a holiday's table on its days, an ordinary day's on the others or when the holiday's
-    // does not arrive, and the low shelf's things, the same under all of them.
-    async setTable() {
+    // does not arrive, and the low shelf's things, the same under all of them. `small`: with pictures of half the size.
+    async setTable({ small = false } = {}) {
       try {
-        const { loadFeast } = await import('./feasts.js'), house = { renderer, camera, scene, lamp: lamps() };
+        const { loadFeast } = await import('./feasts.js'), house = { renderer, camera, scene, lamp: lamps(), small };
         const lay = async id => { const s = await loadFeast(id, PLACES.table.center, house); s.day(day()); s.lay(group); sets.push(s); };
         if (feast) await lay(feast).catch(e => console.warn(`[loft] no ${feast} table, an ordinary day's instead`, e));
         if (!sets.length) await lay('everyday');
