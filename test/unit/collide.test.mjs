@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { makeCollision, R } from '../../web/src/pure/collide.js';
 
 // A 4 by 4 floor at 0, a raised step at 0.3, a desk box and a tall wall, in Blender axes (y north, z up).
@@ -31,6 +32,40 @@ test('groundAt ignores a floor higher than one step', () => {
 test('groundAt stands me on top of a low box and ignores boxes above my head', () => {
   assert.equal(col.groundAt(1.5, -2.5, 0.8), 0.75);
   assert.equal(col.groundAt(0.5, -0.5, 0), 0);
+});
+
+test('a rug or a mat is the ground on it, walked up and down over its edge a little at a time', () => {
+  const c = makeCollision({ floors: meta.floors.slice(0, 1), colliders: [], rugs: [{ name: 'round', min: [0.5, 0.5], max: [1.5, 1.5], z: 0, thick: 0.012, r: 0.5 }, { name: 'mat', min: [2.5, 2.4], max: [3.5, 3], z: 0, thick: 0.014 }] });
+  assert.equal(c.groundAt(1, -1, 0), 0.012);
+  assert.equal(c.groundAt(3.4, -2.5, 0), 0.014);
+  assert.equal(c.groundAt(1.45, -1.45, 0), 0, 'past the corner of a round one');
+  for (const line of [t => [t * 4, -1], t => [t * 4, -2.7], t => [2.6 + t * 1.2, -t * 4]]) {
+    let last = c.groundAt(...line(0), 0), top = 0;
+    for (let t = 0; t <= 1; t += 0.0025) {
+      const g = c.groundAt(...line(t), 0);
+      assert.ok(Math.abs(g - last) < 0.0014, `a jump of ${g - last} at ${line(t)}`);
+      last = g; top = Math.max(top, g);
+    }
+    assert.ok(top >= 0.012);
+  }
+});
+
+test('a shadow lies on a rug as soon as any of it does, and only on its own floor', () => {
+  const c = makeCollision({ ...meta, rugs: [{ name: 'round', min: [0.5, 0.5], max: [1.5, 1.5], z: 0, thick: 0.012, r: 0.5 }] });
+  assert.equal(c.groundAt(1.89, -1, 0, 0.4), 0.012);
+  assert.equal(c.groundAt(1.89, -1, 0), 0);
+  assert.equal(c.groundAt(2.5, -1, 0, 0.4), 0.3, 'the step beside it is a step');
+  assert.equal(c.groundAt(3, -3, 0, 0.4), 0);
+});
+
+test('every rug and the welcome mat of the house has its thickness, and a round one its radius', () => {
+  const world = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8')), c = makeCollision(world);
+  assert.deepEqual(world.rugs.map(g => g.name).sort(), ['doormat', 'rug_lounge', 'rug_mezz', 'rug_studio']);
+  for (const g of world.rugs) {
+    const x = (g.min[0] + g.max[0]) / 2, y = (g.min[1] + g.max[1]) / 2;
+    if (g.name !== 'doormat') assert.ok(Math.abs(g.r - (g.max[0] - g.min[0]) / 2) < 1e-6, `${g.name} is round`);
+    assert.ok(g.thick >= 0.012 && c.groundAt(x + 0.2, -y - 0.2, g.z) === g.z + g.thick, g.name);
+  }
 });
 
 test('groundAt is far below when nothing is under me', () => {

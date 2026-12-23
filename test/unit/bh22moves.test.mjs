@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { makeMoves } from '../../web/src/bh22moves.js';
 import { TRACK, WHEEL, wrap } from '../../web/src/pure/drive.js';
-import { TOUCH, KEEP } from '../../web/src/pure/giveway.js';
+import { TOUCH, KEEP, gap, ahead, discs, inWay } from '../../web/src/pure/giveway.js';
 import { makeNav } from '../../web/src/pure/nav.js';
 import { makeCollision } from '../../web/src/pure/collide.js';
 
 // BH-22 in the real house: its real floors, walk grid and boxes, with a stand-in for its body.
 const DT = 1 / 60, W = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url)));
-const shut = new Set(W.doors.map(d => d.collider)), nav = makeNav({ floors: W.floors, colliders: W.colliders }, { off: n => shut.has(n) && n !== 'secret_door' }), { groundAt } = makeCollision(W);
+const shut = new Set(W.doors.map(d => d.collider)), nav = makeNav({ floors: W.floors, colliders: W.colliders }, { off: n => shut.has(n) && n !== 'secret_door' }), { groundAt, pushOut } = makeCollision(W);
 const xyz = () => ({ x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; } }), part = () => ({ position: xyz(), rotation: xyz(), scale: xyz() });
 const at = ([x, y, z]) => ({ x, y: z, z: -y });
 function robot(from, facing, pets = [], room = []) {
@@ -183,4 +183,50 @@ test('it never hops up to where I stand, and it waits for a new way when it has 
   r2.lost = null;
   for (let t = 10; t < 11; t += DT) { moves.tick(DT, t); moves.pose(DT); }
   assert.ok(r2.pos.x > was + 0.1 && r2.moving);
+});
+
+// Somewhere nobody can stand, I am pushed out of.
+const free = p => { const q = { ...p }; pushOut(q, q.y); return Math.hypot(q.x - p.x, q.z - p.z) < 1e-3; };
+const drives = (r2, moves, room, time) => {
+  let done = null, near = Infinity, stood = 0, t = 0;
+  r2.then = ok => { done = ok; };
+  for (; t < time && done === null; t += DT) { moves.tick(DT, t); moves.pose(DT); near = Math.min(near, gap(room, r2.pos)); if (moves.stopped) stood += DT; }
+  return { done, near, stood, t };
+};
+
+test('walked into from any side, dead on or not, facing anywhere, it rolls clear of my way, never deeper into me', () => {
+  let tried = 0, longest = 0;
+  for (const s of [[12.8, 11.1, 0], [9.3, 10.3, -0.3], [5.2, 10.4, -0.45], [6, 2.6, 3], [16, 8.9, 0], [10, 16.4, 0]]) for (let k = 0; k < 24; k++) for (const slide of [0, 0.04]) {
+    const a = k * Math.PI / 12, dir = { x: Math.cos(a), z: Math.sin(a) }, bot = at(s), me = { x: bot.x - dir.x * TOUCH - dir.z * slide, y: bot.y, z: bot.z - dir.z * TOUCH + dir.x * slide };
+    if (!free(me)) continue;
+    const way = nav.path(s, null, { avoid: discs([me, ...ahead(me, dir)], undefined, true) }), name = `at ${s}, side ${k}, ${slide}`;
+    assert.ok(way, `${name}: no way`);
+    const { r2, moves } = robot(s, k * 2.4, [], [me]);
+    Object.assign(r2, { aside: true, route: way.slice(1).map(at) });
+    const r = drives(r2, moves, [me], 8);
+    tried++; longest = Math.max(longest, r.t);
+    assert.ok(r.done, `${name}: stuck at ${r2.pos.x.toFixed(2)}, ${(-r2.pos.z).toFixed(2)}`);
+    assert.ok(r.near > TOUCH - 0.002, `${name}: ${r.near.toFixed(3)} m from me`);
+    assert.ok(!inWay(me, { x: me.x + dir.x * 3, z: me.z + dir.z * 3 }, r2.pos), `${name}: still in my way`);
+  }
+  assert.ok(tried > 200, `${tried} tried`);
+  assert.ok(longest < 4.5, `${longest.toFixed(1)} s to get out of my way`);
+});
+
+test('held up right beside me, the way round me that it plans from there never brings it to a stand again', () => {
+  let tried = 0;
+  for (const s of [[12.8, 11.1, 0], [15.9, 6.9, 0], [1.4, 9.2, 0], [6, 2.6, 3], [16, 8.9, 0], [10, 16.4, 0]]) for (let k = 0; k < 24; k++) for (const slide of [0, 0.2]) {
+    const a = k * Math.PI / 12, dir = { x: Math.cos(a), z: Math.sin(a) }, me = at(s);
+    const bot = { x: me.x - dir.x * KEEP, y: me.y, z: me.z - dir.z * KEEP }, goal = { x: me.x + dir.x * 1.2 - dir.z * slide, y: me.y, z: me.z + dir.z * 1.2 + dir.x * slide };
+    if (!free(bot) || !free(goal)) continue;
+    const way = nav.path([bot.x, -bot.z, bot.y], [goal.x, -goal.z, goal.y], { avoid: discs([me]) });
+    if (!way) continue;
+    tried++;
+    const { r2, moves } = robot([bot.x, -bot.z, bot.y], Math.atan2(dir.x, dir.z), [], [me]), name = `me at ${s}, side ${k}, ${slide}`;
+    Object.assign(r2, { detour: true, route: way.slice(1).map(at) });
+    const r = drives(r2, moves, [me], 30);
+    assert.ok(r.done && r.stood < 0.3, `${name}: stands ${r.stood.toFixed(1)} s, at ${r2.pos.x.toFixed(2)}, ${(-r2.pos.z).toFixed(2)}`);
+    assert.ok(r.near > TOUCH, `${name}: ${r.near.toFixed(3)} m from me`);
+  }
+  assert.ok(tried > 80, `${tried} tried`);
 });

@@ -8,7 +8,7 @@ import random
 import bmesh
 import bpy
 from mathutils import Vector, Matrix
-from lib.core import (zone, box, cyl, sphere, plane, tube, collider, point, screen, interact, seat, wallspot, char_light,
+from lib.core import (zone, box, cyl, sphere, plane, tube, collider, point, screen, interact, seat, wallspot, laid, char_light,
                       lamp, link, P, META)
 from zones import entry_props as props
 from zones.layout import MEZZ_UNDER, SECRET_DOOR, FRONT_DOOR, DOOR_RECESS, DOOR_CASING, ENTRY_WALL_X, PARTITION_X, STAIRS, WALL
@@ -94,6 +94,7 @@ def build(M, E, G):
         box('doormat_edge', (1.04, 0.62, 0.012), (dc, 0.42, 0.006), M['black'])
         plane('screen_doormat', 0.96, 0.54, (dc, 0.42, 0.014), M['felt'], '+Z')
         screen('doormat', (dc, 0.42, 0.014), 0.96, 0.54, normal='+Z')
+        laid('doormat', (dc - 0.52, 0.11), (dc + 0.52, 0.73), 0, 0.014)
         # Coat hooks over a shoe bench, on the south wall west of the door: his hoodie hung by its hood, a bomber jacket
         # by its neck loop, a scarf on the last hook, and a hook by the door for the umbrella on rainy days.
         box('hook_rail', (1.2, 0.03, 0.08), (0.95, 0.02, 1.75), M['walnut'])
@@ -241,7 +242,6 @@ def build(M, E, G):
         tx = props.charging_dock(M, E, dx, dy)
         collider('bh_dock_post', (tx - 0.04, dy - 0.065, -1), (tx + 0.04, dy + 0.065, 0.46))
         point('bh22_dock', (dx, dy, 0.045))
-        interact('bh22', 'Say hi to BH-22', (dx + 1.0, dy, 0), r=0.5)
         for i, (x, y) in enumerate(((1.4, 1.6), (3.2, 1.6), (2.5, 3.6), (6.5, 1.8), (8.6, 2.6), (10.2, 3.4))):
             cyl(f'downlight{i}', 0.07, 0.02, (x, y, h - 0.01), E['warm_soft'], seg=20, kind='emit')
             lamp(f'L_down{i}', 45, (x, y, h - 0.12), (1.0, 0.8, 0.55), soft=0.1)

@@ -20,7 +20,7 @@ const WALK_DROP = 0.2;
 export function makeLegs(me, col, { onStep } = {}) {
   const B = me.bones, root = me.root;
   if (!B.pelvis || !B.thigh_l || !B.thigh_r) return { tick() {}, get state() { return null; } };
-  const footing = makeFooting(col.floors, col.boxes);
+  const footing = makeFooting(col);
   const stance = makeStance();
   const leg = s => ({ thigh: B['thigh_' + s], calf: B['calf_' + s], foot: B['foot_' + s], ball: B['ball_' + s], g: null, back: 0, px: null, pz: 0,
     c0: new THREE.Vector3(), b0: new THREE.Vector3(), a0: new THREE.Vector3(), len: 0, up: 0, q0: new THREE.Quaternion(), rest: [0, 0, 0], was: [0, 0], t: new THREE.Vector3(), dyaw: 0, short: 0, locked: false, lockG: 0, lockBack: 0, ux: 0, uz: 0,
