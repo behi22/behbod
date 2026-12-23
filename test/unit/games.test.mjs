@@ -38,6 +38,16 @@ test('entry blocked by made points leaves only the open one, and a full block pa
   for (const seq of one) assert.equal(seq[0].to + 1, 22, 'only the 3 enters');
 });
 
+test('on the bar against a closed home no roll helps, whatever it is; one open point or a lone checker and one does', () => {
+  const closed = { 1: 2, 2: 2, 3: 2, 4: 3, 5: 2, 6: 2 }, open = { 1: 2, 2: 2, 3: 1, 4: 3, 5: 2, 6: 2 };
+  const any = (s, side) => [1, 2, 3, 4, 5, 6].some(a => [1, 2, 3, 4, 5, 6].some(b => B.legalSequences(s, side, a, b).some(q => q.length)));
+  for (const side of [0, 1]) for (const [mine, theirs, out] of [[{ 25: 1, 13: 2 }, closed, true], [{ 25: 1, 13: 2 }, open, false], [{ 13: 2 }, closed, false]]) {
+    const s = side ? pos(theirs, mine) : pos(mine, theirs);
+    assert.equal(B.shutOut(s, side), out);
+    assert.equal(any(s, side), !out);
+  }
+});
+
 test('two on the bar with a double enter first, then the rest of the double is free', () => {
   const s = pos({ 25: 2, 13: 3 }, { 1: 2 });
   const seqs = B.legalSequences(s, 0, 3, 3);

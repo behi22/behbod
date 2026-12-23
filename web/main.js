@@ -17,7 +17,7 @@ import { makeCmdFill } from './src/cmdfill.js';
 import { forIme } from './src/pure/ime.js';
 import { makeWardrobe } from './src/wardrobe.js';
 import { makeCreatures } from './src/creatures.js';
-import { openGame, isGameOpen, hasOwnSound } from './src/games/index.js';
+import { openGame, isGameOpen, hasOwnSound, passTables } from './src/games/index.js';
 import { makeAudio } from './src/audio/index.js';
 import { makeOutside3d } from './src/outside3d.js';
 import { makeRange } from './src/range/index.js';
@@ -206,7 +206,7 @@ const creatures = makeCreatures(scene, meta, {
 function toast(text) { notes.push(text); }
 function earn(id) {
   const title = progress.earn(id);
-  if (title) tellEarned(title);
+  if (title && isGameOpen()) heldAch.push(title); else if (title) tellEarned(title);
 }
 function tellEarned(title) { setTimeout(() => { notes.push({ kind: 'ach', title, count: progress.list().length, of: Object.keys(ACHIEVEMENTS).length }); audio.sfx.achievement(); }, 400); }
 // The storybook, fetched the first time a story is offered or the reading chair is sat in. The room holds still under it.
@@ -243,8 +243,8 @@ function offerStory() {
   $('prompt').classList.toggle('on', !!it);
   if (it) prompt.place(it);
 }
-// Opening the about page earns its achievement; the page covers the lane, so the card waits until I am back in the house.
-let heldAch = null;
+// The about page, whose opening earns one, and the games cover the lane, so their cards wait until I am back in the house.
+const heldAch = [];
 // What a run or the saber unlocks is told once I am back in the house, where I can go and wear it.
 const UNLOCK_SAY = { kit: ['The keeper kit', 'wear'], gold: ['The gold colorway', 'wear'], visor: ['The red visor', 'wear'], vault: ['The secret room', 'Its door is at the range'] };
 let toldUnlocks = new Set(progress.unlocked()), unlockQueue = [];
@@ -609,12 +609,46 @@ const SAY = {
 // The arcade, the mini goal and the console all play the shootout; the boards play their own games.
 const GAME_AT = { arcade: 'arcade', holochess: 'holochess', backgammon: 'backgammon' };
 const GAME_WIN = { striker: 'striker', holochess: 'chess', backgammon: 'backgammon' };
+// A game played on a table in the room (backgammon on the balcony) is drawn by the house itself: the camera goes from
+// where it is (`eye`) to the table, me out of the picture, and the house lives on until it is there; then its last
+// picture is held behind the game, with no darkened corners. The camera goes back where it was when the game closes.
+const gameRoom = (() => {
+  let was = null, visit = null;
+  return {
+    renderer, canvas: renderer.domElement, sharpen: engine.sharpen,
+    day: () => out3d?.light.dayK ?? 1,
+    eye: () => ({ position: camera.position.toArray(), quaternion: camera.quaternion.toArray(), fov: camera.fov }),
+    // From here on `v` says where the camera is (`pose`: null while the house is to hold still) and draws over the house's
+    // picture (`over`), each once a frame.
+    lead(v) {
+      visit = v;
+      was = { p: camera.position.clone(), q: camera.quaternion.clone(), fov: camera.fov, seen: me.root.visible };
+      me.root.visible = false;
+    },
+    pose: (now, wiped) => visit?.pose(now, wiped) || null,
+    over: now => visit?.over(now),
+    look({ position, quaternion, fov, offset, dark }) {
+      camera.position.fromArray(position); camera.quaternion.fromArray(quaternion);
+      camera.fov = fov; camera.aspect = innerWidth / innerHeight;
+      camera.setViewOffset(innerWidth, innerHeight, offset[0], offset[1], innerWidth, innerHeight);
+      camera.updateMatrixWorld();
+      engine.vignette(dark);
+    },
+    free() {
+      if (!was) return;
+      camera.position.copy(was.p); camera.quaternion.copy(was.q); camera.fov = was.fov;
+      camera.clearViewOffset(); camera.updateMatrixWorld();
+      me.root.visible = was.seen; was = visit = null;
+      engine.vignette(1); engine.sharpen(null);
+    },
+  };
+})();
 function playGame(name) {
   wardrobe.hide();
   keys.clear(); route = null;
   restJudge();
   openGame(name, {
-    onClose: restJudge, sound, toggleSound: () => sound.toggle(),
+    onClose: restJudge, sound, toggleSound: () => sound.toggle(), room: gameRoom,
     onEvent: (type, d) => {
       if (type === 'win' && GAME_WIN[d.game]) { earn(GAME_WIN[d.game]); creatures.feel('happy'); }
       if (type === 'goal' && d.by === 'you') { earn('goal'); world.goal(performance.now() / 1000); if (!hasOwnSound(d.game)) audio.sfx.goalHorn(); creatures.feel('happy'); }
@@ -654,7 +688,7 @@ function act(it) {
   if (it.id === 'range') return enterRange();
   if (it.id === 'tea') { earn('tea'); audio.sfx.pour(at); }
   if (it.id === 'book') { earn('book'); return panels.book(); }
-  if (it.id === 'about') { heldAch = progress.earn('about') || heldAch; return panels.about(); }
+  if (it.id === 'about') { const title = progress.earn('about'); if (title) heldAch.push(title); return panels.about(); }
   if (it.id === 'guestbook' || it.id === 'mailbox') return panels[it.id]();
   if (it.id === 'printer' && printer) return enterPrinter();
   if (it.id === 'secret_room' && progress.unlocked().includes('vault')) { earn('vault'); return toast('The secret room is yours.'); }
@@ -1009,7 +1043,6 @@ function walk(dt, now) {
   if (coarse) { const say = offer ? near.label : 'Use'; if ($('use').textContent !== say) $('use').textContent = say; $('use').classList.toggle('hot', offer); }
   controls.tick(dt, hs > 0.3);
   if (unlockQueue.length && !panels.open) tellUnlocks();
-  if (heldAch && !panels.open) { tellEarned(heldAch); heldAch = null; }
   return hs;
 }
 
@@ -1052,22 +1085,24 @@ function notice(text) { notes.push({ kind: 'note', eyebrow: 'Quality', title: 'L
 const qualityNotice = makeQualityNotice({ seen: () => !!store.get('home.qnote'), remember: () => store.set('home.qnote', '1'), show: notice });
 // The automatic quality moves to another level (the judge in the frame loop calls this).
 function autoTierTo(next) { heldTier = null; qualityNotice.stepped(tierName, next); tierName = next; engine.setTier(next); }
-function step() {
+function step(stamp) {
   // Asked for first: a fault in one frame costs that frame, never the house.
   requestAnimationFrame(step);
   // Under my story, the films' corner, any panel but the printer's (you watch it print), the saber's card, a game or a plaque
   // read up close, or the storybook, the room holds still (a weak phone spends itself on what is in front, and nothing behind blinks
   // mid-read); the pause must not count as slow frames, or the automatic quality would step down.
-  if (film.playing || screening.isOpen || (panels.open && panels.variant !== 'printer') || saber?.still || isGameOpen() || plaqueOpen || book?.still) {
+  const led = gameRoom.pose(stamp, engine.cleared);
+  if (film.playing || screening.isOpen || (panels.open && panels.variant !== 'printer') || saber?.still || (isGameOpen() && !led) || plaqueOpen || book?.still) {
     // Walking would have let go of the prompt and the Use button under a panel (the two never overlap); held, it cannot.
     if (panels.open && mode === 'walk') { $('prompt').classList.remove('on'); if (coarse) { $('use').classList.remove('hot'); if ($('use').textContent !== 'Use') $('use').textContent = 'Use'; } }
     // Every hold but the two black films shows the room, so a new size redraws it once with everything at the new shape.
     if (engine.cleared && !film.playing && screening.view !== 'play') { out3d?.follow(camera); saber?.fit(); me.tickMosaic(performance.now(), camera, engine.mosaicU); engine.render(0); }
+    gameRoom.over(stamp);
     clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); return;
   }
   const dt = Math.min(clock.getDelta(), 1 / 20), now = performance.now(), t = now / 1000;
   renderer.info.reset();
-  const hs = mode === 'walk' ? walk(dt, now) : 0;
+  const hs = mode === 'walk' && !led ? walk(dt, now) : 0;
   if (mode === 'sit' || mode === 'rising') tickSit(dt);
   // Petting crouches me down for a moment; walking off ends it.
   if (hs > 0.3) petCrouch = 0;
@@ -1083,7 +1118,8 @@ function step() {
   me.placeShadow(col.groundAt);
   me.lookAround(dt, idleT, facing, mode === 'walk', LOOKS);
   if (dressCam && mode !== 'walk' && mode !== 'sit' && mode !== 'rising') dressCam = null;
-  if (!desk.tick(dt, camLook, () => mode === 'desk')) {
+  if (led) gameRoom.look(led);
+  else if (!desk.tick(dt, camLook, () => mode === 'desk')) {
     if (mode === 'walk' || mode === 'sit' || mode === 'rising') {
       // Eased round to my front while dressing and back after; looking around by hand takes over at once.
       if (dressCam && performance.now() - lastLook < 60) dressCam = null;
@@ -1116,7 +1152,7 @@ function step() {
     }
   }
   // At the firing line the range holds the camera (my eye, the aim, the kick of each shot).
-  if (mode === 'range') range.pose(dt, camLook); else if (mode === 'saber') saber.pose(dt, camLook); else camera.lookAt(camLook);
+  if (mode === 'range') range.pose(dt, camLook); else if (mode === 'saber') saber.pose(dt, camLook); else if (!led) camera.lookAt(camLook);
   range.tick(dt, t); scope.tick(dt); saber?.tick(dt, t, saberEye.copy(pos).setY(pos.y + 1.6));
   wall.tick();
   fleet.tick(dt, t);
@@ -1163,9 +1199,12 @@ function step() {
   pishiCam.tick(dt, now, camera, engine.tier.post);
   doorsReady = true;
   engine.render(dt);
+  gameRoom.over(stamp);
+  const making = passTables(pos.toArray(), now, gameRoom);
+  if (!led && !panels.open) for (const title of heldAch.splice(0)) tellEarned(title);
 
   if (houseLoading) { houseLoading = false; tierState = { ...tierState, refresh: refreshFrom(loadFrames) }; }
-  if (judgeRest || mode !== judgedMode || range.building) { judgeRest = false; judgedMode = mode; tierState = { ...tierState, from: now }; frameTimes = []; tierChecked = now; }
+  if (judgeRest || led || making || mode !== judgedMode || range.building) { judgeRest = false; judgedMode = mode; tierState = { ...tierState, from: now }; frameTimes = []; tierChecked = now; }
   camera.getWorldDirection(eyeDir);
   lens.was = lens.fov; lens.fov = camera.fov;
   viewMoved = lastMoved(viewMoved, camera.position.distanceTo(lastEye), eyeDir.angleTo(lastDir), (now - lastFrame) / 1000, now, lens);

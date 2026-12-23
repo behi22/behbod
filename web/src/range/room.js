@@ -44,7 +44,9 @@ export const breathe = () => whenIdle();
 let linear = null;
 // `into`: the scene a piece added later will be drawn in, whose lights its shaders are built for. `rest`: a short
 // breath for work somebody waits on (the bench, the gunsmith, a gun taken); the background build passes `breathe`.
-export async function prepare(renderer, scene, camera, { screen = true, picture = true, into = null, rest = breath } = {}) {
+// `as`: the ways it will be drawn, if neither of those two: each runs what it is given with that in place.
+const onto = (renderer, target) => ask => { const was = renderer.getRenderTarget(); try { renderer.setRenderTarget(target); ask(); } finally { renderer.setRenderTarget(was); } };
+export async function prepare(renderer, scene, camera, { screen = true, picture = true, as = null, into = null, rest = breath } = {}) {
   // Asked a piece at a time, in slices of a frame's time: asking for a whole room at once held a slow phone for up to
   // a quarter of a second. One piece per material, kind of mesh and set of shape data (each may need its own program:
   // colours, tangents, extra UVs, morphs); the rest share its program.
@@ -57,16 +59,13 @@ export async function prepare(renderer, scene, camera, { screen = true, picture 
     }
   });
   // One kind of target at a time, each waited for: three only watches the programs it was last asked for.
-  for (const target of [picture ? (linear ||= new THREE.WebGLRenderTarget(1, 1)) : undefined, screen ? null : undefined]) {
-    if (target === undefined) continue;
+  for (const way of as || [picture && onto(renderer, linear ||= new THREE.WebGLRenderTarget(1, 1)), screen && onto(renderer, null)].filter(Boolean)) {
     const jobs = [];
-    await inSlices(pieces, o => {
-      const was = renderer.getRenderTarget();
-      // The target is in place only while three decides what to build, and is put back whatever happens.
-      try { renderer.setRenderTarget(target); if (renderer.compileAsync) jobs.push(renderer.compileAsync(o, camera, lights)); else renderer.compile(o, camera, lights); }
-      finally { renderer.setRenderTarget(was); }
-    }, { rest });
-    await Promise.all(jobs);
+    // The target is in place only while three decides what to build, and is put back whatever happens. A build given up
+    // part way still waits for what it asked for: three's own wait throws once their materials are gone.
+    try {
+      await inSlices(pieces, o => way(() => { if (renderer.compileAsync) jobs.push(renderer.compileAsync(o, camera, lights)); else renderer.compile(o, camera, lights); }), { rest });
+    } finally { await Promise.all(jobs); }
   }
   const mats = new Set();
   for (const o of pieces) for (const m of [].concat(o.material || [])) mats.add(m);
@@ -79,7 +78,7 @@ export async function prepare(renderer, scene, camera, { screen = true, picture 
 // own inner names (three 0.170, pinned in index.html); if any of them differs, this does nothing and three builds them
 // itself, as before.
 const SOURCES = { cubemap: ['compileCubemapShader', '_cubemapMaterial'], equirect: ['compileEquirectangularShader', '_equirectMaterial'] };
-export async function readyBlur(renderer, pmrem, size, source = 'cubemap') {
+export async function readyBlur(renderer, pmrem, size, source = 'cubemap', rest = breathe) {
   try {
     const [compile, material] = SOURCES[source] || [];
     if (!renderer.compileAsync || ['_setSize', '_allocateTargets', compile].some(k => k && typeof pmrem[k] !== 'function')) return;
@@ -98,7 +97,7 @@ export async function readyBlur(renderer, pmrem, size, source = 'cubemap') {
     } finally { renderer.setRenderTarget(was); }
     if (!job) return;
     await job;
-    await useAhead(renderer, mats, { rest: breathe });
+    await useAhead(renderer, mats, { rest });
   } catch (e) { /* three builds them itself */ }
 }
 
