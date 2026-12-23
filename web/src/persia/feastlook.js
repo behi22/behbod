@@ -38,8 +38,10 @@ const KIND = {
     float metal = 0.0, gloss = 0.0;`,
   items: `vec3 paint = texture2D(uPaint, vLay).rgb, light = opened(texture2D(uLight, vLay).rgb), warm = opened(texture2D(uCandle, vLay).rgb);
     float metal = step(0.5, vPaint.a), gloss = clamp((vPaint.a - metal * 0.51) / 0.49, 0.0, 1.0);`,
-  small: `vec3 paint = vPaint.rgb * vPaint.rgb, light = opened(fromEye(vLit.rgb)), warm = opened(fromEye(vLit.aaa)) * ${WARM};
-    float metal = step(0.5, vPaint.a), gloss = clamp((vPaint.a - metal * 0.51) / 0.49, 0.0, 1.0);`,
+  // On an edge that is smoothed the card reads a corner's value from beside the surface: past 0 and 1, a dot is no number.
+  small: `vec4 pigment = clamp(vPaint, 0.0, 1.0), lit = clamp(vLit, 0.0, 1.0);
+    vec3 paint = pigment.rgb * pigment.rgb, light = opened(fromEye(lit.rgb)), warm = opened(fromEye(lit.aaa)) * ${WARM};
+    float metal = step(0.5, pigment.a), gloss = clamp((pigment.a - metal * 0.51) / 0.49, 0.0, 1.0);`,
 };
 KIND.fish = KIND.small;
 

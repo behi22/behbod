@@ -74,7 +74,8 @@ async function brightness() {
 // The table from ninety places an eye can be: the largest patch, in square millimetres, where a thing shows its back, and
 // the largest patch of cloth that lies inside a thing. Undersides nobody can see are left out of the file, so from straight
 // below such a patch the thing shows its back; an eye meets it only through a hole. The page draws no backs, so one right
-// before its own front (a leaf is two sheets a tenth of a millimetre apart) is no hole.
+// before its own front (a leaf is two sheets a tenth of a millimetre apart) is no hole. And every dot that is no number
+// when the edges are smoothed by the card, as in the house's mirrors and on a phone: the glow makes a black block of one.
 async function holes() {
   const THREE = await import('three'), r = __loft.renderer, scene = new THREE.Scene(), W = 480, H = 360, at = new THREE.Vector3(4.5, -0.03, -10.5);
   scene.background = new THREE.Color(0, 0, 0);
@@ -91,14 +92,19 @@ async function holes() {
     uniforms: { front: { value: front.texture }, plan: { value: plan.texture }, toPlan: { value: new THREE.Matrix4().multiplyMatrices(up.projectionMatrix, up.matrixWorldInverse) } },
     vertexShader: 'uniform mat4 toPlan; varying float vFar; varying vec4 vPlan; void main() { vec4 w = modelMatrix * vec4(position, 1.0), p = viewMatrix * w; vFar = -p.z; vPlan = toPlan * w; gl_Position = projectionMatrix * p; }',
     fragmentShader: `uniform sampler2D front, plan; varying float vFar; varying vec4 vPlan; void main() { float shown = texture2D(front, gl_FragCoord.xy / vec2(${W}.0, ${H}.0)).r, mark = gl_FrontFacing || (shown > 0.0 && shown - vFar < 0.001) ? 0.0 : 1.0; ${kind === 'cloth' ? 'if (gl_FrontFacing && vPlan.z < -0.99 && texture2D(plan, vPlan.xy * 0.5 + 0.5).r > 0.5) mark = 2.0;' : ''} gl_FragColor = vec4(mark, 0.0, vFar, 1.0); }` }), scene);
+  const real = new THREE.Scene(), smooth = new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType, samples: 4 });
+  real.background = scene.background;
+  __persia.table.group.traverse(o => { if (o.isMesh) copy(o, o.material, real); });
   const target = new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType }), px = new Float32Array(W * H * 4), was = r.getRenderTarget(), cam = new THREE.PerspectiveCamera(40, W / H, 0.02, 10);
-  const k = H / 2 / Math.tan(20 * Math.PI / 180), worst = { views: 0, back: { mm2: 0 }, inside: { mm2: 0 } };
+  const k = H / 2 / Math.tan(20 * Math.PI / 180), worst = { views: 0, broken: 0, back: { mm2: 0 }, inside: { mm2: 0 } };
   r.setRenderTarget(plan); r.render(below, up);
   for (let i = 0; i < 90; i++) {
     const near = i % 2, high = 0.06 + 1.2 * ((i * 0.618) % 1), a = i * 2.39996, d = near ? 0.4 : 0.9 + (i % 3) * 0.3;
     const to = near ? new THREE.Vector3(0.24 * Math.sin(i * 1.7), 0.05, 0.42 * Math.cos(i * 2.3)) : new THREE.Vector3();
     cam.position.set(Math.cos(high) * Math.sin(a), Math.sin(high), Math.cos(high) * Math.cos(a)).multiplyScalar(d).add(to).add(at);
     cam.lookAt(to.add(at)); cam.updateMatrixWorld();
+    r.setRenderTarget(smooth); r.render(real, cam); r.readRenderTargetPixels(smooth, 0, 0, W, H, px);
+    for (let o = 0; o < px.length; o += 4) if (!Number.isFinite(px[o] + px[o + 1] + px[o + 2])) worst.broken++;
     scene.overrideMaterial = fronts; r.setRenderTarget(front); r.render(scene, cam); scene.overrideMaterial = null;
     r.setRenderTarget(target); r.render(scene, cam); r.readRenderTargetPixels(target, 0, 0, W, H, px);
     let backs = 0, drawn = 0;
@@ -120,7 +126,7 @@ async function holes() {
       }
     }
   }
-  r.setRenderTarget(was); target.dispose(); front.dispose(); plan.dispose(); flat.dispose(); fronts.dispose(); scene.traverse(o => o.material?.dispose());
+  r.setRenderTarget(was); target.dispose(); smooth.dispose(); front.dispose(); plan.dispose(); flat.dispose(); fronts.dispose(); scene.traverse(o => o.material?.dispose());
   return worst;
 }
 const shot = async (p, name, eye, at, w = 960, h = 600) => {
@@ -220,6 +226,7 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       check(`?holiday=${h}: the table is cheap enough, and so is the low shelf`, t.meshes <= 16 && t.tris < (feast === 'haftsin' ? 165000 : 130000) && t.shelf.meshes <= 2 && t.shelf.tris < 5000, `${t.meshes} things drawn, ${t.tris} triangles; the shelf ${t.shelf.meshes} and ${t.shelf.tris}`);
       const gaps = await p.evaluate(holes);
       check(`?holiday=${h}: no hole in anything on the table, from ${gaps.views} places`, gaps.views > 75 && gaps.back.mm2 < 6 && gaps.inside.mm2 < 6, JSON.stringify(gaps));
+      check(`?holiday=${h}: every dot of the table is a number, its edges smoothed`, gaps.broken === 0, `${gaps.broken} are not`);
       if (feast) {
         const spot = P.FEAST_SPOTS[feast];
         await standAt(p, spot.at);
