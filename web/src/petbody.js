@@ -272,8 +272,10 @@ function* makePetBody(kind, gltf) {
   const jaw = bones[at.jaw], corners = bones[at.corners], shut = jaw && new THREE.Quaternion().fromArray(rest, at.jaw * 4);
   function lips(a) {
     if (!inner) return;
-    const open = jaw.quaternion.angleTo(shut);
-    inner.visible = !a.here || open > 0.01;
+    let open = jaw.quaternion.angleTo(shut);
+    // Open by about a degree or less, the gap is finer than a pixel and breaks into dark dashes: then it is shut.
+    if (open < 0.02) { jaw.quaternion.copy(shut); open = 0; }
+    inner.visible = !a.here || open > 0;
     corners?.quaternion.slerpQuaternions(shut, jaw.quaternion, THREE.MathUtils.smootherstep(open, 0.38, 0.52));
   }
 
