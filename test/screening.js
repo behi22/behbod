@@ -76,7 +76,7 @@ const alike = (a, b, by = 6) => a.every((v, i) => Math.abs(v - b[i]) <= by);
 async function computer() {
   const b = await launch(pw.chromium, CHROME);
   const { ctx, p, errs } = await page(b, { viewport: { width: 1280, height: 800 } }, 'high');
-  await p.evaluate(v => { __loft.sound.start(); __loft.pos.set(v.x, v.y + 0.05, v.z); __loft.yaw = -Math.PI / 2; }, SPOT);
+  await p.evaluate(v => { document.getElementById('snd').click(); __loft.pos.set(v.x, v.y + 0.05, v.z); __loft.yaw = -Math.PI / 2; }, SPOT);
   const near = await until(p, () => __loft.near === 'video0', null, 8000);
   const words = await p.evaluate(() => document.querySelector('.prompt')?.textContent.trim() || '');
   check('at the screen, E says what it does', near && /Watch a video/.test(words), words);

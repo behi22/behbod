@@ -165,7 +165,7 @@ function starDestroyer() {
   return g;
 }
 
-export function makeFleet(scene, meta, { sound } = {}) {
+export function makeFleet(scene, meta) {
   const F = meta.fighters;
   if (!F) return { tick() {} };
   const c = F.center;
@@ -225,7 +225,7 @@ export function makeFleet(scene, meta, { sound } = {}) {
   }
   let hitAt = 12;
   return {
-    tick(dt, t, cam) {
+    tick(dt, t) {
       big.rotation.y = t * 0.02;
       big.position.y = P(0, 0, 5.75).y + Math.sin(t * 0.3) * 0.03;
       for (const s of ships) {
@@ -250,7 +250,6 @@ export function makeFleet(scene, meta, { sound } = {}) {
           s.o.getWorldDirection(fwd);
           if (s.side === 't' && s.target) fwd.copy(s.target.o.position).sub(p).normalize().add(new THREE.Vector3((Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.2, (Math.random() - 0.5) * 0.25));
           fire(p, fwd, s.side === 'x');
-          if (sound && cam && cam.distanceTo(p) < 8) sound.tone(s.side === 'x' ? 1500 : 1100, s.side === 'x' ? 500 : 380, 0.12, 0.015);
           s.nextShot = s.side === 'x' ? 2.6 + Math.random() * 2 : 1.4 + Math.random() * 1.6;
         }
       }

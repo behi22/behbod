@@ -2,12 +2,13 @@
 //   the note names on the keys;
 //   the metronome on the lid;
 //   the lamp that warms while it plays;
-//   the sheet music that turns its pages with the song.
-//   LOFT_URL=http://127.0.0.1:8822 node test/piano.js [names|metronome|lamp|sheet|phone|all]
+//   the sheet music that turns its pages with the song;
+//   a song asked for with the sound left off on an earlier visit.
+//   LOFT_URL=http://127.0.0.1:8822 node test/piano.js [names|metronome|lamp|sheet|silent|phone|all]
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
-const ONLY = process.argv[2] || 'all';
+const ONLY = process.argv[2] || 'all', OUT = process.argv[3];
 const want = k => ONLY === 'all' || ONLY === k;
 const b2t = (x, y, z) => ({ x, y: z, z: -y });
 let fails = 0;
@@ -230,6 +231,27 @@ const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]];
       check('with no sound yet it swings without ticking, and starts ticking when the sound comes on', silent.clock === 'perf' && !silent.running && silent.angle !== 0 && loudNow.clock === 'audio' && loudNow.running && loudNow.ticks >= 1, JSON.stringify({ silent, loudNow }));
       check('metronome, no sound: no page errors', s2.errs.length === 0, s2.errs.slice(0, 3).join(' | '));
       await s2.ctx.close();
+    }
+
+    // ---------- a song with the sound left off ----------
+    // A page opened straight in is one of a visitor who turned the sound off last time (see quiet.js).
+    if (want('silent')) for (const [what, opts] of [['computer', DESK], ['phone', PHONE]]) {
+      const { ctx, p, errs } = await open(b, opts);
+      await sit(p);
+      const song = () => p.evaluate(() => ({ made: !!__loft.sound.ctx, playing: __loft.audio.piano.playing, earned: __loft.progress.has('piano'), says: document.getElementById('toast').textContent, lit: document.querySelectorAll('.pm-keys .on, .pm-keys .duet').length }));
+      await button(p, 'Play for me').click();
+      await p.waitForTimeout(700);
+      const off = await song();
+      const clear = await p.evaluate(() => { const r = [...document.querySelectorAll('#lane .nt .tx')].find(e => e.textContent === document.getElementById('toast').textContent)?.getBoundingClientRect() || {}, q = document.querySelector('.pm').getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth && (r.bottom <= q.top || r.top >= q.bottom); });
+      if (OUT) await p.screenshot({ path: `${OUT}/piano-silent-${what}.png` });
+      check(`${what}: a song asked for with the sound left off says to turn it on, where it can be read, and earns nothing`, !off.made && !off.playing && !off.earned && off.says === 'Turn the sound on (top right) to hear a song.' && clear, JSON.stringify({ ...off, clear }));
+      await p.click('#snd');
+      await button(p, 'Play for me').click();
+      const plays = await p.waitForFunction(() => document.querySelector('.pm-keys .on, .pm-keys .duet'), null, { timeout: 5000 }).then(() => true, () => false);
+      const on = await song();
+      check(`${what}: turned on, it plays and counts`, plays && on.playing && on.earned, JSON.stringify(on));
+      check(`${what}, sound left off: no page errors`, errs.length === 0, errs.slice(0, 3).join(' | '));
+      await ctx.close();
     }
 
     // ---------- the lamp ----------

@@ -20,20 +20,22 @@ async function run(name, launch) {
     await p.goto(URL);
     await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 90000 });
     const start = await p.evaluate(() => ({ x: __loft.pos.x, z: __loft.pos.z }));
-    let moved = 0;
+    // A browser's first look at the house builds its shaders, and Firefox and WebKit draw here without the graphics card,
+    // so each step is waited for, not timed.
+    const until = (fn, arg) => p.waitForFunction(fn, arg, { timeout: 20000 }).catch(() => {});
+    const far = s => Math.hypot(__loft.pos.x - s.x, __loft.pos.z - s.z) > 0.6;
     if (!opts.hasTouch) {
       await p.evaluate(() => { __loft.yaw = Math.PI / 2; });
-      await p.keyboard.down('KeyW'); await p.waitForTimeout(900); await p.keyboard.up('KeyW');
-      moved = await p.evaluate(s => Math.hypot(__loft.pos.x - s.x, __loft.pos.z - s.z), start);
+      await p.keyboard.down('KeyW'); await until(far, start); await p.keyboard.up('KeyW');
     } else {
-      await p.tap('[data-go="lounge"]'); await p.waitForTimeout(1500);
-      moved = await p.evaluate(s => Math.hypot(__loft.pos.x - s.x, __loft.pos.z - s.z), start);
+      await p.tap('[data-go="lounge"]'); await until(far, start);
     }
+    const moved = await p.evaluate(s => Math.hypot(__loft.pos.x - s.x, __loft.pos.z - s.z), start);
     await p.evaluate(() => __loft.useDesk());
     await p.waitForTimeout(2200);
     const atDesk = await p.evaluate(() => __loft.mode);
     await p.evaluate(() => __loft.leaveDesk());
-    await p.waitForTimeout(1800);
+    await until(() => __loft.mode === 'walk');
     const back = await p.evaluate(() => __loft.mode);
     const over = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     const quiet = await p.evaluate(() => window.__quiet === true);

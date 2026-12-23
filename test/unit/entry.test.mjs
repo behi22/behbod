@@ -42,12 +42,16 @@ test('the ways in are open: to the library past the plant, and past the fish tan
   const plant = col('entry_plant'), tank = col('aquarium');
   assert.ok(plant.min[1] - col('wall_entry').max[1] >= 1.0, `${(plant.min[1] - col('wall_entry').max[1]).toFixed(2)} m to the library`);
   assert.ok(plant.min[0] >= tank.max[0], 'the plant stands at the tank\'s end, not in front of it');
-  // Along the tank's north face, from its west end: how much stays free of BH-22's prompts while it is docked
-  // (its own, 1.1 m round it, and its fixed spot).
-  const edge = tank.max[1], [dx, dy] = WORLD.points.bh22_dock, s = spot('bh22');
-  const reach = (cx, cy, r) => (Math.abs(cy - edge) < r ? cx + Math.sqrt(r * r - (cy - edge) ** 2) : -Infinity);
-  const free = tank.min[0] - Math.max(reach(dx, dy, 1.1), reach(s.at[0], s.at[1], s.r));
+  // Along the tank's north face, from its west end: how much stays free of BH-22's prompt, 1.1 m round it, while it is
+  // docked.
+  const edge = tank.max[1], [dx, dy] = WORLD.points.bh22_dock;
+  const free = tank.min[0] - (Math.abs(dy - edge) < 1.1 ? dx + Math.sqrt(1.1 ** 2 - (dy - edge) ** 2) : -Infinity);
   assert.ok(free >= 1.5, `${free.toFixed(2)} m free`);
+});
+
+// Regression: the dock had a greeting of its own, offered with BH-22 out on its rounds.
+test('the residents are greeted where they are, never at a place of theirs', () => {
+  assert.deepEqual(WORLD.interact.filter(i => /^(bh22|pishi|jessi)|BH-22|Pishi|Jessi/.test(`${i.id} ${i.label}`)).map(i => i.id), []);
 });
 
 test('no painted surface promises something to come', () => {

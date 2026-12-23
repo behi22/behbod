@@ -432,8 +432,6 @@ export function makeCanvases(meta, opts = {}) {
       get reader() { return desk.reader; },
       readerGo(act) { const ok = readerGo(desk.reader, act); if (ok) changed(); return ok; },
     },
-    // Letters typed by something other than me (Pishi on the keyboard), on their own line so mine stay intact.
-    type(text) { keepOpen(desk.st, 'terminal'); say('$ ' + text.slice(0, 40), `command not found: ${text.slice(0, 40)}  (that was Pishi)`); },
     // Lines from the house into the terminal as it stands (the DEPLOY button's, while the terminal is open).
     print: (...lines) => say(...lines),
     // Commands the rest of the loft adds: fn(say, argument).
