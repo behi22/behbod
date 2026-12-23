@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { makeCollision } from '../../web/src/pure/collide.js';
+import { CUP, HALO } from '../../web/src/pure/downglow.js';
 
 const WORLD = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8'));
 // A zone's meshes as the page gets them, in Blender axes (x east, y north, z up), each triangle with its mesh's name.
@@ -27,6 +28,8 @@ function triangles(zone) {
   }
   return out;
 }
+// Jessi's bed is round: the corners of its boxes all lie on its edge.
+const BED = (([x, y], boxes) => { const r = Math.max(...boxes.map(b => Math.hypot(b.max[0] - x, b.max[1] - y))); return { x, y, r, min: [x - r, y - r], max: [x + r, y + r] }; })(WORLD.points.jessi_bed, WORLD.colliders.filter(c => c.name === 'dog_bed'));
 const sub = (a, c) => a.map((v, i) => v - c[i]), dot = (a, c) => a[0] * c[0] + a[1] * c[1] + a[2] * c[2];
 const cross = (a, c) => [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]];
 const area = poly => poly.reduce((s, a, k) => { const c = poly[(k + 1) % poly.length]; return s + a[0] * c[1] - a[1] * c[0]; }, 0) / 2;
@@ -121,7 +124,7 @@ test('the glass wall\'s frame, the stairs and the skirting have no two faces lyi
 test('the radiator, Jessi\'s bed and the plant by the piano have no two faces lying on each other', () => {
   const corner = triangles('corner');
   for (const [name, top] of [['radiator', 0.75], ['dog_bed', 0.3], ['piano_plant', 1.6]]) {
-    const c = WORLD.colliders.find(o => o.name === name);
+    const c = name === 'dog_bed' ? BED : WORLD.colliders.find(o => o.name === name);
     const inside = p => p[0] >= c.min[0] - 0.02 && p[0] <= c.max[0] + 0.02 && p[1] >= c.min[1] - 0.02 && p[1] <= c.max[1] + 0.02 && p[2] > -0.01 && p[2] < top;
     const at = t => [0, 1, 2].map(i => ((t.p[0][i] + t.p[1][i] + t.p[2][i]) / 3).toFixed(2)).join(' ');
     const tris = corner.filter(t => t.p.every(inside)).map(t => ({ ...t, name: t.name.endsWith('_baked') ? at(t) : t.name }));
@@ -132,9 +135,8 @@ test('the radiator, Jessi\'s bed and the plant by the piano have no two faces ly
 });
 
 test('Jessi\'s bed has room for her curled up or on her side, its cushion where the page lays her, and it keeps clear of the radiator', () => {
-  const bed = WORLD.colliders.find(c => c.name === 'dog_bed'), rad = WORLD.colliders.find(c => c.name === 'radiator'), at = WORLD.points.jessi_bed;
-  const cx = (bed.min[0] + bed.max[0]) / 2, cy = (bed.min[1] + bed.max[1]) / 2;
-  assert.ok(Math.hypot(at[0] - cx, at[1] - cy) < 1e-6, 'she lies in its middle');
+  const rad = WORLD.colliders.find(c => c.name === 'radiator'), at = WORLD.points.jessi_bed, { x: cx, y: cy } = BED;
+  for (const b of WORLD.colliders.filter(c => c.name === 'dog_bed')) assert.ok(Math.hypot(at[0] - (b.min[0] + b.max[0]) / 2, at[1] - (b.min[1] + b.max[1]) / 2) < 1e-6, 'she lies in its middle');
   const tris = triangles('corner').filter(t => t.p.every(p => Math.hypot(p[0] - cx, p[1] - cy) < 0.6 && p[2] < 0.3));
   // The bolster's inside face just over the cushion, round every side but the low front where she steps in: at least
   // 56 cm across (curled up she is about 36 cm, on her side about 50 by 30).
@@ -148,12 +150,28 @@ test('Jessi\'s bed has room for her curled up or on her side, its cushion where 
   // The cushion's top, where she lies, within a centimetre of where the page puts her.
   const top = Math.max(...tris.filter(t => t.p.every(p => Math.hypot(p[0] - cx, p[1] - cy) < 0.05)).flatMap(t => t.p.map(p => p[2])));
   assert.ok(Math.abs(top - at[2]) < 0.01, `cushion top ${top.toFixed(3)} against ${at[2]}`);
-  assert.ok(rad.min[1] - bed.max[1] > 0.03, 'a gap to the radiator');
+  assert.ok(rad.min[1] - BED.max[1] > 0.03, 'a gap to the radiator');
   // Her plush bone on the bolster's back is the right way out (it once baked black, inside out): its top faces up.
   const bone = tris.filter(t => t.p.every(p => p[2] > at[2] + 0.04 && Math.hypot(p[0] - cx, p[1] - cy) > 0.3 && Math.hypot(p[0] - cx, p[1] - cy) < 0.47));
   // (Two faces under its little fabric tag look down.)
   const down = bone.filter(t => normal(t)[2] <= 0).length;
   assert.ok(bone.length > 100 && down < 5, `${down} of ${bone.length} faces on the bone's top face down`);
+});
+
+test("there is a way in to the cat tree between the egg chair and the consoles' shelf, wide enough for Pishi", () => {
+  const tall = name => WORLD.colliders.filter(c => c.name === name && c.max[2] > 0.3), gap = (a, b) => Math.hypot(...[0, 1].map(i => Math.max(a.min[i] - b.max[i], 0, b.min[i] - a.max[i])));
+  const [shelf] = tall('console_shelf'), [tree] = tall('cat_tree'), egg = tall('egg_chair');
+  assert.equal(egg.length, 2);
+  for (const c of [tree, ...egg]) assert.ok(gap(shelf, c) > 0.56, `${c.name} leaves ${(100 * gap(shelf, c)).toFixed(0)} cm`);
+  const { groundAt } = makeCollision(WORLD);
+  assert.equal(groundAt(1.8 + 0.25, -13.3, 0), 0.045, 'a foot on the stand is on its base, not in it');
+});
+
+test('beside Jessi\'s round bed you stand on the floor, never on air, and on it you stand on the bed', () => {
+  const { groundAt } = makeCollision(WORLD), at = r => Array.from({ length: 72 }, (_, i) => groundAt(BED.x + r * Math.cos(i * Math.PI / 36), -(BED.y + r * Math.sin(i * Math.PI / 36)), 0.2));
+  // The page lets a foot stand 5 cm past a box's edges, so 7 cm past its corner.
+  assert.ok(at(BED.r + 0.075).every(g => g === 0), 'on air past its rim');
+  assert.ok(at(BED.r - 0.07).every(g => g === 0.16), 'through its rim');
 });
 
 test('the plant stands back by the glass, every leaf clear of the glass wall and its frame', () => {
@@ -197,6 +215,20 @@ test('the downlights sit flush in their holes on an even grid, clear of the beam
   const below = flat.filter(t => normal(t)[2] < -0.99);
   const thin = below.map(({ p: [P, Q, R] }) => { const e = [sub(Q, P), sub(R, Q), sub(P, R)].map(v => Math.hypot(...v)); return Math.hypot(...cross(sub(Q, P), sub(R, P))) / Math.max(...e) ** 2; });
   assert.ok(below.length > 1000 && Math.min(...thin) > 0.01, `${below.length} faces, the thinnest ${Math.min(...thin).toFixed(5)}`);
+});
+
+test('the light in a fitting lies inside its baffle, from the mouth to just under the lens, a hint below and over white above', () => {
+  const [x, y, z] = WORLD.downlights.from, trim = triangles('downlight').filter(t => t.name === 'downlight_baked');
+  const [first, last] = [CUP[0], CUP.at(-1)];
+  assert.ok(first[0] > 0.004 && last[0] < 0.094, 'between the bezel and the lens');
+  for (const { p } of trim) for (let k = 0; k < 3; k++) for (const u of [0, 0.25, 0.5, 0.75]) {
+    const q = p[k].map((v, i) => v + (p[(k + 1) % 3][i] - v) * u), h = q[2] - z, r = Math.hypot(q[0] - x, q[1] - y);
+    if (h < first[0] || h > last[0] || r > 0.08) continue;
+    const lit = first[1] + (last[1] - first[1]) * (h - first[0]) / (last[0] - first[0]);
+    assert.ok(r - lit > 0.0002, `the baffle is at ${(r * 1000).toFixed(2)} mm where the light is at ${(lit * 1000).toFixed(2)}, ${(h * 1000).toFixed(1)} mm up`);
+  }
+  assert.ok(first[2] < 0.2 && last[2] > 1 && CUP.every((c, i) => !i || c[2] > CUP[i - 1][2]), 'it only grows toward the lens');
+  assert.ok(HALO.r < 0.3 && HALO.glow < 0.5, 'the halo stays small and soft');
 });
 
 test('the skylight is a deep walnut-lined well, its glass on top, a light line all round it just under the glass', () => {
@@ -318,4 +350,29 @@ print(json.dumps({z: run(z) for z in json.loads(sys.argv[2])}))`;
   const got = JSON.parse(r.stdout.trim().split('\n').pop());
   assert.ok(zones.includes('shell') && zones.length > 5, zones.join());
   for (const z of zones) assert.deepEqual(got[z], { off: z === 'shell' ? [] : ['L_lounge_pool'], still_off: [], maps_held: 0 }, z);
+});
+
+test('a strip too thin for the light map takes the light of the faces beside it, not black, and spoils nothing round it', () => {
+  // Two lit squares, warm and cool, and between them a strip 0.4 texels wide that no texel's middle lies in; a second such strip touches nothing.
+  // A green square's own edge lies one texel from the first strip.
+  const py = `import json, sys
+sys.path.insert(0, sys.argv[1]); sys.dont_write_bytecode = True
+import numpy as np
+from mend import mend
+x, filled = np.zeros((64, 64, 3), np.float32), np.zeros((64, 64), bool)
+quad = lambda x0, y0, x1, y1: [[[x0, y0], [x1, y0], [x1, y1]], [[x0, y0], [x1, y1], [x0, y1]]]
+x[4:20, 4:20], x[30:46, 4:20] = (0.8, 0.4, 0.2), (0.2, 0.4, 0.8)
+x[11:20, 30:46] = (0, 1, 0)
+filled[4:20, 4:20] = filled[30:46, 4:20] = filled[11:20, 30:46] = True
+uv = np.array(quad(4, 4, 20, 20) + quad(4, 30, 20, 46) + quad(30, 10.55, 46, 10.95) + quad(30, 40.55, 46, 40.95) + quad(30, 12, 46, 20), float) / 64
+corner = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7], [3, 2, 5], [3, 5, 4], [8, 9, 10], [8, 10, 11], [12, 13, 14], [12, 14, 15]])
+was = x.copy()
+missed = mend(x, filled, corner, uv, np.zeros(10, int))
+print(json.dumps(dict(missed=int(missed), strip=x[10, 30:46].tolist(), squares=bool((x[:, :21] == was[:, :21]).all() and (x[11:20, 30:46] == was[11:20, 30:46]).all()), lone=float(x[36:46, 28:48].max()), far=float(x[20:, 26:].max()))))`;
+  const r = spawnSync(process.env.PYTHON || 'python', ['-c', py, fileURLToPath(new URL('../../blender/lib', import.meta.url))], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const got = JSON.parse(r.stdout);
+  assert.equal(got.missed, 2);
+  assert.ok(got.strip.every(([a, b, c]) => a > 0.19 && a < 0.81 && Math.abs(b - 0.4) < 0.01 && Math.abs(a + c - 1) < 0.02), JSON.stringify(got.strip.slice(0, 3)));
+  assert.ok(got.squares && got.lone === 0 && got.far === 0, JSON.stringify(got));
 });

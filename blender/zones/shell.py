@@ -3,22 +3,15 @@ ceiling, beams and skylight, the mezzanine slab and rail, the stairs along the w
 piano dais and the raised studio."""
 import math
 import bmesh
-from lib.core import zone, box, cyl, plane, ring, tube, collider, floor, area, link, principled, node_mat, noisy, P, META
+from lib.core import zone, box, cyl, plane, ring, tube, collider, floor, disc_rects, area, link, principled, node_mat, noisy, wood_floor, P, META
 from zones.layout import *
 from zones import ceiling
 
 
 def disc_floors(cx, cy, r, z, gap=0.028):
-    # A round platform as walkable rectangles about its middle, every corner on its edge: each next one as much flatter and
-    # wider as leaves the edge at most `gap` past the notch between the two.
-    k = 1 - gap / r
-    t = math.acos(k)
-    while True:
-        x, y = r * math.sin(t), r * math.cos(t)
+    # A round platform as walkable rectangles.
+    for x, y in disc_rects(r, gap):
         floor(cx - x, cy - y, cx + x, cy + y, z)
-        if x >= k * r:
-            return
-        t = math.acos(math.sqrt(max(0.0, k * k - math.sin(t) ** 2)))
 
 
 # Each floor level is a plate this thick laid over the slabs below it.
@@ -71,6 +64,8 @@ def pit_steps(M, E):
     face, the same bar on the hall floor's edge. Their own light map: the shell's is too coarse for a 7 mm groove."""
     _, sy0, sx1, sy1 = PIT_STEPS
     M['step_oak'] = node_mat('step_oak', noisy((0.29, 0.18, 0.095), 60, 0.22, 0.5))
+    # The pit's own smoked oak with wider joints between its boards: the floor's are finer than this light map can show.
+    M['step_smoked'] = node_mat('step_smoked', lambda nt, b: wood_floor(nt, b, (0.11, 0.06, 0.035), (0.085, 0.045, 0.03), joint=0.01))
     # Brass as a paint, not a metal, so the bake shows it warm rather than near black.
     M['step_brass'] = principled('step_brass', (0.62, 0.45, 0.2), 0.35)
     with zone('steps', px=2048, samples=2, gap=8):
@@ -86,11 +81,11 @@ def pit_steps(M, E):
             for end, u, v in (('s', sy0, ya), ('n', yb, sy1)):
                 _run(f'{name}_groove_{end}', groove, u, v, M['step_brass'], hidden=(3,), ends=(end == 'n', end == 's'), hollow=True)
             _run(f'{name}_led', groove, ya, yb, E['warm_soft'], 'emit', hidden=(0, 1, 2), ends=(False, False))
-        _run('pit_edge_face', [(9.782, -0.15), (sx1, -0.15), (sx1, -0.04), (9.782, -0.04)], sy0, sy1, M['floor_dark'], hidden=(0, 1, 2))
+        _run('pit_edge_face', [(9.782, -0.15), (sx1, -0.15), (sx1, -0.04), (9.782, -0.04)], sy0, sy1, M['step_smoked'], hidden=(0, 1, 2))
         nosing('pit_edge', 9.782, 0.0, sx1)
         for i, (zt, xa) in enumerate(((-0.15, sx1 - 0.3), (-0.30, sx1 - 0.6))):
             xb = xa + 0.3
-            _run(f'pit_step{i}', [(xa, PIT_Z), (xb, PIT_Z), (xb, zt - 0.03), (xa + 0.018, zt - 0.03), (xa + 0.018, zt - 0.04), (xa, zt - 0.04)], sy0, sy1, M['floor_dark'], hidden=(0, 1, 2, 3, 4))
+            _run(f'pit_step{i}', [(xa, PIT_Z), (xb, PIT_Z), (xb, zt - 0.03), (xa + 0.018, zt - 0.03), (xa + 0.018, zt - 0.04), (xa, zt - 0.04)], sy0, sy1, M['step_smoked'], hidden=(0, 1, 2, 3, 4))
             nosing(f'pit_step{i}', xa, zt, xa + 0.018)
             _run(f'pit_step{i}_cap', [(xa + 0.018, zt - 0.03), (xb, zt - 0.03), (xb, zt), (xa + 0.018, zt)], sy0, sy1, M['step_oak'], hidden=(0, 1, 3))
 
@@ -234,8 +229,9 @@ def build(M, E, G):
         for name, (p, q) in {'rail_n': ((st1, d), (c, d)), 'rail_e': ((c, b), (c, d))}.items():
             (px, py), (qx, qy) = p, q
             horiz = abs(qy - py) < 1e-6
-            size = (abs(qx - px), 0.02, 1.0) if horiz else (0.02, abs(qy - py), 1.0)
-            box(f'mezz_{name}', size, ((px + qx) / 2, (py + qy) / 2 - (0.02 if horiz else 0), MEZZ_Z + 0.5), G['glass'], kind='glass')
+            # The east pane stops at the north one, or their tops lie in one plane at the corner.
+            size = (abs(qx - px), 0.02, 1.0) if horiz else (0.02, abs(qy - py) - 0.03, 1.0)
+            box(f'mezz_{name}', size, ((px + qx) / 2, (py + qy) / 2 - (0.02 if horiz else 0.015), MEZZ_Z + 0.5), G['glass'], kind='glass')
             tube(f'mezz_{name}_cap', [(px, py - (0.02 if horiz else 0), MEZZ_Z + 1.02), (qx, qy - (0.02 if horiz else 0), MEZZ_Z + 1.02)], 0.022, M['steel'])
             collider(f'mezz_{name}', (min(px, qx) - 0.04, min(py, qy) - 0.06, MEZZ_Z), (max(px, qx) + 0.04, max(py, qy) + 0.02, MEZZ_Z + 1.1), structure=True)
 
@@ -267,4 +263,4 @@ def build(M, E, G):
         area('L_skylight', 260, (kc - ka, kd - kb), ((ka + kc) / 2, (kb + kd) / 2, H - 0.05), (0, 0, 0), (0.7, 0.8, 1.0))
         # The fill is cut back to 60%: the downlights light the floors now.
         area('L_fill', 192, (W - 1, D - 1), (W / 2, D / 2, H - 0.4), (0, 0, 0), (0.72, 0.78, 1.0))
-        area('L_under_mezz', 120, (c - 0.6, d - 0.4), (c / 2, d / 2, MEZZ_UNDER - 0.05), (0, 0, 0), (1.0, 0.82, 0.6))
+        area('L_under_mezz', 240, (c - 0.6, d - 0.4), (c / 2, d / 2, MEZZ_UNDER - 0.05), (0, 0, 0), (1.0, 0.82, 0.6))

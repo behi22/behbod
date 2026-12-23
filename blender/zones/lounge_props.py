@@ -7,7 +7,7 @@ walnut cat tree (B) and the cat walk on brackets (A). Each registers its collide
 import math, random
 import bpy, bmesh
 from mathutils import Vector, Matrix
-from lib.core import sphere, link, collider, principled, node_mat, noisy, lamp, P, bezier
+from lib.core import sphere, link, collider, disc_rects, principled, node_mat, noisy, lamp, P, bezier
 from lib.furnish import (basis, bands, frame, cushion, cord, pipe_seam, rod, turned, rbox, ring_pts, grid_surface, bag,
                          pleated, holed_panel, UP)
 from lib import soft
@@ -326,12 +326,13 @@ def fireplace(M):
     for s in (-1, 1):
         o = rbox(f'fire_lining_cheek{s}', (0.3, 0.02, 0.4), (0, 0, 0), M['firebrick'])
         o.data.transform(Matrix.Translation((0.3, TVY + s * 0.75, 0.55)) @ Matrix.Rotation(-s * 0.3, 4, 'Z'))
-    rbox('fire_soot', (0.3, FIRE_W - 0.02, 0.015), (0.3, TVY, fz1 - 0.0075), M['char'])
+    # These reach 5 mm into the breast, so no back of theirs lies in its face.
+    rbox('fire_soot', (0.3, FIRE_W - 0.02, 0.02), (0.3, TVY, fz1 - 0.005), M['char'])
     rbox('fire_floor', (0.3, FIRE_W, 0.012), (0.3, TVY, fz0 + 0.006), M['ash'])
     for s in (-1, 1):
-        rbox(f'fire_jamb{s}', (0.035, 0.2, fz1 - 0.06), (0.4675, TVY + s * 0.9, 0.08 + (fz1 - 0.06) / 2), M['stone_slab'], bevel=0.006)
-    rbox('fire_header', (0.045, 2.0, 0.2), (0.4725, TVY, fz1 + 0.1), M['stone_slab'], bevel=0.008)
-    rbox('fire_sill', (0.04, FIRE_W, 0.05), (0.47, TVY, fz0 - 0.025), M['stone_slab'], bevel=0.006)
+        rbox(f'fire_jamb{s}', (0.04, 0.198, fz1 - 0.06), (0.465, TVY + s * 0.899, 0.08 + (fz1 - 0.06) / 2), M['stone_slab'], bevel=0.006)
+    rbox('fire_header', (0.05, 2.0, 0.2), (0.47, TVY, fz1 + 0.1), M['stone_slab'], bevel=0.008)
+    rbox('fire_sill', (0.045, FIRE_W, 0.05), (0.4675, TVY, fz0 - 0.025), M['stone_slab'], bevel=0.006)
     # The grate: bars upturned at the front on two rails and four feet.
     for k in range(5):
         yy = TVY - 0.34 + 0.17 * k
@@ -374,8 +375,8 @@ def tv(M):
 
 
 def speakers(M):
-    # Walnut towers on the hearth's ends: a black front with a tweeter and two woofers in their surrounds, a port, a
-    # plinth on four spikes.
+    # Walnut towers on the hearth's ends: a black front with a tweeter, two woofers (pale cones in black surrounds) and a
+    # port, a plinth on four spikes.
     x0, x1 = 0.5, 0.74
     xc = (x0 + x1) / 2
     for i, sy in enumerate((TVY - 0.95, TVY + 0.95)):
@@ -389,6 +390,10 @@ def speakers(M):
             prof = ([(0, 0.012), (0.012, 0.009), (0.018, 0.003), (0.03, 0.002), (0.032, 0.0), (0, 0.0)] if kind == 'tw' else
                     [(0.0, 0.0045), (0.012, 0.004), (0.02, 0.0015), (0.022, 0.001), (0.056, 0.0065), (0.06, 0.0065), (0.068, 0.01), (0.075, 0.008), (0.078, 0.0), (0.0, 0.0)])
             o = turned(f'tower_cone{i}_{k}', prof, (0, 0, 0), M['cone'], seg=16)
+            if kind == 'w':
+                o.data.materials.append(M['speaker'])
+                for p in o.data.polygons:
+                    p.material_index = int(all(math.hypot(*o.data.vertices[v].co.xy) < 0.057 for v in p.vertices) and p.center.z > 0.0005)
             o.data.transform(Matrix.Translation((x1 - 0.01, sy, z)) @ Matrix.Rotation(math.pi / 2, 4, 'Y'))
         rbox(f'tower_port{i}', (0.006, 0.12, 0.025), (x1 - 0.008, sy, 0.3), M['foam'], bevel=0.008)
         collider(f'tower_speaker{i}', (x0, sy - 0.13, 0.08), (x1 + 0.01, sy + 0.13, 1.13))
@@ -584,15 +589,17 @@ def egg_chair(M, EG):
         prev, cur = cur, cand[0]
         loop.append(cur)
     rim = [Vector(v.co) for v in loop]
+    rim = [p for p, q in zip(rim, rim[-1:] + rim[:-1]) if (p - q).length > 0.004]
     o = soft.smooth(link('egg_chair', bm, M['egg_shell']))
     mod = o.modifiers.new('sol', 'SOLIDIFY')
     mod.thickness, mod.offset = 0.025, -1
     bpy.context.view_layer.objects.active = o
     bpy.ops.object.modifier_apply(modifier='sol')
+    # The ribs are half sunk in the shell: hung clear of it, the dark between showed as slits.
     cord('egg_rim', rim, 0.02, M['egg_cane'], seg=8)
     for k in range(7):
         th = 1.5 * math.pi + (k - 3) * 0.36
-        pts = [p for p in (shell_pt(th, 0.06 + 0.09 * t, -0.012) for t in range(11)) if keep(p)]
+        pts = [p for p in (shell_pt(th, 0.06 + 0.9 * t / 32, -0.003) for t in range(33)) if keep(p)]
         if len(pts) > 3:
             cord(f'egg_rib{k}', pts, 0.008, M['egg_cane'], seg=8, closed=False)
 
@@ -629,7 +636,11 @@ def egg_chair(M, EG):
         L, W, rot = (hook_z - zt) / n * 0.62, 0.016, (k % 2) * math.pi / 2
         cord(f'egg_chain{k}', [Vector((ex + W * math.cos(2 * math.pi * m / 10) * math.cos(rot), ey + W * math.cos(2 * math.pi * m / 10) * math.sin(rot), z + L * math.sin(2 * math.pi * m / 10)))
                                for m in range(10)], 0.0045, M['steel'], seg=3)
-    collider('egg_chair', (ex - 0.48, ey - 1.15, -1), (ex + 0.48, ey + 0.42, 2.1))
+    # The egg, the column, and the base low enough to step on: one box round all three shut the way in to the cat tree.
+    collider('egg_chair', (ex - 0.48, ey - 0.46, -1), (ex + 0.48, ey + 0.42, 2.1))
+    collider('egg_chair', (ex - 0.12, ey - 1.0, -1), (ex + 0.12, ey - 0.46, 2.1))
+    for x, y in disc_rects(0.36, 0.05):
+        collider('egg_chair', (bx - x, by - y, -1), (bx + x, by + y, 0.045))
 
 
 # ---------------------------------------------------------------- the plant by the sliding door

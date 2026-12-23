@@ -49,6 +49,7 @@ import { makePersia, addPersia, feastAt } from './src/persia/index.js';
 import { makeHello } from './src/hello.js';
 import { makeLights } from './src/lightswitch.js';
 import { widenLightLines } from './src/lightlines.js';
+import { lightDownlights } from './src/downlights.js';
 import { makePishiCam } from './src/pishicam.js';
 import { lightsCommand } from './src/pure/lamps.js';
 import { makeCollision } from './src/pure/collide.js';
@@ -314,6 +315,7 @@ await breathe(); await settle();
 // The light switch by the front door; the knight's glass case keeps its own light.
 const lights = makeLights(scene, world, { sfx: audio.sfx, skip: [knight?.root] }); window.__lights = lights;
 widenLightLines(scene, o => lights.adopt(o));
+lightDownlights(scene, meta.downlights, lights.uniforms.bulb);
 // The shell's floors, walls, ceilings and glass finished over their baked light, on top of the light switch's change.
 const finish = makeShellFinish({ scene, renderer, coarse, adopt: o => lights.adopt(o) }); window.__finish = finish;
 const pishiCam = makePishiCam({ renderer, scene, screen: scene.getObjectByName('screen_pishi'), texture: screens.textures.pishi, pishi: creatures.pishi, me, coarse }); window.__pishiCam = pishiCam;

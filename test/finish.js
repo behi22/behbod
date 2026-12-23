@@ -54,6 +54,17 @@ const VIEWS = {
     return { n: at.length, off };
   });
   check("every downlight stands at its own place in the ceiling, its lens with it", spots.n === 47 && spots.off.length === 0, JSON.stringify(spots).slice(0, 300));
+  // A fitting looks lit: the light in its cup is drawn at every spot, and looked up into from the side it is bright and
+  // warm with the lamps on, dark with them off.
+  const lamp = await p.evaluate(async () => {
+    const THREE = await import('three'), L = __loft, R = L.renderer, [x, y, z] = L.meta.downlights.at.find(l => l[2] < 3), cam = new THREE.PerspectiveCamera(6, 1, 0.05, 40);
+    cam.position.set(x + 1.6, 1.6, -(y + 0.6)); cam.lookAt(x, z + 0.02, -y); cam.updateMatrixWorld(); L.scene.updateMatrixWorld();
+    const to = new THREE.WebGLRenderTarget(64, 64, { type: THREE.FloatType }), px = new Float32Array(64 * 64 * 4);
+    const look = () => { R.setRenderTarget(to); R.render(L.scene, cam); R.readRenderTargetPixels(to, 0, 0, 64, 64, px); R.setRenderTarget(null); let t = [0, 0, 0], n = 0; for (let v = 26; v < 38; v++) for (let u = 26; u < 38; u++, n++) for (let i = 0; i < 3; i++) t[i] += px[4 * (64 * v + u) + i]; return t.map(c => c / n); };
+    const u = __lights.uniforms.bulb.value, was = u.clone(), on = look(); u.setScalar(0.05); const off = look(); u.copy(was); to.dispose();
+    return { on, off, n: ['downlight_glow', 'downlight_halo'].map(name => L.scene.getObjectByName(name)?.count) };
+  });
+  check('every fitting is seen lit from below: bright and warm with the lamps on, dark with them off', lamp.n.every(n => n === 47) && lamp.on[0] > 0.6 && lamp.on[0] > 1.4 * lamp.on[2] && lamp.off[0] < 0.35 * lamp.on[0], JSON.stringify(lamp));
   check('the thin light lines are widened, and the one under the skylight keeps the light switch\'s change', st.lines[0].endsWith('+light_lines') && st.lines[1] === 'lamp+light_lines_sky', JSON.stringify(st.lines.map(k => k.slice(-24))));
   check('every pane of the glass wall and the skylight is clear (5%), as meant', st.panes.length === 6 && st.panes.some(([n]) => n === 'window_glass_roof') && st.panes.every(([, o]) => o === 0.05), JSON.stringify(st.panes));
 

@@ -123,16 +123,19 @@ def cord(name, pts, r, mat, seg=4, closed=True, kind='baked', side=None):
     # Piping or a cable along a loop of room points (already offset), smooth.
     bm = bmesh.new()
     n = len(pts)
-    rings = []
-    for i, p in enumerate(pts):
-        a = pts[(i - 1) % n] if closed else pts[max(0, i - 1)]
-        b = pts[(i + 1) % n] if closed else pts[min(n - 1, i + 1)]
-        t = (Vector(b) - Vector(a)).normalized()
+    rings, x, was = [], None, None
+    ends = [(pts[(i - 1) % n], pts[(i + 1) % n]) if closed else (pts[max(0, i - 1)], pts[min(n - 1, i + 1)]) for i in range(n)]
+    along = [(Vector(b) - Vector(a)).normalized() for a, b in ends]
+    upright = any(abs(t.z) >= 0.9 for t in along)
+    for p, t in zip(pts, along):
         if side is not None:
             x = Vector(side)
+        elif x is None or not upright:
+            x = t.cross(UP if abs(t.z) < 0.9 else Vector((1, 0, 0))).normalized()
         else:
-            up = UP if abs(t.z) < 0.9 else Vector((1, 0, 0))
-            x = t.cross(up).normalized()
+            # Turned on from the ring before: chosen anew it flips where a cord turns upright, and pinches it shut.
+            x.rotate(was.rotation_difference(t))
+        was = t
         y = t.cross(x).normalized()
         rings.append([bm.verts.new(Vector(p) + (x * math.cos(2 * math.pi * k / seg) + y * math.sin(2 * math.pi * k / seg)) * r) for k in range(seg)])
     m = n if closed else n - 1

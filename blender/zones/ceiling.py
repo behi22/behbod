@@ -21,9 +21,12 @@ BAKED = (COLUMNS[3], ROWS[2])
 WELL_DEPTH = 0.62
 # The outer edge of the shadow gap round the skylight's 2 cm lining.
 GAP = 0.035
-# A spot sends (1 - cos(half its cone)) / 2 of its power into the cone: these put about as much light on the floors as
-# the broad light over the couch, 40% of the fill and the six bare bulbs under the mezzanine did.
-ROOF_POWER, ROOF_CONE, UNDER_POWER, UNDER_CONE = 4200.0, 70, 800.0, 100
+# A spot sends (1 - cos(half its cone)) / 2 of its power into the cone: the roof's put about as much light on the floors
+# as the broad light over the couch and 40% of the fill did.
+ROOF_POWER, ROOF_CONE = 4200.0, 70
+# Under the mezzanine the lamps are wide and soft and hang UNDER_DROP below their fittings: narrow ones drew hard scallops
+# and a box's shadow on the walls. With L_under_mezz (shell.py) the hall and the library are about as bright as under the six bulbs.
+UNDER_POWER, UNDER_CONE, UNDER_SOFT, UNDER_DROP = 200.0, 165, 0.25, 0.22
 
 
 def downlights():
@@ -177,6 +180,8 @@ def build(M, E, G):
                 c2.matrix_world = Matrix.Translation((x, y, z)) @ Matrix.Scale(k, 4) @ Matrix.Translation((-fx, -fy, -H))
                 bpy.context.scene.collection.objects.link(c2)
         roof = z == H
-        spot(f'L_dl{i}', ROOF_POWER / len(downlights()) if roof else UNDER_POWER / len(UNDER), (x, y, z - 0.006 * k), (1.0, 0.8, 0.58), cone=ROOF_CONE if roof else UNDER_CONE,
-             blend=0.75 if roof else 0.7, soft=0.05 if roof else 0.04)
+        if roof:
+            spot(f'L_dl{i}', ROOF_POWER / len(downlights()), (x, y, z - 0.006 * k), (1.0, 0.8, 0.58), cone=ROOF_CONE, blend=0.75, soft=0.05)
+        else:
+            spot(f'L_dl{i}', UNDER_POWER / len(UNDER), (x, y, z - UNDER_DROP), (1.0, 0.8, 0.58), cone=UNDER_CONE, blend=1, soft=UNDER_SOFT)
     META['downlights'] = {'from': [fx, fy, H], 'at': [[x, y, z, k] for x, y, z, k in spots]}

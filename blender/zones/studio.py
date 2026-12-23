@@ -295,7 +295,7 @@ def build(M, E, G):
                 box(f'lego_loose{i}', (0.016, 0.032, 0.019), WIP + Vector((dx, dy, 0.0095)), M[c], bevel=0.001, rot=r)
             box('lego_booklet', (0.07, 0.09, 0.003), WIP + Vector((0.0, -0.12, 0.002)), M['paper'], rot=0.2)
             LG = Vector((EW - 0.12, 3.0, SZ + 0.015))
-            for i, (dy, dz, c) in enumerate(((0, 0, 'lego_r'), (0.032, 0, 'lego_r'), (0.016, 0.019, 'lego_y'), (-0.016, 0.019, 'lego_b'), (0.016, 0.038, 'lego_w'), (0, 0.057, 'lego_y'))):
+            for i, (dy, dz, c) in enumerate(((-0.0325, 0, 'lego_r'), (0.0325, 0, 'lego_r'), (0.0485, 0.019, 'lego_y'), (-0.0165, 0.019, 'lego_b'), (0.016, 0.038, 'lego_w'), (0, 0.057, 'lego_y'))):
                 box(f'lego{i}', (0.032, 0.064, 0.019), LG + Vector((0, dy, dz + 0.0095)), M[c], bevel=0.001)
             for nm, yy in (('van', 1.55), ('teh', 2.85)):
                 cyl(f'clock_{nm}', 0.11, 0.025, (EW - 0.02, yy, 3.4), M['black'], axis='X', seg=32)
@@ -304,7 +304,8 @@ def build(M, E, G):
                     o = box(f'clock_{nm}_{hand}', (0.004, w, ln), (0, 0, ln / 2 - 0.01), M['black'], kind='emit')
                     for v in o.data.vertices:
                         v.co -= P((0, 0, 0))
-                    o.location = P((EW - 0.04, yy, 3.4))
+                    # The minute hand passes in front of the hour hand, clear of it.
+                    o.location = P((EW - (0.0465 if hand == 'm' else 0.04), yy, 3.4))
                 META['clocks'][nm] = L((EW - 0.04, yy, 3.4))
 
             # ---------- the wall behind: walnut slats with a teal strip, hex acoustic panels above ----------
@@ -405,7 +406,7 @@ def build(M, E, G):
         screen('board', (13.95, 0.045, Z0 + 1.45), 2.6, 1.2, normal='+Y')
         box('board_tray', (2.0, 0.08, 0.02), (13.95, 0.06, Z0 + 0.78), M['steel'])
         for i, c in enumerate(('red', 'lego_b', 'black')):
-            cyl(f'marker{i}', 0.008, 0.12, (13.45 + i * 0.05, 0.07, Z0 + 0.8), M[c], axis='X', seg=10)
+            cyl(f'marker{i}', 0.008, 0.12, (13.45 + i * 0.15, 0.07, Z0 + 0.798), M[c], axis='X', seg=10)
         wallspot('board', 's', 12.6, 15.3, Z0 + 0.75, Z0 + 2.1)
         box('frame_poster', (0.62, 0.025, 0.86), (16.0, 0.013, Z0 + 1.55), M['frame'], bevel=0.004)
         plane('screen_poster', 0.56, 0.8, (16.0, 0.027, Z0 + 1.55), M['paper'], '+Y')

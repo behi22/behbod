@@ -17,6 +17,8 @@ GROUPS = {}
 SHADE = {'oak_mezz': (0.093, 0.082, 0.047), 'keycap': (0.15, 0.15, 0.15), 'kb_body': (0.08, 0.08, 0.08), 'wrist_pad': (0.12, 0.12, 0.12),
          'mini_case': (0.1, 0.1, 0.1), 'sticky_pad': (0.14, 0.14, 0.14),
          'alu': (0.4, 0.4, 0.4), 'pc_case_rear': (0.5, 0.5, 0.5)}
+# Whites that stand right in a lamp's light and burn out: bake.knee() bends what is over the first number.
+KNEE = {'rm_white': (0.6, 0.3)}
 _zone = [None]
 _off = [Vector()]
 
@@ -81,7 +83,7 @@ def node_mat(name, build):
     return m
 
 
-def wood_floor(nt, b, c1=(0.20, 0.105, 0.055), c2=(0.15, 0.075, 0.04)):
+def wood_floor(nt, b, c1=(0.20, 0.105, 0.055), c2=(0.15, 0.075, 0.04), joint=0.004):
     n = nt.nodes
     tc = n.new('ShaderNodeTexCoord')
     mp = n.new('ShaderNodeMapping')
@@ -89,7 +91,7 @@ def wood_floor(nt, b, c1=(0.20, 0.105, 0.055), c2=(0.15, 0.075, 0.04)):
     nt.links.new(tc.outputs['Object'], mp.inputs['Vector'])
     br = n.new('ShaderNodeTexBrick')
     br.inputs['Scale'].default_value = 1.0
-    br.inputs['Mortar Size'].default_value = 0.004
+    br.inputs['Mortar Size'].default_value = joint
     br.inputs['Brick Width'].default_value = 1.4
     br.inputs['Row Height'].default_value = 0.18
     br.offset = 0.37
@@ -480,6 +482,19 @@ def potted(name, loc, M, r=0.17, h=0.4, mat='plastic', leaves=9, size=0.16, soli
 def collider(name, mn, mx, structure=False):
     # Structure (walls, edges, rails, glass, doors) may touch anything; furniture must never overlap other furniture.
     META['colliders'].append({'name': name, 'min': L(mn), 'max': L(mx), 'kind': 'structure' if structure else 'solid'})
+
+
+def disc_rects(r, gap):
+    # Rectangles about its middle that fill a round thing, as (half width, half depth), every corner on its edge: each next
+    # one as much flatter and wider as leaves the edge at most `gap` past the notch between the two.
+    k = 1 - gap / r
+    t = math.acos(k)
+    while True:
+        x, y = r * math.sin(t), r * math.cos(t)
+        yield x, y
+        if x >= k * r:
+            return
+        t = math.acos(math.sqrt(max(0.0, k * k - math.sin(t) ** 2)))
 
 
 def rug(name, loc, mat, r=None, size=None):

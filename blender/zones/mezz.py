@@ -8,7 +8,8 @@ from zones.layout import MEZZ_Z, MEZZ
 
 
 def build(M, E, G):
-    with zone('mezz', px=2048):
+    # The house's many small lamps leave more grain than the few before them did: four times the samples.
+    with zone('mezz', px=2048, samples=4):
         z = MEZZ_Z
         # Reading loft: a rug, two bean bags, an arc lamp, the lectern with the story book, the trophy shelf.
         rug('rug_mezz', (3.3, 2.3, z), M['rug'], r=1.25)
@@ -31,8 +32,9 @@ def build(M, E, G):
         collider('lectern', (3.35, 1.0, z - 1), (3.85, 1.4, z + 1.05))
         interact('book', 'Read the story', (3.6, 1.95, z), r=0.5)
         box('trophy_shelf', (2.4, 0.32, 1.6), (3.2, 0.16, z + 0.8), M['walnut'], bevel=0.008)
+        # The boards stand 4 mm proud of the case's front, never in its plane.
         for k in range(3):
-            box(f'trophy_board{k}', (2.36, 0.3, 0.02), (3.2, 0.17, z + 0.2 + k * 0.5), M['black'])
+            box(f'trophy_board{k}', (2.36, 0.3, 0.02), (3.2, 0.174, z + 0.2 + k * 0.5), M['black'])
         for k, zz in enumerate((0.68, 1.18, 1.58)):
             box(f'trophy_led{k}', (2.3, 0.01, 0.008), (3.2, 0.31, z + zz), E['warm_soft'], kind='emit')
         for i, (tx, tz, kind) in enumerate(((2.2, 0.21, 'cup'), (2.7, 0.21, 'ball'), (3.3, 0.21, 'cup'), (3.9, 0.21, 'medal'),

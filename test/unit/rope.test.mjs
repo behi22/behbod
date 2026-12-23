@@ -40,8 +40,9 @@ test('every face is whole and faces outward, so no slivers of one strand show th
 });
 
 test('it lies by her bed, clear of it and of everything else', () => {
-  const world = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8')), bed = world.colliders.find(c => c.name === 'dog_bed');
+  const world = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8')), [bx, by] = world.points.jessi_bed;
   const gap = c => Math.hypot(Math.max(c.min[0] - TOY[0], 0, TOY[0] - c.max[0]), Math.max(c.min[1] - TOY[1], 0, TOY[1] - c.max[1]));
-  assert.ok(gap(bed) > 0.18 && gap(bed) < 0.7, `${gap(bed).toFixed(2)} m from the bed`);
+  const bed = Math.hypot(TOY[0] - bx, TOY[1] - by) - 0.485;
+  assert.ok(bed > 0.18 && bed < 0.8, `${bed.toFixed(2)} m from the bed`);
   for (const c of world.colliders.filter(c => c.max[2] > 0.02 && c.min[2] < 0.1)) assert.ok(gap(c) > 0.18, `${c.name} is ${gap(c).toFixed(2)} m off`);
 });

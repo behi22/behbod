@@ -1,9 +1,10 @@
 """Bake every zone's light into its own lightmap, with the whole loft in the scene so light and shadow cross zones,
 then turn each raw bake into a runtime texture and export one model per zone plus the world metadata."""
-import bpy, hashlib, json, math, os, time
+import bpy, bmesh, hashlib, json, math, os, time
 import numpy as np
-from .core import GROUPS, META, SHADE
+from .core import GROUPS, META, SHADE, KNEE
 from .glbtrim import strip_normals
+from .mend import mend
 
 
 def use_gpu(scn):
@@ -86,6 +87,15 @@ def join(zid):
     if zid in RUG_SPACE:
         o.data.use_auto_texspace = False
         o.data.texspace_location, o.data.texspace_size = RUG_SPACE[zid]
+    # Some faces (a cut solid's side walls) come in another order each time Blender runs, and the light map's layout would
+    # follow it, so a saved bake could never be finished again.
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    for i, f in enumerate(sorted(bm.faces, key=lambda f: (sorted(v.index for v in f.verts), f.material_index))):
+        f.index = i
+    bm.faces.sort()
+    bm.to_mesh(o.data)
+    bm.free()
     own = own_charts(o.data)
     for uvl in list(o.data.uv_layers):
         o.data.uv_layers.remove(uvl)
@@ -241,6 +251,20 @@ def spread(rgb, filled, n=12):
     return rgb
 
 
+def mend_thin(zid, x, filled):
+    me = GROUPS[zid]['object'].data
+    me.calc_loop_triangles()
+    n = len(me.loop_triangles)
+    loops, corner, mat = np.empty(n * 3, np.int32), np.empty(n * 3, np.int32), np.empty(n, np.int32)
+    me.loop_triangles.foreach_get('loops', loops)
+    me.loop_triangles.foreach_get('vertices', corner)
+    me.loop_triangles.foreach_get('material_index', mat)
+    uv = np.empty(len(me.loops) * 2, np.float32)
+    me.uv_layers['Lightmap'].data.foreach_get('uv', uv)
+    missed = mend(x, filled, corner.reshape(-1, 3), uv.reshape(-1, 2)[loops].reshape(-1, 3, 2), mat)
+    print(f'  {zid}: {missed} pieces thinner than a texel took the light of what they touch', flush=True)
+
+
 def finish_lit(zid, web_dir):
     # A lit zone's map is the light alone, for the page to multiply by each surface's colour: denoised, then squeezed
     # as x / (1 + x) so light several times brighter than white still fits in eight bits (the page undoes it), then
@@ -252,7 +276,9 @@ def finish_lit(zid, web_dir):
     px = px.reshape(h, w, 4)
     rgb = px[:, :, :3]
     filled = px[:, :, 3] > 0.5 if px[:, :, 3].min() < 0.5 else np.any(rgb > 0, axis=2)
-    x = spread(edge_aware(rgb, filled, r=max(3, w // 680)), filled)
+    x = edge_aware(rgb, filled, r=max(3, w // 680))
+    mend_thin(zid, x, filled)
+    x = spread(x, filled)
     lum = (x @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32))[filled]
     print(f'{zid} light: mean {float(lum.mean()):.3f}, half under {float(np.percentile(lum, 50)):.3f}, 99% under {float(np.percentile(lum, 99)):.3f}, '
           f'{100 * float(filled.mean()):.0f}% of the map used', flush=True)
@@ -270,6 +296,14 @@ def finish_lit(zid, web_dir):
     GROUPS[zid]['raw'] = None
 
 
+def knee(x, k, a):
+    # Colours whose brightness is over k rise ever slower from there (a: how soon), their hue kept, so a face lit five times
+    # too bright still shows its shape; the rest stay as they are.
+    lum = x @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    bent = np.minimum(lum, k) + a * np.log1p(np.maximum(lum - k, 0) / a)
+    return x * (bent / np.maximum(lum, 1e-6))[:, None]
+
+
 def finish(zid, exposure, out_dir):
     # Light denoise that keeps edges, exposure, a soft filmic shoulder, then sRGB. Pixels move through numpy
     # buffers directly: a Python list of a 4096 pixel map's floats alone needs about 2 GB.
@@ -281,12 +315,19 @@ def finish(zid, exposure, out_dir):
     rgb = px[:, :, :3]
     filled = px[:, :, 3] > 0.5 if px[:, :, 3].min() < 0.5 else np.any(rgb > 0, axis=2)
     x = edge_aware(rgb, filled) * exposure
-    del px, rgb, filled
+    del px, rgb
     for name, k in SHADE.items():
         mask = faces_mask(GROUPS[zid]['object'], name, w, h)
         if mask is not None:
             x[mask] *= np.array(k, np.float32)
             print(f'  {zid}: {name} shown darker over {int(mask.sum())} texels', flush=True)
+    for name, (k, a) in KNEE.items():
+        mask = faces_mask(GROUPS[zid]['object'], name, w, h)
+        if mask is not None:
+            x[mask] = knee(x[mask], k, a)
+            print(f'  {zid}: {name} kept from burning out, brightest now {float(x[mask].max()):.2f}', flush=True)
+    mend_thin(zid, x, filled)
+    del filled
     x = x * (1 + x / 6.0) / (1 + x)
     srgb = np.where(x <= 0.0031308, 12.92 * x, 1.055 * np.power(np.clip(x, 0, None), 1 / 2.4) - 0.055)
     del x
@@ -320,9 +361,10 @@ def export(zid, out_dir):
         if o:
             o.select_set(True)
     path = os.path.join(out_dir, f'{zid}.glb')
+    # At the exporter's own 75 the packing paints pink and green patches on dark floors and wipes out the wood's grain.
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True,
-                              export_draco_mesh_compression_enable=False, export_image_format='WEBP', export_yup=True, export_apply=True)
-    # The page draws the baked mesh with its lightmap alone, so its normals are dead weight.
+                              export_draco_mesh_compression_enable=False, export_image_format='WEBP', export_image_quality=92, export_yup=True, export_apply=True)
+    # The page draws the baked mesh with its light map and works out which way a face looks for itself.
     strip_normals(path)
 
 

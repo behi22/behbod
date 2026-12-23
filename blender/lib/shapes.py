@@ -88,7 +88,7 @@ def frames(pts):
 def tube_path(name, pts, radii, mat, seg=10, cap0=True, cap1=True, kind='baked'):
     """A tube along a path with a radius per point, its ends closed."""
     rings = []
-    for p, r, (t, x, y) in zip(pts, radii, frames(pts)):
+    for p, r, (_, x, y) in zip(pts, radii, frames(pts)):
         rings.append([Vector(p) + (x * math.cos(2 * math.pi * k / seg) + y * math.sin(2 * math.pi * k / seg)) * r for k in range(seg)])
     return loft(name, rings, mat, cap0=cap0, cap1=cap1, kind=kind)
 
@@ -140,7 +140,8 @@ def leaf(name, base, fwd, up, L, W, mat, vein=None, fold=0.25, droop=0.5, twist=
         if j:
             a = droop * (v - 0.5 / nv)
             c = c + (f * math.cos(a) - n * math.sin(a)) * (L / nv)
-        hw = W / 2 * max(0.0, math.sin(math.pi * v)) ** 0.62 * (1 + wave * math.sin(9 * math.pi * v + ph))
+        # Never quite a point: faces with no room in the light map are black there.
+        hw = max(0.003, W / 2 * max(0.0, math.sin(math.pi * v)) ** 0.62 * (1 + wave * math.sin(9 * math.pi * v + ph)))
         a = droop * v
         fv = f * math.cos(a) - n * math.sin(a)
         nv_ = s.cross(fv).normalized()

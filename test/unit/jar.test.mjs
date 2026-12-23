@@ -9,11 +9,11 @@ const box = name => meta.colliders.find(c => c.name === name);
 const inside = ([x, y], c, pad = 0) => x > c.min[0] - pad && x < c.max[0] + pad && y > c.min[1] - pad && y < c.max[1] + pad;
 
 test('the jar stands on the radiator, at the end of Jessi\'s bed', () => {
-  const r = box('radiator'), bed = box('dog_bed'), R = 0.06;
+  const r = box('radiator'), bed = meta.points.jessi_bed, R = 0.06;
   assert.ok(JAR.at[0] - R > r.min[0] && JAR.at[0] + R < r.max[0], 'along it');
   assert.ok(JAR.at[1] - R > r.min[1] - 0.05 && JAR.at[1] + R < box('glass_e').min[1], 'on its top, short of the glass');
   assert.equal(JAR.at[2], r.max[2]);
-  assert.ok(Math.abs(JAR.at[0] - bed.max[0]) < 0.25, 'at the bed\'s end');
+  assert.ok(Math.abs(JAR.at[0] - bed[0] - 0.485) < 0.25, 'at the bed\'s end');
 });
 
 test('where I stand and where the pets eat are clear floor, in reach, and apart', () => {

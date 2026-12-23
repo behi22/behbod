@@ -4,7 +4,7 @@ by the piano. lounge.py builds the radiator and the bed, piano.py the plant, all
 import math, random
 import bpy, bmesh
 from mathutils import Vector, Matrix
-from lib.core import zone, principled, node_mat, noisy, link, collider, point, bezier
+from lib.core import zone, principled, node_mat, noisy, link, collider, disc_rects, point, bezier
 from lib.furnish import rbox, rod, bands
 from lib import soft
 from lib.shapes import charts, loft, piped, lathe, fluted, tube_path, leaf, bvh_of, rest_z, drape, clear_of, drop
@@ -59,7 +59,8 @@ def _valve(pre, xa, xb, z, mat, side):
     rod(f'{pre}_tail', (xa - side * 0.004, RY, z), (xb, RY, z), 0.0105, 0.0105, mat, seg=12)
     lathe(f'{pre}_body', [(0, z - 0.024), (0.0125, z - 0.024), (0.0135, z - 0.02), (0.0135, z + 0.016), (0.0115, z + 0.02), (0, z + 0.02)], (xb, RY, 0), mat, seg=20)
     rod(f'{pre}_pipe', (xb, RY, z - 0.022), (xb, RY, 0.004), 0.0078, 0.0078, mat, seg=12)
-    lathe(f'{pre}_plate', [(0, 0.0006), (0.021, 0.0006), (0.021, 0.0026), (0.013, 0.0062), (0.0085, 0.0072), (0, 0.0072)], (xb, RY, 0), mat, seg=24)
+    # Its slope runs right down to the floor: a 2 mm wall there is thinner than the light map can hold, and showed black dots.
+    lathe(f'{pre}_plate', [(0, 0.0004), (0.0215, 0.0004), (0.013, 0.0062), (0.0085, 0.0072), (0, 0.0072)], (xb, RY, 0), mat, seg=24)
 
 
 def radiator(M):
@@ -258,7 +259,8 @@ def bed(M):
     for o in bone:
         for v in o.data.vertices:
             v.co.z += top + half_h + 0.0015
-    collider('dog_bed', (C.x - R, C.y - R, -1), (C.x + R, C.y + R, 0.16))
+    for x, y in disc_rects(R, 0.068):
+        collider('dog_bed', (C.x - x, C.y - y, -1), (C.x + x, C.y + y, 0.16))
     point('jessi_bed', (C.x, C.y, 0.16))
 
 
