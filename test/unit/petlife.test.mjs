@@ -91,6 +91,15 @@ for (const visits of [undefined, 'pishi']) test(visits ? 'she waits for me when 
   assert.ok(visits ? moved < 0.02 : moved > 0.2, `${moved.toFixed(2)} m`);
 });
 
+test('she runs from Jessi straight up the cat tree, without standing about at its foot', async () => {
+  let on = false, stands = 0, up = false;
+  await life(60, 7, [6, 9, 0], ({ pishi: a, start }) => {
+    if (!on) { Object.assign(a, { hop: null, onFloor: true, route: [] }); a.pos.set(2.2, 0, -11.8); on = start('hiss'); }
+    if (a.m.jump) up = true; else if (a.hop && !up) stands += 1 / 60;
+  }, 0.15);
+  assert.ok(up && stands > 0 && stands < 0.6, `${stands.toFixed(2)} s`);
+});
+
 test('with no way anywhere her zoomies end by themselves, and do not hold the page up', async () => {
   let asked = 0, wild = false, state = '';
   await life(60, 7, [6, 9, 0], ({ pishi: a, start }, t) => {

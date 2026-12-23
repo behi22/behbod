@@ -3,13 +3,13 @@
 import { throughGlass } from './sunbeams.js';
 
 // The cat tree stands in a pocket between the console shelf, the egg chair and the wall that the walk grid (sized for
-// me) cannot enter. Pishi walks to `reach`, then straight through the gap beside the shelf to the tree's foot.
+// me) cannot enter. Pishi walks to `reach`, then through the gap beside the shelf to the tree's foot, in line with her leap.
 // From its foot she leaps onto the corner of the middle deck that the bed above leaves free, and from there to the wall
 // shelves (`shelves`: where she stands on each, the length of her clear of the chimney's corner). Hiding, she leaps onto the
 // deck's middle (`seat`) and sits there looking out (`out`, three's heading); I pet her there from `before`. `solid`: the
 // tree as boxes, for her way through the air (its collider is one box, floor to bed).
 export const TREE = {
-  before: [0.93, 13.8, 0], seat: [0.68, 14.13, 1.2265], out: 1.5, reach: [1.1, 12.4, 0], gap: [1.05, 13.05, 0], foot: [1.02, 13.33, 0], deck: [0.82, 14.04, 1.2265], shelves: [[0.24, 13.4], [0.2, 12.9], [0.22, 12.3], [0.66, 11.55]],
+  before: [0.93, 13.8, 0], seat: [0.68, 14.13, 1.2265], out: 1.5, reach: [1.1, 12.4, 0], gap: [1.1, 13.05, 0], foot: [1.0, 13.33, 0], deck: [0.82, 14.04, 1.2265], shelves: [[0.24, 13.4], [0.2, 12.9], [0.22, 12.3], [0.66, 11.55]],
   solid: [['base', [0.3, 13.93, 0], [0.94, 14.57, 0.4]], ['deck0', [0.32, 14.03, 0.6], [0.92, 14.43, 0.64]], ['deck1', [0.47, 13.95, 1.18], [0.89, 14.31, 1.22]], ...[[0.275, 0.05], [0.254, 0.105], [0.194, 0.194], [0.105, 0.254], [0.05, 0.275]].map(([w, d]) => ['bed', [0.62 - w, 14.25 - d, 1.76], [0.62 + w, 14.25 + d, 1.87]]), ['post', [0.44, 14.31, 0], [0.56, 14.43, 1.76]]].map(([name, min, max]) => ({ name, min, max })),
 };
 export const inPocket = ([x, y, z]) => x < 1.32 && y > 12.75 && y < 13.95 && z < 0.3;
@@ -20,9 +20,11 @@ export const PIANO = { reach: [20.55, 10.42, 0], from: [19.56, 10.42, 0.3], keys
   solid: [{ name: 'keybed', min: [17.59, 10.31, -0.7], max: [19.11, 10.56, 1.04] }, { name: 'piano_case', min: [17.59, 10.56, -0.7], max: [19.11, 12.43, 1.3] }] };
 // The house's boxes for her way through the air: the tree's and the piano's own shapes in place of the one box each has.
 export const airBoxes = colliders => [...colliders.filter(c => c.name !== 'cat_tree' && c.name !== 'piano'), ...TREE.solid, ...PIANO.solid];
-// The same for a look at her there: her wall shelves too, and the leaning back of the desk chair (its collider ends at the seat).
+// The same for a look at her there: her wall shelves too, the leaning back of the desk chair (its collider ends at the seat)
+// and the code screen's foot, behind her as she sits at the pen.
 const CHAIR_BACK = [[20.08, 20.2, 1.9], [20.2, 20.3, 1.6]].map(([x0, x1, top]) => ({ name: 'chair_back', min: [x0, 0.88, 1], max: [x1, 1.52, top] }));
-export const sightBoxes = meta => [...airBoxes(meta.colliders), ...CHAIR_BACK, ...meta.catwalk.slice(1).map(([x, y, z]) => ({ name: 'shelf', min: [x - 0.15, y - 0.24, z - 0.04], max: [x + 0.15, y + 0.24, z] }))];
+const SCREEN_FOOT = { name: 'code_screen', min: [21.5, 2.1, 1.2], max: [21.7, 2.3, 1.226] };
+export const sightBoxes = meta => [...airBoxes(meta.colliders), ...CHAIR_BACK, SCREEN_FOOT, ...meta.catwalk.slice(1).map(([x, y, z]) => ({ name: 'shelf', min: [x - 0.15, y - 0.24, z - 0.04], max: [x + 0.15, y + 0.24, z] }))];
 // The seats she steals: where she walks to, a last step off the walk grid (`step`) or a jump on the way (`by`), and where
 // she curls up. `pet`: where I walk to pet her there.
 export const SEATS = {
@@ -34,7 +36,7 @@ export const SEATS = {
 // `brink`, `off`: where she jumps up from, sits, facing the chair (three's heading), and jumps down from and to. `edge`: how far it goes
 // before it falls; `toe`: its middle ahead of her toe as she touches it. `fall`: where it lands between the chair and the
 // desk; `reach`, `pick`: where BH-22 rolls in from (on the walk grid) to pick it up and put it back.
-export const PEN = { home: [21.172, 2.15, 1.21], from: [20.76, 2.88, 0.45], sit: [21.278, 2.27, 1.21], face: -0.7, brink: [21.24, 2.21, 1.21], off: [20.8, 1.75, 0.45], edge: 0.024, toe: 0.014, fall: [20.92, 2.045, 0.45], reach: [20.7, 2.4, 0.45], pick: [20.93, 2.285, 0.45] };
+export const PEN = { home: [21.172, 2.15, 1.21], from: [20.76, 2.88, 0.45], sit: [21.3, 2.247, 1.21], face: -0.9, brink: [21.24, 2.21, 1.21], off: [20.8, 1.75, 0.45], edge: 0.024, toe: 0.0175, fall: [20.92, 2.045, 0.45], reach: [20.7, 2.4, 0.45], pick: [20.93, 2.285, 0.45] };
 
 // The plants BH-22 waters: each pot's middle and a spot beside it on the walk grid.
 export const PLANTS = [

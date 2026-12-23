@@ -393,25 +393,26 @@ def pick(body):
 
 
 def tap(body):
-    # Seated, something small in front of her: she looks at it, a paw goes out and nudges it, she looks up at you; again;
-    # and then it is swept over the edge and she leans to watch it land. `push`: the parts of it when her paw moves it.
-    paw = 'front.R'
+    # Seated, something small in front of her: she looks at it, bends down till a paw reaches it and nudges it, she looks up
+    # at you; again; and then it is swept over the edge and she leans to watch it land. `push`: the parts of it when her paw
+    # moves it, its toes 1 to 4 mm over the desk.
+    paw, stays = 'front.R', seated(body).legs['front.L']
 
-    def out(dx, y, z, look, neck=(8, 2), meta=-52, toe=30, lean=4, tall=0.178, lid=0.0):
-        p = seated(body, tall=tall, look=look, neck=neck, lean=lean, lid=lid)
-        t = paw_at(body, paw, y=y, z=z, meta=meta, toe=toe, pole=(-0.35, 1, -0.5))
+    def out(dx, y, z, look, neck=(8, 2), tall=0.17, lean=2):
+        p = seated(body, tall=tall, look=look, neck=neck, lean=lean)
+        t = paw_at(body, paw, y=y, z=z, meta=-52, toe=30, pole=(-0.35, 1, -0.5))
         t['foot'][0] = dx
-        p.legs[paw] = t
+        p.legs[paw], p.legs['front.L'] = t, {k: v.copy() for k, v in stays.items()}
         return p
     at = (-34, -4, 0)
     you = (10, 0, 0)
     keys = [Key(0, sit_pose(body)), Key(0.5, seated(body, look=(-30, -2, 0), neck=(2, 0))), Key(0.95, seated(body, look=(-34, 0, 9), neck=(0, 0))),
-            Key(1.4, out(-0.02, -0.125, 0.03, at), up=(paw,)), Key(1.65, out(-0.018, -0.135, 0.004, at), up=(paw,)), Key(1.9, out(-0.018, -0.152, 0.004, at), up=(paw,)),
-            Key(2.15, out(-0.018, -0.145, 0.022, at), up=(paw,)), Key(2.55, out(-0.02, -0.13, 0.03, you), up=(paw,)), Key(3.3, out(-0.02, -0.13, 0.028, you), up=(paw,)),
-            Key(3.65, out(-0.018, -0.146, 0.01, at), up=(paw,)), Key(3.8, out(-0.018, -0.15, 0.004, at), up=(paw,)), Key(4.05, out(-0.018, -0.17, 0.004, at), up=(paw,)),
-            Key(4.3, out(-0.02, -0.15, 0.026, at), up=(paw,)), Key(4.65, out(-0.02, -0.13, 0.03, you), up=(paw,)), Key(5.3, out(-0.02, -0.13, 0.03, (12, 0, 6)), up=(paw,)),
-            Key(5.6, out(-0.018, -0.155, 0.012, at), up=(paw,)), Key(5.72, out(-0.016, -0.168, 0.004, at), up=(paw,)), Key(5.95, out(-0.012, -0.205, 0.006, (-38, 0, 0), neck=(-4, -2), tall=0.166), up=(paw,)),
-            Key(6.3, out(-0.018, -0.17, 0.03, (-46, 0, 0), neck=(-14, -6), tall=0.166), up=(paw,)), Key(6.9, seated(body, tall=0.17, look=(-50, 0, 8), neck=(-16, -6))), Key(7.6, seated(body, tall=0.17, look=(-50, 0, -6), neck=(-16, -6))),
+            Key(1.35, out(-0.02, -0.112, 0.024, at, tall=0.166), up=(paw,)), Key(1.62, out(-0.018, -0.123, 0.001, at, tall=0.156), up=(paw,)), Key(1.95, out(-0.018, -0.139, 0.001, at, tall=0.154), up=(paw,)),
+            Key(2.2, out(-0.018, -0.124, 0.02, at, tall=0.16), up=(paw,)), Key(2.6, out(-0.02, -0.115, 0.026, you), up=(paw,)), Key(3.3, out(-0.02, -0.115, 0.024, you), up=(paw,)),
+            Key(3.72, out(-0.018, -0.137, 0.001, at, tall=0.154), up=(paw,)), Key(4.05, out(-0.018, -0.15, 0.001, at, tall=0.15), up=(paw,)),
+            Key(4.3, out(-0.02, -0.132, 0.02, at, tall=0.158), up=(paw,)), Key(4.7, out(-0.02, -0.115, 0.026, you), up=(paw,)), Key(5.3, out(-0.02, -0.115, 0.026, (12, 0, 6)), up=(paw,)),
+            Key(5.66, out(-0.017, -0.148, 0.001, at, tall=0.146), up=(paw,)), Key(5.95, out(-0.012, -0.188, 0.001, (-38, 0, 0), neck=(-4, -2), tall=0.132), up=(paw,)),
+            Key(6.3, out(-0.018, -0.15, 0.024, (-46, 0, 0), neck=(-14, -6), tall=0.146), up=(paw,)), Key(6.9, seated(body, tall=0.17, look=(-50, 0, 8), neck=(-16, -6))), Key(7.6, seated(body, tall=0.17, look=(-50, 0, -6), neck=(-16, -6))),
             Key(8.2, seated(body, look=(8, 0, 0))), Key(8.7, seated(body, look=(8, 0, 0), lid=1)), Key(9.2, sit_pose(body))]
 
     def call(p, t):

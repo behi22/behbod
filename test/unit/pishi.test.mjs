@@ -86,3 +86,8 @@ test('her places: the sill beside my seat, the tank\'s lid, my lap, and the pen 
   assert.ok(gap > 0.12 && gap < 0.2, `the pen lies ${gap.toFixed(3)} m from her`);
   assert.ok(Math.abs(heading(PEN.sit, PEN.home) - PEN.face) < 0.2, 'and ahead of her');
 });
+
+test('at the pen her paw comes down to the desk for every push, lower than the pen is thick', () => {
+  const { paws } = JSON.parse(readFileSync(new URL('blender/pets/pishi_ground.json', ROOT), 'utf8')).tap, P = CLIP.tap.push;
+  for (let i = 0; i < P.length; i += 2) for (let f = Math.ceil(P[i] * 30); f <= P[i + 1] * 30; f++) assert.ok(paws[f][1] < 6, `${paws[f][1]} mm over the desk at ${(f / 30).toFixed(2)} s`);
+});
