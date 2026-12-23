@@ -259,7 +259,7 @@ const pianoMode = makePianoMode(audio.piano, { onExit: () => stand(), onPlay: ()
 window.__piano = { metronome, lamp: pianoLamp, sheet: sheetMusic };
 const panels = makePanels(store);
 const fleet = makeFleet(scene, meta);
-const persia = makePersia(scene, { feast: persiaAt.feast, day: () => out3d?.light.dayK ?? 0 }); window.__persia = persia;
+const persia = makePersia(scene, { feast: persiaAt.feast, day: () => out3d?.light.dayK ?? 0, lamps: () => lights.uniforms.room, renderer, camera }); window.__persia = persia;
 const printer = makePrinter({ scene, meta, parts: world.printParts, store, b2t, renderer, sfx: audio.sfx, coarse });
 const rubik = meta.points.rubik ? makeRubik(scene, b2t(...meta.points.rubik)) : null;
 const aria = makeAria(scene, meta);
@@ -1183,6 +1183,7 @@ endPacing();
 // The room warming up (the checks wait for this mark to lose the graphics context mid-way).
 door.progress(0.95); $('gate').dataset.stage = 'warming';
 lights.adopt();
+await persia.hangWalls();
 await engine.warmUp();
 screens.contrib.start(() => !film.playing && !screening.isOpen);
 function goIn() { $('gate').classList.add('gone'); qualityNotice.opened(); sound.start(); earn('welcome'); controls.start(); rangeLater(); }

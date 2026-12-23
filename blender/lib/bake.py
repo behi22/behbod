@@ -3,7 +3,7 @@ then turn each raw bake into a runtime texture and export one model per zone plu
 import bpy, hashlib, json, math, os, time
 import numpy as np
 from .core import GROUPS, META, SHADE
-from .glbtrim import strip_normals
+from .glbtrim import note, strip_normals
 
 
 def use_gpu(scn):
@@ -286,7 +286,7 @@ def finish(zid, exposure, out_dir):
     GROUPS[zid]['raw'] = None
 
 
-def export(zid, out_dir):
+def export(zid, out_dir, raw_dir):
     g = GROUPS[zid]
     bpy.ops.object.select_all(action='DESELECT')
     for o in [g.get('object'), *g['emit'], *g['glass']]:
@@ -297,6 +297,9 @@ def export(zid, out_dir):
                               export_draco_mesh_compression_enable=False, export_image_format='WEBP', export_yup=True, export_apply=True)
     # The page draws the baked mesh with its lightmap alone, so its normals are dead weight.
     strip_normals(path)
+    holds = saved(zid, raw_dir, 'holds')
+    if holds:
+        note(path, 'holds', holds)
 
 
 def layout_key(zid):
@@ -312,10 +315,12 @@ def layout_key(zid):
     return h.hexdigest()
 
 
-def saved_layout(zid, raw_dir):
+def saved(zid, raw_dir, key):
+    # What was written down with a zone's saved bake: its layout, its size, and what hung in the house then that is in no
+    # zone but in this one's light (`holds`).
     try:
         with open(os.path.join(raw_dir, f'{zid}_raw.json')) as f:
-            return json.load(f).get('layout')
+            return json.load(f).get(key)
     except (OSError, ValueError):
         return None
 
@@ -377,13 +382,13 @@ def build_all(root, draft, exposure=1.3, reuse=False, only=None, cpu=0, mid=Fals
     keep = []
     for zid in baked:
         if reuse or (only and zid not in only):
-            if os.path.exists(os.path.join(raw_dir, f'{zid}_raw.exr')) and saved_layout(zid, raw_dir) == layout_key(zid):
+            if os.path.exists(os.path.join(raw_dir, f'{zid}_raw.exr')) and saved(zid, raw_dir, 'layout') == layout_key(zid):
                 load_raw(zid, raw_dir)
                 # A saved bake from a `draft` or `mid` run is a trial: say so every time it is used again.
                 if trial(zid, raw_dir):
                     print(f'  WARNING {zid}: its saved bake is a trial ({trial(zid, raw_dir)}); bake it in full (only={zid}) before it ships', flush=True)
                 continue
-            why = 'its saved bake no longer fits its layout' if saved_layout(zid, raw_dir) else 'it has no bake with a layout record'
+            why = 'its saved bake no longer fits its layout' if saved(zid, raw_dir, 'layout') else 'it has no bake with a layout record'
             if reuse and (not only or zid in only):
                 raise RuntimeError(f'{zid}: {why}; bake it (only={zid})')
             print(f'  {zid} left as it is: {why} (only={zid} bakes it)', flush=True)
@@ -394,7 +399,7 @@ def build_all(root, draft, exposure=1.3, reuse=False, only=None, cpu=0, mid=Fals
         samples = full_samples(zid) * (40 if draft else 64 if mid else 128) // 128
         bake(zid, px, samples, raw_dir)
         with open(os.path.join(raw_dir, f'{zid}_raw.json'), 'w') as f:
-            json.dump({'layout': layout_key(zid), 'px': px, 'samples': samples}, f)
+            json.dump({'layout': layout_key(zid), 'px': px, 'samples': samples, 'holds': GROUPS[zid].get('holds', [])}, f)
         print(f'  {zid} baked in {time.time() - t0:.0f} s', flush=True)
     for o in [o for o in bpy.data.objects if o.type == 'LIGHT']:
         bpy.data.objects.remove(o)
@@ -409,7 +414,7 @@ def build_all(root, draft, exposure=1.3, reuse=False, only=None, cpu=0, mid=Fals
             finish(zid, exposure, raw_dir)
     for zid in zones:
         if zid not in keep:
-            export(zid, out_dir)
+            export(zid, out_dir, raw_dir)
     with open(os.path.join(root, 'web', 'assets', 'world.json'), 'w') as f:
         json.dump(META, f, indent=1)
     print('world', len(zones), 'zones,', len(META['colliders']), 'colliders,', len(META['floors']), 'floors,', len(META['interact']), 'things to use', flush=True)

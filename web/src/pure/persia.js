@@ -3,10 +3,17 @@ import { EVENTS, vanTime } from './calendar.js';
 
 // Each place is checked against the house's colliders and wall pieces in test/unit/persia.test.mjs.
 export const PLACES = {
-  simorgh: { wall: 0.02, u: [4.75, 9.0], z: [3.85, 6.1] },
+  simorgh: { center: [0.0, 7.06, 4.8], r: 1.247 },
   shelf: { min: [10.44, 0.0, 0], max: [11.06, 0.34, 1.86] },
-  miniature: { center: [5.1, 0.0, 4.55], w: 0.84, h: 1.12, frame: 0.05 },
+  miniature: { center: [5.1, 0.0, 4.55], w: 1.066, h: 1.141, lamp: 0.705 },
   table: { center: [4.5, 10.5, -0.03], size: [0.6, 1.1] },
+};
+
+// The stretch of wall behind each of the two that takes its shadow and its lamps' light (blender/build_persia.py), along
+// the wall and up it.
+export const WALLS = {
+  sun: { u: [2.6, 9.15], z: [1.95, 6.16] },
+  frame: { u: [4.3, 5.79], z: [3.5, 5.75] },
 };
 
 export const SPOTS = [
@@ -21,12 +28,12 @@ export const FEAST_SPOTS = {
 
 // What each piece says when pressed; the shelf answers for its two pieces in turn.
 export const SAYS = {
-  simorgh: ['The Simorgh, the wise bird of the Shahnameh. She found the baby Zal left alone on Mount Alborz, raised him in her nest, and sent him home with one of her feathers: burn it, and she would come.'],
+  simorgh: ['The Simorgh, the wise bird of the Shahnameh, who raised the baby Zal in her nest and gave him a feather to burn if he ever needed her. She is made of 2,660 glazed tiles, each cut to shape and set in mortar, the way the mosques of Isfahan are covered.'],
   persia_shelf: [
     'A replica of the Cyrus Cylinder: a clay cylinder from 539 BCE recording Cyrus the Great\'s taking of Babylon and the return of deported peoples to their homes, often described as an early charter of rights. The original is in the British Museum.',
     'A bookend after a column top from the Apadana at Persepolis, the great hall begun by Darius the Great: two bulls back to back, and between them the saddle that held the roof beams.',
   ],
-  miniature: ['Rostam and the White Div, the last of the Seven Labours: Rostam finds the giant asleep in his cave and wakes him rather than strike a sleeping foe. An original painting in the style of a Persian miniature.'],
+  miniature: ['Rostam and the White Div, the last of the Seven Labours: in the dark of his cave Rostam has the giant down at last. Other divs peer over the rocks, the guide Olad waits by the tree, and Rostam\'s horse Rakhsh grazes at the edge of the page.'],
   haftsin: ['The haft-sin for Nowruz, the Persian new year at the spring equinox: seven things whose names begin with the letter sin (س). Sabzeh, sprouts; samanu, a wheat pudding; senjed, oleaster; sir, garlic; sib, apples; somagh, sumac; serkeh, vinegar. With a mirror, goldfish and candles.'],
   yalda: ['Shab-e Yalda, the longest night of the year: up late with family over pomegranates and watermelon, a book of Hafez opened at random for a fortune, waiting for the light to come back.'],
 };

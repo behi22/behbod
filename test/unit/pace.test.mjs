@@ -124,7 +124,7 @@ test('nothing goes till the story is on screen, however soon the graphics proces
 });
 
 // Regression: the house's biggest pictures (the view, the neon, the desk mat, the post-it, the framed kit, the laptop's
-// stickers, the miniature) still cost the story frames painted one at a time, so they wait for its closing card.
+// stickers) still cost the story frames painted one at a time, so they wait for its closing card.
 test('a piece for the closing card waits out the story, then is done when the pacing ends, after the rest', async () => {
   const { log, renderer } = rig({ lag: 1 });
   paceWith(renderer, () => 'on');

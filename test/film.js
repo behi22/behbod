@@ -216,7 +216,7 @@ async function ending() {
   // wait out the story, and with it skipped are all painted before the house is shown, so its first look has them.
   const big = await p.evaluate(() => {
     const T = __loft.screens.textures, map = n => __loft.scene.getObjectByName(n)?.material?.map?.image;
-    const pics = { view: T.backdrop.image, neon: T.neon.image, mat: T.mat.image, postit: T.postit.image, kit: T.jersey.image, stickers: map('laptop_stickers'), miniature: map('miniature_picture') };
+    const pics = { view: T.backdrop.image, neon: T.neon.image, mat: T.mat.image, postit: T.postit.image, kit: T.jersey.image, stickers: map('laptop_stickers') };
     return Object.fromEntries(Object.entries(pics).map(([k, c]) => [k, c ? { w: c.width, when: [...(window.__painted.get(c) || [])], sent: window.__sent.get(c) || [] } : null]));
   });
   check('ending: the biggest pictures wait out the story, and skipped, are all painted before the house is shown',
