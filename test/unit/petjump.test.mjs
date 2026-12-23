@@ -49,6 +49,14 @@ for (const kind of ['pishi', 'jessi']) test(`${kind}: however hard she lands, sh
   }
 });
 
+test('what she did last lets go of her before a leap is at its lowest: two crouches would press her into the floor', () => {
+  const [moves, a] = cat([0, 0, 0]); moves.jump(a, { x: 0, y: 0, z: 0.45 });
+  for (let i = 0; i < 100 && !a.m.jump; i++) moves.tick(a, 1 / 60);
+  a.m.past = { name: 'ready', t: 4, w: 1 };
+  for (let i = 0; i < 100 && a.m.jump.t < a.m.jump.plan.off; i++) { moves.tick(a, 1 / 60); assert.ok((a.m.past?.w ?? 0) - a.pos.y / 0.06 < 1.25, `${a.m.past?.w} of her crouch left, ${a.pos.y} m down at ${a.m.jump.t}`); }
+  assert.equal(a.m.past, null);
+});
+
 const cat = (from, to = from) => {
   const moves = makeMoves({ groundAt: () => 0 }), a = pet(from[0], from[2], -from[1], Math.atan2(to[0] - from[0], from[1] - to[1]));
   moves.join(a, 'pishi'); return [moves, a];
@@ -85,7 +93,7 @@ test('sent somewhere else in the middle of a flow, she lands first and goes ther
 test('no jump in the house goes through a shelf, a wall or a deck', () => {
   const shelves = world.catwalk.slice(1).map((p, i) => [...(TREE.shelves[i] || p).slice(0, 2), p[2]]), up = [TREE.foot, TREE.deck, ...shelves];
   const window = world.points.cat_window, pairs = up.slice(1).map((p, i) => [up[i], p]);
-  pairs.push([TREE.foot, TREE.seat], [[5.4, 13.9, 0], window], [SEATS.chair.step, SEATS.chair.seat], [PIANO.reach, PIANO.dais], [PIANO.dais, PIANO.bench], [PIANO.bench, [PIANO.keys.x1 - 0.12, PIANO.keys.y, PIANO.keys.z]], [PIANO.benchW, PIANO.daisW], [PIANO.daisW, PIANO.off], [PEN.from, PEN.sit], [PEN.brink, PEN.off]);
+  pairs.push([TREE.foot, TREE.seat], [[5.4, 13.9, 0], window], [SEATS.chair.step, SEATS.chair.seat], [SEATS.bench.reach, SEATS.bench.by], [SEATS.bench.by, SEATS.bench.seat], [PIANO.reach, PIANO.from], [PIANO.from, [PIANO.keys.x1 - 0.14, PIANO.keys.y, PIANO.keys.z]], [[PIANO.keys.x0 + 0.1, PIANO.keys.y, PIANO.keys.z], PIANO.to], [PIANO.to, PIANO.off], [PEN.from, PEN.sit], [PEN.brink, PEN.off]);
   const open = n => n === 'slider_slide' || n === 'secret_door', air = makeRoom(airBoxes(world.colliders), open), tight = [];
   for (const [from, to] of [...pairs, ...pairs.map(([a, b]) => [b, a])]) {
     const moves = makeMoves({ groundAt: () => 0, air }), a = pet(from[0], from[2], -from[1]); moves.join(a, 'pishi');

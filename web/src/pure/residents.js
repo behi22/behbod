@@ -14,9 +14,9 @@ export const TREE = {
 };
 export const inPocket = ([x, y, z]) => x < 1.32 && y > 12.75 && y < 13.95 && z < 0.3;
 
-// The piano: Pishi jumps over its round steps in the east onto the top one, onto the bench and the keys, walks along them
-// and jumps down again to the west.
-export const PIANO = { reach: [19.95, 9.35, 0], dais: [19.3, 10.0, 0.3], bench: [18.62, 10.03, 0.87], benchW: [18.08, 10.03, 0.87], keys: { x0: 17.67, x1: 19.03, y: 10.42, z: 1.065 }, daisW: [17.55, 10.0, 0.3], off: [16.35, 9.55, 0],
+// The piano: in one straight line, over its round steps from the east (`reach`) to beside the keys (`from`), up onto their
+// end, along them and down at the other end (`to`) and off the steps (`off`).
+export const PIANO = { reach: [20.55, 10.42, 0], from: [19.56, 10.42, 0.3], keys: { x0: 17.67, x1: 19.03, y: 10.42, z: 1.065 }, to: [17.1, 10.42, 0.3], off: [16.0, 10.42, 0],
   solid: [{ name: 'keybed', min: [17.59, 10.31, -0.7], max: [19.11, 10.56, 1.04] }, { name: 'piano_case', min: [17.59, 10.56, -0.7], max: [19.11, 12.43, 1.3] }] };
 // The house's boxes for her way through the air: the tree's and the piano's own shapes in place of the one box each has.
 export const airBoxes = colliders => [...colliders.filter(c => c.name !== 'cat_tree' && c.name !== 'piano'), ...TREE.solid, ...PIANO.solid];
@@ -27,7 +27,7 @@ export const sightBoxes = meta => [...airBoxes(meta.colliders), ...CHAIR_BACK, .
 // she curls up. `pet`: where I walk to pet her there.
 export const SEATS = {
   chair: { reach: [20.7, 2.0, 0.45], step: [20.95, 1.9, 0.45], seat: [20.47, 1.2, 1.0], pet: [20.55, 1.7, 0.45] },
-  bench: { reach: PIANO.reach, by: PIANO.dais, seat: [18.5, 10.03, 0.87], pet: [19.0, 9.97, 0.3] },
+  bench: { reach: [19.95, 9.35, 0], by: [19.3, 10.0, 0.3], seat: [18.5, 10.03, 0.87], pet: [19.0, 9.97, 0.3] },
 };
 
 // The pen lying along the desk's front edge, in its one free corner (blender/zones/desklayout.json). `from`, `sit`, `face`,

@@ -492,7 +492,7 @@ export function makeMoves({ groundAt, room = () => true, air = room, others = ()
     if (Math.hypot(a.pos.x - m.px, a.pos.z - m.pz) > 0.12 || Math.abs(a.pos.y - m.py) > 0.12) stand(a);
     m.toRoll = m.toAhead = m.toNod = 0;
     overs(m, dt);
-    if (m.jump) { jumping(a, dt); after(a, dt); return; }
+    if (m.jump) { fade(m, dt); jumping(a, dt); after(a, dt); return; }
     posture(a, dt);
     if (m.wait) waiting(a, dt);
     stepAside(a);
@@ -585,9 +585,11 @@ export function makeMoves({ groundAt, room = () => true, air = room, others = ()
     }
   }
   const stop = a => { if (a.m.clip) { a.m.past = a.m.clip; a.m.clip = null; } };
+  // What she did last lets go of her, in a leap too: held through it, a crouch would come on top of the leap's own.
+  const fade = (m, dt) => { if (m.past && (m.past.w -= dt * 4.5) <= 0) m.past = null; };
   function playing(a, dt) {
     const m = a.m, c = m.clip;
-    if (m.past) { m.past.w -= dt * 4.5; if (m.past.w <= 0) m.past = null; }
+    fade(m, dt);
     if (!c) return;
     if (a.route.length || a.hop) { stop(a); return; }
     const info = m.clips?.[c.name], at = info?.at || 'stand';

@@ -231,7 +231,7 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       const walked = await until(p, () => __loft.creatures.moment === null && __loft.creatures.pishi.onFloor, null, 40000);
       const notes = await C(() => __notes.splice(0));
       const where = await C(() => { const c = __loft.creatures.pishi; return { y: +c.pos.y.toFixed(2), floor: c.onFloor }; });
-      check('pishi: up on the bench, across the keys, and down again', onKeys && walked && where.floor && where.y < 0.4, JSON.stringify(where));
+      check('pishi: up beside the piano, across the keys, and down at the other end', onKeys && walked && where.floor && where.y < 0.4, JSON.stringify(where));
       check('pishi: each step on the keys plays a real piano note, softly', notes.length >= 8 && notes.every(([m, v]) => m >= 21 && m <= 108 && v <= 0.3), `${notes.length} notes`);
 
       // Birds go by the window: a plain maow, and back to watching.

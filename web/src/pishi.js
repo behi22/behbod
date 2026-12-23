@@ -30,8 +30,8 @@ export function makePishi(scene, meta, { pishi, moves, place, goTo, hops, ground
   // Wherever she is up on something, her way down from it: from the nearest of these, each of the rest in turn (one as
   // high as she is, she walks to: the brink).
   const DOWN = [
-    [SILL.seat, SILL.floor], [SEATS.chair.seat, SEATS.chair.step], [SEATS.bench.seat, SEATS.bench.by, SEATS.bench.reach], [PIANO.benchW, PIANO.daisW, PIANO.off],
-    [[PIANO.keys.x0 + 0.1, PIANO.keys.y, PIANO.keys.z], PIANO.benchW, PIANO.daisW, PIANO.off],
+    [SILL.seat, SILL.floor], [SEATS.chair.seat, SEATS.chair.step], [SEATS.bench.seat, SEATS.bench.by, SEATS.bench.reach], [PIANO.to, PIANO.off],
+    [[PIANO.keys.x0 + 0.1, PIANO.keys.y, PIANO.keys.z], PIANO.to, PIANO.off],
     [LAP.cushion, LAP.off], [LAP.lap, LAP.cushion, LAP.off], [TANK.lid, TANK.off], [PEN.sit, PEN.brink, PEN.off],
     [TREE.seat, TREE.foot], ...up.map((p, i) => [p, ...up.slice(0, i).reverse(), treeFoot].map(at)),
   ].map(way => way.map(p => b2t(...p)));
@@ -260,8 +260,8 @@ export function makePishi(scene, meta, { pishi, moves, place, goTo, hops, ground
   }
 
   // ---------- her moments ----------
-  // Along the piano's keys: up on the bench, onto the keys at the top end, a careful walk down them (each front paw plays
-  // the key it comes down on, softly) and off the bench at the other end.
+  // Along the piano's keys: up onto them at the top end, a careful walk down them (each front paw plays the key it comes
+  // down on, softly) and off at the other end.
   const notes = [];
   function press(x) {
     if (!house.piano) return;
@@ -271,7 +271,8 @@ export function makePishi(scene, meta, { pishi, moves, place, goTo, hops, ground
     const s = begin('topiano'), k = PIANO.keys;
     if (!await s.go(PIANO.reach) || mine('bench')) { next(); return; }
     s.is('keywalk');
-    await s.hop(b2t(...PIANO.dais), b2t(...PIANO.bench), b2t(k.x1 - 0.12, k.y, k.z));
+    await s.hop(b2t(...PIANO.from), b2t(k.x1 - 0.14, k.y, k.z));
+    press(k.x1 - 0.28);
     s.paw = p => press(p.x);
     await s.walk(b2t(k.x0 + 0.1, k.y, k.z), 0.3);
     leave();
