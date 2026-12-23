@@ -10,7 +10,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), OUT 
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const HOST = 'http://feasts.local', FONT = 'https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@500;700&display=swap';
 
-// Hafez, ghazals 231 and 232 (the one with Yalda in it), and Ferdowsi's lines on the first Nowruz, as on ganjoor.net.
+// Hafez, ghazals 231 and 232 (the one with Yalda in it), and Ferdowsi's lines on the first Nowruz.
 const VERSE = {
   g231: ['گفتم غم تو دارم گفتا غمت سر آید', 'گفتم که ماه من شو گفتا اگر بر آید', 'گفتم ز مهرورزان رسم وفا بیاموز', 'گفتا ز خوب‌رویان این کار کمتر آید',
     'گفتم که بر خیالت راه نظر ببندم', 'گفتا که شب‌رو است او از راه دیگر آید', 'گفتم که بوی زلفت گمراه عالمم کرد', 'گفتا اگر بدانی هم اوت رهبر آید',

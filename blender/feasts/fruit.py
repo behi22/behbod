@@ -341,9 +341,6 @@ def nut(name, kind, rnd):
     if kind == 'seed':
         v, f = ball(0.0092, 0.0050, 0.0017, 9, 5, lambda p: (p[0], p[1] * (1 - 0.4 * max(0, p[0] / 0.0092)), p[2]))
         return place([part(name, v, f, drift(rnd, '#e8dcc0', 0.06), gloss=0.15, crease=180, **small)], scale=j)
-    if kind == 'chickpea':
-        v, f = ball(0.0048, 0.0046, 0.0044, 8, 6, lambda p: (p[0] + (0.0012 if p[0] > 0.004 else 0), p[1], p[2]))
-        return place([part(name, v, f, drift(rnd, '#dcb468', 0.1), gloss=0.12, crease=180, **small)], scale=j)
     raise ValueError(kind)
 
 

@@ -116,7 +116,7 @@ def layers():
     THINGS.clear()
     for layer, objs in by.items():
         for o in objs:
-            for mark in ('fine', 'ware', 'whole'):
+            for mark in ('fine', 'ware', 'whole', 'near'):
                 if o.get(mark):
                     o.data.attributes.new(mark, 'BOOLEAN', 'FACE').data.foreach_set('value', [True] * len(o.data.polygons))
             if layer == 'items':
@@ -311,7 +311,8 @@ def candles_only(flames):
 
 
 def room_picture(path, eye, samples, w=512):
-    """The room as a polished thing on the table sees it, from `eye` over the cloth."""
+    """The room as a polished thing on the table sees it, from `eye` over the cloth. What stands right behind the eye (`near`)
+    is left out: a wall across half of every bowl."""
     scn = bpy.context.scene
     cam = bpy.data.cameras.new('feast_room')
     cam.type, cam.clip_start = 'PANO', 0.02
@@ -325,7 +326,19 @@ def room_picture(path, eye, samples, w=512):
     r.image_settings.file_format = 'OPEN_EXR'
     r.filepath = path + '.exr'
     scn.cycles.samples, scn.cycles.use_denoising = samples, True
+    whole = [(thing, thing.data) for thing in scn.objects if thing.type == 'MESH' and 'near' in thing.data.attributes]
+    for thing, me in whole:
+        thing.data = me.copy()
+        bm = bmesh.new()
+        bm.from_mesh(thing.data)
+        mark = bm.faces.layers.bool['near']
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f[mark]], context='FACES')
+        bm.to_mesh(thing.data)
+        bm.free()
     bpy.ops.render.render(write_still=True)
+    for thing, me in whole:
+        gone, thing.data = thing.data, me
+        bpy.data.meshes.remove(gone)
     scn.cycles.use_denoising = False
     img = bpy.data.images.load(path + '.exr')
     a = np.empty(w * w * 2, np.float32)

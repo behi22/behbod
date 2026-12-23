@@ -60,16 +60,19 @@ const SOLID = kind => `{
 
 const GLASS = `{
   vec3 n = normalize(vFacing), v = normalize(cameraPosition - vPlace);
-  float graze = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0), near = 0.0;
+  float graze = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0), near = 0.0, coloured = step(0.4, vPaint.a);
   // A flame inside coloured glass lights it.
   for (int i = 0; i < ${FLAMES}; i++) { vec3 l = uFlames[i].xyz - vPlace; near += uFlames[i].w * 0.0012 / (dot(l, l) + 0.0004); }
   vec3 tint = vPaint.rgb * vPaint.rgb, back = roomSeen(reflect(-v, n), 0.0) * uLamp * uDay;
-  float mirror = mix(0.04, 0.02, vPaint.a) + 0.75 * graze, body = vPaint.a * (1.0 + 0.6 * graze);
-  // Clear glass shows as a pale line where it is thick; coloured glass keeps its colour.
-  float milk = mix(0.55, 0.22, step(0.4, vPaint.a));
-  vec3 own = tint * body * (milk * uLamp * uDay + min(near, 2.0) * 0.8 * uGlow * ${WARM} * step(0.4, vPaint.a));
-  vec3 shine = shoulder((back + flamesSeen(vPlace, n, v, 1.0) * uGlow * ${WARM}) * mirror);
-  diffuseColor.a = clamp(body + mirror * 0.6 + max(shine.r, max(shine.g, shine.b)) * 0.5, 0.0, 1.0);
+  // Clear glass is read by its edge, by its thick parts, which are bright, and by the lamps and windows in it; the dull
+  // rest of the room in it would only be a grey film.
+  float edge = max(coloured, smoothstep(0.01, 0.25, graze));
+  back *= max(edge, smoothstep(0.5, 1.6, dot(back, vec3(0.3333))));
+  float mirror = mix(0.055, 0.02, vPaint.a) + 0.75 * graze, body = vPaint.a * (1.0 + 0.6 * graze);
+  float milk = mix(mix(0.40, 1.0, smoothstep(0.15, 0.40, vPaint.a)), 0.22, coloured);
+  vec3 own = tint * body * (milk * uLamp * uDay + min(near, 2.0) * 0.8 * uGlow * ${WARM} * coloured);
+  vec3 shine = shoulder((back + flamesSeen(vPlace, n, v, mix(0.9, 1.0, coloured)) * mix(3.0, 1.0, coloured) * uGlow * ${WARM}) * mirror);
+  diffuseColor.a = clamp(body + mirror * 0.6 * edge + max(shine.r, max(shine.g, shine.b)) * mix(0.8, 0.5, coloured), 0.0, 1.0);
   outgoingLight = (own + shine) / max(diffuseColor.a, 0.02);
 }
 #include <opaque_fragment>`;

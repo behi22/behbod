@@ -28,6 +28,7 @@ async function open(b, opts, query = '', missing = null) {
   watch(p, errs, got);
   await p.goto(`${BASE}/?auto${query.includes('&q=') ? '' : `&q=${opts.isMobile ? 'medium' : 'high'}`}${query}`);
   await p.waitForFunction(() => window.__loft && window.__persia && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
+  await p.evaluate(() => Promise.race([__persia.tableReady, new Promise((_, no) => setTimeout(() => no(new Error('the coffee table was never settled')), 60000))]));
   await p.waitForTimeout(800);
   return { p, errs, got };
 }
@@ -39,8 +40,9 @@ async function standAt(p, at) {
 const toast = p => p.evaluate(() => document.getElementById('toast').textContent);
 // Rays at the haft-sin's mirror from the south, which it faces, and from the window behind it: the first thing each meets.
 async function mirrorBothWays() {
-  const THREE = await import('three'), t = __persia.table.group, at = new THREE.Vector3(4.5, 0.13, -10.94);
-  return [[4.5, 0.25, -9.6], [4.5, 0.2, -11.7]].map(e => { const from = new THREE.Vector3(...e); return new THREE.Raycaster(from, at.clone().sub(from).normalize()).intersectObject(t, true)[0]?.point.distanceTo(at) ?? null; });
+  const THREE = await import('three'), at = new THREE.Vector3(4.5, 0.13, -10.94), solid = [];
+  __persia.table.group.traverse(o => { if (/^feast_(items|small)$/.test(o.material?.name)) solid.push(o); });
+  return [[4.5, 0.25, -9.6], [4.5, 0.2, -11.7]].map(e => { const from = new THREE.Vector3(...e); return new THREE.Raycaster(from, at.clone().sub(from).normalize()).intersectObjects(solid)[0]?.point.distanceTo(at) ?? null; });
 }
 // What a ray straight down on the coffee table's books, and on its bowl, meets first in the baked lounge.
 async function onTable() {
@@ -71,7 +73,8 @@ async function brightness() {
 }
 // The table from ninety places an eye can be: the largest patch, in square millimetres, where a thing shows its back, and
 // the largest patch of cloth that lies inside a thing. Undersides nobody can see are left out of the file, so from straight
-// below such a patch the thing shows its back; an eye meets it only through a hole.
+// below such a patch the thing shows its back; an eye meets it only through a hole. The page draws no backs, so one right
+// before its own front (a leaf is two sheets a tenth of a millimetre apart) is no hole.
 async function holes() {
   const THREE = await import('three'), r = __loft.renderer, scene = new THREE.Scene(), W = 480, H = 360, at = new THREE.Vector3(4.5, -0.03, -10.5);
   scene.background = new THREE.Color(0, 0, 0);
@@ -82,10 +85,12 @@ async function holes() {
   const flat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'void main() { gl_FragColor = vec4(gl_FrontFacing ? 0.0 : 1.0, 0.0, 0.0, 1.0); }' });
   copy(parts.items, flat, below); copy(parts.small, flat, below);
   up.position.set(at.x, cloth, at.z); up.up.set(0, 0, 1); up.lookAt(at.x, cloth + 1, at.z); up.updateMatrixWorld();
+  const front = new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  const fronts = new THREE.ShaderMaterial({ vertexShader: 'varying float vFar; void main() { vec4 p = modelViewMatrix * vec4(position, 1.0); vFar = -p.z; gl_Position = projectionMatrix * p; }', fragmentShader: 'varying float vFar; void main() { gl_FragColor = vec4(vFar, 0.0, 0.0, 1.0); }' });
   for (const kind in parts) copy(parts[kind], new THREE.ShaderMaterial({ side: THREE.DoubleSide,
-    uniforms: { plan: { value: plan.texture }, toPlan: { value: new THREE.Matrix4().multiplyMatrices(up.projectionMatrix, up.matrixWorldInverse) } },
+    uniforms: { front: { value: front.texture }, plan: { value: plan.texture }, toPlan: { value: new THREE.Matrix4().multiplyMatrices(up.projectionMatrix, up.matrixWorldInverse) } },
     vertexShader: 'uniform mat4 toPlan; varying float vFar; varying vec4 vPlan; void main() { vec4 w = modelMatrix * vec4(position, 1.0), p = viewMatrix * w; vFar = -p.z; vPlan = toPlan * w; gl_Position = projectionMatrix * p; }',
-    fragmentShader: `uniform sampler2D plan; varying float vFar; varying vec4 vPlan; void main() { float mark = gl_FrontFacing ? 0.0 : 1.0; ${kind === 'cloth' ? 'if (gl_FrontFacing && vPlan.z < -0.99 && texture2D(plan, vPlan.xy * 0.5 + 0.5).r > 0.5) mark = 2.0;' : ''} gl_FragColor = vec4(mark, 0.0, vFar, 1.0); }` }), scene);
+    fragmentShader: `uniform sampler2D front, plan; varying float vFar; varying vec4 vPlan; void main() { float shown = texture2D(front, gl_FragCoord.xy / vec2(${W}.0, ${H}.0)).r, mark = gl_FrontFacing || (shown > 0.0 && shown - vFar < 0.001) ? 0.0 : 1.0; ${kind === 'cloth' ? 'if (gl_FrontFacing && vPlan.z < -0.99 && texture2D(plan, vPlan.xy * 0.5 + 0.5).r > 0.5) mark = 2.0;' : ''} gl_FragColor = vec4(mark, 0.0, vFar, 1.0); }` }), scene);
   const target = new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType }), px = new Float32Array(W * H * 4), was = r.getRenderTarget(), cam = new THREE.PerspectiveCamera(40, W / H, 0.02, 10);
   const k = H / 2 / Math.tan(20 * Math.PI / 180), worst = { views: 0, back: { mm2: 0 }, inside: { mm2: 0 } };
   r.setRenderTarget(plan); r.render(below, up);
@@ -94,6 +99,7 @@ async function holes() {
     const to = near ? new THREE.Vector3(0.24 * Math.sin(i * 1.7), 0.05, 0.42 * Math.cos(i * 2.3)) : new THREE.Vector3();
     cam.position.set(Math.cos(high) * Math.sin(a), Math.sin(high), Math.cos(high) * Math.cos(a)).multiplyScalar(d).add(to).add(at);
     cam.lookAt(to.add(at)); cam.updateMatrixWorld();
+    scene.overrideMaterial = fronts; r.setRenderTarget(front); r.render(scene, cam); scene.overrideMaterial = null;
     r.setRenderTarget(target); r.render(scene, cam); r.readRenderTargetPixels(target, 0, 0, W, H, px);
     let backs = 0, drawn = 0;
     for (let o = 0; o < px.length; o += 4) if (px[o + 2]) { drawn++; backs += px[o] === 1; }
@@ -114,7 +120,7 @@ async function holes() {
       }
     }
   }
-  r.setRenderTarget(was); target.dispose(); plan.dispose(); flat.dispose(); scene.traverse(o => o.material?.dispose());
+  r.setRenderTarget(was); target.dispose(); front.dispose(); plan.dispose(); flat.dispose(); fronts.dispose(); scene.traverse(o => o.material?.dispose());
   return worst;
 }
 const shot = async (p, name, eye, at, w = 960, h = 600) => {
@@ -200,19 +206,18 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       await p.close();
     }
     // ---------- the coffee table on a holiday, previewed, and on an ordinary day ----------
-    for (const [h, feast] of [['yalda', 'yalda'], ['halloween', null]]) {
+    for (const [h, feast] of [['nowruz', 'haftsin'], ['sizdah', 'haftsin'], ['yalda', 'yalda'], ['halloween', null]]) {
       const { p, errs, got } = await open(b, DESK, `&holiday=${h}`);
       const t = await p.evaluate(async () => {
         const t = await __persia.tableReady;
         if (!t) return null;
-        let meshes = 0, tris = 0;
-        for (const s of __persia.group.children) if (s.name.startsWith('feast_')) s.traverse(o => { if (o.isMesh || o.isSprite) meshes++; if (o.isMesh) tris += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; });
-        return { id: t.id, meshes, tris: Math.round(tris) };
+        const weigh = g => { let meshes = 0, tris = 0; g.traverse(o => { if (o.isMesh || o.isSprite) meshes++; if (o.isMesh) tris += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; }); return { meshes, tris: Math.round(tris) }; };
+        return { id: t.id, ...weigh(t.group), shelf: weigh(__persia.group.getObjectByName('feast_shelf')) };
       });
       check(`?holiday=${h}: ${feast || 'an ordinary day\'s table'}`, t?.id === (feast || 'everyday') && got.filter(f => f.startsWith('feasts/')).length === 2, JSON.stringify(t));
       const stood = await p.evaluate(onTable);
       check(`?holiday=${h}: the baked books and bowl have made room`, stood.every(y => y < -0.028), stood.join(', '));
-      check(`?holiday=${h}: the table is cheap enough`, t.meshes <= 16 && t.tris < 130000, `${t.meshes} things drawn, ${t.tris} triangles`);
+      check(`?holiday=${h}: the table is cheap enough, and so is the low shelf`, t.meshes <= 16 && t.tris < (feast === 'haftsin' ? 165000 : 130000) && t.shelf.meshes <= 2 && t.shelf.tris < 5000, `${t.meshes} things drawn, ${t.tris} triangles; the shelf ${t.shelf.meshes} and ${t.shelf.tris}`);
       const gaps = await p.evaluate(holes);
       check(`?holiday=${h}: no hole in anything on the table, from ${gaps.views} places`, gaps.views > 75 && gaps.back.mm2 < 6 && gaps.inside.mm2 < 6, JSON.stringify(gaps));
       if (feast) {
@@ -253,6 +258,10 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       const { p, errs } = await open(b, DESK, '&holiday=yalda', 'assets/feasts/yalda.glb');
       const sets = await p.evaluate(async () => { await __persia.tableReady; return __persia.group.children.filter(c => c.name.startsWith('feast_')).map(c => c.name.slice(6)).join(' '); });
       check('a holiday whose table does not arrive has the everyday one', sets === 'everyday shelf' && errs.some(e => e.includes('no yalda table')), sets);
+      const spot = P.FEAST_SPOTS.yalda;
+      await standAt(p, spot.at);
+      const near = await p.evaluate(() => __loft.near ?? null);
+      check('and nobody is told to look at the holiday table that is not there', near !== spot.id, near);
       check('and nothing else goes wrong', errs.every(e => /yalda|status of 404/.test(e)), errs.join(' | ').slice(0, 300));
       await p.close();
     }
