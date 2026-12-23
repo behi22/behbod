@@ -49,8 +49,12 @@ async function open(b, opts, engine = true) {
   const ctx = await b.newContext(opts), p = await ctx.newPage(), errs = [];
   if (!engine) await ctx.route(/rapier/, r => r.abort());
   watch(p, errs);
+  const asked = new Set();
+  p.on('request', r => asked.add(r.url()));
+  for (const e of ['requestfinished', 'requestfailed']) p.on(e, r => asked.delete(r.url()));
   await p.goto(`${BASE}/?auto&q=${opts.isMobile ? 'medium' : 'high'}`);
-  await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
+  await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 })
+    .catch(e => { throw new Error(`the house did not come up (${e.message.split('\n')[0]}). Errors: ${errs.join(' | ') || 'none'}. Still asked for: ${[...asked].slice(0, 8).join(' ') || 'nothing'}`); });
   // Their bodies arrive after the house is up.
   await p.waitForFunction(() => { const C = __loft.creatures; return C.pishi.body && C.jessi.body && C.bh22.legs; }, null, { timeout: 60000 });
   await p.waitForTimeout(800);
@@ -145,10 +149,13 @@ const solid = async (p, how) => {
   await C(s => { __put('bh22', s, 'pause'); __me([s[0], s[1] - 1.7, 0], 0); }, spot);
   await p.waitForTimeout(300);
   await C(() => __see());
-  await p.keyboard.down('Shift'); await p.keyboard.down('w'); await p.waitForTimeout(260); await p.keyboard.press('Space', { delay: 60 }); await p.waitForTimeout(900); await p.keyboard.up('w'); await p.keyboard.up('Shift');
+  await p.keyboard.down('Shift'); await p.keyboard.down('w'); await p.waitForTimeout(260); await p.keyboard.press('Space', { delay: 60 }); await p.waitForTimeout(900);
+  // Come down short of it I slide off on my own side, and it makes way while I keep on.
+  const past = await until(p, s => -__loft.pos.z - s[1] > 0.6, spot, 6000);
+  await p.keyboard.up('w'); await p.keyboard.up('Shift');
   await p.waitForTimeout(400);
   const over = await C(() => __seen());
-  check(`solid${how}: a running jump clears it or slips off it, never through it`, !over.inside && (over.over || over.me[1] > spot[1]) && over.apart >= TOUCH - 0.01 && Math.abs(over.me[2]) < 0.05, JSON.stringify(over));
+  check(`solid${how}: a running jump goes over it and brings me past it, never through it`, past && over.over > 0 && !over.inside && over.apart >= TOUCH - 0.01 && Math.abs(over.me[2]) < 0.05, JSON.stringify({ past, ...over }));
 };
 
 (async () => {

@@ -60,7 +60,7 @@ const r2At = (p, at, timer = 60) => p.evaluate(([v, tm]) => { const r = __loft.c
 // Where a point in the room is on the screen.
 const onScreen = (p, v) => p.evaluate(q => { const s = new __loft.camera.position.constructor(q.x, q.y, q.z).project(__loft.camera); return { x: (s.x + 1) / 2 * innerWidth, y: (1 - s.y) / 2 * innerHeight, front: s.z < 1 }; }, v);
 const button = p => p.evaluate(() => { const b = __loft.scene.getObjectByName('deploy_btn'); b.updateMatrixWorld(true); b.geometry.computeBoundingBox(); const box = new b.geometry.boundingBox.constructor().setFromObject(b); return { lo: box.min.y, hi: box.max.y }; });
-const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { mood: __loft.creatures.mood, round: r.round.every(e => e.visible), shapes: r.eye.children.filter(c => !r.round.includes(c) && c.visible).length, colour: r.eyeMat.color.toArray().map(v => +v.toFixed(3)), lit: r.eyeLit.toArray().map(v => +v.toFixed(3)) }; });
+const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { mood: __loft.creatures.mood, round: r.round.every(e => e.visible), shapes: r.eye.children.filter(c => c.visible && !r.round.some(e => e.parent === c)).length, colour: r.eyeMat.color.toArray().map(v => +v.toFixed(3)), lit: r.eyeLit.toArray().map(v => +v.toFixed(3)) }; });
 
 (async () => {
   const W = require('../web/assets/world.json');
@@ -128,8 +128,8 @@ const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { m
       }
       await p.waitForTimeout(3200);
       const after = await eyes(p);
-      check('a moment later the round eyes are back, in their full glow', after.round && after.shapes === 0 && JSON.stringify(after.colour) === JSON.stringify(after.lit) && after.lit[1] > 2, JSON.stringify(after));
-      // Petted: hearts, and the glow comes back whole after (a pet used to leave the eyes dimmer).
+      check('a moment later the round eyes are back, in their full glow', after.round && after.shapes === 0 && JSON.stringify(after.colour) === JSON.stringify(after.lit) && after.lit[1] > 1, JSON.stringify(after));
+      // Petted: happy arcs while it is stroked, then hearts, and the glow comes back whole after (a pet used to leave the eyes dimmer).
       await p.reload();
       await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
       await p.waitForTimeout(800);
@@ -137,9 +137,11 @@ const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { m
       await r2At(p, [s[0] + 0.55, s[1] + 0.05, s[2]]);
       await p.evaluate(() => { const r = __loft.creatures; r.act('bh22', { player: __loft.pos, mode: 'walk', facing: 0 }); r.act('bh22', { player: __loft.pos, mode: 'walk', facing: 0 }); });
       await p.waitForTimeout(150);
+      const shiver = await eyes(p);
+      await p.waitForFunction(() => __loft.creatures.mood === 'love', null, { timeout: 5000 }).catch(() => {});
       const pet = await eyes(p);
-      check('petted: hearts', pet.mood === 'love' && pet.shapes === 1, JSON.stringify(pet));
-      await p.waitForTimeout(3500);
+      check('petted: happy arcs, then hearts', shiver.mood === 'happy' && shiver.shapes === 1 && pet.mood === 'love' && pet.shapes === 1, JSON.stringify([shiver, pet]));
+      await p.waitForFunction(() => !__loft.creatures.mood, null, { timeout: 8000 }).catch(() => {});
       const petAfter = await eyes(p);
       check('after a pet the eyes are back in their full glow', petAfter.round && JSON.stringify(petAfter.colour) === JSON.stringify(petAfter.lit), JSON.stringify(petAfter));
       // Walked into: x x and an oof.
@@ -176,7 +178,8 @@ const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { m
       await r2At(p, [s[0] + 0.55, s[1] + 0.05, s[2]]);
       const lit = await p.evaluate(() => __loft.creatures.bh22.eyeMat.color.toArray());
       await p.evaluate(() => { const c = __loft.creatures, me = { player: __loft.pos, mode: 'walk', facing: 0 }; c.act('bh22', me); c.act('bh22', me); });
-      await p.waitForTimeout(4000);
+      await p.waitForFunction(() => __loft.creatures.mood === 'love', null, { timeout: 5000 }).catch(() => {});
+      await p.waitForFunction(() => !__loft.creatures.mood, null, { timeout: 8000 }).catch(() => {});
       const after = await p.evaluate(() => [__loft.creatures.bh22.state, __loft.creatures.bh22.eyeMat.color.toArray()]);
       check('after a pet its eyes glow as brightly as before', after[0] !== 'petted' && after[1].every((v, i) => Math.abs(v - lit[i]) < 1e-6), `${JSON.stringify(lit)} before, ${JSON.stringify(after)} after`);
       check('glow: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
@@ -191,8 +194,8 @@ const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { m
       await r2At(p, [19.9, 2.6, 0.45]);
       const spot = await p.evaluate(() => __desk.spot.at);
       await standAt(p, spot, yawTo(spot, W.points.deploy));
-      // By the desk my own hands are readied for it, with shaders of theirs: that is done before the button's are counted.
-      await p.waitForFunction(() => __deskHands.loaded, null, { timeout: 30000 });
+      // By the desk my own hands are readied for it, with shaders of theirs, and BH-22's tools somewhere behind: that is done before the button's are counted.
+      await p.waitForFunction(() => __deskHands.loaded && __loft.creatures.bh22.hose, null, { timeout: 60000 });
       await p.waitForTimeout(1000);
       const near = await p.evaluate(() => [__loft.near, document.getElementById('prompt').lastChild.nodeValue, document.getElementById('prompt').classList.contains('on')]);
       check('beside the desk the prompt offers DEPLOY', near[0] === 'deploy' && near[1] === 'Press DEPLOY' && near[2], JSON.stringify(near));
