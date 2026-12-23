@@ -4,6 +4,8 @@ picture (blender/feast_pictures.mjs): the termeh is a quarter of its design, mir
 import math
 import bpy
 import numpy as np
+from mathutils.bvhtree import BVHTree
+from mathutils.geometry import barycentric_transform
 from .kit import material, part, tube, ball, kept, lathe, place, PICTURES, TAU
 
 TABLE = (0.30, 0.55, 0.07)            # the coffee table's half width and length, its corners' radius (lounge_props.py)
@@ -128,14 +130,15 @@ def applied(o):
     return me
 
 
-def termeh(mat, rest, quilted=True, step=0.02, frames=100):
-    """The termeh, dropped flat over the table and let fall: `rest` is how high the top it lies on stands."""
+def termeh(mat, rest, quilted=True, step=0.02, frames=100, half=TERMEH, share=QUARTER):
+    """The termeh, dropped flat over the table and let fall: `rest` is how high the top it lies on stands, `half` its half
+    width and length, `share` how much of its picture's height is cloth."""
     scn = bpy.context.scene
     hx, hy, r = TABLE
-    X, Y = TERMEH
+    X, Y = half
     nx, ny = round(2 * X / step), round(2 * Y / step)
     v = [(X * (2 * i / nx - 1), Y * (2 * j / ny - 1), rest + 0.004) for j in range(ny + 1) for i in range(nx + 1)]
-    uv = [(x / X, y / Y * QUARTER) for x, y, z in v]
+    uv = [(x / X, y / Y * share) for x, y, z in v]
     f = [(j * (nx + 1) + i, j * (nx + 1) + i + 1, (j + 1) * (nx + 1) + i + 1, (j + 1) * (nx + 1) + i) for j in range(ny) for i in range(nx)]
     # Simulated coarse, then smoothed finer. What it falls on: the table's top, with the quilt round its edge if there is one.
     ring, _ = outline(hx, hy, r, 120)
@@ -171,7 +174,7 @@ def termeh(mat, rest, quilted=True, step=0.02, frames=100):
         fallen.vertices.foreach_get('co', co)
         scn.frame_set(1)
         return co
-    co = kept('fall', (step, frames, rest, prof), fall)
+    co = kept('fall', (step, frames, rest, prof, half), fall)
     o.modifiers.remove(c)
     o.data.vertices.foreach_set('co', co)
     m = o.modifiers.new('fine', 'SUBSURF')
@@ -193,8 +196,9 @@ def termeh(mat, rest, quilted=True, step=0.02, frames=100):
     if sum(p.normal.z for p in o.data.polygons) < 0:
         o.data.flip_normals()
     lay = [tuple(q.uv) for q in o.data.uv_layers['design'].data]
-    flat = {o.data.loops[i].vertex_index: (u * X, v / QUARTER * Y - 2.0) for i, (u, v) in enumerate(lay)}
+    flat = {o.data.loops[i].vertex_index: (u * X, v / share * Y - 2.0) for i, (u, v) in enumerate(lay)}
     spread_flat(o, lambda p, v: flat[v])
+    o['half'], o['share'], o['sheet'] = half, share, 1
     # A hair above the weave, so nothing's foot lies in the cloth's own plane.
     return o, top + 0.0003
 
@@ -213,14 +217,32 @@ def backing(o, below, thick=0.0012):
     v = [me.vertices[i].co - me.vertices[i].normal * thick for i in used]
     f = [tuple(at[i] for i in reversed(p.vertices)) for p in keep]
     b = part(o.name.split('.')[0], v, f, o.data.materials[0], layer='cloth', uv=[uv[i] for i in used], crease=180, closed=False)
-    return spread_flat(b, lambda p, i: (uv[used[i]][0] * TERMEH[0] + 1.2, uv[used[i]][1] / QUARTER * TERMEH[1] - 2.0))
+    X, Y = o['half']
+    return spread_flat(b, lambda p, i: (uv[used[i]][0] * X + 1.2, uv[used[i]][1] / o['share'] * Y - 2.0))
 
 
 def thin(o, ratio):
-    """Fewer faces where a cloth lies flat; its folds and its picture keep their shape."""
+    """Fewer faces where a cloth lies flat. Its folds keep their shape, and every corner left reads the very spot of the
+    picture that lay there before: thinning alone lets a straight border wander."""
+    me = o.data
+    me.calc_loop_triangles()
+    tris = [tuple(t.loops) for t in me.loop_triangles]
+    at = [me.vertices[l.vertex_index].co.copy() for l in me.loops]
+    lays = {l.name: [q.uv.to_3d() for q in l.data] for l in me.uv_layers}
+    whole = BVHTree.FromPolygons(at, tris)
     m = o.modifiers.new('thin', 'DECIMATE')
     m.ratio, m.use_collapse_triangulate = ratio, True
-    applied(o).shade_smooth()
+    me = applied(o)
+    me.shade_smooth()
+    spots = []
+    for v in me.vertices:
+        p, _, i, _ = whole.find_nearest(v.co)
+        spots.append((p, tris[i]))
+    for name, uv in lays.items():
+        new = [barycentric_transform(p, *(at[i] for i in t), *(uv[i] for i in t)).to_2d() for p, t in spots]
+        lay = me.uv_layers[name].data
+        for i, l in enumerate(me.loops):
+            lay[i].uv = new[l.vertex_index]
 
 
 def hem(o, r, colour):

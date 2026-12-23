@@ -22,27 +22,30 @@ export function makePersia(scene, { feast = null, day = () => 0, lamps, renderer
   // Everything carrying its own light brightens a little by day, as the baked room does.
   const mats = new Set(), lit = g => g.traverse(o => { if (o.material?.vertexColors) mats.add(o.material); });
   lit(group);
-  let table = null, laid;
+  const sets = [];
+  let laid;
   const tableReady = new Promise(done => { laid = done; });
-  if (!feast) laid(null);
   const say = makeSayer();
   return {
     group, feast, simorgh, shelf, mini, tableReady,
-    get table() { return table; },
-    // Fetched once the house is up, and only on its days.
+    get table() { return sets[0] ?? null; },
+    // Fetched once the house is up: a holiday's table on its days, an ordinary day's on the others or when the holiday's
+    // does not arrive, and the low shelf's things, the same under all of them.
     async setTable() {
-      if (!feast) return;
       try {
-        const m = await import('./feasts.js'), t = await m.loadFeast(feast, PLACES.table.center, { renderer, camera, scene, lamp: lamps() });
-        t.day(day()); t.lay(group); table = t;
-      } catch (e) { console.warn('[loft] the holiday table could not be set', e); }
-      laid(table);
+        const { loadFeast } = await import('./feasts.js'), house = { renderer, camera, scene, lamp: lamps() };
+        const lay = async id => { const s = await loadFeast(id, PLACES.table.center, house); s.day(day()); s.lay(group); sets.push(s); };
+        if (feast) await lay(feast).catch(e => console.warn(`[loft] no ${feast} table, an ordinary day's instead`, e));
+        if (!sets.length) await lay('everyday');
+        await lay('shelf');
+      } catch (e) { console.warn('[loft] the coffee table could not be set', e); }
+      laid(sets[0] ?? null);
     },
     poke: id => say(id),
     tick(dt, t) {
       const k = day();
-      if (Math.abs(k - dayK) >= 0.02) { dayK = k; for (const m of mats) m.color.setRGB(1 + 0.12 * k, 1 + 0.12 * k, 1 + 0.18 * k); table?.day(k); }
-      table?.tick(dt, t);
+      if (Math.abs(k - dayK) >= 0.02) { dayK = k; for (const m of mats) m.color.setRGB(1 + 0.12 * k, 1 + 0.12 * k, 1 + 0.18 * k); for (const s of sets) s.day(k); }
+      for (const s of sets) s.tick(dt, t);
     },
   };
 }

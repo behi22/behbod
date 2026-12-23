@@ -7,7 +7,8 @@ import { sendInBands } from '../canvastex.js';
 import { useAhead } from '../useahead.js';
 import { look } from './feastlook.js';
 
-// One holiday table: a cloth and everything on it, made and lit in Blender (blender/build_feasts.py), its candles alive.
+// One set for the coffee table (a cloth and everything on it, or what is kept on the low shelf), made and lit in Blender
+// (blender/build_feasts.py), its candles alive.
 export async function loadFeast(id, center, { renderer, camera, scene, lamp }) {
   const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`assets/feasts/${id}.glb`);
   const group = new THREE.Group(), about = gltf.scene.userData;
@@ -36,23 +37,25 @@ export async function loadFeast(id, center, { renderer, camera, scene, lamp }) {
     if (kind === 'fish') fish = makeFish(o, about.fish, U);
   }
   group.add(gltf.scene);
-  const candles = makeFlames(flames);
-  group.add(candles.group);
+  const candles = flames.length ? makeFlames(flames) : null;
+  if (candles) group.add(candles.group);
   if (fish) group.add(fish.group);
   group.updateMatrixWorld(true);
   await readyAhead(group, pictures, { renderer, camera, scene });
 
   return {
     id, group,
-    // The books and the bowl the table has on other days make room, in the same frame the feast appears.
+    // The books and the bowl still baked into the lounge make room for a cloth, in the same frame it appears.
     lay(root) {
-      const lounge = scene.getObjectByName('lounge_baked'), index = lounge.geometry.index;
-      for (const [from, n] of cutOut(lounge.geometry.attributes.position, index.array, TABLETOP)) { index.array.fill(index.array[from], from, from + n); index.addUpdateRange(from, n); }
-      index.needsUpdate = true;
+      if (gltf.scene.getObjectByName('feast_cloth')) {
+        const lounge = scene.getObjectByName('lounge_baked'), index = lounge.geometry.index;
+        for (const [from, n] of cutOut(lounge.geometry.attributes.position, index.array, TABLETOP)) { index.array.fill(index.array[from], from, from + n); index.addUpdateRange(from, n); }
+        index.needsUpdate = true;
+      }
       root.add(group);
     },
     day(k) { U.uDay.value.set(1 + 0.12 * k, 1 + 0.12 * k, 1 + 0.18 * k); },
-    tick(dt, t) { U.uGlow.value = candles.tick(t); fish?.tick(t); },
+    tick(dt, t) { if (candles) U.uGlow.value = candles.tick(t); fish?.tick(t); },
   };
 }
 

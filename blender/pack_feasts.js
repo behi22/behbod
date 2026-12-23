@@ -61,13 +61,11 @@ async function pack(name) {
     drink: tint,
   };
   const material = async (part, colours) => doc.createMaterial(part).setBaseColorTexture(colours)
-    .setEmissiveTexture(await picture(`${name}_${part}_light`, 72, { soft: 1.2 })).setOcclusionTexture(await picture(`${name}_${part}_candle`, 82));
-  const looks = {
-    cloth: await material('cloth', await picture(about.cloth, 50, { px: 768 })),
-    items: await material('items', await picture(`${name}_items`, 60, { px: 1536 })),
-    // What polished things reflect travels with the glass.
-    glass: doc.createMaterial('glass').setBaseColorTexture(await picture(`${name}_room`, 80)),
-  };
+    .setEmissiveTexture(await picture(`${name}_${part}_light`, 92, { soft: 1.2 })).setOcclusionTexture(about.flames.length ? await picture(`${name}_${part}_candle`, 92) : null);
+  const looks = { items: await material('items', await picture(`${name}_items`, 60, { px: 1536 })) };
+  if (about.cloth) looks.cloth = await material('cloth', await picture(about.cloth, 50, { px: 768 }));
+  // What polished things reflect travels with the glass.
+  if (about.meshes.glass) looks.glass = doc.createMaterial('glass').setBaseColorTexture(await picture(`${name}_room`, 80));
   let faces = 0;
   for (const part of Object.keys(about.meshes)) {
     const { index, get, n } = thinned(part);

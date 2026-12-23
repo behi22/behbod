@@ -44,13 +44,16 @@ test('a holiday table takes away exactly the two books and the bowl, and nothing
 });
 
 const ON = {
+  everyday: ['termeh', 'tray', 'teapot', 'tea_0', 'tea_1', 'sugar', 'vase', 'narcissus', 'hafez', 'khayyam', 'glasses'],
+  shelf: ['nard', 'saadi', 'masnavi'],
   yalda: ['quilt', 'termeh', 'fruit', 'loose_pomegranate', 'split_a', 'split_b', 'seeds', 'watermelon', 'slices', 'ajil', 'hafez', 'sweets', 'loose_persimmon', 'teapot', 'tea_0', 'tea_1', 'sugar', 'candlestick_0', 'candlestick_1', 'votive_0', 'votive_1'],
 };
-for (const [name, things] of Object.entries(ON)) test(`the ${name} table has everything that belongs on it, in one small file`, () => {
+for (const [name, things] of Object.entries(ON)) test(`the ${name} set has everything that belongs to it, in one small file`, () => {
   const b = file(`feasts/${name}.glb`), j = json(b), about = j.scenes[0].extras;
   assert.ok(b.length < 1.5e6, `${(b.length / 1e6).toFixed(2)} MB`);
   for (const t of things) assert.ok(about.things.includes(t), `${name} has no ${t}`);
-  assert.ok(about.flames.length >= 4 && about.flames.length <= FLAMES);
+  // Candles are for the holidays.
+  assert.ok(['everyday', 'shelf'].includes(name) ? !about.flames.length : about.flames.length >= 4 && about.flames.length <= FLAMES);
   // Every flame stands over the cloth, inside the table's edge.
   for (const [x, y, z] of about.flames) assert.ok(Math.abs(x) < w / 2 && Math.abs(y) < d / 2 && z > 0.02 && z < 0.3, `a flame at ${[x, y, z]}`);
   assert.ok(j.extensionsRequired.includes('EXT_meshopt_compression'));

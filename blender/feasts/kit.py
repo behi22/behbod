@@ -13,6 +13,7 @@ from mathutils.bvhtree import BVHTree
 
 THINGS = {}        # thing name -> its parts
 TAU = 2 * math.pi
+DULL = False       # while a set is built only for the shade it throws: one plain colour, no picture needed
 PICTURES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'build', 'feasts').replace(os.sep, '/')
 
 
@@ -109,6 +110,8 @@ class Nodes:
 
 def material(name, colour):
     """`colour`: a hex, linear light, or a function of Nodes giving the colour. Bakes as matt paint; the shine is the page's."""
+    if DULL:
+        name, colour = 'feast_dull', (0.10, 0.11, 0.08)
     m = bpy.data.materials.get(name)
     if m:
         return m

@@ -22,8 +22,9 @@ function watch(p, errs, got) {
     if (m.type() === 'warning' && /\[(loft|range)\]/.test(m.text())) errs.push(m.text().slice(0, 200));
   });
 }
-async function open(b, opts, query = '') {
+async function open(b, opts, query = '', missing = null) {
   const p = await b.newPage(opts), errs = [], got = [];
+  if (missing) await p.route(`**/${missing}`, r => r.fulfill({ status: 404, body: '' }));
   watch(p, errs, got);
   await p.goto(`${BASE}/?auto&q=${opts.isMobile ? 'medium' : 'high'}${query}`);
   await p.waitForFunction(() => window.__loft && window.__persia && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
@@ -46,13 +47,18 @@ async function onTable() {
   const THREE = await import('three'), lounge = __loft.scene.getObjectByName('lounge_baked');
   return [[4.54, 10.26], [4.48, 10.69]].map(([x, y]) => +new THREE.Raycaster(new THREE.Vector3(x, 0.5, -y), new THREE.Vector3(0, -1, 0)).intersectObject(lounge)[0].point.y.toFixed(3));
 }
-// How bright the cloth is (the page's own picture of it), its candles left out of it.
-async function clothLight() {
-  const L = __loft, THREE = await import('three'), r = L.renderer, c = new THREE.PerspectiveCamera(20, 1, 0.05, 50), t = __persia.table;
-  c.position.set(5.4, 0.6, -10.5); c.lookAt(4.82, -0.12, -10.5); c.updateMatrixWorld();
+// How bright the cloth is (the page's own picture of it), its candles left out of it, and of the sofa beside the table.
+async function brightness() {
+  const L = __loft, THREE = await import('three'), r = L.renderer, c = new THREE.PerspectiveCamera(20, 1, 0.05, 50);
   const target = new THREE.WebGLRenderTarget(32, 32), was = r.getRenderTarget(), px = new Uint8Array(32 * 32 * 4);
-  r.setRenderTarget(target); r.render(L.scene, c); r.readRenderTargetPixels(target, 0, 0, 32, 32, px); r.setRenderTarget(was); target.dispose();
-  return { mean: px.reduce((s, v, i) => (i % 4 < 3 ? s + v : s), 0) / (32 * 32 * 3), id: t.id };
+  const of = (eye, at) => {
+    c.position.set(...eye); c.lookAt(...at); c.updateMatrixWorld();
+    r.setRenderTarget(target); r.render(L.scene, c); r.readRenderTargetPixels(target, 0, 0, 32, 32, px); r.setRenderTarget(was);
+    return px.reduce((s, v, i) => (i % 4 < 3 ? s + v : s), 0) / (32 * 32 * 3);
+  };
+  const out = { cloth: of([5.4, 0.6, -10.5], [4.82, -0.12, -10.5]), sofa: of([5.95, 1.2, -10.5], [6.05, -0.2, -10.5]) };
+  target.dispose();
+  return out;
 }
 // The table from ninety places an eye can be: the largest patch, in square millimetres, where a thing shows its back, and
 // the largest patch of cloth that lies inside a thing. Undersides nobody can see are left out of the file, so from straight
@@ -62,15 +68,15 @@ async function holes() {
   scene.background = new THREE.Color(0, 0, 0);
   const parts = {}, copy = (o, m, to) => { const c = new THREE.Mesh(o.geometry, m); c.matrixAutoUpdate = false; c.matrix.copy(o.matrixWorld); c.frustumCulled = false; to.add(c); };
   __persia.table.group.traverse(o => { const kind = /^feast_(cloth|items|small)$/.exec(o.material?.name)?.[1]; if (kind) parts[kind] = o; });
-  // Straight up from just over the cloth: does the first thing met show its back?
-  const cloth = new THREE.Box3().setFromObject(parts.cloth).max.y, below = new THREE.Scene(), up = new THREE.OrthographicCamera(-0.4, 0.4, 0.7, -0.7, 0, 1), plan = new THREE.WebGLRenderTarget(640, 1120, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  // Straight up from the lowest foot on the cloth (a fold of it may stand higher): does the first thing met show its back?
+  const cloth = new THREE.Box3().setFromObject(parts.items).min.y - 0.0005, below = new THREE.Scene(), up = new THREE.OrthographicCamera(-0.4, 0.4, 0.7, -0.7, 0, 1), plan = new THREE.WebGLRenderTarget(640, 1120, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
   const flat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'void main() { gl_FragColor = vec4(gl_FrontFacing ? 0.0 : 1.0, 0.0, 0.0, 1.0); }' });
   copy(parts.items, flat, below); copy(parts.small, flat, below);
   up.position.set(at.x, cloth, at.z); up.up.set(0, 0, 1); up.lookAt(at.x, cloth + 1, at.z); up.updateMatrixWorld();
   for (const kind in parts) copy(parts[kind], new THREE.ShaderMaterial({ side: THREE.DoubleSide,
     uniforms: { plan: { value: plan.texture }, toPlan: { value: new THREE.Matrix4().multiplyMatrices(up.projectionMatrix, up.matrixWorldInverse) } },
     vertexShader: 'uniform mat4 toPlan; varying float vFar; varying vec4 vPlan; void main() { vec4 w = modelMatrix * vec4(position, 1.0), p = viewMatrix * w; vFar = -p.z; vPlan = toPlan * w; gl_Position = projectionMatrix * p; }',
-    fragmentShader: `uniform sampler2D plan; varying float vFar; varying vec4 vPlan; void main() { float mark = gl_FrontFacing ? 0.0 : 1.0; ${kind === 'cloth' ? 'if (gl_FrontFacing && vPlan.z < -0.996 && texture2D(plan, vPlan.xy * 0.5 + 0.5).r > 0.5) mark = 2.0;' : ''} gl_FragColor = vec4(mark, 0.0, vFar, 1.0); }` }), scene);
+    fragmentShader: `uniform sampler2D plan; varying float vFar; varying vec4 vPlan; void main() { float mark = gl_FrontFacing ? 0.0 : 1.0; ${kind === 'cloth' ? 'if (gl_FrontFacing && vPlan.z < -0.99 && texture2D(plan, vPlan.xy * 0.5 + 0.5).r > 0.5) mark = 2.0;' : ''} gl_FragColor = vec4(mark, 0.0, vFar, 1.0); }` }), scene);
   const target = new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType }), px = new Float32Array(W * H * 4), was = r.getRenderTarget(), cam = new THREE.PerspectiveCamera(40, W / H, 0.02, 10);
   const k = H / 2 / Math.tan(20 * Math.PI / 180), worst = { views: 0, back: { mm2: 0 }, inside: { mm2: 0 } };
   r.setRenderTarget(plan); r.render(below, up);
@@ -129,11 +135,12 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       const cost = await p.evaluate(async () => {
         await new Promise(r => setTimeout(r, 2600));
         const g = __persia.group, out = { meshes: 0, tris: 0, textures: [] };
-        // The holiday table, when it is out, has its own check below.
-        await __persia.tableReady; __persia.table?.group.removeFromParent();
+        // The coffee table's sets have their own checks below.
+        await __persia.tableReady; const sets = g.children.filter(c => c.name.startsWith('feast_'));
+        for (const s of sets) s.removeFromParent();
         g.traverse(o => { if (o.isMesh) { out.meshes++; const pos = o.geometry.attributes.position; out.tris += (o.geometry.index ? o.geometry.index.count : pos.count) / 3; if (o.material.map) out.textures.push(`${o.material.map.image.width}x${o.material.map.image.height}`); } });
-        if (__persia.table) g.add(__persia.table.group);
-        out.feast = __persia.feast; out.painted = __persia.mini.painted;
+        for (const s of sets) g.add(s);
+        out.sets = sets.map(s => s.name.slice(6)); out.feast = __persia.feast; out.painted = __persia.mini.painted;
         out.picture = __persia.mini.picture.material.map.image.width;
         out.colliders = __loft.meta.colliders.filter(c => c.name === 'persia_shelf').length;
         return out;
@@ -142,7 +149,8 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       check('the pieces are in the house, cheaply', cost.meshes <= 10 && cost.tris < 30000, `${cost.meshes} meshes, ${Math.round(cost.tris)} triangles`);
       check('the painting is painted soon after the house is up, at 768 px across', cost.painted && cost.picture === 768, `${cost.picture}`);
       check('the shelf stands in the walls and the walk grid', cost.colliders === 1);
-      check(`no holiday table today unless it is one (${today || 'none'})`, cost.feast === today && got.some(f => f.startsWith('feasts')) === !!today, `${cost.feast}; fetched: ${got.filter(f => f.startsWith('feasts')).join(', ') || 'nothing of it'}`);
+      const files = got.filter(f => f.startsWith('feasts/')).sort().join(' ');
+      check(`the coffee table is laid for ${today || 'an ordinary day'}, and nothing else is fetched for it`, cost.feast === today && cost.sets.join(' ') === `${today || 'everyday'} shelf` && files === `feasts/${today || 'everyday'}.glb feasts/shelf.glb`, `${cost.sets.join(', ')}; fetched: ${files}`);
       // Each spot: the prompt names it, E answers with its card.
       for (const s of P.SPOTS) {
         await standAt(p, s.at);
@@ -182,23 +190,23 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       check('no error on a computer', errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();
     }
-    // ---------- the two holidays, previewed ----------
+    // ---------- the coffee table on a holiday, previewed, and on an ordinary day ----------
     for (const [h, feast] of [['yalda', 'yalda'], ['halloween', null]]) {
       const { p, errs, got } = await open(b, DESK, `&holiday=${h}`);
       const t = await p.evaluate(async () => {
         const t = await __persia.tableReady;
         if (!t) return null;
         let meshes = 0, tris = 0;
-        t.group.traverse(o => { if (o.isMesh || o.isSprite) meshes++; if (o.isMesh) tris += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; });
+        for (const s of __persia.group.children) if (s.name.startsWith('feast_')) s.traverse(o => { if (o.isMesh || o.isSprite) meshes++; if (o.isMesh) tris += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; });
         return { id: t.id, meshes, tris: Math.round(tris) };
       });
-      check(`?holiday=${h}: ${feast || 'no table'}`, (t?.id ?? null) === feast && got.some(f => f.startsWith('feasts/')) === !!feast, JSON.stringify(t));
+      check(`?holiday=${h}: ${feast || 'an ordinary day\'s table'}`, t?.id === (feast || 'everyday') && got.filter(f => f.startsWith('feasts/')).length === 2, JSON.stringify(t));
       const stood = await p.evaluate(onTable);
-      check(`?holiday=${h}: the coffee table's books and bowl are ${feast ? 'put away' : 'on it'}`, feast ? stood.every(y => y < -0.028) : stood.every(y => y > -0.02), stood.join(', '));
+      check(`?holiday=${h}: the baked books and bowl have made room`, stood.every(y => y < -0.028), stood.join(', '));
+      check(`?holiday=${h}: the table is cheap enough`, t.meshes <= 16 && t.tris < 130000, `${t.meshes} things drawn, ${t.tris} triangles`);
+      const gaps = await p.evaluate(holes);
+      check(`?holiday=${h}: no hole in anything on the table, from ${gaps.views} places`, gaps.views > 75 && gaps.back.mm2 < 6 && gaps.inside.mm2 < 6, JSON.stringify(gaps));
       if (feast) {
-        check(`?holiday=${h}: the table is cheap enough`, t.meshes <= 16 && t.tris < 130000, `${t.meshes} things drawn, ${t.tris} triangles`);
-        const gaps = await p.evaluate(holes);
-        check(`?holiday=${h}: no hole in anything on the table, from ${gaps.views} places`, gaps.views > 75 && gaps.back.mm2 < 6 && gaps.inside.mm2 < 6, JSON.stringify(gaps));
         const spot = P.FEAST_SPOTS[feast];
         await standAt(p, spot.at);
         await p.keyboard.press('KeyE');
@@ -218,16 +226,25 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
           const swim = await p.evaluate(() => { const t = __persia.table, f = t.group.getObjectByName('feast_fish'); let far = 0, high = -1, low = 1; for (let s = 0; s < 600; s += 0.25) { t.tick(0.25, s); for (const c of f.children) { far = Math.max(far, Math.hypot(c.position.x, c.position.z)); high = Math.max(high, c.position.y); low = Math.min(low, c.position.y); } } return { fish: f.children.length, far, high, low }; });
           check(`?holiday=${h}: two goldfish, always in the water and off the glass`, swim.fish === 2 && swim.far < 0.043 && swim.high < 0.012 && swim.low > -0.034, JSON.stringify(swim));
         }
-        await shot(p, `table-${h}`, [5.4, 10.2, 0.75], [4.45, 10.5, -0.05]);
-        // The lamps off: the cloth goes down with the room, and what the candles reach stays lit.
-        const lit = await p.evaluate(clothLight);
-        await p.evaluate(() => { __lights.set(false); });
-        await p.waitForTimeout(2500);
-        const dark = await p.evaluate(clothLight);
-        check(`?holiday=${h}: with the lamps off the table dims too, and is never black`, dark.mean < lit.mean * 0.75 && dark.mean > 4, `${lit.mean.toFixed(1)} to ${dark.mean.toFixed(1)}`);
-        await shot(p, `table-${h}-dark`, [5.4, 10.2, 0.75], [4.45, 10.5, -0.05]);
       }
+      await shot(p, `table-${h}`, [5.4, 10.2, 0.75], [4.45, 10.5, -0.05]);
+      // The lamps off: the cloth goes down as far as the house's own baked things do.
+      const lit = await p.evaluate(brightness);
+      await p.evaluate(() => { __lights.set(false); });
+      await p.waitForTimeout(2500);
+      const dark = await p.evaluate(brightness);
+      const share = o => dark[o] / lit[o];
+      check(`?holiday=${h}: with the lamps off the table dims as the room does, and is never black`, dark.cloth > 1 && share('cloth') < 0.75 && Math.abs(share('cloth') / share('sofa') - 1) < 0.25, `cloth ${lit.cloth.toFixed(1)} to ${dark.cloth.toFixed(1)}, sofa ${lit.sofa.toFixed(1)} to ${dark.sofa.toFixed(1)}`);
+      await shot(p, `table-${h}-dark`, [5.4, 10.2, 0.75], [4.45, 10.5, -0.05]);
       check(`?holiday=${h}: no error`, errs.length === 0, errs.slice(0, 3).join(' | '));
+      await p.close();
+    }
+    // ---------- a holiday whose table does not arrive ----------
+    {
+      const { p, errs } = await open(b, DESK, '&holiday=yalda', 'assets/feasts/yalda.glb');
+      const sets = await p.evaluate(async () => { await __persia.tableReady; return __persia.group.children.filter(c => c.name.startsWith('feast_')).map(c => c.name.slice(6)).join(' '); });
+      check('a holiday whose table does not arrive has the everyday one', sets === 'everyday shelf' && errs.some(e => e.includes('no yalda table')), sets);
+      check('and nothing else goes wrong', errs.every(e => /yalda|status of 404/.test(e)), errs.join(' | ').slice(0, 300));
       await p.close();
     }
     // ---------- phones, both ways up: the Use button reads the cards ----------
