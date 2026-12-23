@@ -14,8 +14,8 @@ test('an achievement is earned once and remembered', () => {
   assert.equal(makeProgress(s).has('piano'), true);
 });
 
-test('opening the about page is the twenty-second achievement, earned once and kept for the next visit', () => {
-  assert.equal(Object.keys(ACHIEVEMENTS).length, 22);
+test('opening the about page is one of the twenty-three achievements, earned once and kept for the next visit', () => {
+  assert.equal(Object.keys(ACHIEVEMENTS).length, 23);
   const s = memory(), p = makeProgress(s);
   assert.equal(p.has('about'), false);
   assert.equal(p.earn('about'), 'Met Behbod');

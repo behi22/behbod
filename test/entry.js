@@ -211,7 +211,7 @@ const umbrellaBox = p => p.evaluate(async () => {
       await p.click('.pn-box > h2 button');
       await p.waitForTimeout(1200);
       const got = await p.evaluate(() => { const a = __cards.filter(c => c.kind === 'ach'), nt = document.querySelector('#lane .nt-ach'); return { a, tt: nt?.querySelector('.tt').textContent, eb: nt?.querySelector('.eb').textContent }; });
-      check(`${label}: once the page closes, Met Behbod comes up in the lane, one of 22`, got.a.length === 1 && got.a[0].title === 'Met Behbod' && got.a[0].of === 22 && got.tt === 'Met Behbod' && / of 22$/.test(got.eb), JSON.stringify(got));
+      check(`${label}: once the page closes, Met Behbod comes up in the lane, one of 23`, got.a.length === 1 && got.a[0].title === 'Met Behbod' && got.a[0].of === 23 && got.tt === 'Met Behbod' && / of 23$/.test(got.eb), JSON.stringify(got));
       await p.evaluate(() => __loft.act('about'));
       await p.waitForTimeout(500);
       await p.click('.pn-box > h2 button');

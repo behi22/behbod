@@ -70,7 +70,7 @@ export function makePanels(store) {
   const STORY = [
     ['Home', 'A home that only exists here: a desk that faces the water, a piano, tea always on, and a cat who owns the window sill.'],
     ['The residents', 'BH-22 patrols, docks under the stairs and tells a story by the fire. Pishi keeps watch from the window or the perch over the fire. Jessi naps by the glass and will fetch for anyone.'],
-    ['Look around', 'Most things here do something. Try the bookcase in the library, the telescope on the balcony, and the terminal at the desk. The range behind it holds the last door.'],
+    ['Look around', 'Most things here do something. Sit down by the fire and BH-22 comes over with a story from the Shahnameh, or pick from all fourteen in the reading chair in the library. Try the bookcase there, the telescope on the balcony, and the terminal at the desk. The range behind it holds the last door.'],
   ];
   return {
     get open() { return !!open; },

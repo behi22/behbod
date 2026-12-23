@@ -1,4 +1,4 @@
-// Pieces of Persian-miniature paintings, drawn in code so nothing is downloaded; `cover` fits a scene to any box.
+// Pieces of Persian-miniature paintings, drawn in code so nothing is downloaded.
 export const C = {
   ink: '#2a1d14', gold: '#d9ad4a', goldHi: '#f0d27c', goldLo: '#a77c25', lapis: '#1d3a85', lapisLo: '#122554', night: '#0c1430',
   ochre: '#d3923a', saffron: '#e8b04a', vermilion: '#c43d2b', rose: '#d98c84', lilac: '#a58bb5', jade: '#3f8f5f', jadeLo: '#2b6a45',
@@ -6,7 +6,7 @@ export const C = {
 };
 export const FA_FONT = "'Noto Nastaliq Urdu', serif";
 
-export function rng(seed) {
+function rng(seed) {
   let s = seed >>> 0;
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
@@ -34,15 +34,6 @@ const ell = (g, x, y, rx, ry, rot = 0) => { g.beginPath(); g.ellipse(x, y, Math.
 function limb(g, pts, w, colour) {
   g.strokeStyle = C.ink; g.lineWidth = w + 2.2; g.lineCap = 'round'; g.lineJoin = 'round'; path(g, pts, false); g.stroke();
   g.strokeStyle = colour; g.lineWidth = w; path(g, pts, false); g.stroke();
-}
-
-// Draws `fn` (which paints a bw by bh scene) to cover a w by h box, centred, cropping what spills over.
-export function cover(g, w, h, bw, bh, fn, focusY = 0.5) {
-  const k = Math.max(w / bw, h / bh);
-  g.save(); g.beginPath(); g.rect(0, 0, w, h); g.clip();
-  g.translate((w - bw * k) / 2, Math.min(0, Math.max(h - bh * k, h / 2 - bh * k * focusY))); g.scale(k, k);
-  fn(g);
-  g.restore();
 }
 
 // ---------- the ground, the sky, rocks, trees ----------
@@ -104,7 +95,7 @@ export function rocks(g, x, y, w, h, colour, seed = 2, steps = 5) {
   // The foot of the pile sits flat on the ground.
   g.fillStyle = shade(colour, 0.9); g.fillRect(x - w / 2, y - 2, w, 2);
 }
-export function shade(hex, k) {
+function shade(hex, k) {
   const n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.max(0, Math.min(255, Math.round(v * k))));
   return '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
 }
@@ -277,92 +268,11 @@ export function div(g, x, y, s, o = {}) {
   for (const sx of [-4, 4]) { path(g, [[sx - 1.5, -117], [sx, -122], [sx + 1.5, -117]]); fillLine(g, C.ivory, null); }
   g.restore();
 }
-// The Simorgh: wings spread, a crested head, long ribbon tail feathers in many colours. Facing right, centred on x, y.
-export function simorgh(g, x, y, s, o = {}) {
-  const dir = o.dir || 1, flap = o.flap || 0;
-  g.save(); g.translate(x, y); g.scale(s * dir, s);
-  const tails = [[C.vermilion, -10], [C.teal, 0], [C.gold, 12], [C.lapis, 22], [C.rose, 32]];
-  for (const [c, k] of tails) {
-    g.strokeStyle = C.ink; g.lineWidth = 9; g.lineCap = 'round';
-    g.beginPath(); g.moveTo(-30, 6); g.bezierCurveTo(-90, 10 + k, -120, 60 + k * 1.6, -180 - k, 30 + k * 2); g.bezierCurveTo(-210, 10 + k, -200, -20 + k, -175, -8 + k); g.stroke();
-    g.strokeStyle = c; g.lineWidth = 6; g.stroke();
-    g.fillStyle = c; g.beginPath(); g.arc(-175, -8 + k, 6, 0, TAU); g.fill(); g.strokeStyle = C.ink; g.lineWidth = 1.2; g.stroke();
-  }
-  // Two wings raised over the back: an arm from the shoulder to the wrist, long flight feathers fanning back from it.
-  const wing = (sx, sy, wx, wy, k, far) => {
-    const feathers = 9;
-    for (let i = feathers - 1; i >= 0; i--) {
-      const t = i / (feathers - 1), bx = sx + (wx - sx) * (0.25 + 0.75 * t), by = sy + (wy - sy) * (0.25 + 0.75 * t);
-      const ang = -2.2 - t * 0.9 + flap * 0.2, len = k * (46 + 52 * t);
-      const ex = bx + Math.cos(ang) * len, ey = by + Math.sin(ang) * len;
-      const nx = -Math.sin(ang) * 7 * k, ny = Math.cos(ang) * 7 * k;
-      g.beginPath(); g.moveTo(bx, by);
-      g.quadraticCurveTo((bx + ex) / 2 + nx, (by + ey) / 2 + ny, ex, ey);
-      g.quadraticCurveTo((bx + ex) / 2 - nx, (by + ey) / 2 - ny, bx, by);
-      fillLine(g, far ? shade(i % 2 ? C.vermilion : C.gold, 0.8) : i % 2 ? C.vermilion : C.gold, C.ink, 1.1);
-      g.strokeStyle = 'rgba(42,29,20,.45)'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(bx, by); g.lineTo(ex, ey); g.stroke();
-    }
-    blob(g, [[sx - 6, sy + 6], [sx + 4, sy - 6], [wx + 6, wy - 4], [wx - 4, wy + 2], [(sx + wx) / 2 - 18, (sy + wy) / 2 + 14]]);
-    fillLine(g, far ? shade(C.teal, 0.8) : C.teal, C.ink, 1.2);
-    for (let i = 1; i < 4; i++) { const t = i / 4; g.strokeStyle = 'rgba(244,234,208,.6)'; g.lineWidth = 1; g.beginPath(); g.arc(sx + (wx - sx) * t - 4, sy + (wy - sy) * t + 6, 6, 0.2, 2.6); g.stroke(); }
-  };
-  wing(-4, -18, -30 - flap * 10, -96 + flap * 30, 1, true);
-  blob(g, [[-34, 4], [-10, -22], [20, -26], [36, -12], [28, 10], [-6, 18]]); fillLine(g, C.gold, C.ink, 1.5);
-  wing(8, -16, 4 - flap * 8, -104 + flap * 32, 1.08, false);
-  // Neck, head and crest.
-  blob(g, [[22, -20], [36, -46], [50, -58], [62, -52], [56, -40], [40, -14]]); fillLine(g, C.teal, C.ink, 1.3);
-  path(g, [[60, -54], [74, -50], [60, -46]]); fillLine(g, C.saffron, C.ink, 1.1);
-  g.fillStyle = C.ink; g.beginPath(); g.arc(55, -52, 1.8, 0, TAU); g.fill();
-  for (const [a, b] of [[48, -58], [44, -60], [40, -61]]) { g.strokeStyle = C.vermilion; g.lineWidth = 2; g.beginPath(); g.moveTo(a, b); g.quadraticCurveTo(a - 6, b - 12, a - 14, b - 14); g.stroke(); }
-  g.restore();
-}
-export function flames(g, x, y, w, h, t = 0, seed = 7) {
-  const r = rng(seed), n = Math.max(3, Math.round(w / 22));
-  for (const [c, k] of [[C.vermilion, 1], [C.saffron, 0.72], ['#f7e08a', 0.42]]) {
-    g.beginPath(); g.moveTo(x, y);
-    for (let i = 0; i <= n; i++) {
-      const fx = x + w * i / n, tip = h * k * (0.7 + 0.3 * Math.sin(t * 6 + i * 1.7 + r() * 3));
-      g.quadraticCurveTo(fx - w / n * 0.5, y - tip * 0.4, fx - w / n * 0.25, y - tip);
-      g.quadraticCurveTo(fx, y - tip * 0.5, fx, y - h * 0.15 * k);
-    }
-    g.lineTo(x + w, y); g.closePath(); fillLine(g, c, k === 1 ? C.ink : null, 1.2);
-  }
-}
 export function goblet(g, x, y, s, colour = C.gold) {
   g.save(); g.translate(x, y); g.scale(s, s);
   path(g, [[-16, -60], [16, -60], [10, -36], [3, -30], [3, -10], [12, -2], [12, 0], [-12, 0], [-12, -2], [-3, -10], [-3, -30], [-10, -36]]);
   fillLine(g, colour, C.ink, 1.4);
   g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 2; g.beginPath(); g.moveTo(-10, -55); g.lineTo(-6, -40); g.stroke();
   g.fillStyle = C.vermilion; g.beginPath(); g.arc(0, -46, 3, 0, TAU); g.fill();
-  g.restore();
-}
-// A gold cartouche with a Persian title in Nastaliq, the way miniatures label their scenes.
-export function cartouche(g, x, y, w, h, text) {
-  g.save();
-  blob(g, [[x, y + h / 2], [x + h * 0.4, y], [x + w - h * 0.4, y], [x + w, y + h / 2], [x + w - h * 0.4, y + h], [x + h * 0.4, y + h]]);
-  fillLine(g, C.ivory, C.goldLo, 2);
-  g.fillStyle = C.ink; g.direction = 'rtl'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-  // Nastaliq reaches well above and below its line, so the words are fitted and centred on their inked extent.
-  let px = h * 0.5;
-  g.font = `500 ${px}px ${FA_FONT}`;
-  let m = g.measureText(text);
-  const inkW = () => (m.actualBoundingBoxLeft || 0) + (m.actualBoundingBoxRight || m.width), inkH = () => (m.actualBoundingBoxAscent || px) + (m.actualBoundingBoxDescent || 0);
-  const k = Math.min(w * 0.8 / inkW(), h * 0.74 / inkH());
-  if (k < 1) { px *= k; g.font = `500 ${px}px ${FA_FONT}`; m = g.measureText(text); }
-  const cx = x + w / 2 + ((m.actualBoundingBoxLeft || 0) - (m.actualBoundingBoxRight || 0)) / 2;
-  g.fillText(text, cx, y + h / 2 + ((m.actualBoundingBoxAscent || px) - (m.actualBoundingBoxDescent || 0)) / 2);
-  g.restore();
-}
-// The page's border: gold rules with a red line inside and small rosettes in the corners.
-export function border(g, w, h, k = 1) {
-  g.save();
-  const b = 7 * k;
-  g.strokeStyle = C.goldLo; g.lineWidth = b * 2; g.strokeRect(0, 0, w, h);
-  g.strokeStyle = C.goldHi; g.lineWidth = b * 0.5; g.strokeRect(b * 0.9, b * 0.9, w - b * 1.8, h - b * 1.8);
-  g.strokeStyle = C.vermilion; g.lineWidth = 1.2 * k; g.strokeRect(b * 1.6, b * 1.6, w - b * 3.2, h - b * 3.2);
-  for (const [cx, cy] of [[b, b], [w - b, b], [b, h - b], [w - b, h - b]]) {
-    for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; g.fillStyle = i % 2 ? C.vermilion : C.lapis; g.beginPath(); g.arc(cx + Math.cos(a) * b * 0.7, cy + Math.sin(a) * b * 0.7, b * 0.32, 0, TAU); g.fill(); }
-    g.fillStyle = C.goldHi; g.beginPath(); g.arc(cx, cy, b * 0.4, 0, TAU); g.fill();
-  }
   g.restore();
 }
