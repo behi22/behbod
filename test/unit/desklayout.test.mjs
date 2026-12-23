@@ -64,11 +64,21 @@ test('the page\'s keyboard, wrist rest and mouse are the ones the studio builds,
   assert.equal(i, KEYS.length);
 });
 
-test('the pen lies where the desk keeps its spot, beside the sticky notes, and Pishi sits on the notes to knock it off', () => {
-  const pen = T.pen.at, sticky = box(T.sticky);
+test('the pen lies where the desk keeps its spot, along the edge, and Pishi has a free place to sit and knock it off', () => {
+  const pen = T.pen.at;
   assert.ok(Math.abs(PEN.home[0] - TO_WORLD[0] - pen[0]) < 1e-9 && Math.abs(PEN.home[1] - TO_WORLD[1] - pen[1]) < 1e-9);
-  const [sx, sy] = [PEN.sit[0] - TO_WORLD[0], PEN.sit[1] - TO_WORLD[1]];
-  assert.ok(sx > sticky[0] && sx < sticky[1] && sy > sticky[2] && sy < sticky[3] && PEN.sit[2] > DZ);
+  // Her front paws a little ahead of her middle and her haunches behind it, on the desk and on nothing that lies there.
+  const [sx, sy] = [PEN.sit[0] - TO_WORLD[0], PEN.sit[1] - TO_WORLD[1]], ahead = [Math.sin(PEN.face), -Math.cos(PEN.face)];
+  assert.equal(PEN.sit[2], DZ);
+  for (const [far, side] of [[0.08, 0.03], [0.08, -0.03], [-0.09, 0.05], [-0.09, -0.05]]) {
+    const x = sx + ahead[0] * far + ahead[1] * side, y = sy + ahead[1] * far - ahead[0] * side;
+    for (const [name, thing] of Object.entries(T)) {
+      if (!thing.at || !(thing.size || thing.r)) continue;
+      const b = box(thing);
+      assert.ok(x < b[0] || x > b[1] || y < b[2] || y > b[3], `her paw at ${x.toFixed(3)}, ${y.toFixed(3)} is on the ${name}`);
+    }
+    assert.ok(x > pen[0] - 0.012 && y < 3.4, `her paw at ${x.toFixed(3)}, ${y.toFixed(3)} is off the desk`);
+  }
 });
 
 // A hand between words, its skin in the desk frame.

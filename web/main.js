@@ -53,6 +53,7 @@ import { lightsCommand } from './src/pure/lamps.js';
 import { makeCollision } from './src/pure/collide.js';
 import { turnTick } from './src/pure/steps.js';
 import { makeLegs } from './src/legs.js';
+import { makeLapHands } from './src/laphands.js';
 import { makeInteract, headingToFacing } from './src/pure/interact.js';
 import { makeNav } from './src/pure/nav.js';
 import { makeProgress, ACHIEVEMENTS } from './src/pure/progress.js';
@@ -195,22 +196,14 @@ function dressing(on) {
 wardrobe = makeWardrobe(me, { unlocked: () => progress.unlocked(), onOpen: () => { dressing(true); me.warm(renderer, camera, scene); }, onClose: () => dressing(false) });
 addEventListener('resize', wardrobeView);
 const legs = window.__legs = makeLegs(me, col, { onStep: () => sound.burst(250 + Math.random() * 90, 1.2, 0.07, 0.1) });
-// Pishi sits at the north end of the keyboard, the end away from the mouse.
-let kbTop;
-const keyboard = () => {
-  if (kbTop !== undefined) return kbTop;
-  const box = new THREE.Box3();
-  for (const o of world.deskThings) if (/^kb_/.test(o.name)) box.expandByObject(o);
-  kbTop = box.isEmpty() ? null : new THREE.Vector3((box.min.x + box.max.x) / 2, box.max.y + 0.005, box.min.z + 0.1);
-  return kbTop;
-};
 const creatures = makeCreatures(scene, meta, {
   renderer, camera, adopt: o => lights.adopt(o),
-  findPath, clear: (a, b) => nav.clear(a, b), groundAt: col.groundAt, sound, fx: audio.sfx, keyboard, toast,
+  findPath, clear: (a, b) => nav.clear(a, b), groundAt: col.groundAt, sound, fx: audio.sfx, toast,
   fan: world.fanAt && { spot: FAN_SPOT, at: world.fanAt }, holo: params.has('holo'),
   house: { piano: audio.piano, music: () => (audio.piano.playing || audio.piano.idle < 2 ? 'piano' : sound.on && audio.music.current ? 'record' : null), sun: () => (sunbeams.on && sunbeams.k > 0.3 ? sunbeams.sun : null), dark: () => !!out3d && out3d.light.dayK < 0.15, clear: () => outside.weather === 'clear', about: () => progress.has('about') },
-  onEvent: (name, data) => { if (name === 'pishi_keys') { if (mode === 'desk') screens.type(data); } else if (name === 'fan') { deskBits.fanOn(performance.now() / 1000); audio.sfx.click(world.fanAt); } else earn(name); },
+  onEvent: name => { if (name === 'fan') { deskBits.fanOn(performance.now() / 1000); audio.sfx.click(world.fanAt); } else earn(name); },
 });
+const lapHands = makeLapHands(me, creatures.pishi);
 function toast(text) { notes.push(text); }
 function earn(id) {
   const title = progress.earn(id);
@@ -362,7 +355,6 @@ screens.command('achievements', say => {
   say(`${got.length} of ${Object.keys(ACHIEVEMENTS).length} achievements`, ...got.slice(-8).map(a => '  ' + a.title));
 });
 screens.command('hood', say => { me.toggleHood(); say(me.hoodUp ? 'hood up.' : 'hood down.'); });
-screens.command('shoo', say => say(creatures.shoo() ? 'pishi hops off the keyboard.' : 'nobody is on the keyboard.'));
 screens.command('deploy', say => deskBits.deploy(say));
 screens.command('scene', (say, arg) => {
   if (!world.scene(arg)) return say('scenes: ' + world.scenes.join('  '));
@@ -421,7 +413,7 @@ const spots = makeSpots({ scene, meta, panels, desktop: screens.desktop, adopt: 
 const umbrella = makeUmbrella(scene, { outside, adopt: o => lights.adopt(o) }); window.__umbrella = umbrella;
 const aquarium = makeAquarium(scene); window.__aquarium = aquarium;
 // What the residents need to know about me each frame.
-const cctx = { player: pos, mode: 'walk', facing, stand: null, free: false };
+const cctx = { player: pos, mode: 'walk', facing, stand: null, seat: null, free: false };
 me.root.position.copy(pos);
 me.root.rotation.set(0, facing, 0);
 phys?.place(pos);
@@ -439,10 +431,7 @@ things.items.push(deskBits.spot, jar.spot); window.__desk = deskBits; window.__j
 const followPose = makeFollowCam(col, meta.regions);
 const follow = () => followPose(pos, yaw, pitch, dist, me.crouchK);
 const desk = makeDesk({ camera, me, meta, coarse, follow });
-// Pishi on the keyboard, or jumping onto it or off it: my hands keep off the keys while she is there.
-const onKeys = v => { const kb = keyboard(); return !!v && !!kb && Math.hypot(v.x - kb.x, v.z - kb.z) < 0.3 && Math.abs(v.y - kb.y) < 0.15; };
-const deskHands = makeDeskHands({ scene, world, me, renderer, camera, lamp: () => lights.k, playing: () => { const g = screens.desktop.games.playing; return !!(g && !g.paused && !g.done); },
-  taken: () => { const c = creatures.pishi; return [c.pos, c.hop?.a, c.hop?.b].some(onKeys); } }); window.__deskHands = deskHands;
+const deskHands = makeDeskHands({ scene, world, me, renderer, camera, lamp: () => lights.k, playing: () => { const g = screens.desktop.games.playing; return !!(g && !g.paused && !g.done); } }); window.__deskHands = deskHands;
 window.__deskMouse = makeDeskMouse({ scene, world });
 // The computer's desktop, laid over the monitor while I sit at it.
 const deskView = makeDesktopView({ camera, meta, screens, act: deskAct, coarse, sfx: audio.sfx, tapTerminal: () => { if (coarse) $('cmd').focus(); } });
@@ -735,8 +724,9 @@ canvas.addEventListener('pointerup', e => {
   // Only the finger that started the drag counts, so a second finger never turns into a tap.
   if (!dragging || e.pointerId !== dragging.id) return;
   if (dragging.moved < 6 && mode === 'walk') tapMove(e);
-  // At the desk a click on Pishi shoos her off the keyboard, Aria answers a click on her, and Ferdowsi's note gives its line in English.
-  else if (dragging.moved < 6 && mode === 'desk') { aim(e); if (creatures.hit(ray) === 'pishi') creatures.shoo(); else if (aria?.hit(ray)) toast(aria.say()); else if (shah.noteHit(ray)) toast(shah.noteSay); }
+  // At the desk Aria answers a click on her, and Ferdowsi's note gives its line in English.
+  else if (dragging.moved < 6 && mode === 'desk') { aim(e); if (aria?.hit(ray)) toast(aria.say()); else if (shah.noteHit(ray)) toast(shah.noteSay); }
+  else if (dragging.moved < 6 && creatures.lap === 'on') { aim(e); if (creatures.hit(ray) === 'pishi') { creatures.act('pishi', cctx); lapHands.stroke(); } }
   dragging = null;
 });
 canvas.addEventListener('pointercancel', e => { if (dragging && e.pointerId === dragging.id) dragging = null; });
@@ -1005,6 +995,7 @@ function step() {
   legsAsk.on = mode === 'walk' && onFloor && rollT <= 0 && me.root.visible; legsAsk.stand = !me.oneShot || me.oneShot === me.acts.Interact;
   legsAsk.vx = vel.x; legsAsk.vz = vel.z; legsAsk.spin = spin;
   legs.tick(dt, legsAsk);
+  lapHands.tick(dt, creatures.lap);
   me.lookAround(dt, idleT, facing, mode === 'walk', LOOKS);
   if (dressCam && mode !== 'walk' && mode !== 'sit' && mode !== 'rising') dressCam = null;
   if (!desk.tick(dt, camLook, () => mode === 'desk')) {
@@ -1060,7 +1051,7 @@ function step() {
   deskHands.tick(dt, mode === 'desk' || mode === 'leaving', me.root.visible);
   world.tick(dt, t, mode === 'desk', camera.position, pos, creatures.positions);
   deskBits.tick(dt, t, cctx); jar.tick(t); lantern.tick(dt); hearth.tick(dt); holo.tick(dt, camera);
-  cctx.mode = mode; cctx.facing = facing; cctx.stand = seat ? seat.at : null; cctx.free = mode === 'walk' && door.inside && !panels.open && !wardrobe.open;
+  cctx.mode = mode; cctx.facing = facing; cctx.stand = seat ? seat.at : null; cctx.seat = mode === 'sit' ? seat.id : null; cctx.free = mode === 'walk' && door.inside && !panels.open && !wardrobe.open;
   // The page knows the mode, so the walking controls strip can step aside while a game or the desk has the screen.
   if (document.body.dataset.mode !== mode) document.body.dataset.mode = mode;
   creatures.tick(dt, t, cctx);

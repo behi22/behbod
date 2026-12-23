@@ -71,7 +71,7 @@ function makePetBody(kind, gltf) {
   gltf.animations.forEach(clip => {
     const ex = gltf.parser.json.animations.find(a => a.name === clip.name)?.extras || {};
     const frames = ex.planted.length, loop = !!ex.loop, n = frames + (loop ? 1 : 0);
-    const c = { name: clip.name, frames, loop, at: ex.at, to: ex.to, planted: ex.planted, q: new Array(nb).fill(null), hips: null, partial: clip.name === 'blink', over: !!ex.over, hold: ex.hold, ends: ex.ends };
+    const c = { name: clip.name, frames, loop, at: ex.at, to: ex.to, planted: ex.planted, q: new Array(nb).fill(null), hips: null, partial: clip.name === 'blink', over: !!ex.over, hold: ex.hold, ends: ex.ends, hang: legs.findIndex(l => l.name === ex.hang) };
     for (const tr of clip.tracks) {
       const [node, prop] = tr.name.split('.'), b = at[node];
       if (b === undefined) continue;
@@ -212,8 +212,8 @@ function makePetBody(kind, gltf) {
     // stand(1-m) + first m(1-k) + second mk.
     const wb = g.k * k, wa = wb < 0.999 ? (g.k * (1 - k)) / (1 - wb) : 0;
     layer(gaits[A], gp * gaits[A].frames / FPS, wa); layer(gaits[B], gp * gaits[B].frames / FPS, wb);
-    // Creeping (`a.sneak`, 0 to 1): her own low walk over the common one, in step with it.
-    if (a.sneak && clips.creep) layer(clips.creep, gp * clips.creep.frames / FPS, g.k * a.sneak);
+    // Creeping (`a.sneak`, 0 to 1): her own low walk over the common one, in step with it, and as low when she stops.
+    if (a.sneak && clips.creep) { layer(clips.creep, gp * clips.creep.frames / FPS, g.k * a.sneak); layer(clips.crouch, 0, (1 - g.k) * a.sneak); }
     postures(a, kind, layers);
     for (let i = 0; i < layers.length; i += 2) {
       const c = clips[layers[i]];
@@ -228,8 +228,8 @@ function makePetBody(kind, gltf) {
     for (let b = 0; b < nb; b++) bones[b].quaternion.fromArray(Q, b * 4);
     bones[at.hips].position.fromArray(H);
 
-    // On top: where she looks, a head tilt, the head up (a howl, a stretch), the chatter, the wiggle before a pounce,
-    // and the tail.
+    // On top: where she looks, a head tilt, the head up (a howl, a stretch), the wiggle before a pounce, and
+    // the tail.
     // A clip has its own head and tail: no looking about and no wagging on top of it.
     const q = a.pose, own = 1 - Math.max(g.clip ? g.clip.w : 0, g.past ? g.past.w : 0), awake = (1 - a.sleepK) * own;
     const bent = wrap(g.chest - g.hips);
@@ -239,19 +239,17 @@ function makePetBody(kind, gltf) {
     const look = g.ahead * own + (a.moving || g.look !== null ? 0 : Math.sin(now * 0.33 + (kind === 'jessi' ? 2 : 1.8)) * 0.4 * awake) + (a.turnHead || 0);
     spin(add.neckYaw, look * 0.4); spin(add.headYaw, look * 0.6);
     spin(add.headRoll, q.lean * 0.35);
-    const chatter = a.state === 'chatter' ? Math.sin(now * 34) * 0.04 + 0.15 : 0;
-    spin(add.neckUp, -q.up * 0.35 - g.nod * 0.5); spin(add.headUp, -q.up * 0.25 - g.nod * 0.4 - chatter);
+    spin(add.neckUp, -q.up * 0.35 - g.nod * 0.5); spin(add.headUp, -q.up * 0.25 - g.nod * 0.4);
     spin(add.hipsYaw, a.wiggle || 0);
     // Jessi's plume, over her back, wags whole (asleep, not at all). Pishi's tail sways; laid round her (sitting,
-    // asleep) only its end moves, a twitch at the window.
+    // asleep) only its end moves.
     const n = add.tailYaw.length;
     if (kind === 'jessi') {
       const wag = Math.sin(now * (a.wag > 1 ? 24 : 14)) * 0.5 * Math.min(a.wag || 0, 1.7) * awake;
       add.tailYaw.forEach((t, i) => spin(t, wag * (i < 3 ? 0.4 : 0.25)));
     } else {
-      const chat = a.state === 'chatter', sway = (chat ? Math.sin(now * 17) * 0.3 : Math.sin(now * (a.sleepK > 0.5 ? 0.6 : 2.2)) * 0.35) * own;
-      const free = Math.max(0, 1 - a.sitK - a.sleepK), end = chat ? 0.6 : 0.25;
-      add.tailYaw.forEach((t, i) => spin(t, sway * (free * (i < 3 ? 0.4 : 0.25) + (1 - free) * (i >= n - 2 ? end : 0))));
+      const sway = Math.sin(now * (a.sleepK > 0.5 ? 0.6 : 2.2)) * 0.35 * own, free = Math.max(0, 1 - a.sitK - a.sleepK);
+      add.tailYaw.forEach((t, i) => spin(t, sway * (free * (i < 3 ? 0.4 : 0.25) + (1 - free) * (i >= n - 2 ? 0.25 : 0))));
     }
     const puff = a.puffK || 0;
     // Up a little as her back rounds, or its end would go into the floor.
@@ -342,13 +340,15 @@ function makePetBody(kind, gltf) {
       if (n >= 2) bodyFit(along, fitG, n, 0.6, fit); else { fit.lift = 0; fit.pitch = 0; }
       slope = Math.tan(fit.pitch); floor = base + fit.lift;
     }
-    tilt(walks ? g.build.high : 0); lean.rotation.z = walks ? g.roll : 0;
+    tilt(walks ? g.build.high : 0); lean.rotation.z = walks ? g.roll : a.bank || 0;
     a.root.updateMatrixWorld(true);
     // Nothing of her goes under the floor: what is lowest (planted paws apart, which the floor holds, and walking the legs,
-    // which are about to be set) lifts her.
-    held = b => { for (let l = 0; l < legs.length; l++) if (walks ? legBone[b] : P[l] > 0.5 && legs[l].paw(b)) return true; return false; };
+    // which are about to be set, and the leg a clip hangs over an edge) lifts her.
+    const over = g.clip ? clips[g.clip.name].hang : -1;
+    held = b => { for (let l = 0; l < legs.length; l++) if (walks ? legBone[b] : P[l] > 0.5 && legs[l].paw(b)) return true; return !walks && over >= 0 && legs[over].chain.has(b); };
     skinning();
-    const lo = g.jump ? Infinity : lowest(free, root, fx, fz, slope);
+    // Banked on something soft and sloping (my lap), she sinks into it instead.
+    const lo = g.jump || a.bank > 0.01 ? Infinity : lowest(free, root, fx, fz, slope);
     if (lo < floor) { lean.position.y += floor - lo; a.root.updateMatrixWorld(true); skinning(); }
     // Each planted paw on the floor under it: the leg reaches (two bones), the paw keeps its own turn. A paw half
     // planted (between two clips) comes down only partway, but never stays under the floor.

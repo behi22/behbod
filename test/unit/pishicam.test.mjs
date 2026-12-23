@@ -42,11 +42,13 @@ test('the lens closes in with distance so she stays the same size, within its li
 test('her place in the words of the house: the sill, the tree, the perch, the desk, then the rooms', () => {
   assert.equal(placeOf([5.4, 14.7, 0.53], 'window'), 'window sill');
   assert.equal(placeOf([0.7, 10.6, 3.08], 'perch'), 'perch by the fire');
-  assert.equal(placeOf([20.9, 1.3, 0.8], 'keys'), 'desk');
+  assert.equal(placeOf([20.9, 1.3, 0.8], 'knock'), 'desk');
   assert.equal(placeOf([21.33, 1.32, 1.22], 'knock'), 'desk');
-  assert.equal(placeOf([5.4, 14.7, 0.53], 'chatter'), 'window sill');
+  assert.equal(placeOf([5.4, 14.7, 0.53], 'birds'), 'window sill');
   assert.equal(placeOf([18.3, 10.42, 1.07], 'keywalk'), 'piano');
   assert.equal(placeOf([0.88, 14.2, 1.2], 'treesit'), 'cat tree');
+  assert.equal(placeOf([5.72, 10.5, 0.2], 'lap'), 'couch');
+  assert.equal(placeOf([2.95, 4.376, 1.54], 'fish'), 'aquarium');
   assert.equal(placeOf([0.8, 14.05, 0.62], 'climb'), 'cat tree');
   assert.equal(placeOf([0.16, 12.85, 2.32], 'climb'), 'wall shelves');
   assert.equal(placeOf([7, 10.2, -0.45], 'sit'), 'lounge');
@@ -67,7 +69,6 @@ test('her place in the words of the house: the sill, the tree, the perch, the de
 test('what she is doing, from what she is up to, in plain words', () => {
   assert.equal(doingOf('perch'), 'asleep');
   assert.equal(doingOf('window'), 'watching outside');
-  assert.equal(doingOf('keys'), 'walking on the keyboard');
   assert.equal(doingOf('sit'), 'sitting');
   assert.equal(doingOf('sit', true), 'grooming');
   assert.equal(doingOf('treat'), 'eating a treat');
@@ -76,14 +77,14 @@ test('what she is doing, from what she is up to, in plain words', () => {
   assert.equal(doingOf('something new'), 'around');
   assert.equal(doingOf('zoomies'), 'racing around');
   assert.equal(doingOf('sunnap'), 'asleep in the sun');
-  for (const s of ['window', 'towindow', 'climb', 'perch', 'treesit', 'flee', 'wander', 'down', 'todesk', 'keys', 'play', 'treat', 'petted', 'sit',
-    'stretch', 'tosun', 'sunnap', 'topiano', 'keywalk', 'chatter', 'toseat', 'seat', 'stalk', 'zoomies', 'knock'])
+  for (const s of ['window', 'towindow', 'climb', 'perch', 'treesit', 'flee', 'wander', 'down', 'todesk', 'treat', 'petted', 'sit',
+    'stretch', 'tosun', 'sunnap', 'topiano', 'keywalk', 'birds', 'toseat', 'seat', 'zoomies', 'knock', 'stalk', 'tolap', 'lap', 'tofish', 'fish'])
     assert.ok(/^[a-z ]+$/.test(doingOf(s)) && doingOf(s) !== 'around', s);
 });
 
 test('every state Pishi has in the code has words', () => {
-  const src = readFileSync(new URL('../../web/src/creatures.js', import.meta.url), 'utf8');
-  const states = new Set([...src.matchAll(/pishi\.state = '(\w+)'/g), ...src.matchAll(/pishi, \{ state: '(\w+)'/g)].map(m => m[1]));
-  assert.ok(states.size >= 25, [...states].join(' '));
+  const src = readFileSync(new URL('../../web/src/pishi.js', import.meta.url), 'utf8');
+  const states = new Set([...src.matchAll(/(?:begin|stay)\('(\w+)'|\.is\('(\w+)'|state(?:: | = )'(\w+)'/g)].map(m => m[1] || m[2] || m[3]));
+  assert.ok(states.size >= 22, [...states].join(' '));
   for (const s of states) assert.notEqual(doingOf(s), 'around', s);
 });

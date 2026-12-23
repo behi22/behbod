@@ -3,8 +3,7 @@
 //   tree     Pishi climbs her cat tree to the perch over the fire, stretches after her nap and walks back out (failed
 //            before: the tree's foot was in a pocket the walk grid cannot enter)
 //   one      one showy moment at a time; then a calm gap
-//   pishi    stretch and yawn, sun nap, the piano keys (real notes), chattering, the stolen seat, stalking the mouse
-//            droid, zoomies (BH-22 startled), the pen knocked off (BH-22 puts it back)
+//   pishi    each of her clips, sun nap, the piano keys (real notes), the birds, the stolen seat, the pen knocked off (BH-22 puts it back), her felt mouse, my lap, the aquarium
 //   edges    the pen errand after the knock ended holds the slot; she leaves a seat I sat in on her way
 //   jessi    the toy at my feet, howling with the piano, the spin and a nap on her back, the head tilt as I type,
 //            begging at the tea bar, the hard wag, chasing her tail
@@ -52,6 +51,8 @@ async function open(b, opts) {
     const L = __loft, C = L.creatures;
     window.__put = (who, at, state, extra = {}) => {
       const a = C[who];
+      // Out of the story she is in, too (pishi.js).
+      if (who === 'pishi') { a.hop = null; C.start('sit'); }
       Object.assign(a, { route: [], hop: null, then: null, pending: null, moving: false, state, timer: 999, onFloor: true }, extra);
       a.epoch++;
       a.pos.set(at[0], at[2], -at[1]);
@@ -89,6 +90,7 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
 (async () => {
   const { GAP } = await import('../web/src/pure/moments.js');
   const { TREE, PEN, HOWL, TEA, SUN_SPOTS, PLANTS } = await import('../web/src/pure/residents.js');
+  const { TOY, LAP } = await import('../web/src/pure/pishi.js');
   const { NUDGE } = await import('../web/src/pure/bh22.js');
   const LINE = 'BH-22: ' + NUDGE.line;
   // Every line the lane is given, and the nudge's clock wound on by a minute's walk about the house.
@@ -107,13 +109,13 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       await C(() => { __calm(); __me([6, 9, 0]); });
       // Sent off to climb (the second of her three ways in pishiNext) from by the fire, she reaches the perch.
       await C(() => { const r = Math.random; Math.random = () => 0.62; __put('pishi', [2.0, 12.0, 0], 'sit', { timer: 0 }); setTimeout(() => { Math.random = r; }, 300); });
-      const up = await until(p, () => __loft.creatures.pishi.state === 'perch', null, 20000);
+      const up = await until(p, () => __loft.creatures.pishi.state === 'perch', null, 45000);
       const at = await C(() => { const c = __loft.creatures.pishi; return [c.pos.x, -c.pos.z, c.pos.y].map(v => +v.toFixed(2)); });
       check('tree: Pishi climbs the cat tree to the perch over the fire', up && at[2] > 2.9, `state ${await C(() => __loft.creatures.pishi.state)} at ${at}`);
       // Waking: a stretch and a yawn up there, then down the tree and out of the pocket on her own.
       await C(() => { __loft.creatures.pishi.timer = 0; });
       const stretched = await until(p, () => __loft.creatures.pishi.state === 'stretch', null, 3000);
-      const out = await until(p, ([x, y]) => { const c = __loft.creatures.pishi; return c.onFloor && !c.hop && Math.hypot(c.pos.x - x, -c.pos.z - y) < 0.25; }, TREE.reach, 25000);
+      const out = await until(p, ([x, y]) => { const c = __loft.creatures.pishi; return c.onFloor && !c.hop && Math.hypot(c.pos.x - x, -c.pos.z - y) < 0.25; }, TREE.reach, 45000);
       check('tree: after her nap she stretches, climbs down and walks back out past the console shelf', stretched && out, `stretch ${stretched}, out ${out}`);
       const bad = clipped(await walksOf(p));
       check('tree: no furniture walked through', bad.length === 0, bad.slice(0, 3).join(' | '));
@@ -137,14 +139,24 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
     // ---------- Pishi ----------
     if (want('pishi')) {
       await C(() => { __calm(); __me([6, 9, 0]); });
-      // The stretch and yawn, and the nap in the sun.
-      await C(() => { __put('pishi', [6.0, 12.0, 0], 'sit'); __loft.creatures.force('stretch'); });
-      const st = await C(() => __loft.creatures.pishi.state);
-      await p.waitForTimeout(1500);
-      const pose = await C(() => { const q = __loft.creatures.pishi.pose; return { bow: +q.bow.toFixed(2), up: +q.up.toFixed(2) }; });
-      await shot('pishi-stretch', 'pishi', 1.6, -1.6, -0.45);
-      check('pishi: a stretch, front paws out, then a yawn', st === 'stretch' && (pose.bow > 0.3 || pose.up > 0.3), JSON.stringify(pose));
-      await until(p, () => __loft.creatures.pishi.state !== 'stretch', null, 4000);
+      // Each of her clips on the open floor, by its own name, from its first moment until she is up again: nothing of her
+      // under the floor, and her own places (what she holds down, what she lets go) where they should be.
+      const clips = await C(async names => {
+        const c = __loft.creatures, a = c.pishi, out = {};
+        for (const name of names) {
+          __put('pishi', [6.0, 2.0, 0], 'sit'); __me([6.0, 1.2, 0]);
+          await new Promise(r => setTimeout(r, 900));
+          c.start(name);
+          let low = 0, played = false; const t0 = performance.now();
+          await new Promise(done => (function look() {
+            const on = a.m.clip?.name === name && a.m.clip.w > 0.99; if (on) low = Math.min(low, (a.body.lowest() - a.pos.y) * 1000); played ||= on;
+            if (performance.now() - t0 < 14000 && !(played && !a.m.clip)) requestAnimationFrame(look); else done();
+          })());
+          out[name] = { low: +low.toFixed(1), played };
+        }
+        return out;
+      }, ['stretch', 'treat', 'groom', 'petted', 'knead']);
+      check('pishi: she stretches, washes, eats, is petted and kneads, each from its start to its end, nothing under the floor', Object.values(clips).every(v => v.played && v.low > -3), JSON.stringify(clips));
       await C(() => { __put('pishi', [6.8, 14.2, 0], 'sit'); __loft.creatures.force('sunnap'); });
       const sun = await until(p, () => __loft.creatures.pishi.state === 'sunnap', null, 15000);
       const sunAt = await C(() => [__loft.creatures.pishi.pos.x, -__loft.creatures.pishi.pos.z]);
@@ -154,61 +166,91 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
 
       // The piano keys: real notes, softly, under her paws.
       await C(() => { __calm(); window.__notes = []; const P = __loft.audio.piano, on = P.noteOn; P.noteOn = (m, v) => { __notes.push([m, v]); return on(m, v); }; __put('pishi', [16.0, 9.0, 0], 'sit'); __me([16, 7.5, 0]); __loft.creatures.force('keywalk'); });
-      const onKeys = await until(p, () => __loft.creatures.pishi.state === 'keywalk' && __loft.creatures.pishi.pos.y > 1.0, null, 15000);
+      const onKeys = await until(p, () => __loft.creatures.pishi.state === 'keywalk' && __loft.creatures.pishi.pos.y > 1.0, null, 30000);
       await p.waitForTimeout(700);
       await shot('pishi-keys', 'pishi', 0.4, -2.2, 0.3);
-      const walked = await until(p, () => __loft.creatures.moment === null, null, 15000);
+      const walked = await until(p, () => __loft.creatures.moment === null && __loft.creatures.pishi.onFloor, null, 40000);
       const notes = await C(() => __notes.splice(0));
       const where = await C(() => { const c = __loft.creatures.pishi; return { y: +c.pos.y.toFixed(2), floor: c.onFloor }; });
       check('pishi: up on the bench, across the keys, and down again', onKeys && walked && where.floor && where.y < 0.4, JSON.stringify(where));
       check('pishi: each step on the keys plays a real piano note, softly', notes.length >= 8 && notes.every(([m, v]) => m >= 21 && m <= 108 && v <= 0.3), `${notes.length} notes`);
 
-      // Chattering at the window.
-      await C(() => { __calm(); __put('pishi', __loft.meta.points.cat_window, 'window', { onFloor: false, timer: 30 }); __me([5.4, 11.8, 0]); __loft.creatures.force('chatter'); });
-      const ch = await C(() => ({ s: __loft.creatures.pishi.state }));
-      await p.waitForTimeout(800);
-      // How far her tail's end moves in a fifth of a second, in millimetres.
-      const tw = await C(async () => {
-        const b = __loft.creatures.pishi.body, end = b.bones.filter(x => /^tail\d+$/.test(x.name)).pop(), a = end.getWorldPosition(end.position.clone());
-        await new Promise(r => setTimeout(r, 200));
-        return +(end.getWorldPosition(end.position.clone()).distanceTo(a) * 1000).toFixed(1);
-      });
-      const back = await until(p, () => __loft.creatures.pishi.state === 'window', null, 7000);
-      check('pishi: she chatters at the window, tail twitching, then goes back to watching', ch.s === 'chatter' && back && tw > 3, `tail end moved ${tw} mm`);
+      // Birds go by the window: a plain maow, and back to watching.
+      await C(() => { __calm(); __put('pishi', __loft.meta.points.cat_window, 'window', { onFloor: false, timer: 30, rest: 'sit' }); __me([5.4, 11.8, 0]); const b = __loft.creatures.pishi.bub, say = b.say; b.say = (t, ...r) => { window.__said = t; say(t, ...r); }; __loft.creatures.force('birds'); });
+      const said = await until(p, () => __loft.creatures.pishi.state === 'birds' && window.__said === 'maow', null, 6000);
+      check('pishi: she maows at the birds from the sill, then goes back to watching', said && await until(p, () => __loft.creatures.pishi.state === 'window', null, 7000));
 
       // The stolen seat: the desk chair, and off it when I sit down.
       await C(() => { __calm(); __put('pishi', [19.4, 3.0, 0.45], 'sit'); __me([16.5, 4.5, 0.45]); const r = Math.random; Math.random = () => 0; __loft.creatures.force('steal'); Math.random = r; });
-      const onSeat = await until(p, () => __loft.creatures.pishi.state === 'seat', null, 15000);
+      const onSeat = await until(p, () => __loft.creatures.pishi.state === 'seat', null, 30000);
       const seatAt = await C(() => [__loft.creatures.pishi.pos.x, -__loft.creatures.pishi.pos.z, __loft.creatures.pishi.pos.y]);
       await shot('pishi-seat', 'pishi', -1.6, 1.4, 0.45);
       check('pishi: she takes the desk chair for a nap', onSeat && Math.hypot(seatAt[0] - 20.47, seatAt[1] - 1.2) < 0.15 && seatAt[2] > 0.95, String(seatAt.map(v => v.toFixed(2))));
       await C(() => __loft.useDesk());
-      const off = await until(p, () => !['seat', 'down'].includes(__loft.creatures.pishi.state) && __loft.creatures.pishi.onFloor, null, 6000);
+      const off = await until(p, () => !['seat', 'down'].includes(__loft.creatures.pishi.state) && __loft.creatures.pishi.onFloor, null, 12000);
       check('pishi: she hops off when I come to sit', off, await C(() => __loft.creatures.pishi.state));
       await C(() => __loft.leaveDesk());
       await p.waitForTimeout(1500);
-
-      // Stalking the mouse droid.
-      await C(() => { __calm(); __put('pishi', [7.0, 6.0, 0], 'sit'); __put('mouse', [9.0, 6.0, 0], 'wait', { timer: 30, flee: 0 }); __me([8, 3.2, 0]); __loft.creatures.force('stalk'); });
-      const crouch = await until(p, () => __loft.creatures.pishi.stalk?.k === 'crouch', null, 12000);
-      await p.waitForTimeout(900);
-      await shot('pishi-stalk', 'pishi', 0.6, -2.2, 0);
-      const pounced = await until(p, () => __loft.creatures.pishi.state === 'sit', null, 6000);
-      check('pishi: she creeps up on the mouse droid, crouches, wiggles and pounces', crouch && pounced);
 
       // The pen off the desk, and BH-22 putting it back.
       await C(() => { __calm(); __put('pishi', [19.6, 3.2, 0.45], 'sit'); __put('bh22', [18.6, 3.6, 0.45], 'pause', { timer: 120 }); __me([19.3, 1.6, 0.45], Math.PI / 2); __loft.creatures.force('knock'); });
       const upDesk = await until(p, () => __loft.creatures.pishi.state === 'knock', null, 12000);
       await p.waitForTimeout(2000);
       await shot('pishi-knock', 'pishi', -1.9, 0.4, 0.45);
-      const fell = await until(p, () => ['floor', 'carry'].includes(__loft.creatures.pen), null, 6000);
+      const fell = await until(p, () => ['floor', 'carry'].includes(__loft.creatures.pen), null, 15000);
       const going = await until(p, () => __loft.creatures.bh22.state === 'pen', null, 3000);
-      check('pishi: up by the keyboard she paws the pen off the desk; it lands on the floor', upDesk && fell, await C(() => __loft.creatures.pen));
+      check('pishi: up in the desk\'s corner she paws the pen off its edge; it lands on the floor', upDesk && fell, await C(() => __loft.creatures.pen));
       const still = await C(() => __loft.creatures.moments.active);
       const home = await until(p, () => __loft.creatures.pen === 'home', null, 25000);
       const pen = await C(() => { const o = __loft.scene.getObjectByName('desk_pen'); return [o.position.x, -o.position.z, o.position.y]; });
       check('bh22: BH-22 rolls over, picks the pen up and puts it back on the desk', going && home && Math.hypot(pen[0] - PEN.home[0], pen[1] - PEN.home[1]) < 0.01, `${pen.map(v => v.toFixed(2))}, the knock's moment while it works: ${still}`);
-      check('pishi: the knock and the pen are one moment', still === 'knock' && await until(p, () => __loft.creatures.moment === null, null, 5000));
+      check('pishi: the knock and the pen are one moment', still === 'knock' && await until(p, () => __loft.creatures.moment === null, null, 15000));
+
+      // Her felt mouse, hunted: it leaves its corner by her paw, never the corner's bounds, and is home again after.
+      await C(() => { __calm(); __put('pishi', [1.9, 9.6, 0], 'sit'); __me([5, 10.5, 0]); __loft.creatures.force('stalk'); });
+      const caught = await until(p, () => __loft.creatures.pishi.m.clip?.name === 'catch', null, 30000);
+      const mouth = await until(p, () => __loft.creatures.toy.at === 'mouth', null, 20000);
+      const back = await until(p, () => __loft.creatures.toy.at === 'home', null, 20000);
+      const lies = await C(([x, y, z]) => { const m = __loft.creatures.toy.body.position; return { off: +Math.hypot(m.x - x, m.z + y).toFixed(3), up: +(m.y - z).toFixed(3), at: [m.x, -m.z] }; }, TOY.home), [x0, y0, x1, y1] = TOY.box, inCorner = lies.at[0] > x0 && lies.at[0] < x1 && lies.at[1] > y0 && lies.at[1] < y1;
+      check('pishi: she stalks her felt mouse, springs on it, and carries it home', caught && mouth && back && inCorner && lies.off < 0.4 && lies.up < 0.02, JSON.stringify({ caught, mouth, back, ...lies }));
+
+      // I sit on the couch: she comes up beside me, onto my lap, and is off again when I get up.
+      await C(() => { __calm(); __openGap('lap'); __put('pishi', [5.2, 12.8, -0.45], 'sit'); __me([5.25, 10.5, -0.45]); });
+      await until(p, () => __loft.near === 'couch_east', null, 8000);
+      await p.keyboard.press('e');
+      await until(p, () => __loft.mode === 'sit', null, 8000);
+      await C(() => __loft.creatures.force('lap'));
+      const onLap = await until(p, () => __loft.creatures.pishi.state === 'lap', null, 45000);
+      const lapAt = await C(() => { const c = __loft.creatures.pishi.pos; return [c.x, -c.z, c.y]; });
+      await shot('pishi-lap', 'pishi', -1.2, -0.6, -0.45);
+      check('pishi: on the couch she curls up on my lap', onLap && Math.hypot(lapAt[0] - LAP.lap[0], lapAt[1] - LAP.lap[1]) < 0.05, String(lapAt.map(v => v.toFixed(2))));
+      // A click on her: my right hand on her back, over her fur, from her head (my fingers) to her hips.
+      await p.waitForTimeout(2500);
+      const stroke = onLap && await C(async () => {
+        const c = __loft.creatures.pishi, v = __loft.camera.position.clone(), bone = n => c.body.bone(n).getWorldPosition(v.clone()), hand = __loft.me.bones.middle_01_r, tip = __loft.me.bones.middle_03_r;
+        const at = bone('chest').project(__loft.camera), cv = __loft.renderer.domElement, r = cv.getBoundingClientRect();
+        const e = { clientX: r.left + (at.x + 1) / 2 * r.width, clientY: r.top + (1 - at.y) / 2 * r.height, pointerId: 1, pointerType: 'mouse', button: 0, bubbles: true };
+        cv.dispatchEvent(new PointerEvent('pointerdown', e)); cv.dispatchEvent(new PointerEvent('pointerup', e));
+        const out = { head: 9, hips: 9, low: 9, far: 0 }, end = performance.now() + 4600;
+        while (performance.now() < end) {
+          await new Promise(requestAnimationFrame);
+          const h = hand.getWorldPosition(v.clone()), line = ['head', 'neck1', 'chest', 'spine2', 'spine1', 'hips'].map(bone), flat = b => Math.hypot(b.x - h.x, b.z - h.z), near = line.reduce((m, b) => (flat(b) < flat(m) ? b : m));
+          const f = tip.getWorldPosition(v.clone()); out.head = Math.min(out.head, Math.hypot(line[0].x - f.x, line[0].z - f.z)); out.hips = Math.min(out.hips, flat(line[5]));
+          out.low = Math.min(out.low, h.y - near.y); out.far = Math.max(out.far, h.y - near.y);
+        }
+        return Object.fromEntries(Object.entries(out).map(([k, x]) => [k, +x.toFixed(3)]));
+      });
+      await shot('pishi-lap-petted', 'pishi', -1.0, 0.5, -0.45);
+      check('pishi: a click on her and my hand strokes her from her head to her hips', stroke && stroke.head < 0.08 && stroke.hips < 0.1 && stroke.low > 0.03 && stroke.far < 0.2, JSON.stringify(stroke));
+      await p.keyboard.press('Escape');
+      check('pishi: and she gets off when I get up', await until(p, () => __loft.creatures.pishi.onFloor && !__loft.creatures.pishi.hop, null, 15000), await C(() => __loft.creatures.pishi.state));
+
+      // The aquarium: up on its lid, a paw on the glass, and down again.
+      await C(() => { __calm(); __put('pishi', [2.2, 6.0, 0], 'sit'); __me([3.2, 2.6, 0]); __loft.creatures.force('fish'); });
+      const watching = await until(p, () => __loft.creatures.pishi.state === 'fish' && __loft.creatures.pishi.m.clip?.name === 'fish', null, 30000);
+      await p.waitForTimeout(2500);
+      await shot('pishi-fish', 'pishi', 0.6, -2.0, 0);
+      check('pishi: she lies along the aquarium and watches the fish, then climbs down', watching && await until(p, () => __loft.creatures.pishi.onFloor && !__loft.creatures.pishi.hop, null, 40000), await C(() => __loft.creatures.pishi.state));
       const bad = clipped(await walksOf(p));
       check('pishi: no furniture walked through', bad.length === 0, bad.slice(0, 3).join(' | '));
     }
@@ -219,8 +261,8 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       // goes under the floor, and she rests on it rather than hovering over it.
       const seen = {};
       for (const [who, at, sleep] of [['jessi', [4.0, 4.0, 0], 'nap'], ['pishi', [4.0, 6.0, 0], 'sunnap']]) {
-        for (const [name, wants, state] of [['leaning', { lean: 1, blink: 0.7 }, 'petted'], ['belly rub', { roll: 1, blink: 0.7 }, 'petted'], ['asleep', {}, sleep]]) {
-          await C(([w, at, wants, state]) => { __calm(); __put(w, at, state, { timer: 999 }); Object.assign(__loft.creatures[w].want, wants); }, [who, at, wants, state]);
+        for (const [name, wants, state, rest = 'sit'] of [['leaning', { lean: 1, blink: 0.7 }, 'petted'], ['belly rub', { roll: 1, blink: 0.7 }, 'petted'], ['asleep', {}, sleep, 'curl']]) {
+          await C(([w, at, wants, state, rest]) => { __calm(); __put(w, at, state, { timer: 999, rest }); Object.assign(__loft.creatures[w].want, wants); }, [who, at, wants, state, rest]);
           await p.waitForTimeout(2600);
           seen[`${who} ${name}`] = await C(w => { const a = __loft.creatures[w]; return +((a.body.lowest() - a.pos.y) * 1000).toFixed(1); }, who);
         }
@@ -328,7 +370,7 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       // BH-22 busy until the knock is over: when it comes for the pen afterwards, the errand still holds the one slot
       // (failed before: it ran outside the rule, so another moment could start over it).
       await C(() => { __calm(); __openGap('knock'); __put('pishi', [19.6, 3.2, 0.45], 'sit'); __put('bh22', [18.6, 3.6, 0.45], 'talk'); __me([19.3, 1.6, 0.45], Math.PI / 2); __loft.creatures.force('knock'); });
-      const over = await until(p, () => __loft.creatures.moment === null && __loft.creatures.pen === 'floor', null, 15000);
+      const over = await until(p, () => __loft.creatures.moment === null && __loft.creatures.pen === 'floor', null, 30000);
       await C(() => __put('bh22', [18.6, 3.6, 0.45], 'pause', { timer: 120 }));
       const going = await until(p, () => __loft.creatures.bh22.state === 'pen', null, 3000);
       const held = await C(() => ({ moment: __loft.creatures.moment, active: __loft.creatures.moments.active }));

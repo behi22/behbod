@@ -85,7 +85,7 @@ test('sent somewhere else in the middle of a flow, she lands first and goes ther
 test('no jump in the house goes through a shelf, a wall or a deck', () => {
   const shelves = world.catwalk.slice(1).map((p, i) => [...(TREE.shelves[i] || p).slice(0, 2), p[2]]), up = [TREE.foot, TREE.deck, ...shelves];
   const window = world.points.cat_window, pairs = up.slice(1).map((p, i) => [up[i], p]);
-  pairs.push([[5.4, 13.9, 0], window], [SEATS.chair.reach, SEATS.chair.seat], [PIANO.reach, PIANO.bench], [PIANO.bench, [PIANO.keys.x1 - 0.12, PIANO.keys.y, PIANO.keys.z]], [PEN.reach, PEN.sit]);
+  pairs.push([[5.4, 13.9, 0], window], [SEATS.chair.step, SEATS.chair.seat], [PIANO.reach, PIANO.dais], [PIANO.dais, PIANO.bench], [PIANO.bench, [PIANO.keys.x1 - 0.12, PIANO.keys.y, PIANO.keys.z]], [PIANO.benchW, PIANO.daisW], [PIANO.daisW, PIANO.off], [PEN.from, PEN.sit], [PEN.brink, PEN.off]);
   const open = n => n === 'slider_slide' || n === 'secret_door', air = makeRoom(airBoxes(world.colliders), open), tight = [];
   for (const [from, to] of [...pairs, ...pairs.map(([a, b]) => [b, a])]) {
     const moves = makeMoves({ groundAt: () => 0, air }), a = pet(from[0], from[2], -from[1]); moves.join(a, 'pishi');

@@ -118,11 +118,11 @@ class Body:
 
     def plant(self, p, planted, its=3):
         # Each planted paw's pads set right on the floor, by its own skin; a paw in the air (whose leg the pose holds)
-        # kept above it.
+        # kept above it, unless it hangs over an edge (`hang`).
         for _ in range(its):
             _, V = self.skinned(p)
             off = {l: V[self.paw[l], 2].min() for l in p.legs if planted.get(l)}
-            off.update({l: min(0.0, V[self.paw[l], 2].min() - 5e-4) for l in p.legs if not planted.get(l)})
+            off.update({l: min(0.0, V[self.paw[l], 2].min() - 5e-4) for l in p.legs if not planted.get(l) and 'hang' not in p.legs[l]})
             if all(abs(d) < 2e-4 for d in off.values()):
                 break
             for l, d in off.items():

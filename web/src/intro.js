@@ -8,7 +8,7 @@ export const HOUSE = ['M22 220 H378', 'M60 220 V126', 'M340 220 V126', 'M46 136 
 const LINES = ['Waking up BH-22', 'Feeding Pishi and Jessi', 'Tuning the piano', 'Brewing the tea', 'Plugging in the PC', 'Booting the terminal',
   'Stacking the game shelf', 'Pumping up the ball', 'Lining up the penalty', 'Checking the Real Madrid score', 'Setting up the backgammon board',
   'Dusting off the Shahnameh', 'Warming up the 3D printer', 'Restocking the range', 'Watering the succulent', 'Filling the fish tank',
-  'Turning on the LEDs', 'Waving at the ferry', 'Opening the blinds', 'Fluffing the bean bag', 'Locking the secret door', 'Asking Pishi to get off the keyboard'];
+  'Turning on the LEDs', 'Waving at the ferry', 'Opening the blinds', 'Fluffing the bean bag', 'Locking the secret door', 'Asking Pishi to share the window sill'];
 
 // BH-22, the Hopper, as in the house: a black dome with a lit rim, a face screen with dot eyes, an antenna, legs on wheels.
 const BH = `<svg viewBox="0 0 48 60" aria-hidden="true"><ellipse cx="24" cy="58.4" rx="13" ry="1.8" fill="rgba(0,0,0,.45)"/><g class="all"><g class="bodyg">

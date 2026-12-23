@@ -91,7 +91,7 @@ export class Sound {
     s.connect(f).connect(g).connect(this.master);
     s.start(t, Math.random()); s.stop(t + dur + 0.05);
   }
-  // A pitched blip that glides from one note to another: chirps, barks, purrs and squeaks.
+  // A pitched blip that glides from one note to another: chirps, barks and purrs.
   tone(from, to, dur, gain, delay = 0, type = 'sine') {
     if (!this.ctx || !this.on) return;
     const ctx = this.ctx, t = ctx.currentTime + delay;

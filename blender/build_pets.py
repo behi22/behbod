@@ -524,15 +524,17 @@ def keyed(arm, name, frames, loops, sk):
     return set(moving)
 
 
-def ground_table(B, frames):
+def ground_table(B, frames, hang=None):
     # Per frame: which paws are planted (a bit each, in clips.LEGS order), each paw's lowest skin and the lowest of
-    # all, in millimetres above the floor; the page reads the first, the unit test all three.
+    # all (but for a leg that hangs over an edge), in millimetres above the floor; the page reads the first, the unit
+    # test all three.
+    on = B.rig.share(clips.bones_of(hang)) < 0.02 if hang else slice(None)
     planted, paws, low = [], [], []
     for p, pl in frames:
         _, V = B.skinned(p)
         planted.append(sum(1 << i for i, l in enumerate(clips.LEGS) if pl.get(l)))
         paws.append([round(float(V[B.paw[l], 2].min()) * 1000, 2) for l in clips.LEGS])
-        low.append(round(float(V[:, 2].min()) * 1000, 2))
+        low.append(round(float(V[on, 2].min()) * 1000, 2))
     return {'planted': planted, 'paws': paws, 'low': low}
 
 
@@ -660,7 +662,7 @@ def export():
     extras, moving, table = {}, {}, {}
     for name, c in clips.build_all(B, own).items():
         moving[name] = keyed(arm, name, c.frames, c.loop, sk)
-        table[name] = ground_table(B, c.frames)
+        table[name] = ground_table(B, c.frames, c.info.get('hang'))
         extras[name] = dict(planted=table[name]['planted'], loop=c.loop, **c.info)
         log('clip', name, len(c.frames), 'frames')
     for pb in arm.pose.bones:
