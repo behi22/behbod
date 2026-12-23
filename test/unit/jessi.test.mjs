@@ -55,7 +55,7 @@ test('every trick comes up once each round and none twice running', () => {
 
 test('what she takes in her mouth is where her mouth is, in the clips as they were built', () => {
   const b = readFileSync(new URL('../../web/assets/pets/jessi.glb', import.meta.url));
-  const clips = Object.fromEntries(JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8')).animations.map(a => [a.name, a.extras]));
+  const { clips } = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8')).extras;
   for (const [name, [t, ahead]] of Object.entries(MOUTH)) {
     assert.equal(clips[name].mouth[0], t, name);
     assert.ok(Math.abs(clips[name].mouth[1] - ahead) < 0.003, `${name}: ${clips[name].mouth}`);

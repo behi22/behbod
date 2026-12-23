@@ -1,16 +1,18 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { loadModel } from './model.js';
+import { JOINTS } from './pure/bh22.js';
 import { reach } from './pure/ik.js';
-import { lit } from './matcap.js';
+import { lit, paintAhead } from './matcap.js';
 
 // BH-22's body (built by blender/build_bh22.py), put into the parts the house already moves (see buildBH22 in
 // creatures.js): the body, the dome, the eyes, the antenna's tip and the wheels, plus its legs, whose hips and knees
 // bend every frame so the wheels stay on the floor however the body tips, leans or reels.
-const HIP = 0.062, KNEE = [0.064, 0.1, -0.014], AXLE = [0.064, 0.045, 0.004], HIP_Y = 0.158, WHEEL_OUT = 0.019;
+const { hip: [HIP, HIP_Y], knee: KNEE, axle: AXLE } = JOINTS, WHEEL_OUT = JOINTS.wheel[0] - AXLE[0];
 
-export async function loadBH22Body(r2) {
-  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('assets/bh22.glb');
+export async function loadBH22Body(r2, rest) {
+  const gltf = await loadModel('assets/bh22.glb');
+  await paintAhead(['plastic', 'rubber', 'metal', 'chrome', 'glass'], rest);
+  await rest();
   const mats = {
     ...Object.fromEntries(['plastic', 'rubber', 'metal', 'chrome'].map(k => ['bh_' + k, lit(k, { vertexColors: true })])), bh_glass: lit('glass', { shine: true }),
     bh_eye: r2.eyeMat, bh_line: r2.rgb, bh_tip: r2.tipMat, bh_status: r2.statusMat,
@@ -31,13 +33,15 @@ export async function loadBH22Body(r2) {
   }
   gltf.scene.updateMatrixWorld(true);
   into('body', r2.body);
-  into('dome', r2.dome, [0, 0.17, 0]);
-  const eyeAt = r2.eye.position.clone().add(r2.dome.position);
+  // Measured from where the dome rests: it bobs, so where it is now is not where it belongs.
+  const domeAt = new THREE.Vector3(0, JOINTS.dome, 0);
+  into('dome', r2.dome, domeAt.toArray());
+  const eyeAt = r2.eye.position.clone().add(domeAt);
   for (const n of ['eye_L', 'eye_R']) {
     const h = into(n, r2.eye, eyeAt.toArray());
     r2.round.push(...h.children);
   }
-  const tipAt = r2.tip.position.clone().add(r2.dome.position);
+  const tipAt = r2.tip.position.clone().add(domeAt);
   into('tip', r2.tip, tipAt.toArray());
   r2.wheels.forEach((w, i) => into(i ? 'wheel_R' : 'wheel_L', w, w.position.toArray()));
   // Each leg: the thigh turns at the hip on the body, the shin at the knee on the thigh.
@@ -53,7 +57,7 @@ export async function loadBH22Body(r2) {
     return { s, thigh, shin, d0, e0, wheel: r2.wheels[s > 0 ? 0 : 1], sol: { mid: [0, 0, 0], end: [0, 0, 0], short: 0 } };
   });
 
-  const A = new THREE.Vector3(), K = new THREE.Vector3(), q = new THREE.Quaternion(), qi = new THREE.Quaternion(), qt = new THREE.Quaternion(), v = new THREE.Vector3();
+  const A = new THREE.Vector3(), K = new THREE.Vector3(), C = new THREE.Vector3(), q = new THREE.Quaternion(), qi = new THREE.Quaternion(), qt = new THREE.Quaternion(), v = new THREE.Vector3();
   const a = [0, 0, 0], k = [0, 0, 0], c = [0, 0, 0], t = [0, 0, 0], pole = [0, 0, -1];
   // The wheels stay where they stand on the floor; the hips go where the body puts them; the knees bend to join them.
   function stand() {
@@ -62,9 +66,9 @@ export async function loadBH22Body(r2) {
     for (const L of legs) {
       A.set(L.s * HIP, HIP_Y, 0).applyMatrix4(r2.body.matrix);
       K.set(L.s * KNEE[0], KNEE[1], KNEE[2]).applyMatrix4(r2.body.matrix);
-      A.toArray(a); K.toArray(k);
-      c[0] = L.s * AXLE[0]; c[1] = AXLE[1]; c[2] = AXLE[2];
-      t[0] = c[0]; t[1] = c[1]; t[2] = c[2];
+      C.set(L.s * AXLE[0], AXLE[1], AXLE[2]).applyMatrix4(r2.body.matrix);
+      A.toArray(a); K.toArray(k); C.toArray(c);
+      t[0] = L.s * AXLE[0]; t[1] = AXLE[1]; t[2] = AXLE[2];
       reach(a, k, c, t, pole, L.sol);
       // The thigh's turn on the body, then the shin's on the thigh, from their rest directions.
       qi.copy(q).invert();

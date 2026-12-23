@@ -118,11 +118,11 @@ class Body:
 
     def plant(self, p, planted, its=3):
         # Each planted paw's pads set right on the floor, by its own skin; a paw in the air (whose leg the pose holds)
-        # kept above it.
+        # kept above it, unless it hangs over an edge (`hang`).
         for _ in range(its):
             _, V = self.skinned(p)
             off = {l: V[self.paw[l], 2].min() for l in p.legs if planted.get(l)}
-            off.update({l: min(0.0, V[self.paw[l], 2].min() - 5e-4) for l in p.legs if not planted.get(l)})
+            off.update({l: min(0.0, V[self.paw[l], 2].min() - 5e-4) for l in p.legs if not planted.get(l) and 'hang' not in p.legs[l]})
             if all(abs(d) < 2e-4 for d in off.values()):
                 break
             for l, d in off.items():
@@ -632,6 +632,8 @@ def build_all(body, own):
     out['sit'] = Clip(held(sit(body, body.bend)), True, 'sit')
     out['lie'] = Clip(held(lie(body)), True, 'lie')
     out['curl'] = Clip(held(curl(body), {}), True, 'curl')
+    from ways import ways
+    out.update(ways(body, {n: out[n].frames[0] for n in ('stand', 'sit', 'lie', 'curl')}))
     out['side'] = Clip(held(side(body), {}), True)
     out['bow'] = Clip(held(bow(body)), True)
     out['paw'] = Clip(held(paw(body, body.bend), {'rear.L': True, 'rear.R': True, 'front.L': True}), True, 'sit')

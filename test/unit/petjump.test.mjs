@@ -30,7 +30,7 @@ for (const kind of ['pishi', 'jessi']) test(`${kind}: every jump is a throw: she
 });
 
 test('asked to jump, she gets up, squares to it, and stands where she was sent, told once', () => {
-  const moves = makeMoves({ groundAt: () => 0 }), a = pet(0, 0, 0); moves.join(a, 'pishi'); a.sitK = 1;
+  const moves = makeMoves({ groundAt: () => 0 }), a = pet(0, 0, 0); moves.join(a, 'pishi'); a.m.pose = 'sit'; a.sitK = 1;
   let told = 0; moves.jump(a, { x: 0.5, y: 0.45, z: -0.3 }, () => { told++; });
   let sat = 1;
   for (let i = 0; i < 400; i++) { moves.tick(a, 1 / 60); if (a.m.jump) sat = Math.min(sat, 0); else if (!told) assert.ok(a.pos.y < 0.01); if (a.m.jump) assert.ok(a.sitK < 0.25, 'leapt sitting'); }
@@ -94,4 +94,39 @@ test('no jump in the house goes through a shelf, a wall or a deck', () => {
     if (!a.m.jump?.clear) tight.push(`${from} to ${to}`);
   }
   assert.deepEqual(tight, []);
+});
+
+test('however hard she lands, her front legs bend and do not fold: her chest stays well over her paws', () => {
+  for (const [kind, least] of [['pishi', 0.105], ['jessi', 0.09]]) {
+    const build = BUILD[kind], o = { s: 0, y: 0, w: 0, pitch: 0, flex: 0 };
+    for (const drop of [0, 0.3, 0.6, 1, 1.4]) {
+      const plan = planJump(build, 0.8, -drop); let low = 9;
+      for (let t = plan.on; t < plan.end; t += 1 / 120) { plan.at(t, o); low = Math.min(low, o.y + drop + build.high + build.chest * Math.sin(o.pitch)); }
+      assert.ok(low > least, `${kind} from ${drop} m: her chest ${low.toFixed(3)} m over the floor`); assert.ok(low < build.high - 0.02, `${kind} from ${drop} m does not soak it up`);
+    }
+  }
+});
+
+test('her tail keeps above the floor she leaves until she stands on a higher one, and comes down with her to a lower one', () => {
+  for (const [y0, y1] of [[0, 0.75], [0, 0], [0.87, 0]]) {
+    const moves = makeMoves({ groundAt: () => 0 }), a = pet(0, y0, 0), at = `from ${y0} to ${y1}`; moves.join(a, 'pishi');
+    let done = false, last = y0, jumped = 0;
+    moves.jump(a, { x: 0, y: y1, z: 0.6 }, () => { done = true; });
+    for (let i = 0; i < 400 && !done; i++) {
+      moves.tick(a, DT); const j = a.m.jump; if (!j) continue;
+      const floor = a.pos.y - a.m.below; jumped++;
+      if (j.t < (y1 < y0 ? j.plan.off : j.plan.hind)) assert.ok(Math.abs(floor - y0) < 1e-9, at);
+      if (y1 < y0 && j.t > j.plan.off && j.t < j.plan.on) assert.ok(floor <= a.pos.y + 1e-9 && floor <= last + 1e-9, at);
+      assert.ok(floor > Math.min(y0, y1) - 1e-9 && floor < Math.max(y0, y1) + 1e-9, at); last = floor;
+    }
+    assert.ok(jumped > 60); for (let i = 0; i < 120; i++) moves.tick(a, DT); assert.ok(Math.abs(a.m.below) < 1e-3, at);
+  }
+});
+
+test('down from an edge her front paws go over it, not through it', () => {
+  for (const kind of ['pishi', 'jessi']) for (const [far, drop] of [[0.5, 0.45], [0.6, 0.45], [0.7, 0.87], [0.55, 1.24]]) {
+    const build = BUILD[kind], plan = planJump(build, far, -drop), paw = { s: 0, y: 0 }; let low = 0;
+    for (let t = 0; t < plan.on; t += 1 / 240) for (const i of [0, 1]) { plan.paw(i, t, paw); if (paw.s < build.stance[0][1] + 0.1) low = Math.min(low, paw.y); }
+    assert.ok(low > -0.008, `${kind}, ${drop} m down: a front paw ${(low * -1000).toFixed(0)} mm under the edge she leaves`);
+  }
 });

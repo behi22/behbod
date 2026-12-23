@@ -19,6 +19,14 @@ EYE = {'iris': (0.5, 0.68, 0.12), 'pupil': (0.2, 0.82), 'white': (0.42, 0.5, 0.2
 EYES = [np.array((s * 0.0198, -0.2465, 0.2965)) for s in (-1, 1)]
 HEAD = np.array((0, -0.214, 0.29))
 MOUTH = np.array((0, -0.268, 0.262))
+# Her mouth, along the crease under the whisker pads (see mouth.py).
+JAW = dict(
+    lip=[(0, -0.2683, 0.2602), (0.004, -0.2680, 0.2602), (0.008, -0.2668, 0.2600), (0.012, -0.2640, 0.2592), (0.016, -0.2612, 0.2625),
+         (0.02, -0.2584, 0.2638), (0.024, -0.2550, 0.2635), (0.027, -0.2515, 0.2622)],
+    lean=1.0, floor=0.25, fine=0.0034, thick=0.0006, bare=0.0014, round=2.4, cheek=0.012, corners=(0.36, 0.7), throat=(-0.21, -0.238),
+    hinge=(0, -0.214, 0.267), deep=(0, -0.222, 0.262), gullet=0.006, vault=(0.007, 0.006),
+    tongue=dict(root=(0, -0.234, 0.2605), bend=(0, -0.2585, 0.2626), tip=(0, -0.2665, 0.2626), wide=0.0062, thick=0.0016),
+    teeth=[((0.0075, -0.2632, 0.2618), -0.0052, 0.0011, 'head'), ((0.0062, -0.2645, 0.2595), 0.0042, 0.0009, 'jaw')])
 NOSE = np.array((0, -0.2745, 0.2815))
 # The nose leather, round the nose: its half sizes.
 NOSE_R = (0.0068, 0.005, 0.0052)
@@ -52,8 +60,8 @@ def ear_fields(s):
     return ear_at(s, EAR_OUTER), ear_at(s, EAR_INNER)
 
 
-def lid(c, look, r=EYE_R):
-    return sdf.torus(c + look * r * 0.4, r * 0.94, 0.0017, frame_from(look, (0, 0, 1)))
+def lid(c, look):
+    return sdf.torus(c + look * EYE_R * 0.4, EYE_R * 0.94, 0.0017, frame_from(look, (0, 0, 1)))
 
 
 def shape():
@@ -278,13 +286,13 @@ def whiskers():
     return out
 
 
-def _tail_bones(n=8):
-    # The tail's polyline cut into n equal bones.
+def _tail_bones():
+    # The tail's polyline cut into eight equal bones.
     P = np.asarray(TAIL, float)
     seg = np.linalg.norm(np.diff(P, axis=0), axis=1)
     cum = np.concatenate([[0], np.cumsum(seg)])
     pts = []
-    for t in np.linspace(0, cum[-1], n + 1):
+    for t in np.linspace(0, cum[-1], 9):
         i = min(np.searchsorted(cum, t, side='right') - 1, len(seg) - 1)
         u = (t - cum[i]) / seg[i]
         pts.append(tuple(P[i] + (P[i + 1] - P[i]) * u))

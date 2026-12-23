@@ -1,10 +1,29 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MOODS, heart, arch, cross, holoNow, HOLO_ODDS, HOLO_TEXT, NUDGE, makeNudge } from '../../web/src/pure/bh22.js';
+import { readFileSync } from 'node:fs';
+import { JOINTS, MOODS, heart, arch, cross, holoNow, HOLO_ODDS, HOLO_TEXT, NUDGE, makeNudge } from '../../web/src/pure/bh22.js';
 
 const box = pts => pts.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [Infinity, Infinity, -Infinity, -Infinity]);
 // Twice the signed area: positive for an outline that runs anticlockwise (the side a flat shape faces).
 const area = pts => pts.reduce((a, [x, y], i) => { const [u, v] = pts[(i + 1) % pts.length]; return a + x * v - u * y; }, 0);
+
+// The page bends its legs and places its eyes by these numbers; the model was built by blender/build_bh22.py's own.
+test('its joints are where the model has them, on both sides', () => {
+  const b = readFileSync(new URL('../../web/assets/bh22.glb', import.meta.url)), doc = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8'));
+  const { dome, eye, tip, hip, knee, axle, wheel } = JOINTS, on = ([x, y, z]) => [x, y + dome, z];
+  const near = (name, want) => {
+    const at = doc.nodes.find(n => n.name === name).translation;
+    assert.ok(at.every((v, k) => Math.abs(v - want[k]) < 1e-6), `${name}: the model has ${at}, the page ${want}`);
+  };
+  near('dome', [0, dome, 0]); near('tip', on(tip));
+  for (const [s, side] of [[1, 'L'], [-1, 'R']]) {
+    const mirrored = ([x, y, z]) => [s * x, y, z];
+    near(`thigh_${side}`, mirrored(hip)); near(`shin_${side}`, mirrored(knee)); near(`wheel_${side}`, mirrored(wheel));
+    near(`eye_${side}`, on([s * 0.03, eye[1], eye[2]]));
+  }
+  // The leg ends beside the middle of its wheel.
+  assert.deepEqual(axle.slice(1), wheel.slice(1));
+});
 
 test('three moods, each with eyes of its own and a short time', () => {
   assert.deepEqual(Object.keys(MOODS).sort(), ['dizzy', 'happy', 'love']);
