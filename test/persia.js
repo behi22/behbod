@@ -238,8 +238,9 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       for (const id of ['simorgh', 'miniature', 'persia_shelf', 'yalda']) {
         const s = [...P.SPOTS, ...Object.values(P.FEAST_SPOTS)].find(x => x.id === id);
         await standAt(p, s.at);
-        const use = await p.evaluate(() => { const r = document.getElementById('use').getBoundingClientRect(); return { w: r.width, h: r.height, x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
-        await p.touchscreen.tap(use.x, use.y);
+        await p.tap('#use');
+        // The painting is looked at up close first (test/gaze.js); its words come on the way back from it.
+        if (id === 'miniature') { await p.waitForFunction(() => __loft.mode === 'gaze' && !__loft.gaze.moving); await p.tap('#use'); await p.waitForFunction(() => __loft.mode === 'walk' && !__loft.gaze.moving); }
         await p.waitForTimeout(250);
         const t = await toast(p), box = await p.evaluate(() => { const c = document.querySelector('#lane .nt'), r = c.getBoundingClientRect(); return [r.left, r.right, innerWidth]; });
         check(`${name}: Use at ${id} reads its card, and it fits the screen`, t === P.SAYS[id][0] && box[0] >= 0 && box[1] <= box[2], `${t.slice(0, 40)} ${box.map(Math.round).join(',')}`);

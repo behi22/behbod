@@ -24,6 +24,7 @@
   body[data-mode="range"] .tag, body[data-mode="range"] #closet, body[data-mode="range"] .touch, body[data-mode="range"] .prompt, body[data-mode="range"] .pring { display: none; }
   /* At the penalties a phone's walking buttons do nothing (and Use leaves); the penalties' line has its own Leave. */
   body[data-mode="pens"] .touch { display: none; }
+  body[data-mode="gaze"] .tag, body[data-mode="gaze"] #closet, body[data-mode="gaze"] [data-go] { display: none; }
   .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   /* Messages: one lane at the top left. A line draws down the screen's edge, the words slide out of it on a soft
      shadow, and the line shrinks as the message runs out. */
@@ -70,6 +71,7 @@
     text-shadow: 0 1px 8px rgba(0, 0, 0, .85); opacity: 0; transition: opacity .2s ease-out; will-change: transform; }
   .prompt.on { opacity: 1; }
   .prompt.low { left: 50%; top: auto; bottom: calc(112px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%) !important; }
+  body[data-mode="gaze"] .prompt { left: auto; right: 24px; bottom: 24px; transform: none !important; }
   .prompt b { display: grid; place-items: center; box-sizing: border-box; min-width: 24px; height: 24px; padding: 0 6px; border: 1.5px solid var(--accent); border-radius: 6px; color: var(--accent); background: rgba(5, 7, 11, .55); text-shadow: none; }
   .pring { position: absolute; left: 0; top: 0; box-sizing: border-box; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent); box-shadow: 0 0 10px rgba(62, 230, 196, .7); opacity: 0; transition: opacity .2s; will-change: transform; }
   .pring::after { content: ''; position: absolute; left: 50%; bottom: 100%; width: 1px; height: 16px; margin-left: -.5px; background: linear-gradient(to top, rgba(62, 230, 196, .9), rgba(62, 230, 196, 0)); }
@@ -246,6 +248,7 @@
     .joy i { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 35%, transparent); border: 1px solid var(--accent); }
     .at-desk .cmd { display: block; }
   }
+  @media (pointer: coarse) and (orientation: landscape) { body[data-mode="gaze"] .touch { left: auto; right: calc(16px + env(safe-area-inset-right, 0px)); width: auto; transform: none; } }
   @media (max-width: 560px) {
     .tag .long { display: none; }
     .lane { width: 100%; }
