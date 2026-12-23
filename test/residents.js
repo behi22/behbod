@@ -8,7 +8,7 @@
 //   bodies   their models as they rest, walk, turn, climb and look; late, lost or worn ones
 //   edges    the pen errand after the knock ended holds the slot; she leaves a seat I sat in on her way
 //   jessi    the toy at my feet, howling with the piano, a nap curled up in her bed, the head tilt as I type,
-//            begging at the tea bar, the hard wag, meeting me at the door,
+//            staying put for a petting, begging at the tea bar, the hard wag, meeting me at the door,
 //            chasing her tail, fetch, a belly rub, six tricks
 //   bh22     dancing, vacuuming, watering, the telescope, low power at night
 //   nudge    BH-22 comes over once to point me to the about page: never during a game, a panel, a seat or its own
@@ -635,6 +635,20 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       check('jessi: she sleeps curled up, head down, on her bed and not sunk into it', curl.head < 0.12 && curl.low > -2 && curl.low < 5, JSON.stringify(curl));
       // Failed before: bent like a bean 7 cm off the middle, with her shadow on the floor under the bed.
       check('jessi: curled nose to tail in the middle of her bed, her shadow on it under her', curl.nose < 0.14 && curl.tail < 0.1 && curl.off < 0.08 && curl.shadow > 0 && curl.shadow < 0.02, JSON.stringify(curl));
+      // I walk up to her: on my way to pet her she stays where she is, on my way past she gets out of it.
+      const stays = await C(async () => {
+        const L = __loft, cr = L.creatures, j = cr.jessi, tick = cr.tick, out = {};
+        for (const [name, visits] of [['petted', 'jessi'], ['passed', undefined]]) {
+          __me([6.0, 5.3, 0]); __put('jessi', [8.0, 5.3, 0], 'sniff', { timer: 999, facing: -Math.PI / 2 });
+          cr.tick = (dt, t, c) => tick.call(cr, dt, t, { ...c, visits });
+          await new Promise(done => { let last = performance.now(); const t0 = last; const look = () => { const t = performance.now(), dt = Math.min(0.05, (t - last) / 1000); last = t; if (t - t0 > 500 && L.pos.x < 7.25) L.pos.x += 1.3 * dt; L.pos.z = -5.3; if (t - t0 > 12000 || L.pos.x >= 7.25) done(); else requestAnimationFrame(look); }; look(); });
+          await new Promise(done => setTimeout(done, 900));
+          out[name] = +Math.hypot(j.pos.x - 8, j.pos.z + 5.3).toFixed(2);
+        }
+        cr.tick = tick;
+        return out;
+      });
+      check('jessi: she stays where she is when I come to pet her, and steps aside for my walking on', stays.petted < 0.02 && stays.passed > 0.1, JSON.stringify(stays));
       // The head tilt as I type.
       await C(() => { __put('jessi', [19.0, 2.4, 0.45], 'sniff', { timer: 60 }); __me([19.6, 1.2, 0.45]); __loft.useDesk(); });
       await p.waitForTimeout(2500);

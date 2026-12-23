@@ -1349,7 +1349,10 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   function howl() {
     stopJessi();
     Object.assign(jessi, { state: 'howl', howls: 0, speed: 1.3 });
-    goTo(jessi, HOWL, () => moves.face(jessi, toward(PIANO_AT), still(() => wait(jessi, 0.4, awoo))));
+    goTo(jessi, HOWL, ok => {
+      if (ok) moves.face(jessi, toward(PIANO_AT), still(() => wait(jessi, 0.4, awoo)));
+      else Object.assign(jessi, { state: 'sniff', timer: 2, speed: jessi.base });
+    });
   }
   // Her head goes back, and the note comes as it gets there; it stays back until the note is over. Three at most.
   function awoo() {
@@ -1364,7 +1367,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   function beg() {
     stopJessi();
     Object.assign(jessi, { state: 'beg', atMe: false });
-    toMe(0.65, () => {
+    toMe(0.65, ok => {
+      if (!ok) { jessi.state = 'sniff'; jessi.timer = 2; return; }
       jessi.atMe = true;
       perform('beg', lastPlayer, { last: 5, marks: { 0.6: () => {
         jessi.bub.say('please?', now);
@@ -1407,6 +1411,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     stepBall(dt);
     if (ballGone && now > ballGone && jessi.state !== 'fetch') { ball.visible = false; ballGone = 0; flight = null; }
     const st = jessi.state;
+    // I come to pet her, or do: she does not step out of my way.
+    jessi.touch = ctx.visits === 'jessi' || st === 'petted';
     if (st === 'nap') {
       if ((jessi.zz = (jessi.zz || 0) - dt) < 0) { jessi.zz = 6; jessi.bub.say('z z z', now, 2.5, true); }
       if ((jessi.timer -= dt) < 0) jessiWake(() => jessiNext(ctx));
