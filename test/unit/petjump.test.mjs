@@ -49,6 +49,14 @@ for (const kind of ['pishi', 'jessi']) test(`${kind}: however hard she lands, sh
   }
 });
 
+test('what she did last lets go of her before a leap is at its lowest: two crouches would press her into the floor', () => {
+  const [moves, a] = cat([0, 0, 0]); moves.jump(a, { x: 0, y: 0, z: 0.45 });
+  for (let i = 0; i < 100 && !a.m.jump; i++) moves.tick(a, 1 / 60);
+  a.m.past = { name: 'ready', t: 4, w: 1 };
+  for (let i = 0; i < 100 && a.m.jump.t < a.m.jump.plan.off; i++) { moves.tick(a, 1 / 60); assert.ok((a.m.past?.w ?? 0) - a.pos.y / 0.06 < 1.25, `${a.m.past?.w} of her crouch left, ${a.pos.y} m down at ${a.m.jump.t}`); }
+  assert.equal(a.m.past, null);
+});
+
 const cat = (from, to = from) => {
   const moves = makeMoves({ groundAt: () => 0 }), a = pet(from[0], from[2], -from[1], Math.atan2(to[0] - from[0], from[1] - to[1]));
   moves.join(a, 'pishi'); return [moves, a];
@@ -70,6 +78,14 @@ test('up the cat tree and down it she goes in one flow: gathered as she lands, o
     assert.equal(told, 1); assert.equal(stood, 2, 'she stood about on a shelf'); assert.ok(t < most, `${t} s`);
     assert.ok(Math.hypot(a.pos.x - end[0], a.pos.z + end[1], a.pos.y - end[2]) < 1e-6); assert.equal(a.hop, null);
   }
+});
+
+test('where she has to turn between two jumps her hind paws step up close behind her front ones, and stand as always once she is there', () => {
+  const [moves, a] = cat([0, 0, 0], [0, 0.4, 0.6]), always = -BUILD.pishi.stance[2][1]; let told = 0, turned = false, close = 9;
+  const behind = () => Math.max(...a.m.paws.paws.slice(2).map(p => (a.pos.x - p.x) * Math.sin(a.facing) + (a.pos.z - p.z) * Math.cos(a.facing)));
+  moves.jump(a, at3([0, 0.4, 0.6]), () => { told++; }, [at3([-0.5, 0.2, 1])]);
+  for (let i = 0; !told && i < 900; i++) { moves.tick(a, 1 / 60); turned ||= a.m.mode === 'turn'; if (turned && !a.m.jump && !told) close = Math.min(close, behind()); }
+  assert.equal(told, 1); assert.ok(close < always - 0.05, `${close} m behind her`); assert.ok(Math.abs(behind() - always) < 1e-6);
 });
 
 test('sent somewhere else in the middle of a flow, she lands first and goes there, and the old way is forgotten', () => {

@@ -34,6 +34,7 @@ async function halvePictures(model, rest) {
 // each frame, then puts her paws on the floor under them (the ground pass).
 const FPS = 30;
 const CHAIN = { front: ['arm', 'forearm', 'wrist', 'paw'], rear: ['thigh', 'shin', 'hock', 'foot'] };
+const soft = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const name3 = n => THREE.PropertyBinding.sanitizeNodeName(n);
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3();
@@ -74,6 +75,13 @@ function* findProbes(meshes, bones) {
     for (const i of support(xyz)) picked.push([meshes[list[i * 2]], list[i * 2 + 1], b]);
     yield;
   }
+  // And her underside every 2 cm from her throat to her rump: a stair's edge may touch her between two of those.
+  const under = new Map();
+  for (const [b, list] of near.entries()) if (/^(hips|spine|chest|neck)/.test(bones[b].name)) for (let i = 0; i < list.length; i += 2) {
+    const m = meshes[list[i]], v = list[i + 1], { y, z } = _v.fromBufferAttribute(m.geometry.attributes.position, v).applyMatrix4(m.bindMatrix), slice = Math.round(z / 0.02);
+    if (!(under.get(slice)?.y <= y)) under.set(slice, { y, pick: [m, v, b] });
+  }
+  for (const { pick } of under.values()) picked.push(pick);
   const n = picked.length, out = { n, at: new Float32Array(n * 3), bone: new Uint8Array(n * 4), weight: new Float32Array(n * 4), owner: new Uint8Array(n) };
   picked.forEach(([mesh, v, b], j) => {
     const { position: P, skinIndex: I, skinWeight: W } = mesh.geometry.attributes;
@@ -233,7 +241,7 @@ function* makePetBody(kind, gltf, book) {
   if (hairs) softWhiskers(hairs);
   const gaits = ['walk', 'trot', 'run'].map(n => clips[n]), layers = [];
   const fit = { lift: 0, pitch: 0 }, along = new Float32Array(legs.length), under = new Float32Array(legs.length), fitG = new Float32Array(legs.length);
-  const S = { sinkHips: 0, sinkChest: 0 };
+  const S = { sinkHips: 0, sinkChest: 0 }, clear = [0, 0];
   // Each paw's way off the clip's own place, across the floor and round: held while the paw is down, let go in the air.
   const off = legs.map(() => ({ x: 0, z: 0, yaw: 0, held: false, hx: 0, hz: 0 }));
 
@@ -333,9 +341,9 @@ function* makePetBody(kind, gltf, book) {
     return lo;
   }
   // Her tail lies on the floor (its height `floor` under the middle, rising ahead by `slope`), never in it: each bone
-  // that would go under tips up just enough, and the rest of the tail keeps its line.
+  // that would go under tips up just enough, and the rest of the tail keeps its line. On stairs `rim(along)` is that floor.
   const tailBones = tails.map(n => ({ b: bone(n), i: at[n], own: [...probes.owner.keys()].filter(j => probes.owner[j] === at[n]) }));
-  function tailOn(floor, root, fx, fz, slope) {
+  function tailOn(floor, root, fx, fz, slope, rim = null) {
     for (let k = 0; k < tailBones.length; k++) {
       const { b, own } = tailBones[k], next = tailBones[k + 1]?.b;
       _v.setFromMatrixPosition(b.matrixWorld);
@@ -344,7 +352,9 @@ function* makePetBody(kind, gltf, book) {
       let up = 0;
       for (const j of own) {
         const p = probe(j), t = ((p[0] - _v.x) * _y.x + (p[1] - _v.y) * _y.y + (p[2] - _v.z) * _y.z) / (len * len);
-        if (t > 0.3) up = Math.max(up, (floor + slope * ((p[0] - root.x) * fx + (p[2] - root.z) * fz) - p[1]) / Math.min(1, t));
+        if (t <= 0.3) continue;
+        const along = (p[0] - root.x) * fx + (p[2] - root.z) * fz;
+        up = Math.max(up, ((rim ? rim(along) : floor + slope * along) - p[1]) / Math.min(1, t));
       }
       if (up < 1e-4) continue;
       _x.set(-_y.z / flat, 0, _y.x / flat);
@@ -385,6 +395,18 @@ function* makePetBody(kind, gltf, book) {
     _v.subVectors(vC, vT).applyAxisAngle(Y, wrap(p.yaw - (L.front ? g.chest : g.hips)));
     const h = Math.hypot(p.x + _v.x - vA.x, p.z + _v.z - vA.z), top = p.y + L.ball + _v.y + Math.sqrt(Math.max(0, R * R - h * h));
     return Math.max(0, Math.min(0.09, vA.y - top));
+  }
+  // How far her hips and her chest must come up, [hips, chest], for the stairs' edges to stay out of her: whatever part of
+  // her trunk is under one lifts the end it is nearer to more.
+  function clearOf(rim, root, fx, fz, { hips, chest }, out) {
+    out[0] = out[1] = 0;
+    for (let n = 0; n < 3; n++) for (let j = 0; j < probes.n; j++) {
+      if (!free(probes.owner[j])) continue;
+      const p = probe(j), along = (p[0] - root.x) * fx + (p[2] - root.z) * fz, u = Math.min(1, Math.max(0, (along + hips) / (hips + chest)));
+      const short = rim(along) + 0.004 - p[1] - out[0] * (1 - u) - out[1] * u;
+      if (short > 0) { const w = short / ((1 - u) ** 2 + u * u); out[0] += w * (1 - u); out[1] += w * u; }
+    }
+    return out;
   }
   const every = () => true;
   let held = null;
@@ -429,11 +451,19 @@ function* makePetBody(kind, gltf, book) {
     const over = clips[g.clip?.name]?.hang ?? -1;
     held = b => { for (let l = 0; l < legs.length; l++) if (walks ? legBone[b] : P[l] > 0.5 && legs[l].paw(b)) return true; return !walks && over >= 0 && legs[over].chain.has(b); };
     skinning();
+    // On a way with stairs she rides over their edges, and springs from tread to tread.
+    const rim = walks && g.steep && g.mode === 'walk' ? along => g.rimAt(g.s + along) : null;
+    if (rim) {
+      const [hips, chest] = clearOf(rim, root, fx, fz, g.build, clear);
+      ride(g.hipsY - S.sinkHips + hips + g.hop[0], g.chestY - S.sinkChest + chest + g.hop[1], g.build, base);
+      slope = Math.tan(fit.pitch); floor = base + fit.lift;
+      tilt(g.build.high); a.root.updateMatrixWorld(true); skinning();
+    }
     // Banked on something soft and sloping (my lap), she sinks into it instead.
-    const banked = a.bank > 0.01, lo = g.jump || banked ? Infinity : lowest(free, root, fx, fz, slope);
+    const banked = a.bank > 0.01, lo = g.jump || banked || rim ? Infinity : lowest(free, root, fx, fz, slope);
     if (lo < floor) { lean.position.y += floor - lo; a.root.updateMatrixWorld(true); skinning(); }
     // Twice: what one bone's tip leaves in the floor (half over on her side, in the air) the second look finds.
-    if (!banked) for (let n = 2; n--;) tailOn(floor - g.below, root, fx, fz, g.jump ? 0 : slope);
+    if (!banked) for (let n = 2; n--;) tailOn(floor - g.below, root, fx, fz, g.jump ? 0 : slope, rim);
     // Each planted paw on the floor under it: the leg reaches (two bones), the paw keeps its own turn. A paw half
     // planted (between two clips) comes down only partway, but never stays under the floor.
     for (let l = 0; l < legs.length; l++) {
@@ -456,11 +486,13 @@ function* makePetBody(kind, gltf, book) {
       const rolled = walks && roll(_v, _w.set(vA.x - vT.x - o.x, vA.y - vT.y - d, vA.z - vT.z - o.z), (vA.distanceTo(vK) + vK.distanceTo(vC)) * 0.995);
       if (rolled) qToe.setFromRotationMatrix(L.toe.matrixWorld).premultiply(qTurn);
       vC2.set(vT.x + o.x + _v.x, vT.y + d + _v.y, vT.z + o.z + _v.z);
-      // On the stairs a leg folds only so far: a paw lifted high passes a little further ahead of the hip than planned.
-      if (walks && !p.down && g.onStairs > 0.01) {
-        const least = (vA.distanceTo(vK) + vK.distanceTo(vC)) * 0.55, th = L.front ? g.chest : g.hips, sx = Math.sin(th), sz = Math.cos(th);
-        _w.subVectors(vC2, vA); const on = _w.x * sx + _w.z * sz, short = least * least - _w.lengthSq();
-        if (short > 0) { const t = (Math.sqrt(on * on + short) - on) * Math.sin(Math.PI * p.s) * g.onStairs; vC2.x += sx * t; vC2.z += sz * t; }
+      // Passing close under her on the stairs, a paw in the air hangs from its wrist, a hind one from its hock behind it, so
+      // the leg need not fold flat.
+      const hangs = walks && !p.down && !rolled ? g.onStairs * soft(Math.min(p.s / 0.2, (1 - p.s) / 0.3, (0.8 - vC2.distanceTo(vA) / (vA.distanceTo(vK) + vK.distanceTo(vC))) / 0.25)) : 0;
+      if (hangs > 0.001) {
+        const th = L.front ? g.chest : g.hips, sx = Math.sin(th), sz = Math.cos(th);
+        qRoll.setFromAxisAngle(_w.set(sz, 0, -sx), (Math.atan2(_v.y, _v.x * sx + _v.z * sz) - (L.front ? 0.9 : 2.3)) * hangs);
+        vC2.sub(_v).add(_v.applyQuaternion(qRoll));
       }
       vC2.toArray(_pt);
       // The whole leg swung to its new line first, so the elbow and the knee keep to their own side of it.
@@ -472,7 +504,7 @@ function* makePetBody(kind, gltf, book) {
       vK2.fromArray(sol.mid); vC2.fromArray(sol.end);
       qPar.setFromRotationMatrix(L.upper.parent.matrixWorld);
       qUp.setFromRotationMatrix(L.upper.matrixWorld); qLo.setFromRotationMatrix(L.lower.matrixWorld); qMeta.setFromRotationMatrix(L.meta.matrixWorld).premultiply(qTurn);
-      if (rolled) qMeta.premultiply(qRoll);
+      if (rolled || hangs > 0.001) qMeta.premultiply(qRoll);
       _q.setFromUnitVectors(_v.subVectors(vK, vA).normalize(), _w.subVectors(vK2, vA).normalize());
       _q.multiply(qSwing); qUp.premultiply(_q); qLo.premultiply(_q); _q.multiply(qSwing.invert());
       _v.subVectors(vC, vK).applyQuaternion(_q).normalize();
