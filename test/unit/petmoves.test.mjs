@@ -57,6 +57,15 @@ test('a paw that would stand over a tread\'s edge is moved onto the tread', () =
   for (let d = 0; d < 1; d += 0.013) { const t = footing(floor, d); assert.ok(floor(t - 0.035) === floor(t) && floor(t + 0.035) === floor(t), `${d} to ${t}`); assert.ok(Math.abs(t - d) < 0.05); }
 });
 
+test('sent back the way she came where there is no room for a bend, she stops and steps round before she goes', () => {
+  for (const kind of ['pishi', 'jessi']) {
+    const corridor = (x, z, y, r) => Math.abs(x) + r < 0.2, moves = makeMoves({ groundAt: flat, room: corridor }), a = pet(0, 0, 0); moves.join(a, kind);
+    a.route = [{ x: 0, z: 3 }]; for (let i = 0; i < 150; i++) moves.tick(a, DT);
+    assert.ok(a.m.v > 0.4 && a.pos.z > 0.8, `she is on her way: ${a.m.v}`);
+    a.route = [{ x: 0, z: -1 }]; const seen = run(a, moves);
+    assert.ok(seen.turn < 4, `${kind} turns at ${seen.turn.toFixed(1)} rad/s`); assert.ok(Math.abs(a.pos.z + 1) < 0.02 && Math.abs(a.pos.x) < 0.02);
+  }
+});
 test('standing still, no paw moves; walking, each lands once a stride', () => {
   const paws = makePaws(), g = gaitAt(BUILD.pishi, 0.6, [0, 0, 0]);
   let x = 0; const home = (i, t, h) => { h.x = 0; h.z = x + 0.6 * t; h.y = 0; h.yaw = 0; return h; };
@@ -226,6 +235,13 @@ test('a clip that takes her from standing to sitting, and one that leaves her be
   let sat = 0; moves.play(a, 'down', { then: () => { sat = a.sitK; moves.rest(a, 'sit'); } }); run(0.1); assert.ok(a.sitK < 0.01); run(1.6); assert.ok(sat > 0.95, `sat only ${sat}`); run(1); assert.ok(a.sitK > 0.95);
 });
 
+test('a clip that ends with her curled up has her awake until just before its end, and asleep as it ends', () => {
+  const [moves, a, run] = player({ nest: { frames: 162, at: 'stand', to: 'curl' } }), slept = []; let end = 0;
+  run(0.2); moves.play(a, 'nest', { then: () => { end = a.sleepK; moves.rest(a, 'curl'); } });
+  for (let i = 0; i < 55; i++) { run(0.1); if (a.m.clip) slept.push(a.sleepK); }
+  assert.ok(slept.length > 45 && slept.slice(0, -5).every(k => k === 0), slept.join()); assert.ok(end > 0.99, `asleep only ${end}`); assert.equal(a.sleepK, 1);
+});
+
 test('a jump out of a crouch has her paws from its first moment, and off her back she rolls up first', () => {
   const go = pose => {
     const moves = makeMoves({ groundAt: flat }), a = pet(); moves.join(a, 'pishi'); a.want = { roll: 1 }; Object.assign(a.pose, pose); a.m.stepping = false;
@@ -253,4 +269,60 @@ test('halfway down she changes her mind: back up the way she came, never a jump 
   moves.rest(a, 'stand'); let last = a.sitK;
   for (let i = 0; i < 90; i++) { moves.tick(a, 1 / 60); assert.ok(Math.abs(a.sitK - last) < 0.04); assert.ok(!a.m.way || a.m.way.name === 'stand_sit'); last = a.sitK; }
   assert.equal(a.m.pose, 'stand'); assert.equal(a.sitK, 0); assert.equal(a.m.stepping, true);
+});
+
+// Whoever else is about, and how near anyone's side came to hers.
+const among = (kind, speed, others, room) => {
+  const moves = makeMoves({ groundAt: flat, room, others: () => others }), a = pet(); moves.join(a, kind); a.speed = speed;
+  const b = a.m.build, seen = { near: 9 };
+  const go = (secs, stop = () => false) => {
+    for (let i = 0; i < secs * 60 && !stop(); i++) {
+      for (const o of others) { o.x += o.vx / 60; o.z += o.vz / 60; }
+      moves.tick(a, 1 / 60);
+      for (const o of others) for (const d of [-b.hips, 0, b.chest]) seen.near = Math.min(seen.near, Math.hypot(a.pos.x + Math.sin(a.facing) * d - o.x, a.pos.z + Math.cos(a.facing) * d - o.z) - b.wide - o.r);
+    }
+    return seen.near;
+  };
+  return { a, moves, go };
+};
+const me = (x, z, vx, vz) => ({ x, y: 0, z, vx, vz, r: 0.2 });
+
+for (const kind of ['pishi', 'jessi']) for (const speed of [0.65, 1.4, 2.4]) test(`${kind} at ${speed} m/s goes round me standing, lets me cross and keeps off me head on, and gets where she was going`, () => {
+  for (const o of [me(0.05, 2, 0, 0), me(-2.8 / speed, 2, 1.4, 0), me(0, 5, 0, -1.4)]) {
+    const { a, go } = among(kind, speed, [o]); let there = null;
+    a.route = [{ x: 0, z: 4 }]; a.then = ok => { there = ok; };
+    assert.ok(go(12, () => there !== null) > 0.03, `${JSON.stringify(o)}: nearest ${go(0)} m`);
+    assert.equal(there, true); assert.ok(Math.hypot(a.pos.x, a.pos.z - 4) < 0.03);
+  }
+});
+
+test('where there is no way round she waits short of me and goes on when I do; if I never do, she says she could not', () => {
+  const hall = (x, z, y, r) => Math.abs(x) + r < 0.45;
+  const first = me(0, 2, 0, 0), { a, go } = among('pishi', 0.7, [first], hall); let there = null;
+  a.route = [{ x: 0, z: 4 }]; a.then = ok => { there = ok; };
+  go(4); assert.ok(a.m.wait && a.pos.z > 1.2 && a.pos.z < 1.6, String(a.pos.z)); assert.equal(a.m.stepping, true);
+  first.vz = 1; assert.ok(go(9) > 0.03); assert.equal(there, true);
+  const b = among('jessi', 0.7, [me(0, 2, 0, 0)], hall); let told = null; b.a.route = [{ x: 0, z: 4 }]; b.a.then = ok => { told = ok; };
+  b.go(13); assert.equal(told, false); assert.equal(b.a.route.length, 0); assert.ok(b.a.pos.z < 1.7);
+});
+
+test('about to be walked into she steps out of the way; walked up to and stopped by, she stays', () => {
+  const on = me(0, -2, 0, 1.4), { a, go } = among('pishi', 0.6, [on]); a.facing = 1.2; go(4); assert.ok(Math.abs(a.pos.x) > 0.3, String(a.pos.x));
+  const kind = me(0, -2, 0, 1.2), b = among('pishi', 0.6, [kind]); b.go(0.8); kind.vz = 0; b.go(2); assert.ok(Math.hypot(b.a.pos.x, b.a.pos.z) < 0.01);
+  const up = among('pishi', 0.6, [me(0, -2, 0, 1.4)]); up.a.m.wait = null; up.a.touch = true; up.go(3); assert.ok(Math.hypot(up.a.pos.x, up.a.pos.z) < 0.01);
+});
+
+test('Pishi and Jessi pass each other, head on and across', () => {
+  for (const [from, to] of [[[0, 4, Math.PI], [0, 0]], [[-2, 2, Math.PI / 2], [2, 2]]]) {
+    const moves = makeMoves({ groundAt: flat }), a = pet(), b = pet(...from); moves.join(a, 'pishi'); moves.join(b, 'jessi'); a.speed = b.speed = 0.7;
+    let there = 0, near = 9; a.route = [{ x: 0, z: 4 }]; b.route = [{ x: to[0], z: to[1] }]; a.then = b.then = ok => { there += ok; };
+    for (let i = 0; i < 1000 && there < 2; i++) { moves.tick(a, 1 / 60); moves.tick(b, 1 / 60); for (const p of [-0.13, 0, 0.09]) for (const q of [-0.12, 0, 0.08]) near = Math.min(near, Math.hypot(a.pos.x + Math.sin(a.facing) * p - b.pos.x - Math.sin(b.facing) * q, a.pos.z + Math.cos(a.facing) * p - b.pos.z - Math.cos(b.facing) * q) - 0.18); }
+    assert.equal(there, 2); assert.ok(near > 0.03, String(near));
+  }
+});
+
+test('with a wall behind her Pishi swings her tail to the free side; in the open it trails', () => {
+  const moves = makeMoves({ groundAt: flat, room: (x, z, y, r) => z - r > -0.34 }), a = pet(); moves.join(a, 'pishi');
+  for (let i = 0; i < 90; i++) moves.tick(a, 1 / 60);
+  assert.ok(Math.abs(a.m.tail) > 0.7, String(a.m.tail)); a.pos.z = 1; for (let i = 0; i < 90; i++) moves.tick(a, 1 / 60); assert.ok(Math.abs(a.m.tail) < 0.05);
 });

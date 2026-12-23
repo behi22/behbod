@@ -116,14 +116,14 @@ def pads(V, N, soles):
     return b * smooth(-0.2, -0.5, N[:, 2]) * (V[:, 2] < 0.012)
 
 
-def strands(P, N, flow, width, length, seed=1, wander=0.5):
+def strands(P, N, flow, width, length):
     # Hairs lying along the flow: noise finer than a hair's width, smeared along its length, so it reads as strokes.
     # They wander off the flow a little, together, as a real coat does. About 0 on average, spread about 1.
-    w = np.stack([sdf.value_noise(P, 1 / (7 * width), seed + i) for i in range(3)], 1) - 0.5
-    F = tangent(flow + w * wander * 2, N)
+    w = np.stack([sdf.value_noise(P, 1 / (7 * width), 1 + i) for i in range(3)], 1) - 0.5
+    F = tangent(flow + w, N)
     n = max(5, int(round(length / width)) + 1)
     acc = np.zeros(len(P))
     for t in np.linspace(-0.5, 0.5, n):
-        acc += sdf.value_noise(P + F * (t * length), 1 / width, seed + 7)
+        acc += sdf.value_noise(P + F * (t * length), 1 / width, 8)
     acc -= acc.mean()
     return acc / acc.std()

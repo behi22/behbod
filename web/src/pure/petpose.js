@@ -10,6 +10,11 @@ export function nlerp(out, o, a, ao, b, bo, w) {
   return out;
 }
 
+// The clips she cannot be without: standing, the gaits, and the poses she rests in with the ways between them. Gives those
+// a file lacks.
+const NEEDS = ['stand', 'walk', 'trot', 'run', 'sit', 'lie', 'curl', 'stand_sit', 'sit_stand', 'sit_lie', 'lie_sit', 'stand_lie', 'lie_stand', 'lie_curl', 'curl_lie'];
+export const lacking = clips => NEEDS.filter(n => !clips[n]);
+
 // Where time t (seconds) falls in a clip of `frames` frames at `fps`: the frame before it, the one after, and how
 // far between. A loop wraps to its first frame; a one-off holds its last frame.
 export function frameAt(t, frames, fps, loop, out = [0, 0, 0]) {

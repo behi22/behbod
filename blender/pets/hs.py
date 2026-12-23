@@ -4,7 +4,7 @@ import numpy as np
 from mathutils import Vector, Matrix
 
 
-def new(name, bm, mat=None, loc=(0, 0, 0), parent=None):
+def new(name, bm, mat=None, loc=(0, 0, 0)):
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()
@@ -13,8 +13,6 @@ def new(name, bm, mat=None, loc=(0, 0, 0), parent=None):
     ob.location = loc
     if mat:
         ob.data.materials.append(mat)
-    if parent:
-        ob.parent = parent
     return ob
 
 
@@ -29,7 +27,7 @@ def rrect(w, h, r, n=6):
     return pts
 
 
-def prism(name, outline, depth, mat=None, loc=(0, 0, 0), rot=(0, 0, 0), bevel=0.0, segs=3, parent=None, axis='Y'):
+def prism(name, outline, depth, mat=None, loc=(0, 0, 0), bevel=0.0, segs=3):
     # An outline (x, z) pushed out `depth` along -Y (its front at y = -depth/2), bevelled on its front and back edges.
     bm = bmesh.new()
     vf = [bm.verts.new((x, depth / 2, z)) for x, z in outline]
@@ -39,8 +37,7 @@ def prism(name, outline, depth, mat=None, loc=(0, 0, 0), rot=(0, 0, 0), bevel=0.
         if isinstance(v, bmesh.types.BMVert):
             v.co.y -= depth
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    ob = new(name, bm, mat, loc, parent)
-    ob.rotation_euler = rot
+    ob = new(name, bm, mat, loc)
     if bevel > 0:
         m = ob.modifiers.new('bev', 'BEVEL')
         m.width = bevel; m.segments = segs; m.limit_method = 'ANGLE'; m.angle_limit = math.radians(40)
@@ -49,12 +46,12 @@ def prism(name, outline, depth, mat=None, loc=(0, 0, 0), rot=(0, 0, 0), bevel=0.
     return ob
 
 
-def rbox(name, size, loc, r, mat=None, segs=5, parent=None, rot=(0, 0, 0)):
+def rbox(name, size, loc, r, mat=None, segs=5, rot=(0, 0, 0)):
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=1.0)
     for v in bm.verts:
         v.co = Vector((v.co.x * size[0], v.co.y * size[1], v.co.z * size[2]))
-    ob = new(name, bm, mat, loc, parent)
+    ob = new(name, bm, mat, loc)
     ob.rotation_euler = rot
     if r > 0:
         m = ob.modifiers.new('bev', 'BEVEL')
@@ -63,14 +60,12 @@ def rbox(name, size, loc, r, mat=None, segs=5, parent=None, rot=(0, 0, 0)):
     return ob
 
 
-def cyl(name, r, depth, loc, mat=None, axis='Z', verts=48, r2=None, bevel=0.0, segs=2, parent=None, rot=None):
+def cyl(name, r, depth, loc, mat=None, axis='Z', verts=48, r2=None, bevel=0.0, segs=2):
     bm = bmesh.new()
     bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=verts, radius1=r, radius2=r if r2 is None else r2, depth=depth)
     R = {'Z': Matrix(), 'X': Matrix.Rotation(math.pi / 2, 4, 'Y'), 'Y': Matrix.Rotation(math.pi / 2, 4, 'X')}[axis]
     bmesh.ops.transform(bm, matrix=R, verts=bm.verts)
-    ob = new(name, bm, mat, loc, parent)
-    if rot:
-        ob.rotation_euler = rot
+    ob = new(name, bm, mat, loc)
     if bevel > 0:
         m = ob.modifiers.new('bev', 'BEVEL')
         m.width = bevel; m.segments = segs; m.limit_method = 'ANGLE'; m.angle_limit = math.radians(40)
@@ -78,16 +73,16 @@ def cyl(name, r, depth, loc, mat=None, axis='Z', verts=48, r2=None, bevel=0.0, s
     return ob
 
 
-def sphere(name, r, loc, mat=None, parent=None, seg=32, ring=16):
+def sphere(name, r, loc, mat=None, seg=32, ring=16):
     bm = bmesh.new()
     bmesh.ops.create_uvsphere(bm, u_segments=seg, v_segments=ring, radius=r)
-    ob = new(name, bm, mat, loc, parent)
+    ob = new(name, bm, mat, loc)
     for p in ob.data.polygons:
         p.use_smooth = True
     return ob
 
 
-def torus(name, R, r, loc, mat=None, axis='Z', parent=None, n=48, m=16, rot=None):
+def torus(name, R, r, loc, mat=None, axis='Z', n=48, m=16):
     bm = bmesh.new()
     verts = []
     for i in range(n):
@@ -103,21 +98,17 @@ def torus(name, R, r, loc, mat=None, axis='Z', parent=None, n=48, m=16, rot=None
     Rm = {'Z': Matrix(), 'X': Matrix.Rotation(math.pi / 2, 4, 'Y'), 'Y': Matrix.Rotation(math.pi / 2, 4, 'X')}[axis]
     bmesh.ops.transform(bm, matrix=Rm, verts=bm.verts)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    ob = new(name, bm, mat, loc, parent)
-    if rot:
-        ob.rotation_euler = rot
+    ob = new(name, bm, mat, loc)
     for p in ob.data.polygons:
         p.use_smooth = True
     return ob
 
 
-def smooth(ob, angle=35):
+def smooth(ob):
+    # Smooth but for edges sharper than 35 degrees.
     me = ob.data
     me.polygons.foreach_set('use_smooth', np.ones(len(me.polygons), dtype=bool))
-    try:
-        me.set_sharp_from_angle(angle=math.radians(angle))
-    except Exception:
-        pass
+    me.set_sharp_from_angle(angle=math.radians(35))
 
 
 def apply(ob):
@@ -131,7 +122,7 @@ def apply(ob):
     return ob
 
 
-def cut(target, cutters, apply_now=True, union=False):
+def cut(target, cutters):
     # Boolean the cutters out of the target (exact solver), then drop the cutters.
     if not isinstance(cutters, (list, tuple)):
         cutters = [cutters]
@@ -143,12 +134,11 @@ def cut(target, cutters, apply_now=True, union=False):
         coll.objects.link(c)
         apply(c)
     m = target.modifiers.new('bool', 'BOOLEAN')
-    m.operation = 'UNION' if union else 'DIFFERENCE'
+    m.operation = 'DIFFERENCE'
     m.operand_type = 'COLLECTION'
     m.collection = coll
     m.solver = 'EXACT'
-    if apply_now:
-        apply(target)
+    apply(target)
     for c in cutters:
         bpy.data.objects.remove(c)
     bpy.data.collections.remove(coll)
@@ -165,7 +155,7 @@ def chamfer(ob, width):
     return ob
 
 
-def ring_rr(name, w, h, r, t, depth, loc, mat=None, parent=None):
+def ring_rr(name, w, h, r, t, depth, loc, mat=None):
     # A thin rounded-rectangle ring (outer size w x h, band t), `depth` deep along Y.
     o = rrect(w, h, r, 8)
     i = rrect(w - 2 * t, h - 2 * t, max(r - t, 0.0005), 8)
@@ -182,4 +172,4 @@ def ring_rr(name, w, h, r, t, depth, loc, mat=None, parent=None):
         bm.faces.new((fo[k], bo[k], bo[k2], fo[k2]))
         bm.faces.new((fi[k], fi[k2], bi[k2], bi[k]))
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    return new(name, bm, mat, loc, parent)
+    return new(name, bm, mat, loc)

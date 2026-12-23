@@ -205,7 +205,7 @@ const keyboard = () => {
   return kbTop;
 };
 const creatures = makeCreatures(scene, meta, {
-  renderer, camera, adopt: o => lights.adopt(o),
+  renderer, camera, adopt: o => lights.adopt(o), coarse, toScreen: () => !engine.tier.post,
   findPath, clear: (a, b) => nav.clear(a, b), groundAt: col.groundAt, sound, fx: audio.sfx, keyboard, toast,
   fan: world.fanAt && { spot: FAN_SPOT, at: world.fanAt }, holo: params.has('holo'),
   house: { piano: audio.piano, music: () => (audio.piano.playing || audio.piano.idle < 2 ? 'piano' : sound.on && audio.music.current ? 'record' : null), sun: () => (sunbeams.on && sunbeams.k > 0.3 ? sunbeams.sun : null), dark: () => !!out3d && out3d.light.dayK < 0.15, clear: () => outside.weather === 'clear', about: () => progress.has('about') },

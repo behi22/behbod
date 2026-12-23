@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { nlerp, frameAt, bodyFit, pawFloor, support, postures } from '../../web/src/pure/petpose.js';
+import { createHash } from 'node:crypto';
+import { nlerp, frameAt, lacking, bodyFit, pawFloor, support, postures } from '../../web/src/pure/petpose.js';
 import { BUILD, gaitMix } from '../../web/src/pure/petgait.js';
 
 const ROOT = new URL('../../', import.meta.url);
@@ -9,7 +10,8 @@ const glbJson = name => {
   const b = readFileSync(new URL(`web/assets/pets/${name}.glb`, ROOT));
   return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8'));
 };
-const table = name => JSON.parse(readFileSync(new URL(`blender/pets/${name}_ground.json`, ROOT), 'utf8'));
+const ground = name => JSON.parse(readFileSync(new URL(`blender/pets/${name}_ground.json`, ROOT), 'utf8'));
+const table = name => Object.fromEntries(Object.entries(ground(name)).filter(([clip]) => clip !== 'glb'));
 
 // Every frame of every clip, from the table the Blender build writes beside the model: a planted paw's lowest point
 // is between 2 mm under the floor and 5 mm over it, and no part of her is more than 2 mm under it.
@@ -23,6 +25,18 @@ for (const pet of ['jessi', 'pishi']) {
       });
     }
     assert.deepEqual(bad, []);
+  });
+
+  test(`${pet}: the table beside the model is that model's own, and she has every clip she cannot be without`, () => {
+    assert.equal(createHash('sha256').update(readFileSync(new URL(`web/assets/pets/${pet}.glb`, ROOT))).digest('hex').slice(0, 16), ground(pet).glb, 'model and table are from two exports: export her again');
+    const { clips } = glbJson(pet).extras, { trot, ...without } = clips;
+    assert.deepEqual(lacking(clips), []); assert.ok(trot); assert.deepEqual(lacking(without), ['trot']);
+  });
+
+  test(`${pet}: her ears turn no further forward than the fur between them can follow`, () => {
+    // Pishi's stand close together: one alone may go 35 degrees, both at once 12, or the fur on her brow folds.
+    const [one, both] = pet === 'pishi' ? [35, 12] : [60, 60];
+    assert.deepEqual(Object.entries(table(pet)).filter(([, { ears }]) => !(ears[0] <= one && ears[1] <= both)).map(([clip, { ears }]) => `${clip}: ${ears}`), []);
   });
 
   test(`${pet}: the model carries the clips her behaviours use, each with its planted paws, and is light`, () => {
@@ -42,11 +56,26 @@ for (const pet of ['jessi', 'pishi']) {
     assert.deepEqual(doc.extras.legs, ['front.L', 'front.R', 'rear.L', 'rear.R']);
     // No back sleep: the curl is how they sleep, and stood up it is not.
     assert.ok(!names.includes('back'));
-    assert.deepEqual(doc.materials.map(m => m.name).sort(), [`${pet}_coat`, `${pet}_eye`, pet === 'jessi' ? 'bow' : 'whisker', 'wet'].sort());
+    assert.deepEqual(doc.materials.map(m => m.name).sort(), [`${pet}_coat`, `${pet}_eye`, pet === 'jessi' ? 'bow' : 'whisker', 'wet', 'mouth'].sort());
+    // Her coat's two pictures came along: a rig file moved to another folder loses them without a word, and she would be bare.
+    assert.deepEqual(doc.images.map(i => i.name).sort(), [`${pet}_col`, `${pet}_eye`, `${pet}_nrm`]);
     const bytes = readFileSync(new URL(`web/assets/pets/${pet}.glb`, ROOT)).length;
     assert.ok(bytes < 900 * 1024, `${bytes} bytes`);
-    const tris = doc.meshes.flatMap(m => m.primitives).reduce((n, p) => n + doc.accessors[p.indices].count / 3, 0);
-    assert.ok(tris > 10000 && tris < 20000, `${tris} triangles`);
+    // What is drawn, and the light copy that never is (the desk shelf's figure and the taps read it).
+    const tris = name => doc.meshes.find(m => m.name === name).primitives.reduce((n, p) => n + doc.accessors[p.indices].count / 3, 0);
+    assert.deepEqual(doc.meshes.map(m => m.name).sort(), [pet, `${pet}_figure`]);
+    assert.ok(tris(pet) > 10000 && tris(pet) < 20000, `${tris(pet)} triangles`);
+    assert.ok(tris(`${pet}_figure`) < 2500, `${tris(`${pet}_figure`)} in the light copy`);
+  });
+
+  test(`${pet}: a jaw on her head, a tongue on it, and an inside of the mouth that her light copy does without`, () => {
+    const doc = glbJson(pet), parent = n => doc.nodes.find(o => o.children?.includes(doc.nodes.findIndex(c => c.name === n)))?.name;
+    assert.deepEqual(['jaw', 'tongue1', 'tongue2', 'mouth'].map(parent), ['head', 'jaw', 'tongue1', 'head']);
+    // A cat's mouth has corners that open last (petbody.js), turning where the jaw turns.
+    const at = n => { const o = doc.nodes.find(c => c.name === n); return o && [parent(n), o.translation, o.rotation]; };
+    assert.deepEqual(at('corners'), pet === 'pishi' ? at('jaw') : undefined);
+    const parts = doc.meshes.flatMap(m => m.primitives.map(p => ({ mesh: m.name, material: doc.materials[p.material].name, coloured: 'COLOR_0' in p.attributes })));
+    assert.deepEqual(parts.filter(p => p.material === 'mouth' || p.coloured), [{ mesh: pet, material: 'mouth', coloured: true }]);
   });
 
   test(`${pet}: the two tables hold every frame of every bone a clip moves, one clip after the other, and no more`, () => {
