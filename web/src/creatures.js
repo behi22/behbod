@@ -1332,7 +1332,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   const PIANO_AT = b2t(18.35, 11.2, 0.3);
   function howl() {
     stopJessi();
-    Object.assign(jessi, { state: 'howl', howls: 0 });
+    Object.assign(jessi, { state: 'howl', howls: 0, speed: 1.3 });
     goTo(jessi, HOWL, () => moves.face(jessi, toward(PIANO_AT), still(() => wait(jessi, 0.4, awoo))));
   }
   // Her head goes back, and the note comes as it gets there; it stays back until the note is over. Three at most.
@@ -1341,7 +1341,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     perform('howl', null, { last: 1, marks: { 0.6: () => {
       jessi.bub.say('awoo', now, 1.6);
       blip(p => (fx?.howl ? fx.howl(p) : sound.tone(520, 680, 0.9, 0.015, 0, 'triangle')), jessi, lastPlayer);
-    } }, then: () => { if (jessi.howls < 3 && house.music?.()) awoo(); else { jessi.state = 'happy'; jessi.timer = 2; } } });
+    } }, then: () => { if (jessi.howls < 3 && house.music?.()) awoo(); else { jessi.state = 'happy'; jessi.timer = 2; jessi.speed = jessi.base; } } });
   }
   // I am at the tea bar: she comes, sits down beside me and sits up to beg, until I have had my tea or she has waited
   // long enough.

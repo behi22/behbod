@@ -364,7 +364,7 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
       check('jessi: she brings her rope toy and drops it at my feet', dropped && toy.d < 1.3 && Math.abs(toy.y) < 0.2, JSON.stringify(toy));
       // Howling along with the piano.
       await C(() => { __put('jessi', [15.0, 9.2, 0], 'sniff', { timer: 60 }); __me([15, 6, 0]); __loft.creatures.force('howl'); });
-      const howled = await until(p, () => __loft.creatures.jessi.howls >= 1, null, 12000);
+      const howled = await until(p, () => __loft.creatures.jessi.howls >= 1, null, 20000);
       const hAt = await C(() => [__loft.creatures.jessi.pos.x, -__loft.creatures.jessi.pos.z]);
       const hEnd = await until(p, () => __loft.creatures.jessi.state === 'happy', null, 20000);
       check('jessi: she trots over to the piano and howls', howled && hEnd && Math.hypot(hAt[0] - HOWL[0], hAt[1] - HOWL[1]) < 0.4, String(hAt));
