@@ -386,6 +386,25 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
         return res;
       });
       check('pets: a shut eye shows the line where its lids meet, fur over and under it', Object.values(shut).every(k => k.line > 0 && k.line < 7 && k.over > 2 && k.under > 0), JSON.stringify(shut));
+      // The ball she fetches: felt with its nap and its seam in the light of her coat, a shadow under it where it lies
+      // (failed before: a plain ball, nearly black in the house's light, and no shadow).
+      const felt = await C(async () => {
+        const L = __loft, c = L.creatures, got = {}; let ball, shade;
+        L.scene.traverse(o => { if (o.material?.name === 'ball') ball = o; if (o.geometry?.type === 'CircleGeometry' && o.geometry.parameters.radius === 0.048) shade = o; });
+        if (!ball || !shade) return got;
+        Object.assign(got, { size: ball.geometry.parameters.radius, look: [ball.material.map, ball.material.normalMap].map(t => t?.image.width).join(), room: ball.material.userData.lamp, before: ball.parent.visible || shade.visible });
+        __me([10.4, 7.0, 0]);
+        // Whichever way there is room to throw, whatever her prompt offers first.
+        for (let i = 0; i < 24 && c.jessi.state !== 'fetch'; i++) { __put('jessi', [16.5, 12, 0], 'sniff'); c.act('jessi', { player: L.pos.clone(), facing: i * Math.PI / 4 }); }
+        for (const t0 = performance.now(); performance.now() - t0 < 5000 && !got.lies;) {
+          await new Promise(requestAnimationFrame);
+          const b = ball.parent.position;
+          if (shade.visible) got.flew = Math.max(got.flew || 0, b.y - shade.position.y);
+          if (got.flew > 0.3 && shade.visible && b.y - shade.position.y < 0.021) got.lies = [b.x - shade.position.x, b.z - shade.position.z, shade.material.opacity].map(k => +k.toFixed(3)).join();
+        }
+        return got;
+      });
+      check('jessi: her ball is a tennis ball in the house\'s light, its shadow under it where it lies', felt.size === 0.032 && felt.look === '1024,1024' && felt.room === 'room' && !felt.before && felt.lies === '0,0,1', JSON.stringify(felt));
       // Their models late, once lost, or never there: the house stands, the desk shelf's figures of them wait without
       // working (failed before: their build went round and round in every spare moment), and nobody meets one who is not
       // drawn (failed before: shadows gliding about, prompts to pet nothing, a robot of two eyes).

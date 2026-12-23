@@ -1125,8 +1125,9 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   const jessi = agent(petShell(), 0.85, 0.52, 0.2);
   const bed = b2t(...P.jessi_bed), bedFloor = [13.6, 13.5, 0];
   place(jessi, bed); jessi.state = 'nap'; jessi.timer = rnd(25, 50); jessi.onFloor = false;
-  const ball = new THREE.Mesh(sph(0.032, 14, 10), new THREE.MeshStandardMaterial({ color: '#cde23c', roughness: 0.8 }));
-  ball.visible = false; scene.add(ball);
+  // It comes with her (tennisball.js); until then nobody can throw it.
+  const ball = new THREE.Group(), ballShadow = blob(scene, 0.048);
+  ball.visible = ballShadow.visible = false; scene.add(ball);
   let flight = null, ballGone = 0, roll = null;
   const JESSI_GO = [[11.5, 12.6, 0], [14.6, 9.4, 0], [10.4, 7.0, 0], [3.0, 13.0, 0], [16.5, 12.0, 0], meta.spots.lounge].filter(Boolean);
   function jessiWake(then, as = 'waking') {
@@ -1565,6 +1566,11 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         const body = await loadPetBody(kind, whenIdle, coarse || toScreen());
         await whenIdle();
         await ready(body.group);
+        if (a === jessi) {
+          const { tennisBall } = await import('./tennisball.js'), felt = await tennisBall(0.032);
+          await ready(felt);
+          ball.add(felt);
+        }
         a.mouth.position.set(0, 0, 0);
         body.mouth.add(a.mouth);
         a.root.add(body.group);
@@ -1641,6 +1647,12 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         a.shadow.visible = a.here && a.pos.y - gy < 0.6;
         a.shadow.position.set(a.pos.x, gy + 0.012, a.pos.z);
         a.shadow.scale.setScalar(1 + 0.4 * a.sleepK);
+      }
+      // Under the ball too, fainter the higher it is.
+      if ((ballShadow.visible = ball.visible && !jessi.carry)) {
+        const by = groundAt(ball.position.x, ball.position.z, ball.position.y);
+        ballShadow.position.set(ball.position.x, by + 0.012, ball.position.z);
+        ballShadow.material.opacity = THREE.MathUtils.clamp(1 - (ball.position.y - 0.032 - by) / 0.8, 0, 1) ** 2;
       }
       tickPen(dt);
       r2.legs?.stand();
