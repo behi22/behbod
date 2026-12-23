@@ -42,7 +42,8 @@ for (const pet of ['jessi', 'pishi']) {
   test(`${pet}: the model carries the clips her behaviours use, each with its planted paws, and is light`, () => {
     const doc = glbJson(pet), T = table(pet);
     const names = Object.keys(doc.extras.clips), ways = ['stand_sit', 'sit_stand', 'sit_lie', 'lie_sit', 'stand_lie', 'lie_stand', 'lie_curl', 'curl_lie'];
-    const want = ['stand', 'walk', 'trot', 'run', 'sit', 'lie', 'curl', ...ways, 'side', 'bow', 'paw', 'eat', 'blink', pet === 'jessi' ? 'beg' : 'groom'];
+    const want = ['stand', 'walk', 'trot', 'run', 'sit', 'lie', 'curl', ...ways, 'side', 'bow', 'paw', 'eat', 'blink',
+      ...(pet === 'jessi' ? ['beg'] : ['groom', 'stretch', 'treat', 'creep', 'crouch', 'ready', 'catch', 'pick', 'tap', 'petted', 'hiss', 'knead', 'fish', 'maow'])];
     assert.deepEqual([...names].sort(), [...want].sort());
     for (const [name, c] of Object.entries(doc.extras.clips)) {
       assert.deepEqual(c.planted, T[name].planted, name);

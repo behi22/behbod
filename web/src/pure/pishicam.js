@@ -29,8 +29,10 @@ export function fovFor(at, cat) {
 // Where she is, in the words of the house.
 export function placeOf([x, y, z], state) {
   if (state === 'knock') return 'desk';
-  if (state === 'window' || state === 'chatter') return 'window sill';
+  if (state === 'window' || state === 'birds') return 'window sill';
   if (state === 'keywalk') return 'piano';
+  if (state === 'lap') return 'couch';
+  if (state === 'fish') return 'aquarium';
   if (state === 'perch') return 'perch by the fire';
   if (z > 0.6 && x < 2.2) return y < 13.6 ? 'wall shelves' : 'cat tree';
   if ((x > 11.3 && y < 6) || (x > 15 && y < 7)) return 'studio';
@@ -48,7 +50,8 @@ const DOING = {
   flee: 'running off', wander: 'walking', down: 'jumping down', todesk: 'off to the desk',
   treat: 'eating a treat', petted: 'being petted', totreat: 'off for a treat',
   stretch: 'stretching', tosun: 'off to a sunny spot', sunnap: 'asleep in the sun', topiano: 'off to the piano',
-  keywalk: 'walking on the piano keys', chatter: 'chattering at the birds', toseat: 'off to steal a seat',
+  keywalk: 'walking on the piano keys', birds: 'talking to the birds', toseat: 'off to steal a seat',
   seat: 'asleep on your seat', zoomies: 'racing around', knock: 'knocking a pen off the desk',
+  stalk: 'hunting her mouse', tolap: 'off to your lap', lap: 'asleep on your lap', tofish: 'off to the aquarium', fish: 'watching the fish',
 };
 export const doingOf = (state, grooming = false) => (state === 'sit' ? (grooming ? 'grooming' : 'sitting') : DOING[state] || 'around');

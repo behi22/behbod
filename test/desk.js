@@ -431,13 +431,14 @@ const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { m
       await p.screenshot({ path: path.join(OUT, 'jar-pishi.png') });
       const eat = await p.evaluate(sp => { const d = (a, q) => (a ? Math.hypot(a[0] - q.x, a[1] - q.z) : 99); return { dp: d(__ate.pishi, sp.pishi), dj: d(__ate.jessi, sp.jessi) }; }, { pishi: b2t(...JAR.spots.pishi), jessi: b2t(...JAR.spots.jessi) });
       check('each eats a treat at its own place by the jar', eat.dp < 0.35 && eat.dj < 0.35, JSON.stringify(eat));
-      await p.waitForTimeout(4500);
-      check('then they carry on', await p.evaluate(() => !['treat', 'totreat'].includes(__loft.creatures.pishi.state) && !['treat', 'totreat'].includes(__loft.creatures.jessi.state)));
+      // Sniffed at, eaten and her lips licked: a treat takes Pishi six seconds.
+      const done = await p.waitForFunction(() => ['pishi', 'jessi'].every(n => !['treat', 'totreat'].includes(__loft.creatures[n].state)), null, { timeout: 9000 }).then(() => true, () => false);
+      check('then they carry on', done);
       // From far off, both by the front door (well over seven seconds' walk). Shaken again while both are still on their
       // way, it says so (it once went by a six-second clock, and said nobody was free).
       await p.evaluate(([a1, a2]) => {
         const c = __loft.creatures, put = (a, at, state) => { Object.assign(a, { state, timer: 999, onFloor: true, route: [], hop: null, then: null, pending: null, repath: 99 }); a.epoch++; a.pos.set(at[0], at[2], -at[1]); };
-        put(c.pishi, a1, 'sit'); put(c.jessi, a2, 'follow');
+        c.start('sit'); put(c.pishi, a1, 'sit'); put(c.jessi, a2, 'follow');
       }, [[2.6, 2.4, 0], [4.0, 2.4, 0]]);
       await p.waitForTimeout(300);
       const far = await p.evaluate(() => __jar.shake());

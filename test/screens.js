@@ -285,6 +285,8 @@ const shades = p => p.evaluate(() => {
         window.__camBuilt = 0;
         R.render = function (s, c) { if (c !== __pishiCam.eye) return render.call(this, s, c); const n = R.info.programs.length, r = render.call(this, s, c); __camBuilt += R.info.programs.length - n; return r; };
       });
+      // Her body comes in some seconds after the house: until then nothing of her is drawn.
+      await p.waitForFunction(() => __loft.creatures.pishi.here, null, { timeout: 60000 });
       const places = [['window sill', 'window', [5.4, 14.7, 0.53], 'watching outside'], ['cat tree', 'treesit', [0.88, 14.2, 1.225], 'hiding up high'], ['perch by the fire', 'perch', [0.7, 10.6, 3.08], 'asleep'],
         ['lounge', 'sit', [7, 10.2, -0.45], 'sitting'], ['lounge', 'sit', [3.0, 13.0, 0], 'sitting'], ['tea bar', 'sit', [11.5, 11.0, 0], 'sitting'],
         ['tea bar', 'sit', [10.6, 11.6, 0], 'sitting'], ['hall', 'sit', [6.6, 6.4, 0], 'sitting'], ['tea bar', 'sit', [14.0, 10.5, 0], 'sitting'],
@@ -295,7 +297,7 @@ const shades = p => p.evaluate(() => {
           const THREE = await import('three');
           const c = __loft.creatures.pishi;
           c.route = []; c.hop = null; c.then = null; c.pending = null; c.epoch++; c.moving = false; c.groomUntil = 0;
-          c.pos.set(at[0], at[2], -at[1]); c.state = state; c.timer = 999; c.knockT = 0; c.onFloor = false;
+          c.pos.set(at[0], at[2], -at[1]); c.state = state; c.timer = 999; c.onFloor = false;
           await new Promise(r => setTimeout(r, 1300));
           // Sitting, she may start grooming in any frame: that is undone and all of it read at once, before another frame.
           c.groomUntil = 0;

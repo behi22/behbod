@@ -11,10 +11,13 @@ export const GAP = 75, MEAN = 150;
 // about page).
 export const MOMENTS = {
   keywalk: { who: 'pishi', cool: 900, weight: 2 },
-  chatter: { who: 'pishi', cool: 300, weight: 3 },
+  birds: { who: 'pishi', cool: 300, weight: 3 },
   steal: { who: 'pishi', cool: 900, weight: 2 },
   zoomies: { who: 'pishi', cool: 1500, weight: 1 },
   knock: { who: 'pishi', cool: 900, weight: 2 },
+  stalk: { who: 'pishi', cool: 600, weight: 3 },
+  fish: { who: 'pishi', cool: 900, weight: 2 },
+  lap: { who: 'pishi', cool: 600, chance: 0.5 },
   toy: { who: 'jessi', cool: 600, chance: 0.5 },
   howl: { who: 'jessi', cool: 300, chance: 0.5 },
   beg: { who: 'jessi', cool: 300, chance: 0.6 },

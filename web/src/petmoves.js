@@ -11,14 +11,15 @@ import { meets, lane, past } from './pure/petclear.js';
 // How she stays is a.m.pose ('stand', 'sit', 'lie' or 'curl'), and a.m.way the clip that takes her from one to the next
 // while she changes. `a.sitK` and `a.sleepK`, 0 to 1, are how far she sits and how far she is curled up asleep.
 //   groundAt(x, z, feet): the floor's height. room(x, z, y, r, tall): whether a circle of r on the floor there is clear;
-//   air(): the same for her way through the air in a jump. others(): who else is about, me and BH-22, as { x, y, z, vx,
-//   vz, r }, r from their middle to their side (the two pets know of each other).
+//   air(): the same for her way through the air in a jump. solid(x, y, z, r): the boxes near her, for her tail.
+//   others(): who else is about, me and BH-22, as { x, y, z, vx, vz, r }, r from their middle to their side (the two pets
+//   know of each other).
 // TUCK: how far under her she sets her hind paws while she turns between two jumps.
 // The pose she passes through next on her way from one to another.
 const NEXT = { stand: { sit: 'sit', lie: 'lie', curl: 'lie' }, sit: { stand: 'stand', lie: 'lie', curl: 'lie' }, lie: { stand: 'stand', sit: 'sit', curl: 'curl' }, curl: { stand: 'lie', sit: 'lie', lie: 'lie' } };
 const G = 9.8, TUCK = 0.07, LEVEL = [0, 0], ease = (dt, k) => 1 - Math.exp(-dt * k), ease01 = k => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k); };
 
-export function makeMoves({ groundAt, room = () => true, air = room, others = () => [] }) {
+export function makeMoves({ groundAt, room = () => true, air = room, solid = () => [], others = () => [] }) {
   const pets = [];
   const s0 = { x: 0, z: 0, th: 0, k: 0 }, s1 = { x: 0, z: 0, th: 0, k: 0 };
 
@@ -34,7 +35,7 @@ export function makeMoves({ groundAt, room = () => true, air = room, others = ()
       // What is left of the last pose where one way of moving hands over to the next, fading out.
       left: { x: 0, z: 0, hips: 0, chest: 0, hipsY: 0, chestY: 0 },
       goal: null, turnV: 0, pivot: [0, 0], onPaw: null, jump: null, pitch: 0, flex: 0, nod: 0, toNod: 0, clips: null, clip: null, past: null, overs: [], look: null, lookAt: 0, looked: null, want: 'stand', pose: 'stand', way: null, down: 0, below: 0, t: 0,
-      px: a.pos.x, py: a.pos.y, pz: a.pos.z, at: [a.pos.x, a.pos.z], was: null, toRoll: 0, toAhead: 0, steep: false, offTo: false, pace: 0, low: [0, 0], hop: [0, 0], edges: [], onStairs: 0, turned: null, pts: [], cap: Infinity, mindIn: 0, wait: null, dash: null, hurry: 0, roundAt: -9, first: 0, tail: 0, tailTo: 0, tailIn: 0, asideAt: -9,
+      px: a.pos.x, py: a.pos.y, pz: a.pos.z, at: [a.pos.x, a.pos.z], was: null, toRoll: 0, toAhead: 0, steep: false, offTo: false, pace: 0, low: [0, 0], hop: [0, 0], edges: [], onStairs: 0, turned: null, pts: [], cap: Infinity, mindIn: 0, wait: null, dash: null, hurry: 0, roundAt: -9, first: 0, tail: 0, tailTo: 0, tailIn: 0, solid: [], asideAt: -9,
     };
     // On stairs a paw is let go once its leg has run out: her body has climbed away from it, or gone on down ahead of it.
     gait.short = (i, p) => {
@@ -411,6 +412,7 @@ export function makeMoves({ groundAt, room = () => true, air = room, others = ()
       find: for (const t of SWINGS) for (const s of [last, -last]) if (free(t * s)) { m.tailTo = t * s; break find; }
     }
     m.tail += (m.tailTo - m.tail) * ease(dt, 6);
+    m.solid = solid(a.pos.x, a.pos.y, a.pos.z, b.rump + 0.1);
   }
   // Stopped short of someone: she waits with the rest of her way, looking at them, and goes on once it is free; after
   // seven seconds she gives it up.

@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { loadModel } from './model.js';
 import { reach } from './pure/ik.js';
+import { clearTail, makeTail } from './pure/pettail.js';
 import { nlerp, frameAt, lacking, bodyFit, pawFloor, support, postures } from './pure/petpose.js';
 import { wrap } from './pure/petpath.js';
 import { stepsInSlices } from './pure/slices.js';
 import { lit, paintAhead } from './matcap.js';
 import { softWhiskers } from './whiskers.js';
+import { makeFeel } from './petfeel.js';
 
 // A picture's pixels at a size that reads quickly, to take colours from: at(u, v, colour) in linear light.
 function picture(tex, most = 256) {
@@ -232,7 +234,7 @@ function* makePetBody(kind, gltf, book) {
     if (L.pawT < 0.6 && asleep === 1) spin(wrists[L.paw], 0.22 * Math.sin(L.pawT * 38) * Math.sin(L.pawT / 0.6 * Math.PI) * own);
   }
   const spin = (t, angle) => { t.q.setFromAxisAngle(t.axis, angle); t.b.quaternion.multiply(t.q); };
-  const tail0 = bone(tails[0]);
+  const tail0 = bone(tails[0]), feel = makeFeel(kind, bone, turnOn, spin);
 
   const lean = new THREE.Group();
   lean.add(model);
@@ -270,7 +272,7 @@ function* makePetBody(kind, gltf, book) {
     if (g.clip) layer(clips[g.clip.name], g.clip.t, g.clip.w);
     for (const o of g.overs) over(clips[o.name], o.t, o.w);
     // A happy blink (0.65 and up) shuts them too: a lid stopped halfway shows its line across the eye.
-    layer(clips.blink, 0, Math.min(1, a.pose.blink / 0.65), false);
+    layer(clips.blink, 0, Math.min(1, Math.max(a.pose.blink / 0.65, feel ? feel.lids : 0)), false);
 
     for (let b = 0; b < nb; b++) bones[b].quaternion.fromArray(Q, b * 4);
     movers.forEach((n, i) => bones[at[n]].position.fromArray(H, i * 3));
@@ -309,6 +311,7 @@ function* makePetBody(kind, gltf, book) {
     const holds = q.open / 57.3 - jaw.quaternion.angleTo(shut);
     if (holds > 0) spin(add.jaw, holds);
     tail0.scale.set(1 + puff * 0.35, 1, 1 + puff * 0.35);
+    feel?.lay(a, dt, now, 1 - g.down);
     lips(a);
 
     ground(a, dt, groundAt);
@@ -344,28 +347,51 @@ function* makePetBody(kind, gltf, book) {
   }
   // Her tail lies on the floor (its height `floor` under the middle, rising ahead by `slope`), never in it: each bone
   // that would go under tips up just enough, and the rest of the tail keeps its line. On stairs `rim(along)` is that floor.
-  const tailBones = tails.map(n => ({ b: bone(n), i: at[n], own: [...probes.owner.keys()].filter(j => probes.owner[j] === at[n]) }));
+  const _root = [0, 0, 0], lines = tails.map(() => [0, 0, 0]), lens = tails.map(() => 0.03), tailDid = makeTail(tails.length);
+  const tailBones = tails.map((n, k) => ({ b: bone(n), i: at[n], own: [...probes.owner.keys()].filter(j => probes.owner[j] === at[n] || probes.owner[j] === at[tails[k + 1]]) }));
   function tailOn(floor, root, fx, fz, slope, rim = null) {
     for (let k = 0; k < tailBones.length; k++) {
-      const { b, own } = tailBones[k], next = tailBones[k + 1]?.b;
+      const { b, i, own } = tailBones[k], next = tailBones[k + 1]?.b;
       _v.setFromMatrixPosition(b.matrixWorld);
       if (next) _y.setFromMatrixPosition(next.matrixWorld).sub(_v); else _y.setFromMatrixColumn(b.matrixWorld, 1).setLength(0.03);
       const len = _y.length(), flat = Math.hypot(_y.x, _y.z); if (flat < 1e-4) continue;
       let up = 0;
       for (const j of own) {
         const p = probe(j), t = ((p[0] - _v.x) * _y.x + (p[1] - _v.y) * _y.y + (p[2] - _v.z) * _y.z) / (len * len);
-        if (t <= 0.3) continue;
+        // What is just past the end of this bone goes with it, the rest of that bone by itself.
+        if (t <= 0.3 || (t > 1.25 && probes.owner[j] !== i)) continue;
         const along = (p[0] - root.x) * fx + (p[2] - root.z) * fz;
         up = Math.max(up, ((rim ? rim(along) : floor + slope * along) - p[1]) / Math.min(1, t));
       }
       if (up < 1e-4) continue;
       _x.set(-_y.z / flat, 0, _y.x / flat);
       qSwing.setFromAxisAngle(_x, Math.asin(Math.min(1, (_y.y + up) / len)) - Math.asin(_y.y / len));
-      b.parent.getWorldQuaternion(_q); _q2.copy(_q).invert();
-      b.quaternion.premultiply(_q).premultiply(qSwing).premultiply(_q2);
-      if (next) { b.updateWorldMatrix(false, false); b.getWorldQuaternion(_q); _q2.copy(_q).invert(); next.quaternion.premultiply(_q).premultiply(qSwing.invert()).premultiply(_q2); }
-      b.updateMatrixWorld(true);
-      for (let n = k; n < tailBones.length; n++) { const { i } = tailBones[n]; _sm.multiplyMatrices(bones[i].matrixWorld, boneInv[i]).toArray(skinM, i * 16); }
+      swing(k);
+    }
+  }
+  // Bone k of her tail turned by qSwing in the world, the rest of it keeping its line.
+  function swing(k) {
+    const { b } = tailBones[k], next = tailBones[k + 1]?.b;
+    b.parent.getWorldQuaternion(_q); _q2.copy(_q).invert();
+    b.quaternion.premultiply(_q).premultiply(qSwing).premultiply(_q2);
+    if (next) { b.updateWorldMatrix(false, false); b.getWorldQuaternion(_q); _q2.copy(_q).invert(); next.quaternion.premultiply(_q).premultiply(qSwing.invert()).premultiply(_q2); }
+    b.updateMatrixWorld(true);
+    for (let n = k; n < tailBones.length; n++) { const { i } = tailBones[n]; _sm.multiplyMatrices(bones[i].matrixWorld, boneInv[i]).toArray(skinM, i * 16); }
+  }
+  // And out of what stands round her (`solid`).
+  function tailPast(solid, dt) {
+    _v.setFromMatrixPosition(tail0.matrixWorld).toArray(_root);
+    tailBones.forEach(({ b }, k) => {
+      const next = tailBones[k + 1]?.b;
+      if (next) { _y.setFromMatrixPosition(next.matrixWorld).sub(_v.setFromMatrixPosition(b.matrixWorld)); lens[k] = _y.length(); } else _y.setFromMatrixColumn(b.matrixWorld, 1);
+      _y.normalize().toArray(lines[k]);
+    });
+    if (!clearTail(_root, lines, lens, solid, tailDid, dt)) return;
+    for (let k = 0; k < tailBones.length; k++) {
+      const { b } = tailBones[k], next = tailBones[k + 1]?.b;
+      if (next) _y.setFromMatrixPosition(next.matrixWorld).sub(_v.setFromMatrixPosition(b.matrixWorld)); else _y.setFromMatrixColumn(b.matrixWorld, 1);
+      qSwing.setFromUnitVectors(_y.normalize(), _x.fromArray(lines[k]));
+      if (Math.abs(qSwing.w) < 1 - 1e-9) swing(k);
     }
   }
   // The body's lift and pitch with the hips and the chest at these heights.
@@ -466,6 +492,7 @@ function* makePetBody(kind, gltf, book) {
     if (lo < floor) { lean.position.y += floor - lo; a.root.updateMatrixWorld(true); skinning(); }
     // Twice: what one bone's tip leaves in the floor (half over on her side, in the air) the second look finds.
     if (!banked) for (let n = 2; n--;) tailOn(floor - g.below, root, fx, fz, g.jump ? 0 : slope, rim);
+    if (!banked) tailPast(g.solid, dt);
     // Each planted paw on the floor under it: the leg reaches (two bones), the paw keeps its own turn. A paw half
     // planted (between two clips) comes down only partway, but never stays under the floor.
     for (let l = 0; l < legs.length; l++) {
@@ -557,5 +584,5 @@ function* makePetBody(kind, gltf, book) {
   const lowestNow = () => { skinning(); return lowest(every, null, 0, 0, 0); };
   // Whether a tap lands on her: asked of the light copy, posed on the same bones and seven times quicker to go through.
   const touched = ray => ray.intersectObjects(small, false).length > 0;
-  return { group: lean, meshes, mouth, pose, lips, still, touched, bones, bone, lowest: lowestNow };
+  return { group: lean, meshes, mouth, pose, lips, still, touched, bones, bone, feel, lowest: lowestNow };
 }
