@@ -28,7 +28,8 @@ for (const pet of ['jessi', 'pishi']) {
   test(`${pet}: the model carries the clips her behaviours use, each with its planted paws, and is light`, () => {
     const doc = glbJson(pet), T = table(pet);
     const names = doc.animations.map(a => a.name);
-    const want = ['stand', 'walk', 'trot', 'run', 'sit', 'lie', 'curl', 'side', 'bow', 'paw', 'eat', 'blink', pet === 'jessi' ? 'beg' : 'groom'];
+    const JESSI = 'belly lean smart dead roll beg howl treat pickup drop invite ready worry stretch wag spin tail nest tilt bark'.split(' ');
+    const want = ['stand', 'walk', 'trot', 'run', 'sit', 'lie', 'curl', 'side', 'bow', 'paw', 'eat', 'blink', ...(pet === 'jessi' ? JESSI : ['groom'])];
     assert.deepEqual([...names].sort(), [...want].sort());
     for (const a of doc.animations) {
       assert.deepEqual(a.extras.planted, T[a.name].planted, a.name);
@@ -42,7 +43,8 @@ for (const pet of ['jessi', 'pishi']) {
     assert.ok(!names.includes('back'));
     assert.deepEqual(doc.materials.map(m => m.name).sort(), [`${pet}_coat`, `${pet}_eye`, pet === 'jessi' ? 'bow' : 'whisker', 'wet'].sort());
     const bytes = readFileSync(new URL(`web/assets/pets/${pet}.glb`, ROOT)).length;
-    assert.ok(bytes < 900 * 1024, `${bytes} bytes`);
+    // Jessi's 21 clips of her own are 110 KB of turns and 240 KB of the file's list of them.
+    assert.ok(bytes < (pet === 'jessi' ? 1200 : 900) * 1024, `${bytes} bytes`);
     const tris = doc.meshes.flatMap(m => m.primitives).reduce((n, p) => n + doc.accessors[p.indices].count / 3, 0);
     assert.ok(tris > 10000 && tris < 20000, `${tris} triangles`);
   });

@@ -602,7 +602,8 @@ function act(it) {
   { const said = persia.poke(it.id); if (said) return toast(said); }
   if (it.id === 'bh22' || it.id === 'pishi' || it.id === 'jessi') {
     // A pet or a treat: I crouch down to them for a moment.
-    if (creatures.act(it.id, cctx)?.crouch) petCrouch = performance.now() / 1000 + 2.4;
+    const down = creatures.act(it.id, cctx);
+    if (down?.crouch) petCrouch = performance.now() / 1000 + (down.secs || 2.4);
     return;
   }
   if (it.id === 'penalties') return enterPens();
