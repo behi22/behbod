@@ -44,6 +44,36 @@ test('every spot a routine walks to is on the walk grid', () => {
   for (const [k, p] of Object.entries(spots)) assert.ok(miss(p) < 0.16, `${k} ${miss(p)}`);
 });
 
+// How near a planned walk passes p, on p's own floor.
+function passes(p, way) {
+  return Math.min(...way.slice(1).map(([bx, by, z], i) => {
+    const [ax, ay] = way[i], dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, k = L && Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / L));
+    return Math.abs(z - p[2]) < 0.6 ? Math.hypot(p[0] - ax - k * dx, p[1] - ay - k * dy) : Infinity;
+  }));
+}
+function walk(a, b) {
+  const way = nav.path(a, b);
+  assert.ok(way, `${a} to ${b}`);
+  return way;
+}
+
+test('no pet stays on a spot that BH-22 rolls over on its round', () => {
+  // Its round is STOPS in creatures.js, and its dock. It is 0.2 m across and a pet lying down about 0.3 m.
+  const { lounge, window, desk } = W.spots, stops = [lounge, window, desk, [14.6, 9.4, 0], [16.0, 8.9, 0], [9.0, 3.6, 0], [2.6, 2.4, 0], [12.0, 12.0, 0], W.points.bh22_dock];
+  const spots = { howl: HOWL, toy: TOY, tree: TREE.reach, piano: PIANO.reach, chair: SEATS.chair.reach, bench: SEATS.bench.reach, pen: PEN.reach, ...Object.fromEntries(SUN_SPOTS.map((p, i) => [`sun${i}`, p])) };
+  for (const a of stops) for (const b of stops) if (a !== b) {
+    const way = walk(a, b);
+    for (const [k, p] of Object.entries(spots)) assert.ok(passes(p, way) > 0.25, `${k}: ${passes(p, way)} from ${a} to ${b}`);
+  }
+});
+
+// At the foot of the step her front paws were 14 cm inside it, and I walked through her on my way to the stool.
+test('where Jessi howls her paws are clear of the round step that is seen, and I can walk past her to the stool', () => {
+  // The step is DAIS in blender/zones/layout.py: its middle and how far out it goes. Her paws are 0.12 m ahead of her.
+  assert.ok(Math.hypot(HOWL[0] - 18.3, HOWL[1] - 11) - 2.0 > 0.3);
+  for (const a of [W.spots.lounge, W.spots.window, W.spots.desk, TEA.at]) assert.ok(passes(HOWL, walk(a, W.interact.find(i => i.id === 'piano').at)) > 0.45, String(a));
+});
+
 test('the pen falls clear of the chair and the desk, and BH-22 rolls in for it without touching either', () => {
   assert.ok(closest(PEN.fall, PEN.fall) >= 0.15, String(closest(PEN.fall, PEN.fall)));
   // BH-22 is 0.2 m across.

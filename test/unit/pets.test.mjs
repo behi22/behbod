@@ -42,8 +42,9 @@ for (const pet of ['jessi', 'pishi']) {
   test(`${pet}: the model carries the clips her behaviours use, each with its planted paws, and is light`, () => {
     const doc = glbJson(pet), T = table(pet);
     const names = Object.keys(doc.extras.clips), ways = ['stand_sit', 'sit_stand', 'sit_lie', 'lie_sit', 'stand_lie', 'lie_stand', 'lie_curl', 'curl_lie'];
+    const JESSI = 'belly lean smart dead roll beg howl treat pickup drop invite ready worry stretch wag spin tail nest tilt bark pant'.split(' ');
     const want = ['stand', 'walk', 'trot', 'run', 'sit', 'lie', 'curl', ...ways, 'side', 'bow', 'paw', 'eat', 'blink',
-      ...(pet === 'jessi' ? ['beg'] : ['groom', 'stretch', 'treat', 'creep', 'crouch', 'ready', 'catch', 'pick', 'tap', 'petted', 'hiss', 'knead', 'fish', 'maow'])];
+      ...(pet === 'jessi' ? JESSI : ['groom', 'stretch', 'treat', 'creep', 'crouch', 'ready', 'catch', 'pick', 'tap', 'petted', 'hiss', 'knead', 'fish', 'maow'])];
     assert.deepEqual([...names].sort(), [...want].sort());
     for (const [name, c] of Object.entries(doc.extras.clips)) {
       assert.deepEqual(c.planted, T[name].planted, name);
@@ -61,7 +62,8 @@ for (const pet of ['jessi', 'pishi']) {
     // Her coat's two pictures came along: a rig file moved to another folder loses them without a word, and she would be bare.
     assert.deepEqual(doc.images.map(i => i.name).sort(), [`${pet}_col`, `${pet}_eye`, `${pet}_nrm`]);
     const bytes = readFileSync(new URL(`web/assets/pets/${pet}.glb`, ROOT)).length;
-    assert.ok(bytes < 900 * 1024, `${bytes} bytes`);
+    // Jessi does twice as many things as Pishi: her clips are 190 KB more.
+    assert.ok(bytes < (pet === 'jessi' ? 950 : 900) * 1024, `${bytes} bytes`);
     // What is drawn, and the light copy that never is (the desk shelf's figure and the taps read it).
     const tris = name => doc.meshes.find(m => m.name === name).primitives.reduce((n, p) => n + doc.accessors[p.indices].count / 3, 0);
     assert.deepEqual(doc.meshes.map(m => m.name).sort(), [pet, `${pet}_figure`]);

@@ -7,6 +7,7 @@ import { firesideAt, byFire } from './pure/shahnameh.js';
 import { neverThin, watchThin, growOutline } from './bh22lights.js';
 import { JOINTS, MOODS, heart, arch, cross, holoNow, HOLO_TIME, HOLO_TEXT, NUDGE, makeNudge } from './pure/bh22.js';
 import { makeMoments, MOMENTS, pickMoment, zoomiesBoost, lowPower } from './pure/moments.js';
+import { aim, wayAt, secsOf, besideOf, dealer, fly, BALL_R, MOUTH, DOOR } from './pure/jessi.js';
 import { TREE, inPocket, airBoxes, sightBoxes, PEN, PLANTS, SCOPE, TOY, HOWL, STILL, AWAY, atTea } from './pure/residents.js';
 import { vanTime } from './pure/calendar.js';
 import { RIM } from './pure/brink.js';
@@ -29,7 +30,7 @@ import { BUMP, TOUCH, KEEP, CLEAR, PAST, gap, ahead, discs, pushing } from './pu
 const tb = v => [v.x, -v.z, v.y];
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[Math.floor(Math.random() * a.length)];
-const V = new THREE.Vector3(), V2 = new THREE.Vector3();
+const V = new THREE.Vector3(), V1 = new THREE.Vector3();
 
 // BH-22, the Hopper (his pick for step 5: B, in the near-black of the loading screen's robot): a rounded body with a
 // glass face and dot-matrix eyes, an antenna, a thin teal light line, and two legs that end in wheels. About 40 cm tall.
@@ -906,16 +907,43 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   const bed = b2t(...P.jessi_bed), bedFloor = [13.6, 13.5, 0];
   place(jessi, bed); jessi.state = 'nap'; jessi.timer = rnd(25, 50); jessi.onFloor = false;
   moves.join(jessi, 'jessi');
+  moves.join(jessi, 'jessi');
   // It comes with her (tennisball.js); until then nobody can throw it.
   const ball = new THREE.Group(), ballShadow = blob(scene, 0.048);
   ball.visible = ballShadow.visible = false; scene.add(ball);
-  let flight = null, ballGone = 0, roll = null;
+  const ballAt = [0, 0, 0];
+  let flight = null, ballGone = 0;
   const JESSI_GO = [[11.5, 12.6, 0], [14.6, 9.4, 0], [10.4, 7.0, 0], [3.0, 13.0, 0], [16.5, 12.0, 0], meta.spots.lounge].filter(Boolean);
+  // Whatever she was doing is over; what starts now is given up if it is still going after 40 seconds.
+  const stopJessi = () => { jessi.route = []; jessi.pending = null; jessi.epoch++; jessi.guard = now + 40; jessi.speed = jessi.base; moves.stop(jessi); };
+  const toward = p => Math.atan2(p.x - jessi.pos.x, p.z - jessi.pos.z);
+  // What is to follow, unless she has been given something else to do in the meantime.
+  const still = fn => { const e = jessi.epoch; return () => { if (jessi.epoch === e) fn(); }; };
+  // One of her clips, once she faces `p` (or as she stands): `marks` by seconds into it, `then` at its end.
+  function perform(clip, p, { then = null, last = 0, marks = {} } = {}) {
+    const play = still(() => moves.play(jessi, clip, { last, marks: Object.fromEntries(Object.entries(marks).map(([t, fn]) => [t, still(fn)])), then: then && still(then) }));
+    if (p) moves.face(jessi, toward(p), play); else play();
+  }
+  // A bark, her head thrown up with it.
+  const bark = (what, player) => { moves.play(jessi, 'bark'); blip(sfx.bark, jessi, player); };
+  // Out of breath: over whatever she does next.
+  const pant = () => moves.play(jessi, 'pant');
+  const loveHer = () => love(jessi.pos.clone().add(V.set(0, 0.5, 0)));
+  // To within `far` of me; if I have moved on by the time she is there, after me again, twice at most.
+  function toMe(far, then, again = 2) {
+    const goal = lastPlayer.clone();
+    goTo(jessi, tb(V.copy(jessi.pos).sub(goal).setY(0).normalize().multiplyScalar(far).add(goal)), ok => (ok && again && lastPlayer.distanceTo(goal) > 0.8 ? toMe(far, then, again - 1) : then(ok)));
+  }
+  // Up and out of her bed: a long stretch first, unless she has been called for something better.
   function jessiWake(then, as = 'waking') {
     if (jessi.onFloor) { then(); return; }
+    stopJessi();
     jessi.state = as;
     jessi.bub.say('*yawn*', now);
-    hop(jessi, b2t(...bedFloor), () => { jessi.onFloor = true; jessi.pos.y = groundAt(jessi.pos.x, jessi.pos.z, 0.1); then(); }, 0.4, 0.15);
+    hop(jessi, b2t(...bedFloor), () => {
+      jessi.onFloor = true; jessi.pos.y = groundAt(jessi.pos.x, jessi.pos.z, 0.1);
+      if (as === 'waking') perform('stretch', null, { then }); else then();
+    }, 0.4, 0.15);
   }
   function jessiNext(ctx) {
     if ((jessi.stops = (jessi.stops ?? 3) - 1) < 0) {
@@ -930,117 +958,98 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     goTo(jessi, pick(JESSI_GO), () => { jessi.state = 'sniff'; jessi.timer = rnd(2, 5); });
   }
   const inLoft = p => -p.z > 0.1 && -p.z < 14.8;
-  // Fetch: the ball arcs out, bounces twice and rolls to a stop; Jessi chases it to wherever it really ends up,
-  // pounces on it, trots back, drops it at my feet and bows for another go.
+  // Fetch: the ball's whole way is known as it leaves my hand (pure/jessi.js), so she runs to where it will lie, takes it
+  // in her mouth, brings it back to my feet and bows for another go.
+  const under = (x, z, y) => groundAt(x, z, y + 0.2), gridOf = p => [p[0], -p[2], under(p[0], p[2], p[1])], clearOf = (a, b) => clear(gridOf(a), gridOf(b));
+  const spotAt = (to, gap) => { const p = besideOf(to.toArray(), jessi.pos.toArray(), gap, clearOf); return p && [p[0], -p[2], jessi.pos.y]; };
   function throwBall(ctx) {
-    const dir = new THREE.Vector3(Math.sin(ctx.facing), 0, Math.cos(ctx.facing));
-    const from = tb(ctx.player);
-    let land = null;
-    for (const d of [3.8, 3.0, 2.2, 1.5]) {
-      const to = ctx.player.clone().addScaledVector(dir, d);
-      if (clear(from, tb(to))) { land = to; land.y = groundAt(to.x, to.z, ctx.player.y + 0.1); break; }
-    }
-    if (!land) { toast('No room to throw here.'); return false; }
-    flight = { a: ctx.player.clone().add(new THREE.Vector3(0, 1.1, 0)), b: land, k: 0, dir };
-    ball.visible = true; roll = null; ballGone = 0;
-    jessi.route = []; jessi.pending = null; jessi.epoch++;
-    Object.assign(jessi, { state: 'fetch', speed: 2.6, got: false, repath: 0.25, fetchT: 0 });
-    for (const k of POSES) jessi.want[k] = 0;
-    jessi.bub.say('!', now); blip(sfx.bark, jessi);
+    const at = aim([ctx.player.x, ctx.player.y + 1.1, ctx.player.z], ctx.facing, under, (a, b) => clearOf(a, b) && inLoft({ z: a[2] }) === inLoft({ z: b[2] }));
+    if (!at) { toast('No room to throw here.'); return false; }
+    stopJessi(); letGo();
+    flight = { at, t: 0 }; ball.visible = true; ballGone = 0;
+    jessi.state = 'fetch';
+    jessi.bub.say('!', now); bark('throw');
+    const lies = new THREE.Vector3(...at[at.length - 1]);
+    // Nearly facing its way, she drops her front with her eyes on it, and is off.
+    if (Math.abs(Math.atan2(Math.sin(toward(lies) - jessi.facing), Math.cos(toward(lies) - jessi.facing))) < 1) perform('ready', null, { then: () => chase(lies) });
+    else chase(lies);
     return true;
   }
+  function chase(lies) {
+    const spot = spotAt(lies, MOUTH.pickup[1]);
+    jessi.speed = 2.6;
+    const lost = () => { jessi.state = 'sniff'; jessi.timer = 2; jessi.speed = jessi.base; ballGone = now + 1; };
+    if (!spot) { lost(); return; }
+    goTo(jessi, spot, ok => {
+      if (!ok) { lost(); return; }
+      jessi.speed = 1.6;
+      wait(jessi, Math.max(0, secsOf(flight.at) - flight.t), () => perform('pickup', lies, { marks: { [MOUTH.pickup[0]]: take }, then: () => toMe(0.7, bringBall) }));
+    });
+  }
+  // Held between her teeth (the mouth's own axes: to her left, ahead, down), her jaw open around it by so many degrees.
+  const HOLD = { at: [0, -0.012, 0.012], open: 24 };
+  function take() { flight = null; jessi.carry = true; jessi.mouth.add(ball); ball.position.set(...HOLD.at); jessi.want.open = HOLD.open; jessi.bub.say('got it!', now); }
+  function letGo() { if (jessi.carry) { jessi.carry = false; jessi.want.open = 0; scene.attach(ball); push(0); } }
+  // The ball rolls off her way at `v` metres a second.
+  function push(v) { flight = { at: fly(ball.position.toArray(), [Math.sin(jessi.facing) * v, 0, Math.cos(jessi.facing) * v], under), t: 0 }; }
+  function bringBall(ok) {
+    jessi.speed = jessi.base;
+    perform('drop', lastPlayer, { marks: { [MOUTH.drop[0]]: letGo, 0.68: () => push(0.5) }, then: () => {
+      jessi.state = 'happy'; jessi.timer = 3;
+      loveHer(); jessi.bub.say('woof!', now);
+      perform('invite', null, { then: pant }); bark('drop');
+      if (ok) { toast('Good girl. Jessi gets a treat.'); onEvent('jessi'); }
+      ballGone = now + 4;
+    } });
+  }
   function stepBall(dt) {
-    if (flight) {
-      flight.k = Math.min(1, flight.k + dt / 0.8);
-      ball.position.lerpVectors(flight.a, flight.b, flight.k); ball.position.y += Math.sin(Math.PI * flight.k) * 0.9 + 0.03;
-      if (flight.k >= 1) { roll = { v: flight.dir.clone().multiplyScalar(2.0), vy: 1.4, bounces: 2 }; flight = null; }
-      return;
-    }
-    if (!roll) return;
-    const next = ball.position.clone().addScaledVector(roll.v, dt);
-    // A wall, a step or the edge of the floor sends it back a little.
-    if (roll.v.lengthSq() > 1e-6 && !clear(tb(ball.position), tb(next))) roll.v.multiplyScalar(-0.3);
-    else { ball.position.x = next.x; ball.position.z = next.z; }
-    const ground = groundAt(ball.position.x, ball.position.z, ball.position.y + 0.2) + 0.032;
-    roll.vy -= 9.8 * dt;
-    ball.position.y += roll.vy * dt;
-    if (ball.position.y <= ground) {
-      ball.position.y = ground;
-      if (roll.bounces-- > 0 && Math.abs(roll.vy) > 0.4) { roll.vy = -roll.vy * 0.45; roll.v.multiplyScalar(0.7); }
-      else { roll.vy = 0; roll.v.multiplyScalar(Math.max(0, 1 - 2.2 * dt)); }
-    }
-    ball.rotation.x += (roll.v.length() * dt) / 0.032;
-    if (roll.v.length() < 0.04 && roll.vy === 0) roll.v.set(0, 0, 0);
+    if (!flight) return;
+    wayAt(flight.at, flight.t += dt, ballAt);
+    V.copy(ball.position); ball.position.fromArray(ballAt); V.subVectors(ball.position, V).setY(0);
+    // Its seam goes round as it rolls; thrown hard it would only flicker.
+    const far = V.length();
+    if (far > 1e-5) ball.rotateOnWorldAxis(V.set(V.z, 0, -V.x).divideScalar(far), Math.min(far / BALL_R, 30 * dt));
   }
-  function tickFetch(dt) {
-    if (jessi.got) return;
-    // If it ended up somewhere she cannot get to, she gives up after a while.
-    if ((jessi.fetchT += dt) > 12) { jessi.state = 'sniff'; jessi.timer = 2; jessi.speed = jessi.base; ballGone = now + 1; return; }
-    if ((jessi.repath -= dt) < 0 && !jessi.hop) { jessi.repath = 0.35; goTo(jessi, tb(ball.position), null); }
-    const d = Math.hypot(ball.position.x - jessi.pos.x, ball.position.z - jessi.pos.z);
-    if (d > 0.5 || flight || (roll && roll.v.length() > 0.9) || jessi.hop) return;
-    // The pounce: a little hop onto it, and it is in her mouth.
-    jessi.got = true;
-    hop(jessi, ball.position.clone().setY(jessi.pos.y), () => {
-      roll = null; jessi.carry = true; jessi.speed = 1.6;
-      jessi.bub.say('got it!', now);
-      const toMe = () => tb(lastPlayer.clone().add(jessi.pos.clone().sub(lastPlayer).setY(0).normalize().multiplyScalar(0.7)));
-      wait(jessi, 0.35, () => goTo(jessi, toMe(), ok => {
-        jessi.carry = false; jessi.speed = jessi.base;
-        faceTo(jessi, lastPlayer, 1);
-        // Dropped at my feet, where it rolls a little toward me.
-        ball.position.copy(jessi.pos).add(new THREE.Vector3(Math.sin(jessi.facing) * 0.22, 0.032, Math.cos(jessi.facing) * 0.22));
-        roll = { v: lastPlayer.clone().sub(ball.position).setY(0).normalize().multiplyScalar(0.25), vy: 0, bounces: 0 };
-        jessi.state = 'happy'; jessi.timer = 3; jessi.want.bow = 1;
-        love(jessi.pos.clone().add(new THREE.Vector3(0, 0.5, 0)));
-        jessi.bub.say('woof!', now); blip(sfx.bark, jessi);
-        if (ok) { toast('Good girl. Jessi gets a treat.'); onEvent('jessi'); }
-        ballGone = now + 3;
-      }));
-    }, 0.3, 0.12);
+  // Petting: she sits and leans into my hand with her eyes shut; now and then, where there is room for it, she goes down,
+  // rolls onto her back and has her belly rubbed. Returns how long I crouch to her.
+  // Whether what she is to do, facing `th`, has the floor it takes: a circle of `r` so far to her left (measured from the
+  // clips: a turn on the spot swings her 0.29 m round, lying down on her side takes her 0.3 m to her left, a roll 0.4).
+  const TAKES = { tail: [0, 0.32], spin: [0, 0.32], belly: [0.12, 0.3], dead: [0.12, 0.3], roll: [0.2, 0.3] };
+  function fits(name, th) {
+    if (!TAKES[name]) return true;
+    const p = jessi.pos, [left, r] = TAKES[name], x = p.x + Math.cos(th) * left, z = p.z - Math.sin(th) * left;
+    return indoors(x, z, p.y, r) && clearOf(p.toArray(), [x, p.y, z]);
   }
-  // Petting: she sits, leans into my hand with her eyes half closed, and sometimes rolls over for a belly rub.
-  function jessiPet(ctx) {
-    jessi.route = []; jessi.pending = null; jessi.epoch++;
-    for (const k of POSES) jessi.want[k] = 0;
-    jessi.state = 'petted'; jessi.timer = 3.2;
-    faceTo(jessi, ctx.player, 1);
-    const belly = Math.random() < 0.3;
-    Object.assign(jessi.want, { lean: belly ? 0 : 1, blink: 0.65, roll: belly ? 1 : 0 });
-    love(jessi.pos.clone().add(new THREE.Vector3(0, 0.5, 0)));
-    jessi.bub.say(belly ? 'belly rubs!' : 'happy sigh', now);
+  function jessiPet(ctx, belly = Math.random() < 0.4) {
+    stopJessi();
+    jessi.state = 'petted';
+    const then = () => { jessi.state = 'follow'; jessi.timer = rnd(8, 14); jessi.repath = 0; }, down = belly && fits('belly', toward(ctx.player));
+    jessi.bub.say(down ? 'belly rubs!' : 'happy sigh', now);
+    if (down) perform('belly', ctx.player, { last: 4.8, marks: { 2.4: loveHer }, then });
+    else perform('lean', ctx.player, { last: 2.4, marks: { 0.6: loveHer }, then });
+    return down ? 7.8 : 4.6;
   }
-  // Her tricks, in turn: a spin, a high five, sitting up to beg, rolling over, and playing dead.
-  const TRICKS = [['spin', 'spin!'], ['paw', 'high five!'], ['beg', 'pretty please'], ['roll', 'roll over!'], ['dead', 'bang!']];
-  let trickAt = 0;
-  function jessiTrick(ctx) {
-    const [name, line] = TRICKS[trickAt++ % TRICKS.length];
-    jessi.route = []; jessi.pending = null; jessi.epoch++;
-    for (const k of POSES) jessi.want[k] = 0;
-    Object.assign(jessi, { state: 'trick', trick: name, timer: name === 'dead' ? 3.2 : 2.4 });
-    // The spin is walked: once round, in a small circle.
-    if (name === 'spin') moves.circle(jessi, 1, 1, 0.18, 0.9); else faceTo(jessi, ctx.player, 1);
-    jessi.bub.say(line, now); blip(sfx.bark, jessi);
-    Object.assign(jessi.want, { paw: name === 'paw' ? 1 : 0, beg: name === 'beg' ? 1 : 0, roll: name === 'dead' ? 1 : 0, blink: name === 'dead' ? 1 : 0 });
-  }
-  function tickTrick(dt, ctx) {
-    // Over on her side and back up again, twice.
-    if (jessi.trick === 'roll') jessi.want.roll = jessi.timer % 1.2 < 0.6 ? 1 : 0;
-    if ((jessi.timer -= dt) > 0) return;
-    for (const k of POSES) jessi.want[k] = 0;
-    jessi.state = 'happy'; jessi.timer = 1.8;
-    faceTo(jessi, ctx.player, 1);
-    love(jessi.pos.clone().add(new THREE.Vector3(0, 0.5, 0)));
-    jessi.bub.say('woof!', now); blip(sfx.bark, jessi);
+  // Her tricks, a different one each time (pure/jessi.js deals them).
+  const TRICKS = { smart: 'sit', paw: 'high five!', dead: 'bang!', spin: 'spin!', beg: 'pretty please', roll: 'roll over!' };
+  const deal = dealer(Object.keys(TRICKS));
+  function jessiTrick(ctx, name = null) {
+    // The next one there is room for: sitting, begging and a paw always fit.
+    if (!name) do name = deal(); while (!fits(name, toward(ctx.player)));
+    stopJessi();
+    Object.assign(jessi, { state: 'trick', trick: name });
+    jessi.bub.say(TRICKS[name], now); bark('trick');
+    perform(name, ctx.player, { then: () => {
+      jessi.state = 'happy'; jessi.timer = 1.8;
+      loveHer(); jessi.bub.say('woof!', now); bark('done');
+      if (name === 'spin') wait(jessi, 0.7, pant);
+    } });
   }
   // Called by the treat jar: up from her bed if she is napping, then a run over to `spot` (Blender axes) and a treat.
   let biscuit = null;
-  const JESSI_TREAT = 3.2;
   function jessiCome(spot) {
     if (!jessi.here || jessi.hop || jessi.carry || ['fetch', 'waking', 'totreat', 'treat'].includes(jessi.state)) return false;
-    jessi.route = []; jessi.pending = null; jessi.epoch++;
-    for (const k of POSES) jessi.want[k] = 0;
-    jessi.bub.say('!', now); blip(sfx.bark, jessi, lastPlayer);
+    stopJessi();
+    jessi.bub.say('!', now); bark('jar', lastPlayer);
     jessiWake(() => {
       jessi.state = 'totreat'; jessi.speed = 1.6;
       goTo(jessi, spot, ok => { jessi.speed = jessi.base; if (ok) jessiTreat(); else jessiNext(lastCtx); });
@@ -1048,32 +1057,26 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     return true;
   }
   function jessiTreat() {
-    Object.assign(jessi, { state: 'treat', timer: JESSI_TREAT });
-    faceTo(jessi, lastPlayer, 1);
+    jessi.state = 'treat';
     // A little bone-shaped biscuit, made the first time she has one.
     if (!biscuit) {
       biscuit = mesh([piece(cyl(0.007, 0.007, 0.04, 8), '#d9b277', [0, 0, 0], [0, 0, Math.PI / 2]), ...[-1, 1].flatMap(s => [-1, 1].map(k => piece(sph(0.007, 8, 6), '#d9b277', [s * 0.021, 0, k * 0.006])))], PAINT);
       scene.add(biscuit);
     }
-    biscuit.position.copy(jessi.pos).add(new THREE.Vector3(Math.sin(jessi.facing) * 0.2, 0.008, Math.cos(jessi.facing) * 0.2));
-    biscuit.rotation.y = jessi.facing; biscuit.visible = true;
-    jessi.bub.say('?', now);
-  }
-  function tickJessiTreat(dt) {
-    const t = JESSI_TREAT - jessi.timer;
-    // A sniff, head down to crunch it, then a happy bark and a wag.
-    jessi.want.bow = t > 0.5 && t < 2.2 ? 0.6 : 0;
-    if (t > 1.9 && biscuit) biscuit.visible = false;
-    if ((jessi.timer -= dt) > 0) return;
-    jessi.want.bow = 0;
-    jessi.state = 'happy'; jessi.timer = 2.5;
-    love(jessi.pos.clone().add(new THREE.Vector3(0, 0.5, 0)));
-    jessi.bub.say('woof!', now); blip(sfx.bark, jessi);
+    // Put down where her nose will find it: a sniff, a crunch, then a happy bark and a wag.
+    moves.face(jessi, toward(lastPlayer), still(() => {
+      biscuit.position.copy(jessi.pos).add(V.set(Math.sin(jessi.facing), 0, Math.cos(jessi.facing)).multiplyScalar(MOUTH.treat[1])); biscuit.position.y += 0.008;
+      biscuit.rotation.y = jessi.facing; biscuit.visible = true;
+      jessi.bub.say('?', now);
+      perform('treat', null, { marks: { [MOUTH.treat[0]]: () => { biscuit.visible = false; } }, then: () => {
+        jessi.state = 'happy'; jessi.timer = 2.5;
+        loveHer(); jessi.bub.say('woof!', now); bark('biscuit');
+      } });
+    }));
   }
   // ---------- Jessi's moments ----------
-  const stopJessi = () => { jessi.route = []; jessi.pending = null; jessi.epoch++; for (const k of POSES) jessi.want[k] = 0; jessi.turnHead = jessi.wiggle = 0; };
-  // Into her bed: once round it on her feet, then down, curled up.
-  function lieDown() { Object.assign(jessi, { state: 'nap', onFloor: false, timer: rnd(40, 80), zz: 4 }); moves.circle(jessi, 1, 1, 0.11, 0.35); }
+  // Into her bed: once round on her feet, a paw to see that it is soft, and down in the middle of it, curled up.
+  function lieDown() { Object.assign(jessi, { state: 'nap', onFloor: false, timer: rnd(40, 80), zz: 9 }); perform('nest'); }
   // I stand still a while: she fetches her rope toy from by her bed and drops it at my feet, then a play bow.
   let toy = null, toySt = 'home', toyAt = 0;
   const toyHome = () => { toySt = 'home'; toy.position.copy(b2t(...TOY)).setY(TOY[2] + 0.012); toy.rotation.set(0, 0.7, 0); };
@@ -1085,20 +1088,18 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       toyHome();
     }
     Object.assign(jessi, { state: 'toy', speed: 1.3 });
-    goTo(jessi, tb(toy.position), ok => {
-      if (jessi.state !== 'toy') return;
+    const spot = spotAt(toy.position, MOUTH.pickup[1]), took = () => { toySt = 'carry'; jessi.bub.say('!', now); };
+    // Taken up, shaken hard, brought over and laid at my feet; then a play bow.
+    goTo(jessi, spot || tb(toy.position), ok => {
       if (!ok) { jessi.speed = jessi.base; jessiNext(lastCtx); return; }
-      toySt = 'carry';
-      jessi.bub.say('!', now);
-      const toMe = () => tb(lastPlayer.clone().add(V.copy(jessi.pos).sub(lastPlayer).setY(0).normalize().multiplyScalar(0.7)));
-      wait(jessi, 0.4, () => goTo(jessi, toMe(), () => {
-        if (jessi.state !== 'toy') return;
+      perform('pickup', toy.position, { marks: { [MOUTH.pickup[0]]: took }, then: () => perform('worry', null, { then: () => toMe(0.7, () => {
         jessi.speed = jessi.base;
-        faceTo(jessi, lastPlayer, 1);
-        dropToy();
-        jessi.state = 'happy'; jessi.timer = 4; jessi.want.bow = 1;
-        jessi.bub.say('play?', now); blip(sfx.bark, jessi, lastPlayer);
-      }));
+        perform('drop', lastPlayer, { marks: { [MOUTH.drop[0]]: dropToy }, then: () => {
+          jessi.state = 'happy'; jessi.timer = 4;
+          perform('invite');
+          jessi.bub.say('play?', now); bark('toy', lastPlayer);
+        } });
+      }) }) });
     });
   }
   function dropToy() {
@@ -1119,81 +1120,79 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   const PIANO_AT = b2t(18.35, 11.2, 0.3);
   function howl() {
     stopJessi();
-    Object.assign(jessi, { state: 'howl', howls: 0, howlAt: 0, atPiano: false });
-    goTo(jessi, HOWL, () => { if (jessi.state === 'howl') Object.assign(jessi, { atPiano: true, howlAt: now + 0.4 }); });
-  }
-  function tickHowl(dt) {
-    if (!jessi.atPiano) return;
-    faceTo(jessi, PIANO_AT, dt);
-    if (now >= jessi.howlAt && jessi.howls < 3 && (jessi.howls === 0 || house.music?.())) {
-      jessi.howls++; jessi.howlAt = now + 1.9;
-      jessi.want.up = 1; jessi.upOff = now + 1.3;
-      jessi.bub.say('awoo', now, 1.6);
-      blip(p => (fx?.howl ? fx.howl(p) : sound.tone(520, 680, 0.9, 0.015, 0, 'triangle')), jessi, lastPlayer);
-    }
-    if (jessi.upOff && now > jessi.upOff) { jessi.want.up = 0; jessi.upOff = 0; }
-    if (now > jessi.howlAt && (jessi.howls >= 3 || !house.music?.())) { jessi.want.up = 0; jessi.state = 'happy'; jessi.timer = 2; }
-  }
-  // I am at the tea bar: she comes and sits up beside me, begging.
-  function beg(ctx) {
-    stopJessi();
-    Object.assign(jessi, { state: 'beg', begT: 0, atMe: false });
-    const to = ctx.player.clone().add(V.copy(jessi.pos).sub(ctx.player).setY(0).normalize().multiplyScalar(0.65));
-    goTo(jessi, tb(to), () => {
-      if (jessi.state !== 'beg') return;
-      jessi.atMe = true; jessi.want.beg = 1;
-      jessi.bub.say('please?', now);
-      blip(() => sound.tone(900, 1250, 0.35, 0.012, 0, 'sine'), jessi, lastPlayer);
+    Object.assign(jessi, { state: 'howl', howls: 0, speed: 1.3 });
+    goTo(jessi, HOWL, ok => {
+      if (ok) moves.face(jessi, toward(PIANO_AT), still(() => wait(jessi, 0.4, awoo)));
+      else Object.assign(jessi, { state: 'sniff', timer: 2, speed: jessi.base });
     });
   }
-  function tickBeg(dt, ctx) {
-    if (!jessi.atMe) return;
-    faceTo(jessi, ctx.player, dt);
-    if ((jessi.begT += dt) > 6 || !teaNow(ctx.player)) { jessi.want.beg = 0; jessi.state = 'happy'; jessi.timer = 2; }
+  // Her head goes back, and the note comes as it gets there; it stays back until the note is over. Three at most.
+  function awoo() {
+    jessi.howls++;
+    perform('howl', null, { last: 1, marks: { 0.6: () => {
+      jessi.bub.say('awoo', now, 1.6);
+      blip(p => (fx?.howl ? fx.howl(p) : sound.tone(520, 680, 0.9, 0.015, 0, 'triangle')), jessi, lastPlayer);
+    } }, then: () => { if (jessi.howls < 3 && house.music?.()) awoo(); else { jessi.state = 'happy'; jessi.timer = 2; jessi.speed = jessi.base; } } });
   }
-  // Chasing her tail: round and round after it, then a dizzy wobble.
+  // I am at the tea bar: she comes, sits down beside me and sits up to beg, until I have had my tea or she has waited
+  // long enough.
+  function beg() {
+    stopJessi();
+    Object.assign(jessi, { state: 'beg', atMe: false });
+    toMe(0.65, ok => {
+      if (!ok) { jessi.state = 'sniff'; jessi.timer = 2; return; }
+      jessi.atMe = true;
+      perform('beg', lastPlayer, { last: 5, marks: { 0.6: () => {
+        jessi.bub.say('please?', now);
+        blip(() => sound.tone(900, 1250, 0.35, 0.012, 0, 'sine'), jessi, lastPlayer);
+      } }, then: () => { jessi.state = 'happy'; jessi.timer = 2; } });
+    });
+  }
+  // Chasing her tail, first one way, then the other; then a dizzy wobble, and she sits to shake her head.
   function tailChase() {
     stopJessi();
-    Object.assign(jessi, { state: 'tail', timer: 4 });
-    moves.circle(jessi, 2, 1, 0.17, 0.95);
+    jessi.state = 'tail';
     jessi.bub.say('!', now);
-  }
-  function tickTail(dt) {
-    const t = 4 - jessi.timer;
-    if (t < 3) jessi.turnHead = 0.9; else { jessi.turnHead = 0; jessi.wiggle = Math.sin(now * 14) * 0.12 * (4 - t); }
-    if ((jessi.timer -= dt) > 0) return;
-    jessi.wiggle = 0;
-    jessi.state = 'happy'; jessi.timer = 2;
-    jessi.bub.say('woof!', now); blip(sfx.bark, jessi, lastPlayer);
+    perform('tail', null, { then: () => {
+      jessi.state = 'happy'; jessi.timer = 2;
+      jessi.bub.say('woof!', now); bark('tail', lastPlayer);
+    } });
   }
   // Typing at the desk: if she is near, a head tilt.
-  function tilt() { jessi.want.lean = 1; jessi.tiltOff = now + 1.5; jessi.bub.say('?', now, 1.3, true); }
-  // Back after a while away: she runs up wagging hard.
-  function welcome() {
-    jessi.wagUntil = now + 7;
-    jessi.bub.say('!', now); blip(sfx.bark, jessi, lastPlayer);
-    if (['sniff', 'wander', 'happy'].includes(jessi.state)) { stopJessi(); Object.assign(jessi, { state: 'follow', timer: rnd(10, 16), repath: 0 }); }
+  function tilt() { moves.play(jessi, 'tilt'); jessi.bub.say('?', now, 1.3, true); }
+  // Back after a while away, or in through the front door: she runs up, her whole body wagging.
+  function welcome(line = '!') {
+    jessi.wagUntil = now + 9;
+    jessi.bub.say(line, now);
+    const greet = () => {
+      stopJessi();
+      Object.assign(jessi, { state: 'welcome', speed: 1.7 });
+      toMe(0.8, () => {
+        jessi.speed = jessi.base;
+        perform('wag', lastPlayer, { last: 2.5, then: () => { jessi.state = 'follow'; jessi.timer = rnd(10, 16); jessi.repath = 0; } });
+      });
+    };
+    bark('welcome', lastPlayer);
+    if (jessi.state === 'nap') jessiWake(greet, 'welcome'); else if (['sniff', 'wander', 'happy', 'follow'].includes(jessi.state)) greet();
   }
+  const BUSY = ['fetch', 'petted', 'trick', 'treat', 'totreat', 'toy', 'howl', 'beg', 'tail', 'welcome', 'waking'];
   function tickJessi(dt, ctx) {
-    if (jessi.carry) ball.position.copy(jessi.mouth.getWorldPosition(V)).add(V2.set(Math.sin(jessi.facing) * 0.02, -0.01, Math.cos(jessi.facing) * 0.02));
-    else stepBall(dt);
-    if (ballGone && now > ballGone && jessi.state !== 'fetch') { ball.visible = false; ballGone = 0; roll = null; }
+    // Called away in the middle of it, or stuck: she drops the ball and goes about her day.
+    if (now > jessi.guard && BUSY.includes(jessi.state)) { stopJessi(); jessi.state = 'sniff'; jessi.timer = 2; }
+    if (jessi.state !== 'fetch') letGo();
+    stepBall(dt);
+    if (ballGone && now > ballGone && jessi.state !== 'fetch') { ball.visible = false; ballGone = 0; flight = null; }
     const st = jessi.state;
+    // I come to pet her, or do: she does not step out of my way.
+    jessi.touch = ctx.visits === 'jessi' || st === 'petted';
     if (st === 'nap') {
       if ((jessi.zz = (jessi.zz || 0) - dt) < 0) { jessi.zz = 6; jessi.bub.say('z z z', now, 2.5, true); }
       if ((jessi.timer -= dt) < 0) jessiWake(() => jessiNext(ctx));
     }
-    tickToy();
-    if (st === 'howl') tickHowl(dt);
-    if (st === 'beg') tickBeg(dt, ctx);
-    if (st === 'tail') tickTail(dt);
+    if (st === 'beg' && jessi.atMe && !teaNow(ctx.player)) moves.finish(jessi);
     if (st === 'sniff' && (jessi.timer -= dt) < 0) jessiNext(ctx);
-    if (st === 'happy' && (jessi.timer -= dt) < 0) { jessi.state = 'follow'; jessi.timer = rnd(10, 18); jessi.repath = 0; jessi.want.bow = 0; }
-    if (st === 'petted' && (jessi.timer -= dt) < 0) { jessi.state = 'follow'; jessi.timer = rnd(8, 14); jessi.repath = 0; Object.assign(jessi.want, { lean: 0, roll: 0, blink: 0 }); }
-    if (st === 'trick') tickTrick(dt, ctx);
-    if (st === 'treat') tickJessiTreat(dt);
-    else if (biscuit?.visible) biscuit.visible = false;
-    if (st === 'fetch') tickFetch(dt);
+    if (st === 'happy' && (jessi.timer -= dt) < 0) { jessi.state = 'follow'; jessi.timer = rnd(10, 18); jessi.repath = 0; }
+    if (st !== 'treat' && biscuit?.visible) biscuit.visible = false;
     if (st === 'follow') {
       const d = jessi.pos.distanceTo(ctx.player);
       if ((jessi.timer -= dt) < 0) jessiNext(ctx);
@@ -1203,7 +1202,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         goTo(jessi, tb(behind), null);
       } else if (d < 1.4 && !jessi.moving) faceTo(jessi, ctx.player, dt);
     }
-    const sit = (st === 'happy' || st === 'petted' || st === 'treat' || (st === 'trick' && jessi.trick !== 'spin') || ((st === 'follow' || st === 'howl' || st === 'beg') && !jessi.moving)) && !jessi.hop;
+    const sit = (['happy', 'petted'].includes(st) || (['follow', 'howl', 'beg'].includes(st) && !jessi.moving)) && !jessi.hop;
     moves.rest(jessi, sit ? 'sit' : st === 'nap' ? 'curl' : 'stand');
     jessi.wag = now < (jessi.wagUntil || 0) ? 2 : st === 'happy' || st === 'fetch' || st === 'petted' || st === 'trick' || st === 'totreat' || st === 'treat' || st === 'toy' || st === 'beg' || (st === 'follow' && jessi.pos.distanceTo(ctx.player) < 2) ? 1 : 0.25;
   }
@@ -1213,14 +1212,15 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   const pishiFree = () => cat.free() && !pishi.m.clip;
   const r2Free = () => r2.here && FREE.includes(r2.state) && holoT < 0;
   const within = (a, p, d) => a.pos.distanceTo(p) < d;
+  const flatTo = (p, b) => Math.hypot(p.x - b[0], -p.z - b[1]);
   // Each moment: its resident, the states that belong to it, when it can happen and how it starts (and tidies up
   // when cut short).
   const SHOW = {
     ...Object.fromEntries(Object.entries(cat.show).map(([id, m]) => [id, { a: pishi, ...m }])),
     toy: { a: jessi, states: ['toy'], go: bringToy, stop: () => { jessi.speed = jessi.base; }, can: ctx => jessiFree() && within(jessi, ctx.player, 12) },
-    howl: { a: jessi, states: ['howl'], go: howl, stop: () => { jessi.want.up = 0; jessi.upOff = 0; }, can: () => jessiFree() && within(jessi, PIANO_AT, 14) },
-    beg: { a: jessi, states: ['beg'], go: beg, stop: () => { jessi.want.beg = 0; }, can: ctx => jessiFree() && within(jessi, ctx.player, 14) },
-    tail: { a: jessi, states: ['tail'], go: tailChase, stop: () => { jessi.turnHead = jessi.wiggle = 0; }, can: ctx => jessiFree() && !jessi.moving && within(jessi, ctx.player, 9) },
+    howl: { a: jessi, states: ['howl'], go: howl, can: () => jessiFree() && within(jessi, PIANO_AT, 14) },
+    beg: { a: jessi, states: ['beg'], go: beg, can: ctx => jessiFree() && within(jessi, ctx.player, 14) },
+    tail: { a: jessi, states: ['tail'], go: tailChase, can: ctx => jessiFree() && !jessi.moving && within(jessi, ctx.player, 9) && fits('tail', jessi.facing) },
     dance: { a: r2, states: ['dance'], go: dance, can: ctx => r2Free() && within(r2, ctx.player, 14) },
     vacuum: { a: r2, states: ['vacuum'], go: vacuum, stop: stopVacuum, can: ctx => r2Free() && !!r2.vacuum && r2.state !== 'dock' && !lowPower(hourNow()) && within(r2, ctx.player, 12) },
     water: { a: r2, states: ['water'], go: water, stop: stopWater, can: () => r2Free() && !!r2.hose && !house.dark?.() },
@@ -1253,6 +1253,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     if (document.hidden) hiddenAt = performance.now();
     else if (hiddenAt) { awayT += (performance.now() - hiddenAt) / 1000; hiddenAt = 0; }
   });
+  let wasOut = true;
   function tickMoments(dt, ctx) {
     if (cur && !cur.states.includes(cur.a.state)) endMoment();
     // The pen on the floor: BH-22 comes for it when it is free.
@@ -1272,7 +1273,12 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     if (!ctx.seat) lapAt = now + 5; else if (now > lapAt) { lapAt = now + 15; startMoment('lap', ctx, 'roll'); }
     // Quiet touches: a head tilt at my typing, a hard wag when I come back.
     if (now - typedAt < 0.4 && jessi.here && jessi.onFloor && ['sniff', 'follow', 'happy'].includes(jessi.state) && !jessi.moving && within(jessi, ctx.player, 5) && moments.start('tilt', now)) tilt();
-    if (jessi.tiltOff && now > jessi.tiltOff) { jessi.want.lean = 0; jessi.tiltOff = 0; }
+    // In at the front door, Jessi comes to meet me, up from her bed too.
+    if (!inLoft(ctx.player)) wasOut = true;
+    else if (wasOut && ctx.free && jessi.body) {
+      wasOut = false;
+      if (flatTo(ctx.player, DOOR) < 2.5 && (jessi.state === 'nap' || jessiFree()) && moments.start('wag', now)) { awayT = 0; welcome('you are home!'); }
+    }
     const by = jessi.here && inLoft(ctx.player) && within(jessi, ctx.player, 4);
     if (by) { if (awayT >= AWAY && jessi.onFloor && jessi.state !== 'nap' && moments.start('wag', now)) welcome(); awayT = 0; }
     else if (!inLoft(ctx.player) || !within(jessi, ctx.player, 9)) awayT += dt;
@@ -1298,6 +1304,10 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     nap: () => { stopJessi(); jessi.state = 'tobed'; goTo(jessi, bedFloor, ok => ok && hop(jessi, bed, lieDown, 0.4, 0.15)); },
     tilt: () => tilt(),
     wag: () => welcome(),
+    j_door: () => welcome('you are home!'),
+    j_fetch: () => throwBall(lastCtx), j_pet: () => jessiPet(lastCtx, false), j_belly: () => jessiPet(lastCtx, true), j_trick: () => jessiTrick(lastCtx),
+    ...Object.fromEntries(Object.keys(TRICKS).map(k => ['j_' + k, () => jessiTrick(lastCtx, k)])),
+    j_treat: () => { stopJessi(); jessiTreat(); }, j_wake: () => jessiWake(() => jessiNext(lastCtx)), j_walk: () => { stopJessi(); jessi.stops = 3; jessiNext(null); },
   };
 
   // Everything BH-22 does, by the name of its clip, to look at one after the other (__loft.creatures.start). It comes over to
@@ -1312,12 +1322,12 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     }
     return false;
   }
-  const toMe = what => () => { if (!beside()) return false; turnAt.bh22 = TURNS.bh22.indexOf(what); api.act('bh22', lastCtx); return true; };
+  const byMe = what => () => { if (!beside()) return false; turnAt.bh22 = TURNS.bh22.indexOf(what); api.act('bh22', lastCtx); return true; };
   const BOT_CLIPS = {
     patrol: () => { r2Fresh(); r2.stops = 3; r2Next(); },
     dock: () => { r2Fresh(); r2.stops = 0; r2Next(); },
     lowpower: () => { hourPin = 23.5; r2Fresh(); r2.pos.copy(dock).setY(DOCK_TOP); r2.facing = Math.PI / 2; r2.state = 'dock'; r2.timer = 60; r2.dockT = 0; },
-    b_talk: toMe('talk'), b_pet: toMe('pet'), b_play: toMe('play'),
+    b_talk: byMe('talk'), b_pet: byMe('pet'), b_play: byMe('play'),
     bump: () => { if (!beside()) return false; bumpAt = now; feel('dizzy'); r2.bub.say('oof!', now); },
     visit: () => { if (!jessi.onFloor) return false; r2Fresh(); callOn(jessi); },
     greet: () => { const pet = [pishi, jessi].find(a => a.onFloor && !a.hop); if (!pet) return false; if (!within(r2, pet.pos, 1.2)) { r2Fresh(); callOn(pet); } else greet(pet); },
@@ -1369,7 +1379,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         await whenIdle();
         await ready(body.group);
         if (a === jessi) {
-          const { tennisBall } = await import('./tennisball.js'), felt = await tennisBall(0.032);
+          const { tennisBall } = await import('./tennisball.js'), felt = await tennisBall(BALL_R);
           await ready(felt);
           ball.add(felt);
         }
@@ -1468,11 +1478,13 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         a.root.position.copy(a.pos);
         a.root.rotation.y = a.facing;
         a.bub.tick(t);
-        // Resting on something (her bed, a shelf), her shadow lies on it under her; curled up, it is as wide as she is.
-        const gy = a.onFloor || a.hop ? groundAt(a.pos.x, a.pos.z, a.pos.y + 0.05, a.shadow.geometry.parameters.radius) : a.pos.y;
+        // Resting on something (her bed, a shelf), her shadow lies on it. It is under the middle of her body, which a roll
+        // or sitting up to beg takes some way from where she stands, and wider the lower that is: lying, curled up.
+        const gy = a.onFloor || a.hop ? groundAt(a.pos.x, a.pos.z, a.pos.y + 0.05, a.shadow.geometry.parameters.radius) : a.pos.y, body = a.body?.bone && a.body;
+        const mid = body ? V.setFromMatrixPosition(body.bone('hips').matrixWorld).lerp(V1.setFromMatrixPosition(body.bone('neck1').matrixWorld), 0.5) : a.pos;
         a.shadow.visible = a.here && a.pos.y - gy < 0.6;
-        a.shadow.position.set(a.pos.x, gy + 0.012, a.pos.z);
-        a.shadow.scale.setScalar(1 + 0.4 * a.sleepK);
+        a.shadow.position.set(mid.x, gy + 0.012, mid.z);
+        a.shadow.scale.setScalar(1 + (body ? 0.4 * Math.max(0, Math.min(1, (0.165 - mid.y + a.pos.y) / 0.06)) : 0));
       }
       // Under the ball too, fainter the higher it is.
       if ((ballShadow.visible = ball.visible && !jessi.carry)) {
@@ -1485,7 +1497,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       r2.vacuum?.tick(dt, (x, z) => groundAt(x, z, r2.pos.y) - r2.pos.y); r2.hose?.tick(dt);
       charge.tick(dt, !!r2.legs && ((r2.state === 'dock' && !r2.moving && r2.dockT > 0.6) || (r2.state === 'greet' && r2.docked)), lowPower(hourNow()));
       animatePet(pishi, dt);
-      animatePet(jessi, dt);
+      animatePet(jessi, dt); tickToy();
       for (const h of hearts) {
         const k = (t - h.t0) / 1.6;
         h.s.visible = k >= 0 && k < 1;
@@ -1536,7 +1548,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         if (jessi.state === 'nap') { jessiWake(() => { jessi.state = 'happy'; jessi.timer = 2; love(jessi.pos.clone().add(new THREE.Vector3(0, 0.5, 0))); }); return null; }
         if (what === 'fetch') { if (throwBall(ctx)) turnAt.jessi++; return null; }
         turnAt.jessi++;
-        if (what === 'pet') { jessiPet(ctx); return { crouch: true }; }
+        if (what === 'pet') return { crouch: true, secs: jessiPet(ctx) };
         jessiTrick(ctx);
         return null;
       }

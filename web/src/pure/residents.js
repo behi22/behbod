@@ -49,8 +49,9 @@ export const PLANTS = [
   { name: 'entry_plant', floor: 0, soil: 0.39, r: 0.18 },
 ];
 export const SCOPE = { stand: [7.5, 15.8, 0], look: [7.5, 16.7, 1.2] };
-// Jessi's rope toy lives by her bed; she howls along from the foot of the piano's dais.
-export const TOY = [12.9, 13.2, 0], HOWL = [17.1, 9.4, 0];
+// Jessi's rope toy lives by her bed. She howls along behind whoever plays, where the player sees her clear of the piano's
+// panel from either side, on a laptop too.
+export const TOY = [12.9, 13.2, 0], HOWL = [17.95, 6.3, 0];
 // The tea bar: within this far of the samovar's spot, I am at the tea bar.
 export const TEA = { at: [13.9, 8.85, 0], r: 2.2 };
 export const atTea = ([x, y]) => Math.hypot(x - TEA.at[0], y - TEA.at[1]) < TEA.r;
