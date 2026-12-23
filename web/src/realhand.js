@@ -4,7 +4,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { BONES, localsFor, rest } from './pure/realhand.js';
 import { JOINTS } from './pure/handrig.js';
 
-// The realistic hand (blender/build_hand.py, MakeHuman's CC0 base mesh): loaded once when first asked for, a right hand
+// The realistic hand (blender/build_hand.py): loaded once when first asked for, a right hand
 // and its mirror image for the left, each a skinned mesh on its own bones, posed from pure/realhand.js.
 
 let geometry = null;

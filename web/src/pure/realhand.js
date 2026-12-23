@@ -1,4 +1,4 @@
-// The realistic hand's math: its bones from MakeHuman's joints (pure/handrig.js), poses as joint angles held to a grown
+// The realistic hand's math: its bones from the mesh's own joints (pure/handrig.js), poses as joint angles held to a grown
 // man's range, and fitting it round things (a pad onto a point, fingers closed onto a shape, the palm onto a surface),
 // checked against points spread over its whole skin, so no finger goes into what it holds.
 // Hand space, for a right hand: x from the wrist to the middle knuckle, y out of the back, z toward the little finger.
