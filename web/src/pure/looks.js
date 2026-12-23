@@ -29,6 +29,11 @@ export const LOOKS = {
   metal: (x, y, z) => { const v = 0.03 + 0.05 * wrap(x, y, z, 0.3) + 0.24 * Math.max(0, dot(HALO, x, y, z)) ** 14 + 0.09 * (1 - z) ** 2; return [v * 0.95, v, v * 1.08]; },
   // Chrome sees a bright ceiling, a dark line at the horizon and the floor.
   chrome: (x, y, z) => { const v = 0.05 + 0.75 * smooth(0.08, 0.5, y) + 0.22 * smooth(-0.05, -0.7, y) + 0.4 * pane(x, y, -0.3, 0.5, 0.12, 0.1); return [v * 0.97, v, v * 1.03]; },
+  // What it brings the tea in: glazed china, tea that glows at the glass's edge, where it gathers the light, and what
+  // the clear glass mirrors (added over what is behind it).
+  china: (x, y, z) => { const v = 0.34 + 0.6 * wrap(x, y, z, 0.5) + 0.3 * pane(x, y, -0.3, 0.5, 0.06, 0.08); return [v, v * 0.99, v * 0.97]; },
+  tea: (x, y, z) => { const v = 0.6 + 0.25 * wrap(x, y, z, 0.8) + 0.4 * (1 - z) ** 2 + 0.25 * pane(x, y, 0.42, -0.1, 0.12, 0.25); return [v, v, v]; },
+  clear: (x, y, z) => grey(0.012 + 0.75 * pane(x, y, -0.42, 0.12, 0.05, 0.05) * smooth(-0.6, -0.2, y) + 0.12 * pane(x, y, 0.55, 0.1, 0.04, 0.06) + 0.35 * (1 - z) ** 3),
   // The face's glass: what it mirrors, added over the dark behind it.
   glass: (x, y, z) => grey(0.002 + 0.05 * smooth(0.25, 0.8, y) + 0.12 * (1 - z) ** 2),
 };

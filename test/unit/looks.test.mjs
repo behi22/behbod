@@ -36,7 +36,7 @@ test('what is wet shows only a small window of light, up on the left', () => {
 test('BH-22\'s model has every part the house moves, each in a look the page knows, and is light', () => {
   const b = readFileSync(new URL('../../web/assets/bh22.glb', import.meta.url)), doc = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8'));
   const names = doc.nodes.map(n => n.name);
-  for (const n of ['body', 'dome', 'eye_L', 'eye_R', 'tip', 'thigh_L', 'thigh_R', 'shin_L', 'shin_R', 'wheel_L', 'wheel_R']) assert.ok(names.includes(n), n);
+  for (const n of ['body', 'dome', 'eye_L', 'eye_R', 'tip', 'thigh_L', 'thigh_R', 'shin_L', 'shin_R', 'wheel_L', 'wheel_R', 'waistline', 'faceline', 'cup']) assert.ok(names.includes(n), n);
   for (const m of doc.materials) assert.ok(m.name.slice(3) in LOOKS || ['bh_eye', 'bh_line', 'bh_tip', 'bh_status'].includes(m.name), m.name);
   assert.ok(b.length < 450 * 1024, `${b.length} bytes`);
   const tris = doc.meshes.flatMap(m => m.primitives).reduce((n, p) => n + doc.accessors[p.indices].count / 3, 0);

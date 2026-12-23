@@ -46,12 +46,16 @@ function watch(p, errs) {
     if (m.type() === 'warning' && /\[(loft|range)\]|GL_INVALID|WebGL/.test(m.text())) errs.push(m.text().slice(0, 200));
   });
 }
+// The house drawn, and BH-22 in it (its body comes a little later).
+async function up(p) {
+  await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0 && window.__loft.creatures.bh22.legs, null, { timeout: 120000 });
+  await p.waitForTimeout(800);
+}
 async function open(b, opts, query = '') {
   const ctx = await b.newContext(opts), p = await ctx.newPage(), errs = [];
   watch(p, errs);
   await p.goto(`${BASE}/?auto&q=${opts.isMobile ? 'medium' : 'high'}${query}`);
-  await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
-  await p.waitForTimeout(800);
+  await up(p);
   return { ctx, p, errs };
 }
 // The camera's turn that has me facing from a toward b (Blender axes): forward is (-sin yaw, -cos yaw) in three's x, z.
@@ -131,11 +135,10 @@ const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { m
       }
       await p.waitForTimeout(3200);
       const after = await eyes(p);
-      check('a moment later the round eyes are back, in their full glow', after.round && after.shapes === 0 && JSON.stringify(after.colour) === JSON.stringify(plain.colour), JSON.stringify(after));
+      check('a moment later the round eyes are back, in their full glow', after.round && after.shapes === 0 && JSON.stringify(after.colour) === JSON.stringify(after.lit) && after.lit[1] > 1, JSON.stringify(after));
       // Petted: hearts, and the glow comes back whole after (a pet used to leave the eyes dimmer).
       await p.reload();
-      await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
-      await p.waitForTimeout(800);
+      await up(p);
       await standAt(p, s, Math.PI);
       await r2At(p, [s[0] + 0.55, s[1] + 0.05, s[2]]);
       await p.evaluate(() => { const r = __loft.creatures; r.act('bh22', { player: __loft.pos, mode: 'walk', facing: 0 }); r.act('bh22', { player: __loft.pos, mode: 'walk', facing: 0 }); });

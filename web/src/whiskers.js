@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { tall, measure, PIXEL } from './pixels.js';
 
 // Pishi's whiskers, drawn as flat ribbons that always face the camera. The model has each one as a tube of 11 rings of
 // 3 points (trimmings() in blender/build_pets.py), finer than a pixel from across the room and finer than the model
@@ -16,7 +17,7 @@ const VERT = `#include <project_vertex>
     vec3 along = normalize(transformedNormal), eye = normalize(mvPosition.xyz);
     vec3 across = cross(along, eye);
     across /= max(length(across), 0.001);
-    float px = -2.0 * mvPosition.z / (projectionMatrix[1][1] * uTall), wide = 2.0 * aHair.y / px;
+    float px = ${PIXEL}, wide = 2.0 * aHair.y / px;
     vHair = vec3(aHair.x, max(1.0, 0.5 * wide + 0.5), min(1.0, wide) * smoothstep(0.06, 0.4, wide));
     mvPosition.xyz += across * aHair.x * vHair.y * px;
     gl_Position = projectionMatrix * mvPosition;
@@ -61,7 +62,7 @@ export function softWhiskers(mesh) {
   mesh.geometry = g;
   old.dispose();
 
-  const m = mesh.material, tall = { value: 1080 }, view = new THREE.Vector4();
+  const m = mesh.material;
   Object.assign(m, { transparent: true, depthWrite: false });
   m.userData.lampOver = true;
   m.onBeforeCompile = sh => {
@@ -70,5 +71,5 @@ export function softWhiskers(mesh) {
     sh.fragmentShader = 'varying vec3 vHair;\n' + sh.fragmentShader.replace('#include <color_fragment>', FRAG);
   };
   m.customProgramCacheKey = () => 'whiskers';
-  mesh.onBeforeRender = renderer => { tall.value = renderer.getCurrentViewport(view).w; };
+  mesh.onBeforeRender = measure;
 }
