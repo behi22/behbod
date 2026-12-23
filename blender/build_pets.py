@@ -12,6 +12,7 @@ import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.geometry import barycentric_transform
+from io_scene_gltf2.io.exp import meshopt
 import kit, fur, jessi, pishi, motion, clips, clips_jessi, clips_pishi
 
 kit.below_normal()
@@ -494,129 +495,77 @@ def skin_table(body, arm):
                         rest=np.array([np.array(b.matrix_local) for b in bones]), length=np.array([b.length for b in bones]))
 
 
-def keyed(arm, name, frames, loops, sk):
-    # One clip as an action on the skeleton: every bone that moves keyed on every frame (a loop gets its first frame
-    # again at the end), as rotations, and the hips' place.
-    poses = [sk.pose(p)[1] for p, _ in frames]
-    if loops and len(poses) > 1:
-        poses.append(poses[0])
-    act = bpy.data.actions.new(name)
-    arm.animation_data.action = act
-    moving = [n for n in sk.names if any(not np.allclose(b[n], np.eye(4), atol=1e-6) for b in poses)]
-    last = {}
-    for f, basis in enumerate(poses):
-        for n in moving:
-            pb = arm.pose.bones[n]
-            q = motion.quat(basis[n][:3, :3])
-            # The shorter way round from the frame before, so the page's blending never spins a bone.
-            if n in last and np.dot(q, last[n]) < 0:
-                q = -q
-            last[n] = q
-            pb.rotation_quaternion = q
-            pb.keyframe_insert('rotation_quaternion', frame=f + 1, group=n)
-            if np.abs(basis[n][:3, 3]).max() > 1e-7 or n == 'hips':
-                pb.location = basis[n][:3, 3]
-                pb.keyframe_insert('location', frame=f + 1, group=n)
-    track = arm.animation_data.nla_tracks.new()
-    track.name = name
-    track.strips.new(name, 1, act)
-    arm.animation_data.action = None
-    return set(moving)
+def packed(sk, built):
+    # Every clip's frames as the page reads them (petbody.js), in two tables: `turns`, bone after bone that moves in the
+    # clip, each one's turn (x, y, z, w, in its parent's space) frame by frame; and `places`, the same for the bones that
+    # also leave their place. Each clip's `bones` and `movers` name the ones it has, by their number in sk.names, and
+    # `turns` and `places` say where its own begin.
+    up = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)
+    turns, places, info = [], [], {}
+    for name, c in built.items():
+        moves = [sk.pose(p)[1] for p, _ in c.frames]
+        info[name] = dict(turns=len(turns), places=len(places), bones=[], movers=[])
+        for k, n in enumerate(sk.names):
+            rest = sk.rel[n] if sk.parent[n] else np.block([[up @ sk.rest[n][:3, :3], (up @ sk.rest[n][:3, 3])[:, None]], [np.zeros((1, 3)), 1]])
+            at, last = [rest @ m[n] for m in moves], None
+            # Only a bone the clip turns: one laid over another (the blink) must leave her hips as they lie.
+            if any(np.abs(m[n][:3, :3] - np.eye(3)).max() > 1e-5 for m in moves):
+                info[name]['bones'].append(k)
+                for M in at:
+                    w, x, y, z = motion.quat(M[:3, :3])
+                    # The shorter way round from the frame before, so the page's blending never spins a bone.
+                    q = np.array([x, y, z, w])
+                    last = -q if last is not None and np.dot(q, last) < 0 else q
+                    turns.append(last)
+            if n == 'hips' or any(np.abs(m[n][:3, 3]).max() > 1e-7 for m in moves):
+                info[name]['movers'].append(k)
+                places += [M[:3, 3] for M in at]
+    return np.array(turns), np.array(places), info
 
 
-def ground_table(B, frames):
+def ground_table(B, frames, hang=None):
     # Per frame: which paws are planted (a bit each, in clips.LEGS order), each paw's lowest skin and the lowest of
-    # all, in millimetres above the floor; the page reads the first, the unit test all three.
+    # all (but for a leg that hangs over an edge), in millimetres above the floor; the page reads the first, the unit
+    # test all three.
+    on = B.rig.share(clips.bones_of(hang)) < 0.02 if hang else slice(None)
     planted, paws, low = [], [], []
     for p, pl in frames:
         _, V = B.skinned(p)
         planted.append(sum(1 << i for i, l in enumerate(clips.LEGS) if pl.get(l)))
         paws.append([round(float(V[B.paw[l], 2].min()) * 1000, 2) for l in clips.LEGS])
-        low.append(round(float(V[:, 2].min()) * 1000, 2))
+        low.append(round(float(V[on, 2].min()) * 1000, 2))
     return {'planted': planted, 'paws': paws, 'low': low}
 
 
-def compact(doc, rest):
-    # Keeps only the accessors, views and bytes something still uses, numbered again. A view the exporter compressed
-    # (meshopt) keeps its compressed bytes; its uncompressed fallback buffer holds no data, only a size.
-    refs = []
-    for m in doc['meshes']:
-        for pr in m['primitives']:
-            refs += list(pr['attributes'].values()) + [pr['indices']]
-    refs += [s_['inverseBindMatrices'] for s_ in doc.get('skins', [])]
-    refs += [i for a in doc['animations'] for s_ in a['samplers'] for i in (s_['input'], s_['output'])]
-    acc_new = {o: i for i, o in enumerate(sorted(set(refs)))}
-    views = sorted({doc['accessors'][o]['bufferView'] for o in acc_new} | {im['bufferView'] for im in doc.get('images', [])})
-    view_new = {o: i for i, o in enumerate(views)}
-    main, src = doc['buffers'][0], rest[8:]
-    fallback = next((i for i, b_ in enumerate(doc['buffers']) if b_.get('extensions', {}).get('EXT_meshopt_compression', {}).get('fallback')), None)
-    data, flat = bytearray(), 0
-    out_views = []
-    for o in views:
-        v = dict(doc['bufferViews'][o])
-        ext = v.get('extensions', {}).get('EXT_meshopt_compression')
-        data += b'\0' * ((4 - len(data) % 4) % 4)
-        if ext:
-            ext = dict(ext)
-            data_at = len(data)
-            data += src[ext.get('byteOffset', 0):ext.get('byteOffset', 0) + ext['byteLength']]
-            ext['buffer'], ext['byteOffset'] = 0, data_at
-            v['extensions'] = {'EXT_meshopt_compression': ext}
-            flat += (4 - flat % 4) % 4
-            v['buffer'], v['byteOffset'] = 1, flat
-            flat += v['byteLength']
-        else:
-            data_at = len(data)
-            data += src[v.get('byteOffset', 0):v.get('byteOffset', 0) + v['byteLength']]
-            v['buffer'], v['byteOffset'] = 0, data_at
-        out_views.append(v)
-    doc['bufferViews'] = out_views
-    doc['accessors'] = [dict(doc['accessors'][o], bufferView=view_new[doc['accessors'][o]['bufferView']]) for o in sorted(acc_new)]
-    for m in doc['meshes']:
-        for pr in m['primitives']:
-            pr['attributes'] = {k: acc_new[v] for k, v in pr['attributes'].items()}
-            pr['indices'] = acc_new[pr['indices']]
-    for sk_ in doc.get('skins', []):
-        sk_['inverseBindMatrices'] = acc_new[sk_['inverseBindMatrices']]
-    for a in doc['animations']:
-        for s_ in a['samplers']:
-            s_['input'], s_['output'] = acc_new[s_['input']], acc_new[s_['output']]
-    for im in doc.get('images', []):
-        im['bufferView'] = view_new[im['bufferView']]
-    data += b'\0' * ((4 - len(data) % 4) % 4)
-    main['byteLength'] = len(data)
-    bufs = [main]
-    if fallback is not None:
-        bufs.append(dict(doc['buffers'][fallback], byteLength=flat))
-    doc['buffers'] = bufs
-    doc['_bin'] = bytes(data)
-
-
-def finish_glb(path, extras, moving):
-    # The exporter keys every bone of every clip; only what moves is kept (a missing track means the bone rests),
-    # and the clips' tables go in as each animation's extras.
+def finish_glb(path, sk, built, table):
+    # The clips go in as two tables (packed), squeezed as the exporter squeezes its own but finer: at its 8 bits a turn
+    # is a third of a degree off, which shows in a paw that should stay put.
     b = open(path, 'rb').read()
     n = int.from_bytes(b[12:16], 'little')
-    doc = json.loads(b[20:20 + n])
-    rest = b[20 + n:]
-    for a in doc['animations']:
-        keep = []
-        for c in a['channels']:
-            node, path_ = doc['nodes'][c['target']['node']], c['target']['path']
-            if path_ == 'scale' or (path_ == 'translation' and node['name'] != 'hips') or node['name'] not in moving[a['name']]:
-                continue
-            keep.append(c)
-        used = sorted({c['sampler'] for c in keep})
-        remap = {s_: i for i, s_ in enumerate(used)}
-        a['samplers'] = [a['samplers'][i] for i in used]
-        a['channels'] = [dict(c, sampler=remap[c['sampler']]) for c in keep]
-        if a['name'] in extras:
-            a['extras'] = extras[a['name']]
-    compact(doc, rest)
-    doc.setdefault('extras', {})['legs'] = clips.LEGS
-    data = doc.pop('_bin')
+    doc, data = json.loads(b[20:20 + n]), bytearray(b[28 + n:])
+    ext = 'EXT_meshopt_compression'
+    main, flat = [next(i for i, u in enumerate(doc['buffers']) if bool(u.get('extensions', {}).get(ext)) == back) for back in (False, True)]
+    meshopt.QUAT_FILTER_BITS, meshopt.EXP_FILTER_BITS = 12, 14
+
+    def add(what, rows, stride, **accessor):
+        small, how = meshopt.MeshoptEncoder.encode_attribute(what, rows.astype(np.float32), stride, {'gltf_meshopt_extension': ext})
+        data.extend(b'\0' * (-len(data) % 4))
+        size = doc['buffers'][flat]['byteLength']
+        doc['bufferViews'].append(dict(buffer=flat, byteOffset=size, byteLength=stride * len(rows), byteStride=stride, extensions={ext: dict(
+            buffer=main, byteOffset=len(data), byteLength=len(small), byteStride=stride, count=len(rows), mode='ATTRIBUTES', filter=how)}))
+        doc['accessors'].append(dict(accessor, bufferView=len(doc['bufferViews']) - 1, count=len(rows)))
+        doc['buffers'][flat]['byteLength'] = size + stride * len(rows)
+        data.extend(small)
+        return len(doc['accessors']) - 1
+
+    turns, places, info = packed(sk, built)
+    doc['extras'] = dict(legs=clips.LEGS, names=sk.names, turns=add('ROTATION', turns, 8, componentType=5122, normalized=True, type='VEC4'),
+                         places=add('POSITION', places, 12, componentType=5126, type='VEC3'),
+                         clips={k: dict(info[k], planted=table[k]['planted'], loop=c.loop, **c.info) for k, c in built.items()})
+    data.extend(b'\0' * (-len(data) % 4))
+    doc['buffers'][main]['byteLength'] = len(data)
     js = json.dumps(doc, separators=(',', ':')).encode()
-    js += b' ' * ((4 - len(js) % 4) % 4)
+    js += b' ' * (-len(js) % 4)
     chunk = len(data).to_bytes(4, 'little') + b'BIN\0' + data
     head = b[:8] + (12 + 8 + len(js) + len(chunk)).to_bytes(4, 'little')
     open(path, 'wb').write(head + len(js).to_bytes(4, 'little') + b'JSON' + js + chunk)
@@ -643,38 +592,26 @@ def figure(body):
 def export():
     kit.reset()
     bpy.ops.wm.open_mainfile(filepath=f'{OUT}/{PET}_rig.blend')
-    arm = bpy.data.objects[PET + '_skeleton']
     body = bpy.data.objects[PET]
     body.data.name = PET
     body.data.validate()
     # The eye's picture lives only in memory (a saved blend keeps its size, not its pixels), so it is drawn again.
     bpy.data.images[PET + '_eye'].pixels.foreach_set(eye_picture().astype(np.float32).ravel())
     figure(body)
-    bpy.context.scene.render.fps = clips.FPS
     own = {'jessi': clips_jessi, 'pishi': clips_pishi}[PET]
     B = clips.Body(clips.Rig(f'{OUT}/{PET}_skin.npz'), own.SPEC)
-    sk = B.sk
-    for pb in arm.pose.bones:
-        pb.rotation_mode = 'QUATERNION'
-    arm.animation_data_create()
-    extras, moving, table = {}, {}, {}
-    for name, c in clips.build_all(B, own).items():
-        moving[name] = keyed(arm, name, c.frames, c.loop, sk)
-        table[name] = ground_table(B, c.frames)
-        extras[name] = dict(planted=table[name]['planted'], loop=c.loop, **c.info)
-        log('clip', name, len(c.frames), 'frames')
-    for pb in arm.pose.bones:
-        pb.matrix_basis.identity()
+    built = clips.build_all(B, own)
+    table = {name: ground_table(B, c.frames, c.info.get('hang')) for name, c in built.items()}
+    log(len(built), 'clips,', sum(len(c.frames) for c in built.values()), 'frames')
     os.makedirs(ASSETS, exist_ok=True)
     path = f'{ASSETS}/{PET}.glb'
     bpy.ops.object.select_all(action='SELECT')
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_extras=False,
-                              export_animations=True, export_animation_mode='NLA_TRACKS', export_force_sampling=True,
-                              export_optimize_animation_size=True, export_optimize_animation_keep_anim_armature=True,
+                              export_animations=False,
                               export_meshopt_compression_enable=True, export_def_bones=False, export_skins=True,
                               export_image_format='WEBP', export_image_quality=78, export_tangents=False,
                               export_yup=True, export_apply=False, export_cameras=False, export_lights=False)
-    finish_glb(path, extras, moving)
+    finish_glb(path, B.sk, built, table)
     # The paws' and the skin's heights over the floor, frame by frame, for the unit test (test/unit/pets.test.mjs).
     with open(f'{ROOT}/blender/pets/{PET}_ground.json', 'w') as f:
         json.dump(table, f, separators=(',', ':'))

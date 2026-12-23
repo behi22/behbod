@@ -6,10 +6,13 @@ import { planJump } from './pure/petjump.js';
 // How Pishi and Jessi get about: the one way each of them walks, turns, sits, lies down and plays a clip, wherever it
 // is. creatures.js says what she does (a.route, a.speed, face(), rest(), play()); this moves her there as an animal
 // would and leaves in `a.m` what her body (petbody.js) needs to draw it.
-// `a.sitK` and `a.sleepK` are how far she has sat down and lain down to sleep.
+// How she stays is a.m.pose ('stand', 'sit', 'lie' or 'curl'), and a.m.way the clip that takes her from one to the next
+// while she changes. `a.sitK` and `a.sleepK`, 0 to 1, are how far she sits and how far she is curled up asleep.
 //   groundAt(x, z, feet): the floor's height. room(x, z, y, r, tall): whether a circle of r on the floor there is clear;
 //   air(): the same for her way through the air in a jump.
 // SLACK: how much longer than BUILD's `legs` a leg is when it is measured from the height of her middle.
+// The pose she passes through next on her way from one to another.
+const NEXT = { stand: { sit: 'sit', lie: 'lie', curl: 'lie' }, sit: { stand: 'stand', lie: 'lie', curl: 'lie' }, lie: { stand: 'stand', sit: 'sit', curl: 'curl' }, curl: { stand: 'lie', sit: 'lie', lie: 'lie' } };
 const G = 9.8, SLACK = 0.075, LEVEL = [0, 0], ease = (dt, k) => 1 - Math.exp(-dt * k), ease01 = k => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k); };
 
 export function makeMoves({ groundAt, room = () => true, air = room }) {
@@ -26,7 +29,7 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
       hips: a.facing, chest: a.facing, hipsY: a.pos.y, chestY: a.pos.y, roll: 0, ahead: 0, k: 0, busy: false, stepping: true,
       // What is left of the last pose where one way of moving hands over to the next, fading out.
       left: { x: 0, z: 0, hips: 0, chest: 0, hipsY: 0, chestY: 0 },
-      goal: null, turnV: 0, pivot: [0, 0], onPaw: null, jump: null, pitch: 0, flex: 0, nod: 0, toNod: 0, clips: null, clip: null, past: null, overs: [], look: null, lookAt: 0, looked: null, want: 'stand', t: 0,
+      goal: null, turnV: 0, pivot: [0, 0], onPaw: null, jump: null, pitch: 0, flex: 0, nod: 0, toNod: 0, clips: null, clip: null, past: null, overs: [], look: null, lookAt: 0, looked: null, want: 'stand', pose: 'stand', way: null, down: 0, t: 0,
       px: a.pos.x, py: a.pos.y, pz: a.pos.z, at: [a.pos.x, a.pos.z], was: null, toRoll: 0, toAhead: 0, steep: false, offTo: false, pace: 0, low: [0, 0], edges: [], onStairs: 0, turned: null,
     };
     // On a stair her body climbs away from a paw she has left on the step below.
@@ -146,6 +149,8 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
     if (m.mode === mode && mode !== 'walk') return;
     m.was = { x: a.pos.x, z: a.pos.z, hips: m.hips, chest: m.chest, hipsY: m.hipsY, chestY: m.chestY };
     m.mode = mode;
+    // Off as she rises: the last of her getting up fades out under her first steps.
+    if (mode !== 'rest' && m.way) { m.past = { name: m.way.name, t: m.way.t, w: 1 }; m.way = null; m.pose = 'stand'; settled(a); }
     if (mode === 'rest') { m.v = 0; m.at = [a.pos.x, a.pos.z]; }
   }
   function show(a, x, z, hips, chest, hipsY, chestY, dt) {
@@ -364,7 +369,7 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
     if (a.route.length && !a.hop && a.route !== m.route) { if (up(a)) begin(a); }
     else if (!a.route.length && m.route && !a.pending) { m.route = null; if (m.mode === 'walk') m.stopping = true; else if (m.offTo) { m.offTo = false; m.goal = a.facing; } }
     facing(a); playing(a, dt);
-    m.stepping = m.mode !== 'rest' || a.sitK + a.sleepK + a.pose.bow + a.pose.beg + a.pose.paw + a.pose.roll + a.pose.groom + (m.clip ? m.clip.w : 0) + (m.past ? m.past.w : 0) < 0.03;
+    m.stepping = m.mode !== 'rest' || m.down + a.pose.bow + a.pose.beg + a.pose.paw + a.pose.roll + a.pose.groom + (m.clip ? m.clip.w : 0) + (m.past ? m.past.w : 0) < 0.03;
     if (m.mode === 'walk') walking(a, dt); else if (m.mode === 'turn') turning(a, dt); else resting(a, dt);
     after(a, dt);
   }
@@ -388,7 +393,7 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
     if (m.mode === 'turn' && !m.offTo) m.goal = th;
   }
   // Whether she is up on her feet, free to step: not sitting, asleep or on her back.
-  const up = a => a.sitK < 0.2 && a.sleepK < 0.08 && a.pose.roll < 0.1;
+  const up = a => { const { pose, way } = a.m; return (way ? way.to === 'stand' && way.v > 0 && way.t > way.len * 0.8 : pose === 'stand') && a.pose.roll < 0.1; };
   function facing(a) {
     const m = a.m;
     if (m.look === null || m.mode !== 'rest') return;
@@ -398,14 +403,30 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
     if (m.looked) { const t = m.looked; m.looked = null; t(); }
     if (m.t - m.lookAt > 3) m.look = null;
   }
-  // What she does while she stays: 'stand', 'sit' or 'curl'. She settles only once she is done walking and turning.
+  // What she does while she stays: 'stand', 'sit', 'lie' or 'curl'. She settles only once she is done walking and turning.
   const rest = (a, how) => { a.m.want = how; };
   function posture(a, dt) {
     if ((a.hop || a.route.length) && a.want) a.want.roll = 0;
     const m = a.m, far = m.look !== null && Math.abs(wrap(m.look - a.facing)) > (m.looked ? 0.06 : 1.0);
     const how = m.mode !== 'rest' || a.route.length || a.pending || a.hop || far || (m.want !== 'stand' && m.busy && up(a)) ? 'stand' : m.clip ? m.clips?.[m.clip.name]?.[m.clip.w < 1 ? 'at' : 'to'] || 'stand' : m.want;
-    a.sitK += ((how === 'sit' ? 1 : 0) - a.sitK) * Math.min(1, dt * (how === 'sit' ? 4 : 7));
-    a.sleepK += ((how === 'curl' ? 1 : 0) - a.sleepK) * Math.min(1, dt * (how === 'curl' ? 2 : 4));
+    if (!m.way && m.pose !== how) {
+      const to = NEXT[m.pose][how], name = `${m.pose}_${to}`;
+      m.way = { name, from: m.pose, to, t: 0, v: 0, len: ((m.clips?.[name]?.frames || 31) - 1) / 30 };
+    }
+    const w = m.way;
+    if (w) {
+      // Another mind halfway: back the way she came, if that is the way to it.
+      const back = how === w.from || (how !== w.to && NEXT[w.from][how] !== w.to && NEXT[w.to][how] === w.from);
+      w.v += ((back ? -1 : 1) * (a.hop || a.route.length ? 1.3 : 1) - w.v) * ease(dt, 14);
+      w.t += w.v * dt;
+      if (w.t >= w.len || w.t <= 0 && w.v < 0) { m.pose = w.t > 0 ? w.to : w.from; m.way = null; }
+    }
+    settled(a);
+  }
+  // How far she sits, sleeps, and is off her four feet.
+  function settled(a) {
+    const { pose, way } = a.m, k = way ? ease01(way.t / way.len) : 0, share = p => (way ? (way.to === p ? k : 0) + (way.from === p ? 1 - k : 0) : pose === p ? 1 : 0);
+    a.sitK = share('sit'); a.sleepK = share('curl'); a.m.down = way ? Math.max(0.05, 1 - share('stand')) : 1 - share('stand');
   }
   // Plays one of her clips from its beginning, on its own clock: she stops, gets into the pose it starts from (the
   // clip's `at`), and `then` is called as it ends. `last`: for a clip that goes round, how many seconds of it; `marks`:
@@ -435,9 +456,10 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
     if (m.past) { m.past.w -= dt * 4.5; if (m.past.w <= 0) m.past = null; }
     if (!c) return;
     if (a.route.length || a.hop) { stop(a); return; }
-    const info = m.clips?.[c.name], at = info?.at || 'stand', near = (k, on) => Math.abs(k - (on ? 1 : 0)) < 0.06;
-    if (c.t === 0 && (m.mode !== 'rest' || (at === 'stand' && m.busy) || !near(a.sitK, at === 'sit') || !near(a.sleepK, at === 'curl'))) return;
+    const info = m.clips?.[c.name], at = info?.at || 'stand';
+    if (c.t === 0 && (m.mode !== 'rest' || (at === 'stand' && m.busy) || m.way || m.pose !== at)) return;
     c.t += dt * c.speed; c.w = Math.min(1, c.w + dt * 5);
+    if (c.w === 1) m.pose = info?.to || 'stand';
     while (c.marks.length && c.t >= c.marks[0][0]) c.marks.shift()[1]();
     const h = info?.hold;
     if (h && c.t >= h[0]) { c.left -= dt; if (c.t >= h[1] && c.left > 0) c.t -= h[1] - h[0]; }

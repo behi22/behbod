@@ -239,6 +239,30 @@ const walksOf = async p => { const w = await p.evaluate(() => __walks.splice(0))
         await C(w => { for (const k of ['lean', 'roll', 'blink']) __loft.creatures[w].want[k] = 0; }, who);
       }
       check('pets: petted, on their side and asleep, never under the floor and never above it', Object.values(seen).every(v => v > -2 && v < 5), JSON.stringify(seen));
+      // Sitting down, lying down, curling up and getting up again, every frame of it: nothing of her under the floor, no
+      // blend straight across (her hips never drop faster than an animal lets itself down), and asleep she breathes.
+      const ways = {};
+      for (const [who, at] of [['jessi', [4.0, 4.0, 0]], ['pishi', [4.0, 6.0, 0]]]) {
+        ways[who] = await C(async ([w, at]) => {
+          __calm(); __put(w, at, 'wander', { timer: 999 });
+          const { moves } = __loft.creatures, { rest } = moves, a = __loft.creatures[w], hips = a.body.bone('hips'), v = a.pos.clone(), went = [], ribs = []; let low = 99, fast = 0, last = null;
+          const until = pose => new Promise(done => { moves.rest = (b, how) => rest(b, b === a ? pose : how); const t0 = performance.now(); (function frame() {
+            const w = a.m.way, y = hips.getWorldPosition(v).y - a.pos.y; low = Math.min(low, (a.body.lowest() - a.pos.y) * 1000);
+            // On the way's own clock: the page's frames come unevenly.
+            if (w && last?.name === w.name && w.t - last.t > 0.004) fast = Math.max(fast, Math.abs(y - last.y) / (w.t - last.t));
+            last = w && { name: w.name, t: w.t, y }; if (w && went[went.length - 1] !== w.name) went.push(w.name);
+            if ((a.m.pose === pose && !w) || performance.now() - t0 > 15000) done(); else requestAnimationFrame(frame);
+          })(); });
+          // From wherever she was, up on her feet: what follows is measured from there.
+          await until('stand'); went.length = 0; low = 99; fast = 0; last = null;
+          await until('sit'); await until('curl');
+          const inv = a.body.meshes[0].skeleton.boneInverses[a.body.bones.indexOf(a.body.bone('chest'))];
+          for (let i = 0; i < 40; i++) { ribs.push(Math.hypot(...inv.elements.slice(0, 3))); await new Promise(r => setTimeout(r, 120)); }
+          await until('stand'); moves.rest = rest;
+          return { went, low: +low.toFixed(1), fast: +fast.toFixed(2), breath: +(Math.max(...ribs) / Math.min(...ribs)).toFixed(3) };
+        }, [who, at]);
+      }
+      check('pets: down to sit, lie and curl up, asleep and breathing, and up again, by their own ways', Object.values(ways).every(k => k.went.join() === 'stand_sit,sit_lie,lie_curl,curl_lie,lie_stand' && k.low > -4 && k.fast < 0.9 && k.breath > 1.06), JSON.stringify(ways));
       // Up from her nap and off, two metres over the flat floor, every frame until she is there: nothing of her under it,
       // a paw always on it, each paw taking its steps, and none moving while it bears on the floor (a glide or a slide).
       const walk = {};

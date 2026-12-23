@@ -236,3 +236,21 @@ test('a jump out of a crouch has her paws from its first moment, and off her bac
   const [bow, t0] = go({ bow: 1 }), [back, t1] = go({ roll: 1 });
   assert.ok(bow.m.jump && t0 < 0.1 && bow.m.stepping); assert.ok(back.m.jump && back.pose.roll < 0.1 && t1 > 0.25, `off her back at ${t1.toFixed(2)} s`);
 });
+
+test('to sleep she lies down and then curls up, to go she gets up the same way, and each way runs from one held pose to the next', () => {
+  const clips = { stand_lie: { frames: 39 }, lie_curl: { frames: 67 }, curl_lie: { frames: 58 }, lie_stand: { frames: 31 } };
+  const [moves, a, run] = player(clips), seen = []; let down = 0;
+  const watch = s => { for (let i = 0; i < Math.round(s * 60); i++) { moves.tick(a, 1 / 60); const n = a.m.way?.name; if (n && seen[seen.length - 1] !== n) seen.push(n); assert.ok(Math.abs(a.m.down - down) < 0.2); down = a.m.down; } };
+  run(0.1); moves.rest(a, 'curl'); watch(4); assert.deepEqual(seen, ['stand_lie', 'lie_curl']); assert.equal(a.m.pose, 'curl'); assert.equal(a.sleepK, 1); assert.equal(a.m.stepping, false);
+  moves.rest(a, 'stand'); a.route = [{ x: 0, z: 1 }]; let z = 0;
+  for (let i = 0; i < 600 && a.route.length; i++) { moves.tick(a, 1 / 60); const w = a.m.way; if (w) { assert.equal(a.pos.z, 0, 'off before she was up'); z = Math.max(z, w.t / w.len); } }
+  assert.ok(Math.abs(a.pos.z - 1) < 0.02); assert.ok(z > 0.7);
+});
+
+test('halfway down she changes her mind: back up the way she came, never a jump in it', () => {
+  const [moves, a, run] = player({ stand_sit: { frames: 31 }, sit_stand: { frames: 31 } }); run(0.1);
+  moves.rest(a, 'sit'); run(0.5); const t = a.m.way.t; assert.ok(t > 0.3 && a.sitK > 0.1 && a.sitK < 0.9);
+  moves.rest(a, 'stand'); let last = a.sitK;
+  for (let i = 0; i < 90; i++) { moves.tick(a, 1 / 60); assert.ok(Math.abs(a.sitK - last) < 0.04); assert.ok(!a.m.way || a.m.way.name === 'stand_sit'); last = a.sitK; }
+  assert.equal(a.m.pose, 'stand'); assert.equal(a.sitK, 0); assert.equal(a.m.stepping, true);
+});

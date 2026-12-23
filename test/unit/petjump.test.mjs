@@ -30,7 +30,7 @@ for (const kind of ['pishi', 'jessi']) test(`${kind}: every jump is a throw: she
 });
 
 test('asked to jump, she gets up, squares to it, and stands where she was sent, told once', () => {
-  const moves = makeMoves({ groundAt: () => 0 }), a = pet(0, 0, 0); moves.join(a, 'pishi'); a.sitK = 1;
+  const moves = makeMoves({ groundAt: () => 0 }), a = pet(0, 0, 0); moves.join(a, 'pishi'); a.m.pose = 'sit'; a.sitK = 1;
   let told = 0; moves.jump(a, { x: 0.5, y: 0.45, z: -0.3 }, () => { told++; });
   let sat = 1;
   for (let i = 0; i < 400; i++) { moves.tick(a, 1 / 60); if (a.m.jump) sat = Math.min(sat, 0); else if (!told) assert.ok(a.pos.y < 0.01); if (a.m.jump) assert.ok(a.sitK < 0.25, 'leapt sitting'); }

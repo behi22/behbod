@@ -1532,7 +1532,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   function animatePet(a, dt) {
     const q = a.pose, w = a.want;
     if (now > (a.blinkAt || 0)) { a.blinkUntil = now + 0.13; a.blinkAt = now + rnd(2.5, 6); }
-    const blink = Math.max(a.sleepK > 0.5 ? 1 : 0, now < (a.blinkUntil || 0) ? 1 : 0, w.blink || 0);
+    const blink = Math.max(a.sleepK > 0.85 ? 1 : 0, now < (a.blinkUntil || 0) ? 1 : 0, w.blink || 0);
     for (const k of POSES) q[k] += ((k === 'blink' ? blink : w[k] || 0) - q[k]) * Math.min(1, dt * (k === 'blink' ? 12 : 5));
     a.body?.pose(a, dt, now, groundAt);
   }
