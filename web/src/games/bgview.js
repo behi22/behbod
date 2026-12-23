@@ -14,6 +14,7 @@ import { playOut } from './pure/bgpath.js';
 import { faceTurn } from './pure/bgdice.js';
 import { HOLD, TIME, carry, cupPath, nest } from './pure/bgcup.js';
 import { ease } from './pure/bgway.js';
+import { madeWhole } from './pure/bgkeep.js';
 import { breathe, inSlices, stepsInSlices } from '../pure/slices.js';
 import { prepare } from '../range/room.js';
 
@@ -23,8 +24,17 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const GONE = Symbol('gone');
 
 // `room`: the house (main.js gameRoom). Built a little at a time: `rest()` is waited on after every few ms of work, and
-// `gone()` asked at each rest, so that one nobody wants any more is given up there and then (null comes back).
-export async function makeView(ask) {
+// `gone()` asked at each rest, so that one nobody wants any more is given up there and then (null comes back). `waited()`:
+// somebody has pressed and waits for it.
+export function makeView(ask) {
+  const { renderer } = ask.room, canvas = renderer.domElement;
+  return madeWhole({
+    lost: () => renderer.getContext().isContextLost(),
+    onLoss(fn) { canvas.addEventListener('webglcontextlost', fn); return () => canvas.removeEventListener('webglcontextlost', fn); },
+    back: () => new Promise(r => canvas.addEventListener('webglcontextrestored', r, { once: true })),
+  }, cut => attempt({ ...ask, gone: () => cut() || ask.gone() }), ask.waited);
+}
+async function attempt(ask) {
   const trash = [], letGo = () => { for (const t of trash.splice(0)) t.dispose(); };
   const rest = async () => { await ask.rest(); if (ask.gone()) throw GONE; };
   try { return Object.assign(await build(ask, rest, t => { trash.push(t); return t; }), { destroy: letGo }); } catch (e) { letGo(); if (e === GONE) return null; throw e; }
@@ -499,8 +509,14 @@ async function build({ room, phone, calm }, rest, own) {
     lamp.glint(0, [0, 0, 0]);
     stage.letGo();
   }
-  // A lost graphics context comes back without the shadows and the reflections; three makes everything else again by itself.
-  const restored = async () => { dirty = shadowsDirty = true; await lamp.reflect(breathe); dirty = true; };
+  // A graphics context lost from here on (before that: madeWhole) comes back without the shadows and the reflections;
+  // three makes everything else again by itself. Lost once more meanwhile, or given back: that making of them stops there.
+  let losses = 0;
+  const restored = async () => {
+    const mine = ++losses;
+    dirty = shadowsDirty = true;
+    try { await lamp.reflect(async () => { await breathe(); if (mine !== losses) throw GONE; }); dirty = true; } catch (e) { if (e !== GONE) throw e; }
+  };
 
   // Every shader built and first used, every picture and shape sent to the graphics card, a little at a time, and the
   // board drawn once from your seat, so the first picture of it has nothing left to do; the marks and a badge (cleared by
@@ -522,6 +538,7 @@ async function build({ room, phone, calm }, rest, own) {
   renderer.domElement.addEventListener('webglcontextrestored', restored);
   own({ dispose() {
     renderer.domElement.removeEventListener('webglcontextrestored', restored);
+    losses++;
     tasks.length = 0;
     for (const z of zones) z.geometry.dispose();
     for (const m of labels.values()) { m.map.dispose(); m.dispose(); }

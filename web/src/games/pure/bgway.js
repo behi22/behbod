@@ -18,6 +18,12 @@ export function wayIn(p0, p1, u) {
 // the two boards never stand there one through the other; it never goes back.
 export const shows = (u, dt, was) => (u < 0.5 ? 0 : dt > 0.05 ? 1 : Math.min(1, was + dt / 0.11));
 
+// From how near a table (metres) its game is made ready, how far off and for how long (ms) it is kept, and whether the
+// board is made there too (`make`) or only its files fetched. A phone would rather not fetch and keep what it may never
+// show, so only right beside the table; and one with little memory (`memory` in GB, where the browser says it) makes the
+// board, some 85 MB of it, only once it is pressed.
+export const aheadOn = ({ phone, memory }) => (phone ? { near: 4, away: 7, linger: 15000, make: !(memory <= 4) } : { near: 9, away: 13, linger: 30000, make: true });
+
 // Whether a table's game should be made ready or given back, told once each: `far` how far off one is, `now` in ms, `open`
 // that it is being played, which makes it ready too. Made ready within `near` metres, given back after `linger` ms
 // beyond `away`.

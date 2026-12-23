@@ -2,7 +2,7 @@
 // (web/src/games/bghelper.js), with stand-ins for both.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeKeep } from '../../web/src/games/pure/bgkeep.js';
+import { makeKeep, madeWhole } from '../../web/src/games/pure/bgkeep.js';
 import { makeHelper } from '../../web/src/games/bghelper.js';
 
 const turn = () => new Promise(r => setTimeout(r, 0));
@@ -113,4 +113,92 @@ test('the helper itself says so when it cannot work something out', async () => 
     await globalThis.onmessage({ data: { id: 7, kind: 'toss', st: null, n: 2 } });
     assert.deepEqual(said, [{ id: 7, out: undefined }]);
   } finally { console.warn = warn; delete globalThis.postMessage; delete globalThis.onmessage; }
+});
+
+// A graphics card that can be taken away and given back.
+const nobody = () => false;
+function card() {
+  const on = new Set(), back = new Set(), c = { away: false, lost: () => c.away, onLoss(fn) { on.add(fn); return () => on.delete(fn); }, back: () => new Promise(r => back.add(r)),
+    take() { c.away = true; for (const fn of on) fn(); }, give() { c.away = false; for (const r of back) r(); back.clear(); }, listeners: on };
+  return c;
+}
+const madeIn = (steps, log, cut) => (async () => { const n = ++log.begun; for (let i = 0; i < steps; i++) { await turn(); if (cut()) return null; } const v = { n, gone: 0, destroy() { this.gone++; } }; log.views.push(v); return v; })();
+
+test('made with the graphics card there all along: once, and nothing listens any more', async () => {
+  const c = card(), log = { begun: 0, views: [] }, v = await madeWhole(c, cut => madeIn(3, log, cut), nobody);
+  assert.deepEqual([log.begun, v.n, v.gone, c.listeners.size], [1, 1, 0, 0]);
+});
+
+// Regression: the reflections made before the loss stayed black for the rest of the visit.
+test('the graphics card taken away while it is being made: begun again, but only once the card is back', async () => {
+  const c = card(), log = { begun: 0, views: [] }, v = madeWhole(c, cut => madeIn(4, log, cut), nobody);
+  await turn(); await turn();
+  c.take();
+  for (let i = 0; i < 8; i++) await turn();
+  assert.deepEqual([log.begun, log.views.length], [1, 0]);
+  c.give();
+  assert.deepEqual([(await v).n, log.begun, c.listeners.size], [2, 2, 0]);
+});
+
+test('taken and given back at once: begun again all the same, and what the first still brings is destroyed', async () => {
+  const c = card(), log = { begun: 0, views: [] }, v = madeWhole(c, () => madeIn(3, log, () => false), nobody);
+  await turn();
+  c.take(); c.give();
+  assert.equal((await v).n, 2);
+  for (let i = 0; i < 4; i++) await turn();
+  assert.deepEqual(log.views.map(w => [w.n, w.gone]), [[1, 1], [2, 0]]);
+});
+
+test('a making that waits for ever for what it lost does not hold up the next', async () => {
+  const c = card(), log = { begun: 0, views: [] }, v = madeWhole(c, cut => (log.begun ? madeIn(2, log, cut) : (log.begun++, new Promise(() => {}))), nobody);
+  await turn();
+  c.take(); c.give();
+  assert.equal((await v).n, 2);
+});
+
+test('an error is passed on, but not one that only comes from the loss', async () => {
+  const c = card(), log = { begun: 0, views: [] };
+  await assert.rejects(madeWhole(c, async () => { throw new Error('no board'); }, nobody), /no board/);
+  let first = true;
+  const v = madeWhole(c, async cut => { if (!first) return madeIn(1, log, cut); first = false; c.away = true; throw new TypeError('no shader'); }, nobody);
+  await turn();
+  c.give();
+  assert.equal((await v).n, 1);
+});
+
+test('given up by whoever asked, with the card there or away: nothing comes, and it is not begun over and over', async () => {
+  const c = card();
+  let begun = 0;
+  assert.equal(await madeWhole(c, async () => { begun++; return null; }, nobody), null);
+  c.away = true;
+  const v = madeWhole(c, async () => { begun++; return null; }, nobody);
+  await turn();
+  assert.equal(begun, 1);
+  c.give();
+  assert.equal(await v, null);
+  assert.equal(begun, 2);
+});
+
+// Regression: on a card lost to the making itself it was begun again without end, and the house went black each time.
+test('a card lost at every making: begun again once, once more if somebody has pressed, and then it says so', async () => {
+  const c = card();
+  let begun = 0, pressed = false;
+  // `at`: the making during which somebody presses.
+  const costs = at => async cut => { if (++begun === at) pressed = true; await turn(); c.take(); c.give(); await turn(); return cut() ? null : { destroy() {} }; };
+  for (const [at, first, makings] of [[0, false, 2], [0, true, 2], [2, false, 3]]) {
+    begun = 0; pressed = first;
+    await assert.rejects(madeWhole(c, costs(at), () => pressed), /lost each time/);
+    for (let i = 0; i < 5; i++) await turn();
+    assert.deepEqual([begun, c.listeners.size], [makings, 0], `pressed ${first || `while number ${at} is made`}`);
+  }
+});
+
+test('beside the table the card was lost each time: the press makes the board anew and gets it', async () => {
+  const c = card(), log = { begun: 0, views: [] };
+  const costly = async () => { log.begun++; c.take(); c.give(); return null; };
+  const keep = makeKeep({ help: () => ({ stop() {} }), make: (room, mine) => madeWhole(c, cut => (log.begun < 2 ? costly() : madeIn(3, log, cut)), () => mine.waited) });
+  await assert.rejects(keep.ready('house').view, /lost each time/);
+  await turn();
+  assert.equal(log.begun, 2);
+  assert.equal((await keep.ready('house', true).view).n, 3);
 });

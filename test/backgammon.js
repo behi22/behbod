@@ -43,8 +43,10 @@ function rig(served) {
 // A side's points from { point: count } (its own numbering, 25 the bar).
 const side = m => { const a = new Array(25).fill(0); for (const [k, n] of Object.entries(m)) a[+k - 1] = n; return a; };
 
-async function open(b, opts, src, tag, net = null) {
+// `memory`: what the browser says of the machine's, in GB.
+async function open(b, { memory, ...opts }, src, tag, net = null) {
   const ctx = await b.newContext(WHICH === 'firefox' ? { ...opts, isMobile: undefined } : opts), p = await ctx.newPage();
+  if (memory) await p.addInitScript(v => Object.defineProperty(navigator, 'deviceMemory', { value: v }), memory);
   p.on('pageerror', e => errs.push(`${tag}: ${e.message}`));
   p.on('console', m => { if (m.type() === 'error' && !/favicon/.test(m.text()) && !OUTSIDE.test(m.location()?.url || '')) errs.push(`${tag}: ${m.text().slice(0, 160)}`); });
   p.files = new Set();
@@ -656,11 +658,12 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
   if (want('near')) {
     const { ctx, p } = await open(b, DESK, src, 'walk up');
     // What the page has: the game's files, the house's shaders, its pictures, and the pictures painted so far.
-    await p.evaluate(() => { window.__painted = 0; const make = document.createElement; document.createElement = function (n, ...r) { if (n === 'canvas') __painted++; return make.call(this, n, ...r); }; });
-    const has = async () => ({ files: p.files.size, ...await p.evaluate(() => ({ shaders: __loft.renderer.info.programs.length, pictures: __loft.renderer.info.memory.textures, shapes: __loft.renderer.info.memory.geometries, painted: __painted })) });
-    const go = (x, z) => p.evaluate(([x, z]) => __loft.pos.set(x, 0.1, z), [x, z]);
+    const count = p => p.evaluate(() => { window.__painted = 0; const make = document.createElement; document.createElement = function (n, ...r) { if (n === 'canvas') __painted++; return make.call(this, n, ...r); }; });
+    await count(p);
+    const has = async (q = p) => ({ files: q.files.size, ...await q.evaluate(() => ({ shaders: __loft.renderer.info.programs.length, pictures: __loft.renderer.info.memory.textures, shapes: __loft.renderer.info.memory.geometries, painted: __painted })) });
+    const go = (x, z, q = p) => q.evaluate(([x, z]) => __loft.pos.set(x, 0.1, z), [x, z]);
     // Until nothing more is added for a second and a half.
-    const settled = async () => { let was = '', same = 0; for (let i = 0; i < 80 && same < 3; i++) { await p.waitForTimeout(500); const now = JSON.stringify(await has()); same = now === was ? same + 1 : 0; was = now; } return JSON.parse(was); };
+    const settled = async (q = p) => { let was = '', same = 0; for (let i = 0; i < 80 && same < 3; i++) { await q.waitForTimeout(500); const now = JSON.stringify(await has(q)); same = now === was ? same + 1 : 0; was = now; } return JSON.parse(was); };
     const later = ms => p.evaluate(ms => { const now = performance.now.bind(performance); performance.now = () => now() + ms; }, ms);
     check('far from the balcony nothing of the game is fetched', !p.files.size, `${p.files.size} files`);
 
@@ -721,27 +724,77 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
 
     await p.keyboard.press('Escape');
     await ctx.close();
+
+    // 85 MB more for walking past the table is too much for a phone with little memory: there only the files are fetched.
+    for (const memory of [8, 4]) {
+      const { ctx, p } = await open(b, { ...PHONE, memory }, src, `a phone of ${memory} GB`);
+      await count(p);
+      const far = await settled(p);
+      await go(14.5, -15.6, p);
+      const near = await settled(p), made = near.painted - far.painted > 10;
+      await p.evaluate(() => { __long.length = 0; __loft.act('backgammon'); });
+      const opens = await p.waitForSelector('.g-bgx-pick', { timeout: 30000 }).then(() => true, () => false);
+      check(`beside the table a phone of ${memory} GB ${memory > 4 ? 'makes the board' : 'only fetches the files'}, and the press opens the game`, near.files > 8 && made === memory > 4 && opens,
+        `${JSON.stringify([far, near, await has(p)])}, longest task ${await p.evaluate(() => Math.round(Math.max(0, ...__long)))} ms`);
+      await ctx.close();
+    }
   }
 
   // ---------- a lost graphics context ----------
   if (want('lost')) {
-    const { ctx, p } = await begin(b, src, 'lost');
-    await p.waitForTimeout(900);
-    // Regression: it came back without the reflections, the board almost black.
-    const looks = async () => { const { points } = (await ds(p)).spots, out = []; for (const i of [5, 18, 12]) out.push(await colour(p, points[i], 16)); return [...out, await colour(p, [40, 400], 40)].flat(); };
-    const lit = await looks();
-    const gone = await p.evaluate(async () => {
+    const looks = async p => { const { points } = (await ds(p)).spots, out = []; for (const i of [5, 18, 12]) out.push(await colour(p, points[i], 16)); return [...out, await colour(p, [40, 400], 40)].flat(); };
+    const lose = p => p.evaluate(async () => {
       const gl = document.querySelector('canvas.g-bgx-c')?.getContext('webgl2') || __loft.renderer.getContext(), ext = gl.getExtension('WEBGL_lose_context');
       ext.loseContext(); await new Promise(r => setTimeout(r, 400)); const lost = gl.isContextLost(); ext.restoreContext(); return lost;
     });
-    // Its light is made again a little at a time, which takes WebKit 8 s here. Right three seconds running, so not the old picture.
-    let apart = 255, right = 0;
-    for (let i = 0; i < 20 && right < 3; i++) { await p.waitForTimeout(1000); const again = await looks(); apart = Math.max(...lit.map((v, k) => Math.abs(v - again[k]))); right = apart <= 16 ? right + 1 : 0; }
+    const { ctx, p } = await begin(b, src, 'lost');
+    await p.waitForTimeout(900);
+    const lit = await looks(p);
+    // The board is as it was there, three seconds running, so not the old picture. Its light is made again a little at a
+    // time, which takes WebKit 8 s here.
+    const asLit = async p => { let apart = 255, right = 0; for (let i = 0; i < 20 && right < 3; i++) { await p.waitForTimeout(1000); const again = await looks(p); apart = Math.max(...lit.map((v, k) => Math.abs(v - again[k]))); right = apart <= 16 ? right + 1 : 0; } return [right === 3, apart]; };
+    // Regression: it came back without the reflections, the board almost black.
+    const gone = await lose(p), [right, apart] = await asLit(p);
     await p.screenshot({ path: `${OUT}/restored.png` });
-    check('a lost graphics context: the board and the room behind it come back as they were', gone && right === 3, `lost ${gone}, ${apart} of 255`);
+    check('a lost graphics context: the board and the room behind it come back as they were', gone && right, `lost ${gone}, ${apart} of 255`);
     await p.keyboard.press('Escape');
     await p.waitForTimeout(300);
     await ctx.close();
+
+    // Regression: lost while the board was being made, its reflections done, it was dark for the rest of the visit.
+    const walkUp = async costs => {
+      const { ctx, p } = await open(b, DESK, src, 'lost');
+      await p.route(u => /\/games\/bg(lamp|view)\.js$/.test(new URL(u).pathname), async r => r.fulfill({ body: shape(await get(r.request().url())).replace('scene.environment = mirrored.texture;', '$& window.__lit = (window.__lit || 0) + 1; window.__costs?.();').replace('await stage.ready(rest);', '$& window.__asked = true;'), contentType: 'text/javascript; charset=utf-8' }));
+      await p.evaluate(costs => {
+        const ext = __loft.renderer.getContext().getExtension('WEBGL_lose_context');
+        if (costs) window.__costs = () => { ext.loseContext(); setTimeout(() => ext.restoreContext(), 300); };
+        __loft.pos.set(14.5, 0.1, -15.6); __loft.yaw = -1.1;
+      }, costs);
+      return { ctx, p };
+    };
+    for (const [when, there] of [['its reflections done', () => window.__lit], ['its shaders being built', () => window.__asked]]) {
+      const { ctx, p } = await walkUp(false);
+      await p.waitForFunction(there, null, { timeout: 60000, polling: 5 });
+      const made = await p.evaluate(() => __lit), gone = await lose(p);
+      await p.waitForTimeout(6000);
+      await p.evaluate(() => __loft.act('backgammon'));
+      await start(p, 'normal');
+      const [right, apart] = await asLit(p);
+      await p.screenshot({ path: `${OUT}/lost-making.png` });
+      check(`a graphics context lost while the board is made, ${when}: it is made again and looks as ever`, gone && right, `lost ${gone}, ${apart} of 255, its light made ${made}, then ${await p.evaluate(() => __lit)} times`);
+      await ctx.close();
+    }
+    // Regression: where the making itself costs the context it was begun again without end, the house black each time.
+    {
+      const { ctx, p } = await walkUp(true);
+      await p.waitForFunction(() => window.__lit > 1, null, { timeout: 60000 }).catch(() => {});
+      await p.waitForTimeout(8000);
+      const tries = await p.evaluate(() => { __costs = null; const n = __lit; __loft.act('backgammon'); return n; });
+      await start(p, 'normal');
+      const [right, apart] = await asLit(p);
+      check('a graphics context lost at every making: tried twice, then left to the press, which gets the board', tries === 2 && right, `made ${tries} times before the press, ${apart} of 255`);
+      await ctx.close();
+    }
     // The loss itself; and WebKit says so when three gives back what went with it.
     errs.splice(0, errs.length, ...errs.filter(e => !/CONTEXT_LOST_WEBGL|Context Lost|does not belong to this context/i.test(e)));
   }

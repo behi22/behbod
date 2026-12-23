@@ -4,7 +4,7 @@ import { kitRow } from './kit.js';
 import { tvMenu } from './tvmenu.js';
 import { makeLoader } from './matchscreens.js';
 import { TABLE, comeTo } from './bgtable.js';
-import { nearTable } from './pure/bgway.js';
+import { aheadOn, nearTable } from './pure/bgway.js';
 import { standStill } from '../pure/slices.js';
 
 // The 3D match opens on its own loading screen (`cover`), up while the game itself is fetched and built.
@@ -25,13 +25,11 @@ const GAMES = {
   backgammon: { title: 'BACKGAMMON', table: TABLE.at, come: room => comeTo(room, reducedMotion()), cover: () => waiting('Setting up the board', 2.4), load: () => import('./backgammon.js') },
 };
 
-// Called every frame with where I stand ([x, y, z]) and the time: from how near a table's game is made ready, how far off and
-// for how long it is kept (a phone, which would rather not fetch and keep what it may never show, only right beside it).
-const phone = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-const tables = Object.values(GAMES).filter(g => g.table).map(g => ({ ...g, watch: nearTable(phone ? { near: 4, away: 7, linger: 15000 } : { near: 9, away: 13, linger: 30000 }) }));
+const ahead = aheadOn({ phone: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches, memory: globalThis.navigator?.deviceMemory });
+const tables = Object.values(GAMES).filter(g => g.table).map(g => ({ ...g, watch: nearTable(ahead) }));
 // A game that is open, or being made ready, has the page to itself.
 const quiet = () => standStill(isGameOpen() || tables.some(t => t.making));
-// True while one is being made ready.
+// Called every frame with where I stand ([x, y, z]) and the time; true while a game is being made ready.
 export function passTables([x, y, z], now, room) {
   for (const t of tables) {
     const far = Math.abs(y - t.table[1]) > 2 ? Infinity : Math.hypot(x - t.table[0], z - t.table[2]), say = t.watch(far, now, isGameOpen() && current.title === t.title);
@@ -39,7 +37,7 @@ export function passTables([x, y, z], now, room) {
     const mine = t.making = say === 'ready' ? {} : null, over = () => { if (t.making === mine) { t.making = null; quiet(); } };
     quiet();
     // One that fails is fetched again by the press.
-    t.load().then(m => (mine ? m.ready(room) : m.giveBack())).then(over, over);
+    t.load().then(m => (mine ? ahead.make && m.ready(room) : m.giveBack())).then(over, over);
   }
   return tables.some(t => t.making);
 }

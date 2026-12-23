@@ -1,7 +1,7 @@
 // The camera's way to the backgammon table (web/src/games/pure/bgway.js), followed from everywhere a visitor can stand.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WALL, wayIn, turnTo, shows, nearTable } from '../../web/src/games/pure/bgway.js';
+import { WALL, wayIn, turnTo, shows, aheadOn, nearTable } from '../../web/src/games/pure/bgway.js';
 
 const SEATS = [[0, 0.54, 0.51], [0.35, 1.1, 0]];
 const starts = [];
@@ -55,4 +55,11 @@ test('a game is made ready once one comes near its table, and given back only af
 test('opened from afar, the game stays while it is played and is given back after', () => {
   const watch = nearTable({ near: 9, away: 13, linger: 30000 }), say = (far, s, open) => watch(far, s * 1000, open);
   assert.deepEqual([say(40, 0), say(40, 1, true), say(40, 90, true), say(40, 91), say(40, 122)], [null, null, null, null, 'back']);
+});
+
+test('a phone with little memory makes the board for the press; one that does not say how much makes it beside the table', () => {
+  const make = (phone, memory) => aheadOn({ phone, memory }).make;
+  assert.deepEqual([make(true, 2), make(true, 4), make(true, 8), make(true, undefined), make(false, 4)], [false, false, true, true, true]);
+  const phone = aheadOn({ phone: true, memory: 4 }), desk = aheadOn({ phone: false });
+  assert.ok(phone.near < desk.near && phone.away < desk.away && phone.linger < desk.linger);
 });

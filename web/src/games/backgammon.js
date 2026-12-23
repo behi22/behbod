@@ -162,7 +162,7 @@ ${[[1, [5]], [2, [3, 7]], [3, [3, 5, 7]], [4, [1, 3, 7, 9]], [5, [1, 3, 5, 7, 9]
 // made in the page's spare time, one a frame once somebody waits for it.
 const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
 const keep = makeKeep({ help: makeHelper, make: (room, mine) => makeView({ room, calm: reducedMotion(),
-  phone: matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600, rest: () => (mine.waited ? nextFrame() : spare()), gone: () => mine.gone }) });
+  phone: matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600, rest: () => (mine.waited ? nextFrame() : spare()), gone: () => mine.gone, waited: () => mine.waited }) });
 export const ready = room => keep.ready(room).view;
 export const giveBack = () => keep.giveBack();
 
