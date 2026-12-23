@@ -29,7 +29,7 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
       hips: a.facing, chest: a.facing, hipsY: a.pos.y, chestY: a.pos.y, roll: 0, ahead: 0, k: 0, busy: false, stepping: true,
       // What is left of the last pose where one way of moving hands over to the next, fading out.
       left: { x: 0, z: 0, hips: 0, chest: 0, hipsY: 0, chestY: 0 },
-      goal: null, turnV: 0, pivot: [0, 0], onPaw: null, jump: null, pitch: 0, flex: 0, nod: 0, toNod: 0, clips: null, clip: null, past: null, overs: [], look: null, lookAt: 0, looked: null, want: 'stand', pose: 'stand', way: null, down: 0, t: 0,
+      goal: null, turnV: 0, pivot: [0, 0], onPaw: null, jump: null, pitch: 0, flex: 0, nod: 0, toNod: 0, clips: null, clip: null, past: null, overs: [], look: null, lookAt: 0, looked: null, want: 'stand', pose: 'stand', way: null, down: 0, below: 0, t: 0,
       px: a.pos.x, py: a.pos.y, pz: a.pos.z, at: [a.pos.x, a.pos.z], was: null, toRoll: 0, toAhead: 0, steep: false, offTo: false, pace: 0, low: [0, 0], edges: [], onStairs: 0, turned: null,
     };
     // On a stair her body climbs away from a paw she has left on the step below.
@@ -237,7 +237,7 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
     const on = next[0], turn = on ? wrap(heading(b, on, th) - th) : 0;
     m.jump = {
       plan, clear, hop: a.hop, t: 0, x: at.x, z: at.z, y: at.y, th, hips: wrap(m.hips - th), chest: wrap(m.chest - th),
-      turn: Math.max(-FLOW, Math.min(FLOW, turn)), left: turn, on: on ? Math.atan2(on.y - b.y, Math.hypot(on.x - b.x, on.z - b.z)) : null,
+      turn: Math.max(-FLOW, Math.min(FLOW, turn)), left: turn, on: on ? Math.atan2(on.y - b.y, Math.hypot(on.x - b.x, on.z - b.z)) : null, tail: from ? m.jump.tail : at.y,
       // Where each paw stands now, off the place the plan gives it.
       paws: m.paws.paws.map((p, i) => { const [lx, lz] = m.build.stance[i], sx = Math.sin(th), sz = Math.cos(th); return { x: p.x - (at.x + sx * lz + sz * lx), z: p.z - (at.z + sz * lz - sx * lx), yaw: wrap(p.yaw - th) }; }),
     };
@@ -267,6 +267,11 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
     m.chest = j.th + j.chest * left + c; m.hips = j.th + j.hips * left + hp; a.facing = m.hips + wrap(m.chest - m.hips) * 0.5;
     a.pos.x = j.x + sx * J.s + sz * J.w; a.pos.z = j.z + sz * J.s - sx * J.w; a.pos.y = j.y + J.y;
     m.pitch = J.pitch; m.flex = J.flex; m.hipsY = m.chestY = a.pos.y;
+    // The floor her tail keeps above: what she leaves, until her hind paws are down on something higher; falling, it
+    // comes down with her.
+    const to = j.hop.b.y, lies = j.t > (to < j.y ? P.off : P.hind) ? to : j.y;
+    if (lies < j.tail) j.tail = Math.max(lies, Math.min(j.tail, a.pos.y)); else j.tail += (lies - j.tail) * ease(dt, 12);
+    m.below = a.pos.y - j.tail;
     // Her eyes, whichever way her body tips: on where she is going as she springs, never lower than straight on while she
     // is near a floor, so her head is up before her front paws touch; then on where she goes on to.
     const aim = tilt => Math.max(-0.7, Math.min(0.8, tilt * 0.7)), low = Math.max(aim(P.slope), -0.12), on = j.on === null ? 0 : Math.max(aim(j.on), -0.12);
@@ -376,7 +381,7 @@ export function makeMoves({ groundAt, room = () => true, air = room }) {
   function after(a, dt) {
     const m = a.m;
     m.nod += (m.toNod - m.nod) * ease(dt, m.jump ? 18 : 10);
-    if (!m.jump) m.flex *= Math.exp(-dt * 9);
+    if (!m.jump) { m.flex *= Math.exp(-dt * 9); m.below *= Math.exp(-dt * 12); }
     m.roll += (m.toRoll - m.roll) * ease(dt, 7); m.ahead += (m.toAhead - m.ahead) * ease(dt, 6);
     m.k += ((m.mode === 'walk' ? 1 : m.mode === 'turn' ? 0.7 : 0) - m.k) * ease(dt, 9);
     a.moving = m.mode === 'walk' && m.v > 0.03;

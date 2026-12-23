@@ -389,9 +389,9 @@ function makePetBody(kind, gltf, book) {
     held = b => { for (let l = 0; l < legs.length; l++) if (walks ? legBone[b] : P[l] > 0.5 && legs[l].paw(b)) return true; return !walks && over >= 0 && legs[over].chain.has(b); };
     skinning();
     // Banked on something soft and sloping (my lap), she sinks into it instead.
-    const flat = !g.jump && !(a.bank > 0.01), lo = !flat ? Infinity : lowest(free, root, fx, fz, slope);
+    const banked = a.bank > 0.01, lo = g.jump || banked ? Infinity : lowest(free, root, fx, fz, slope);
     if (lo < floor) { lean.position.y += floor - lo; a.root.updateMatrixWorld(true); skinning(); }
-    if (flat) tailOn(floor, root, fx, fz, slope);
+    if (!banked) for (let n = g.jump ? 2 : 1; n--;) tailOn(floor - g.below, root, fx, fz, g.jump ? 0 : slope);
     // Each planted paw on the floor under it: the leg reaches (two bones), the paw keeps its own turn. A paw half
     // planted (between two clips) comes down only partway, but never stays under the floor.
     for (let l = 0; l < legs.length; l++) {

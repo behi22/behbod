@@ -19,14 +19,14 @@ export function planJump(build, far, rise, over = 0, side = 0, from = null) {
   const { stance, hips, chest, high, legs } = build, front = stance[0][1], rear = stance[2][1];
   const slope = Math.atan2(rise, Math.max(far, 0.05)), effort = clamp((Math.hypot(far, Math.max(0, rise)) + 0.1) / 0.9, 0.25, 1);
   // Leaving: hind legs out straight behind her, her body along the way she goes. Landing: front legs reaching.
-  const up = clamp(slope + 0.35, -0.45, 1.15), down = clamp(rise > 0.15 ? 0.35 * slope : -0.12 + 0.45 * Math.min(0, slope), -0.55, 0.45);
-  const push = clamp(1.05 + slope * 0.35, 0.75, 1.45), take = clamp(1.35 - Math.max(0, -slope) * 0.12, 0.9, 1.4);
+  const up = clamp(slope + 0.35, -0.28, 1.15), down = clamp(rise > 0.15 ? 0.35 * slope : -0.12 + 0.45 * Math.min(0, slope), -0.55, 0.45);
+  const push = clamp(1.05 + slope * (slope < 0 ? 0.1 : 0.35), 0.75, 1.45), take = clamp(1.35 - Math.max(0, -slope) * 0.12, 0.9, 1.4);
   const s0 = rear + legs[1] * Math.cos(push) + hips * Math.cos(up), y0 = legs[1] * Math.sin(push) + hips * Math.sin(up) - high;
   const s1 = far + front - legs[0] * Math.cos(take) - chest * Math.cos(down), y1 = rise + legs[0] * Math.sin(take) - chest * Math.sin(down) - high;
   const top = Math.max(y0, y1) + Math.max(0.015 + 0.05 * effort * Math.min(1, far), over);
   const vy = Math.sqrt(2 * G * (top - y0)), air = vy / G + Math.sqrt(2 * (top - y1) / G), vs = (s1 - s0) / air, vl = vy - G * air;
   // Gathering: down and back over her hind legs.
-  const low = build.crouch * (0.6 + 0.4 * effort), cs = -0.035 * effort, cy = -low, gather = from ? 0.14 + 0.08 * effort : 0.24 + 0.16 * effort, hold = from ? 0.03 : 0.06;
+  const low = build.crouch * (0.6 + 0.4 * effort) * (1 + 0.45 * Math.max(-0.8, Math.min(0, slope))), cs = -0.035 * effort, cy = -low, gather = from ? 0.14 + 0.08 * effort : 0.24 + 0.16 * effort, hold = from ? 0.03 : 0.06;
   const f = from || { s: 0, y: 0, w: 0, pitch: 0, flex: 0 }, tilt = slope > 0 ? 0.16 : -0.05;
   const spring = clamp(1.9 * Math.hypot(s0 - cs, y0 - cy) / Math.hypot(vs, vy), 0.12, 0.22);
   const tOff = gather + hold + spring, tOn = tOff + air;
@@ -71,7 +71,7 @@ export function planJump(build, far, rise, over = 0, side = 0, from = null) {
     const [a, b] = isFront ? [mix(0.3, 0.75, smooth(k * 1.4)) * L, -mix(0.6, 0.55, k) * L] : [mix(-0.8, 0.15, smooth((k - 0.15) / 0.6)) * L, -mix(0.6, 0.5, smooth(k * 1.6)) * L];
     const x = B.s + (j + a) * c - b * n, y = B.y + high + (j + a) * n + b * c;
     const off = smooth(k / 0.3), on = smooth((k - (isFront ? 0.6 : 0.55)) / (isFront ? 0.4 : 0.45));
-    out.s = mix(mix(z, x, off), far + z, on); out.y = mix(mix(0, y, off), rise, on); out.w = B.w * off * (1 - on); out.down = false; out.off = off; out.on = on;
+    out.s = mix(mix(z, x, off), far + z, on); out.y = mix(mix(0, y, isFront && y < 0 ? smooth((k - 0.12) / 0.3) : off), rise, on); out.w = B.w * off * (1 - on); out.down = false; out.off = off; out.on = on;
     return out;
   }
   return { end, set: gather + hold, load: tOn + soak, off: tOff, on: tOn, hind, at, paw, top, speed: [vs, vy, vl], air, slope };
