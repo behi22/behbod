@@ -122,7 +122,10 @@ export function makePenalties(scene, meta, { camera, creatures, sfx, toast, say,
   function start() {
     kicks = []; state = 'calling';
     showHud();
-    const ok = creatures.keeper(keeperAt, spotT, () => { if (active && state === 'calling') nextKick(); });
+    const ok = creatures.keeper(keeperAt, spotT, there => {
+      if (!active || state !== 'calling') return;
+      if (there) nextKick(); else { toast('BH-22 cannot get to the goal from there. Try again in a moment.'); api.exit(); }
+    });
     if (!ok) { toast('BH-22 is busy with the tea. Try again in a moment.'); api.exit(); }
   }
 

@@ -15,7 +15,8 @@ import { wrap } from './pure/drive.js';
 import { DANCE, JOY, PET, GREET, dance as danceAt, joy, petted, greeting, pourTea, offerTea, chat } from './pure/bh22acts.js';
 import { planLanes, startLanes, workLanes } from './pure/bh22tools.js';
 import { makeCharge } from './bh22charge.js';
-import { BUMP, TOUCH, KEEP, CLEAR, gap, ahead, discs } from './pure/giveway.js';
+import { BUMP, TOUCH, KEEP, CLEAR, PAST, gap, ahead, discs, pushing } from './pure/giveway.js';
+import { RIM } from './pure/brink.js';
 
 // The loft's residents: BH-22 the droid, Pishi the tabby and white cat and Jessi the white Shih Tzu.
 // They walk the same path grid I do and run small daily routines. BH-22's and the pets' bodies are models
@@ -188,7 +189,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     const epoch = ++a.epoch;
     a.pending = true;
     if (a === r2) Object.assign(r2, { goal: target, reach, aside: false, detour: false, lost: null });
-    findPath(tb(a.pos), target, a === r2 ? { avoid: discs(room), reach } : undefined).then(p => {
+    findPath(tb(a.pos), target, a === r2 ? { avoid: discs(room), reach, rim: RIM } : undefined).then(p => {
       if (a.epoch !== epoch) return;
       a.pending = null;
       if (!p) { then?.(false); return; }
@@ -278,7 +279,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     if (r2.asking || now < r2.askAt) return;
     r2.asking = true; r2.askAt = now + 0.5;
     const epoch = r2.epoch;
-    findPath(tb(r2.pos), to, opts).then(p => {
+    findPath(tb(r2.pos), to, { ...opts, rim: RIM }).then(p => {
       r2.asking = false;
       if (p && r2.epoch === epoch && !r2.pending) then(p.slice(1).map(q => b2t(...q)));
     });
@@ -298,9 +299,12 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     }
   }
   function stepAside(lane) {
-    if (r2.aside && r2.route.length) return;
-    ask(null, { avoid: discs([...room, ...lane], undefined, true) }, way => {
+    const again = () => r2.aside && r2.route.length > 0;
+    if (again() && r2.held < WAIT) return;
+    // Held up by me on its way aside too, it takes the nearest place I can just get past it at.
+    ask(null, { avoid: discs([...room, ...lane], again() ? PAST : CLEAR, true) }, way => {
       if (!way.length) return;
+      if (again()) { r2.route = way; r2.held = 0; return; }
       const { route, then } = r2, left = r2.lost || tb(r2.pos);
       r2.aside = true; r2.lost = null; r2.route = way;
       r2.then = () => {
@@ -316,9 +320,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       stepAside([]);
       return;
     }
-    const bx = r2.pos.x - ctx.player.x, bz = r2.pos.z - ctx.player.z;
-    const into = gap(room, r2.pos, true) < BUMP && ctx.going.x * bx + ctx.going.z * bz > 0.5 * Math.hypot(bx, bz) && !posed();
-    r2.pushed = into ? r2.pushed + dt : 0;
+    r2.pushed = pushing(ctx.player, ctx.going, r2.pos) && !posed() ? r2.pushed + dt : 0;
     if (r2.pushed > WAIT) stepAside(ahead(ctx.player, ctx.going));
   }
 
@@ -510,7 +512,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     const pet = r2.pal, act = botMoves.act, t = (r2.funT += dt);
     if (r2.docked) act.headYaw = Math.max(-1, Math.min(1, wrap(Math.atan2(pet.pos.x - r2.pos.x, pet.pos.z - r2.pos.z) - r2.facing)));
     else botMoves.face(pet.pos);
-    greeting(t, act);
+    botMoves.perform(greeting, t);
     if (r2.docked) act.y = -0.034;
     if (!r2.hearts && t > GREET.heart) { r2.hearts = true; feel('love'); }
     if (t < GREET.time) return;
@@ -635,13 +637,13 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     if (r2.state === 'petted') {
       // Its eyes shut happily under the hand, then hearts.
       faceTo(r2, ctx.player, dt);
-      petted(t, botMoves.act);
+      botMoves.perform(petted, t);
       r2.eyeMat.color.set('#ff5a9a');
       if (t > PET.shiver && mood !== 'love') { feel('love', 2); love(V.copy(r2.pos).setY(r2.pos.y + 0.45)); }
     } else {
       // Its lights run through the colours.
       faceTo(r2, ctx.player, dt);
-      joy(t, botMoves.act);
+      botMoves.perform(joy, t);
       if (t > JOY.jumps[r2.jumps]) { r2.jumps++; botMoves.jump(0, r2.jumps > 2 ? 0.05 : 0.09); }
       r2.eyeMat.color.setHSL((t * 0.8) % 1, 0.9, 0.6);
     }
@@ -662,7 +664,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   function tickDance(dt) {
     const f = (r2.funT += dt);
     faceTo(r2, lastPlayer, dt);
-    danceAt(f, botMoves.act);
+    botMoves.perform(danceAt, f);
     if (f > DANCE.jumps[r2.jumps]) { r2.jumps++; botMoves.jump(0, 0.05); }
     r2.eyeMat.color.setHSL((f * 0.5) % 1, 0.9, 0.6);
     if ((r2.timer -= dt) > 0) return;
@@ -674,7 +676,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
     r2.state = 'startle'; r2.timer = 1.6; feel('dizzy', 1.6);
     r2.bub.say('!?', now); blip(sfx.alert, r2, lastPlayer);
     const back = V.set(-Math.sin(r2.facing), 0, -Math.cos(r2.facing)).multiplyScalar(0.18).add(r2.pos);
-    botMoves.jump(Math.abs(groundAt(back.x, back.z, r2.pos.y) - r2.pos.y) < 0.02 && botMoves.clearOf(back.x, back.z, r2.pos.y, 0.14) > 0 && gap(room, back) > KEEP ? -0.18 : 0, 0.07);
+    botMoves.jump(botMoves.fits(back.x, back.z) && gap(room, back) > KEEP ? -0.18 : 0, 0.07);
   }
   // Vacuuming: it finds a clear bit of floor nearby, its floor tool comes out of its belly, it works the floor lane by lane,
   // and the tool goes away again.
@@ -1651,8 +1653,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
         a.body = body;
       }
     } catch (e) { console.warn('[loft] the pets could not be loaded', e); }
-    // Its tools last: without them BH-22 leaves the floors and the plants alone.
-    try {
+    // Its tools last: without them BH-22 leaves the floors and the plants alone. Without its body there is nothing to put them in.
+    if (r2.legs) try {
       await whenIdle();
       const { loadBH22Tools } = await import('./bh22body.js'), tools = await loadBH22Tools(r2, scene);
       for (const g of tools.groups) await ready(g);
@@ -1663,14 +1665,17 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   const api = {
     pishi, jessi, bh22: r2,
     // BH-22 in goal for penalties at the mini goal: it rolls to `at` (three.js), faces `face`, and stays until released.
-    // Returns false when it is busy (out with a glass of tea).
+    // Returns false when it is busy (out with a glass of tea). `onReady(ok)`: it is there, or it could not get there.
     keeper(at, face, onReady) {
       if (r2.state === 'tea') return false;
       endR2Fun();
       r2.speed = r2.base;
       r2.state = 'keeperGo'; r2.route = []; r2.bub.say('my goal!', now);
-      const go = () => { r2.state = 'keeper'; r2.keep = { at: at.clone(), face: face.clone(), dy: 0, dive: 0, hop: 0 }; onReady?.(); };
-      goTo(r2, tb(at), ok => { if (!ok) lastLeg([at.clone()], go); else go(); });
+      const there = ok => {
+        if (ok) { r2.state = 'keeper'; r2.keep = { at: at.clone(), face: face.clone(), dy: 0, dive: 0, hop: 0 }; } else { r2.state = 'pause'; r2.timer = 1; }
+        onReady(ok);
+      };
+      goTo(r2, tb(at), ok => { if (ok) there(true); else lastLeg([at.clone()], there); });
       return true;
     },
     // A dive: `dy` metres across the goal mouth (room y), with a hop of `hop` metres.
@@ -1739,7 +1744,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       tickPen(dt);
       botMoves.pose(dt);
       r2.vacuum?.tick(dt, (x, z) => groundAt(x, z, r2.pos.y) - r2.pos.y); r2.hose?.tick(dt);
-      charge.tick(dt, (r2.state === 'dock' && !r2.moving && r2.dockT > 0.6) || (r2.state === 'greet' && r2.docked), lowPower(hourNow()));
+      charge.tick(dt, !!r2.legs && ((r2.state === 'dock' && !r2.moving && r2.dockT > 0.6) || (r2.state === 'greet' && r2.docked)), lowPower(hourNow()));
       // Her tail goes up and fluffs out for the zoomies.
       pishi.puffK += ((pishi.state === 'zoomies' ? 1 : 0) - pishi.puffK) * Math.min(1, dt * 5);
       animatePet(pishi, dt);

@@ -1,5 +1,6 @@
 import { TRACK, WHEEL, HOP, makeBot, roll, swing, follow, inReverse, backUp, spring, sprung, ledge, landing, makeHop, hopOver, hopAt, wrap } from './pure/drive.js';
 import { TOUCH, KEEP, gap, mayRoll } from './pure/giveway.js';
+import { RIM, brink, level } from './pure/brink.js';
 
 // BH-22 on the move: its route and its turns become two wheels on the floor (pure/drive.js), and its weight follows. It
 // leans into speeding up, back into braking and over into a turn, its head goes first and stays level, it hops up a step and
@@ -16,21 +17,23 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export function makeMoves(r2, { ground, solid = [], others = () => [], room = () => [] }) {
   const b = makeBot(r2.pos.x, r2.pos.z, r2.facing), from = { x: b.x, z: b.z };
-  const act = {}, rest = { y: 0, pitch: 0, roll: 0, yaw: 0, headYaw: null, headPitch: 0, headRoll: 0, gazeX: 0, gazeY: 0, lids: null, hz: 2.6, v: null, w: 0, free: false, level: false };
-  const s = { y: spring(), pitch: spring(), roll: spring(), yaw: spring(), headYaw: spring(), headPitch: spring(), headRoll: spring(), gazeX: spring(), gazeY: spring() };
+  const act = {}, rest = { y: 0, pitch: 0, roll: 0, headYaw: null, headPitch: 0, headRoll: 0, gazeY: 0, lids: null, hz: 2.6, v: null, w: 0, free: false, level: false };
+  const s = { y: spring(), pitch: spring(), roll: spring(), headYaw: spring(), headPitch: spring(), headRoll: spring(), gazeX: spring(), gazeY: spring() };
   const lift = [0, 0], air = { s: 0, y: 0, tuck: 0 };
-  let last = null, facing = null, square = false, turning = false, hop = null, hopFrom = null, held = 0, noHop = -1, now = 0;
+  let last = null, facing = null, square = false, turning = false, showing = false, hop = null, held = 0, noHop = -1, now = 0;
   let look = { yaw: 0, pitch: 0, until: 0 }, blinkAt = 2;
   // `stopped`: my room took its last step, till it is rolling again; `back`: it rolls this route backwards.
   let stopped = false, back = false;
   const wipe = () => Object.assign(act, rest);
   wipe();
 
-  // Boxes near its own height; a door's box does not count, it opens for it.
+  // How far it is clear of the boxes near its own height, less `room` (a door's box does not count, it opens for it); below
+  // zero where its wheels come near an edge too.
   function clearOf(x, z, y, room) {
+    const over = brink(x, z, y, ground, Math.max(RIM, room));
     let g = Infinity;
     for (const c of solid) if (c.y0 < y + 0.36 && c.y1 > y + 0.05) g = Math.min(g, Math.hypot(Math.max(0, c.x0 - x, x - c.x1), Math.max(0, c.z0 - z, z - c.z1)));
-    return g - room;
+    return over ? clamp(g - room, -0.9, 0) - over : g - room;
   }
   const here = { x: 0, y: 0, z: 0 }, there = { x: 0, y: 0, z: 0 };
   function roomFor(x, z) {
@@ -42,11 +45,10 @@ export function makeMoves(r2, { ground, solid = [], others = () => [], room = ()
   function may(x, z) {
     if (!roomFor(x, z)) return false;
     for (const p of others()) { const d = Math.hypot(p.x - x, p.z - z); if (d < PET && d < Math.hypot(p.x - b.x, p.z - b.z)) return false; }
-    const g = clearOf(x, z, r2.pos.y, 0.115);
-    return g >= 0 || g >= clearOf(b.x, b.z, r2.pos.y, 0.115) - 1e-6;
+    // Dancing, playing or turning to someone it stops short of where it may drive, so it always has room to drive off again.
+    const room = !r2.route.length && (showing || facing !== null) ? 0.15 : 0.115, g = clearOf(x, z, r2.pos.y, room);
+    return g >= 0 || g >= clearOf(b.x, b.z, r2.pos.y, room) - 1e-6;
   }
-  // A pet in its way: it takes a point beside it on the side with more room, and slows going by. With no room on either side,
-  // or the pet right where it is going, it stops short and waits.
   // Whether it can roll straight from one place to the other, down or up the steps between them.
   function open(x0, z0, x1, z1, room = 0.14) {
     const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.05) || 1;
@@ -57,6 +59,8 @@ export function makeMoves(r2, { ground, solid = [], others = () => [], room = ()
     }
     return true;
   }
+  // A pet in its way: it takes a point beside it on the side with more room, and slows going by. With no room on either side,
+  // or the pet right where it is going, it stops short and waits.
   function round() {
     const route = r2.route, first = route[0], pets = others();
     let cap = Infinity;
@@ -96,7 +100,7 @@ export function makeMoves(r2, { ground, solid = [], others = () => [], room = ()
   function put() { r2.pos.x = b.x; r2.pos.z = b.z; r2.facing = b.yaw; last = { x: b.x, z: b.z, yaw: b.yaw }; }
 
   function arrived() {
-    r2.route.length = 0; hopFrom = null;
+    r2.route.length = 0;
     const then = r2.then;
     r2.then = null;
     then?.(true);
@@ -152,7 +156,7 @@ export function makeMoves(r2, { ground, solid = [], others = () => [], room = ()
       const e = ledge(b, r2.pos.y, ground, 0.5, 0.01), to = !h.dist && r2.route[0];
       // On the stairs this is where it steers: it comes off the floor facing the way it is going.
       const off = to && h.t < -0.05 && Math.hypot(to.x - b.x, to.z - b.z) > 0.3 ? wrap(Math.atan2(to.x - b.x, to.z - b.z) - b.yaw) : 0;
-      roll(b, e && e.d > h.at ? 0.32 : 0, clamp(off * 6, -1.5, 1.5), dt, may);
+      roll(b, !h.dist && e && e.d > h.at ? 0.32 : 0, clamp(off * 6, -1.5, 1.5), dt, may);
       put();
       if (h.t < 0) return;
       const far = h.dist ?? (e && landing(b, e.h, e.d, ground, r2.pos.y));
@@ -191,9 +195,9 @@ export function makeMoves(r2, { ground, solid = [], others = () => [], room = ()
     else if (r2.route.length) { turning = false; drive(dt); }
     else if (act.v !== null) { roll(b, act.v, act.w, dt, may); put(); }
     else if (facing !== null) {
-      // Its head turns to you first; its wheels follow once that is a stretch.
+      // Its head turns to you first; its wheels follow once that is a stretch, but not on a tread.
       const off = wrap(facing - b.yaw);
-      if (square || Math.abs(off) > 0.5) turning = true;
+      if (square || (Math.abs(off) > 0.5 && level(b.x, b.z, r2.pos.y, ground, 0.1))) turning = true;
       if (turning && swing(b, facing, dt, may)) turning = false;
       else if (!turning) roll(b, 0, 0, dt, may);
       put();
@@ -217,7 +221,7 @@ export function makeMoves(r2, { ground, solid = [], others = () => [], room = ()
   function pose(dt) {
     const lean = clamp(0.085 * b.a, -0.17, 0.15) + 0.045 * clamp(b.v, -1, 1.5), bank = -clamp(0.15 * b.v * b.w + 0.018 * b.w, -0.2, 0.2);
     const busy = r2.route.length || hop, off = facing !== null ? wrap(facing - b.yaw) : 0;
-    let hy = act.headYaw, hp = act.headPitch, gx = act.gazeX;
+    let hy = act.headYaw, hp = act.headPitch, gx = 0;
     if (hy === null) {
       // Backing off or held up by me, it looks up at me.
       const me = r2.route.length && (back || stopped) && room()[0];
@@ -232,11 +236,10 @@ export function makeMoves(r2, { ground, solid = [], others = () => [], room = ()
     const sway = busy ? 0 : 1;
     const pitch = sprung(s.pitch, act.pitch + lean + sway * (Math.sin(now * 1.7) * 0.006 + Math.sin(now * 2.9 + 1) * 0.004), dt, act.hz, 0.42);
     const bodyRoll = sprung(s.roll, act.roll + bank + sway * Math.sin(now * 1.1 + 2) * 0.004, dt, act.hz, 0.45);
-    const yaw = sprung(s.yaw, act.yaw, dt, act.hz, 0.6);
     const y = clamp(sprung(s.y, act.y - (busy && !hop ? 0.01 : 0) - Math.abs(b.a) * 0.004 + sway * Math.sin(now * 1.9) * 0.0012, dt, Math.max(3.4, act.hz), 0.5), LOW, HIGH);
     // Its face stays level as its body leans. Its head tips only as far as its waist lets it; for more, its whole body leans.
     const nod = sprung(s.headPitch, hp, dt, act.hz, 0.6) - pitch * (act.level ? 1 : 0.6), head = clamp(nod, -NOD, NOD), tip = pitch + nod - head;
-    r2.body.rotation.set(tip, yaw, bodyRoll);
+    r2.body.rotation.set(tip, 0, bodyRoll);
     // It tips forward over its axles, and to the side over where its wheels touch the floor.
     r2.body.position.set(0, y + PIVOT * (1 - Math.cos(tip)), -PIVOT * Math.sin(tip));
     const h = r2.dome;
@@ -256,12 +259,14 @@ export function makeMoves(r2, { ground, solid = [], others = () => [], room = ()
     // Leaning far over its outer leg runs out: the body comes down that much and the wheel stays on the floor.
     const short = r2.legs?.stand(lift);
     if (short > 0 && !hop?.go) { r2.body.position.y -= Math.min(short, 0.02); r2.legs.stand(lift); }
-    facing = null; square = false;
+    facing = null; square = showing = false;
     wipe();
   }
 
   return {
     act, tick, pose, bot: b,
+    // One of its performances (pure/bh22acts.js) at `t` seconds: on or beside a step, a tread or its dock it stays on the spot.
+    perform(how, t) { showing = true; how(t, act); if (act.v !== null && !level(b.x, b.z, r2.pos.y, ground, 0.03)) act.v = act.w = 0; },
     // Backing up to a point, facing `yaw` (pure/drive.js); true once there.
     backUp: (to, yaw) => backUp(b, to, yaw, act),
     // Toward a point (or, `now`, squarely at once): its head, then its wheels.
@@ -274,6 +279,8 @@ export function makeMoves(r2, { ground, solid = [], others = () => [], room = ()
     get hopping() { return !!hop; },
     // On its way somewhere, and I am what stops it.
     get stopped() { return stopped && r2.route.length > 0; },
+    // Whether it could jump back to (x, z): level ground, nothing in the way.
+    fits: (x, z) => clearOf(x, z, r2.pos.y, 0.15) > 0 && level(x, z, r2.pos.y, ground, 0.03) && Math.abs(ground(x, z, r2.pos.y) - r2.pos.y) < 0.02,
     clearOf, open,
   };
 }

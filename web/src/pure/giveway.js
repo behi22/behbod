@@ -5,8 +5,8 @@ import { R } from './collide.js';
 // My room is a list of points in three's axes, the first where I am, the rest along the way I will be moved.
 export const BOT = { r: 0.14, h: 0.34 };
 // Middle to middle, on the floor: TOUCH, the two against each other; KEEP, as near as it rolls to me; CLEAR, what its
-// paths keep; BUMP, near enough for me to have walked into it.
-export const TOUCH = R + BOT.r, KEEP = 0.5, CLEAR = 0.6, BUMP = 0.55;
+// paths keep; PAST, what I just get past it with; BUMP, near enough for me to have walked into it.
+export const TOUCH = R + BOT.r, KEEP = 0.5, CLEAR = 0.6, PAST = TOUCH + 0.06, BUMP = 0.55;
 // How near its way may bring it: on an errand; on one planned round me from right beside me, whose corners cut a little; and
 // rolling aside, out of my way, where only I count and it may brush by.
 const NEAR = { errand: KEEP, round: TOUCH + 0.04, aside: TOUCH };
@@ -50,6 +50,8 @@ export function inWay(me, to, bot, far = 1.2) {
   const t = Math.max(0, Math.min(1, far / len, ((bot.x - me.x) * dx + (bot.z - me.z) * dz) / (len * len)));
   return Math.hypot(bot.x - me.x - dx * t, bot.z - me.z - dz * t) < TOUCH + 0.04;
 }
+// Whether I am right at it and on my way, `dir`, into it or against its side.
+export const pushing = (me, dir, bot) => level(me, bot) && flat(me, bot) < BUMP && dir.x * (bot.x - me.x) + dir.z * (bot.z - me.z) > 0 && inWay(me, { x: me.x + dir.x, z: me.z + dir.z }, bot);
 
 // Whether my body (a capsule with its feet at `me`) is inside BH-22's, by more than a graze.
 export function inside(me, bot) {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { glow } from './shapes.js';
+import { glow, mesh } from './shapes.js';
 import { charging, SEGMENTS } from './pure/bh22charge.js';
 
 // BH-22 on its dock: the charge runs round the ring under it, bands of light climb its body, its light line breathes and a
@@ -31,15 +31,17 @@ export function makeCharge(r2, scene, at) {
   const bands = [0, 1].map(() => new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.075, 72, 1, true).translate(0, -0.0375, 0), added(veil)));
   group.add(runner, ...bands);
   scene.add(group);
-  group.visible = false;
+  group.name = 'bh22_charge'; group.visible = false;
   // The gauge, under its eyes behind the glass.
-  const on = light(0.2, 1.03, 0.94), low = light(1.9, 0.75, 0.12), off = light(0.012, 0.045, 0.042), gauge = new THREE.Group(), seg = new THREE.PlaneGeometry(0.0062, 0.0042);
-  const lights = Array.from({ length: SEGMENTS }, (_, i) => { const m = new THREE.Mesh(seg, off); m.position.set((i - (SEGMENTS - 1) / 2) * 0.0078, -0.036, 0.0006); gauge.add(m); return m; });
+  const on = light(0.2, 1.03, 0.94), low = light(1.9, 0.75, 0.12), off = light(0.012, 0.045, 0.042), gauge = new THREE.Group();
+  // The row twice, lit and dark, each drawn as far as it counts.
+  const row = mat => mesh(Array.from({ length: SEGMENTS }, (_, i) => new THREE.PlaneGeometry(0.0062, 0.0042).translate((i - (SEGMENTS - 1) / 2) * 0.0078, -0.036, 0.0006)), mat, gauge);
+  const lit = row(on), dark = row(off), each = lit.geometry.attributes.position.count / SEGMENTS;
   gauge.position.set(0, 0.075, 0.0725);
   r2.dome.add(gauge);
   const line = r2.rgb.color.clone(), out = {};
   let since = 0, k = 0;
-  gauge.visible = false;
+  gauge.name = 'bh22_gauge'; gauge.visible = false;
   return {
     level: 0.7,
     // `docked`: settled on its contacts; `night`: low on power.
@@ -55,7 +57,10 @@ export function makeCharge(r2, scene, at) {
       charging(since, this.level, night, out);
       runner.rotation.y = out.turn; runner.material.opacity = k * out.run;
       bands.forEach((b, i) => { const s = out.bands[i]; b.position.y = 0.016 + 0.33 * s.up; b.material.opacity = k * s.glow; b.scale.setScalar(1 - 0.1 * s.up); });
-      lights.forEach((m, i) => { m.material = out.lit(i) ? (out.low ? low : on) : off; });
+      let n = 0;
+      while (n < SEGMENTS && out.lit(n)) n++;
+      lit.material = out.low ? low : on;
+      lit.geometry.setDrawRange(0, n * each); dark.geometry.setDrawRange(n * each, (SEGMENTS - n) * each);
       gauge.scale.setScalar(0.6 + 0.4 * k);
       r2.rgb.color.copy(line).multiplyScalar(1 + (out.breath - 1) * k);
     },

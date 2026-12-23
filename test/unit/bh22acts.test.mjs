@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { makeBot, roll, wrap } from '../../web/src/pure/drive.js';
 import { DANCE, JOY, PET, GREET, dance, joy, petted, greeting, pourTea, offerTea, chat } from '../../web/src/pure/bh22acts.js';
 
@@ -45,4 +46,33 @@ test('it bows to a pet and comes back up, and its small acts never jump between 
     for (let i = 1; i < log.length; i++) for (const k of ['y', 'pitch', 'roll', 'headPitch', 'headRoll']) assert.ok(Math.abs(log[i][k] - log[i - 1][k]) < 0.022, `${name}: ${k} at ${(i * DT).toFixed(2)}`);
     assert.ok(log.every(l => l.y > -0.06 && l.y <= 0.0001), `${name} stays within its legs' reach`);
   }
+});
+
+// ---------- the numbers that make each move ----------
+const most = (log, k) => Math.max(...log.map(l => l[k])), least = (log, k) => Math.min(...log.map(l => l[k]));
+const dips = (log, k) => log.filter((l, i) => i && i + 1 < log.length && l[k] < log[i - 1][k] && l[k] <= log[i + 1][k]).length;
+test('the dance: it bobs to the beat and sways to both sides, waddles up and back, rings once round and ends where it began', () => {
+  const log = play(dance, DANCE.time), first = log.slice(0, 120), up = log.slice(120, 180), ring = log.slice(240);
+  assert.ok(least(first, 'y') < -0.028 && dips(first, 'y') === 2 / DANCE.beat - 1, `${dips(first, 'y')} bobs of ${least(first, 'y').toFixed(3)} m in two seconds`);
+  assert.ok(most(first, 'roll') > 0.12 && least(first, 'roll') < -0.12 && most(first, 'headRoll') > 0.18 && least(first, 'headRoll') < -0.18, 'sways');
+  assert.ok(up.at(-1).z > 0.1 && Math.abs(log[239].z) < 0.03, `waddles ${up.at(-1).z.toFixed(2)} m up, ${log[239].z.toFixed(2)} left after going back`);
+  assert.ok(Math.abs(ring.reduce((s, l) => s + l.turn * DT, 0)) > 2 * Math.PI, 'all the way round');
+  assert.ok(Math.hypot(log.at(-1).x, log.at(-1).z) < 0.08, 'ends where it began');
+});
+test('the celebration: a wiggle, a dash of half a metre a second, and back', () => {
+  const log = play(joy, JOY.time);
+  assert.ok(least(log, 'y') < -0.035 && most(log, 'roll') > 0.07 && least(log, 'roll') < -0.07, 'crouches and wiggles');
+  assert.ok(most(log, 'on') > 0.45 && most(log, 'z') > 0.24, `${most(log, 'on').toFixed(2)} m/s, ${most(log, 'z').toFixed(2)} m`);
+  assert.ok(least(log, 'on') < -0.15, 'and backs off again');
+});
+test('petted its head rolls with the hand and it shivers after; greeting a pet its head tilts one way, then the other, and it wiggles', () => {
+  const p = play(petted, PET.time), shiver = p.slice(Math.round(PET.shiver / DT)), g = play(greeting, GREET.time);
+  assert.ok(most(p, 'headRoll') > 0.12 && least(p, 'headRoll') < -0.12 && most(p, 'pitch') > 0.06);
+  assert.ok(most(shiver, 'roll') > 0.05 && least(shiver, 'roll') < -0.05);
+  assert.ok(most(g, 'headRoll') > 0.17 && least(g, 'headRoll') < -0.17 && most(g, 'pitch') > 0.08);
+  assert.ok(most(g, 'roll') > 0.05 && least(g, 'roll') < -0.05);
+});
+test('the house asks for every one of them', () => {
+  const src = readFileSync(new URL('../../web/src/creatures.js', import.meta.url), 'utf8');
+  assert.deepEqual([...src.matchAll(/^\s*botMoves\.perform\((\w+), \w+\);/gm)].map(m => m[1]).sort(), ['danceAt', 'greeting', 'joy', 'petted']);
 });

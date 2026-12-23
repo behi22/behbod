@@ -5,7 +5,7 @@ import { makeNav } from '../../web/src/pure/nav.js';
 import { makeCollision, R } from '../../web/src/pure/collide.js';
 import { PLANTS, SCOPE, PEN } from '../../web/src/pure/residents.js';
 import { FAN_SPOT } from '../../web/src/pure/desk.js';
-import { BOT, TOUCH, KEEP, CLEAR, gap, mayRoll, along, ahead, discs, inWay, inside, wayOff, stepPast, topUnder } from '../../web/src/pure/giveway.js';
+import { BOT, TOUCH, KEEP, CLEAR, gap, mayRoll, along, ahead, discs, inWay, pushing, inside, wayOff, stepPast, topUnder } from '../../web/src/pure/giveway.js';
 
 const W = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8'));
 const nav = makeNav(W, { off: n => n === 'slider_slide' });
@@ -44,6 +44,17 @@ test('BH-22 stands in my way only when the next stretch of it goes through where
   assert.equal(inWay(at(0, 0), at(3, 0), at(2.5, 0)), false, 'not yet');
   assert.equal(inWay(at(0, 0), at(3, 0), at(-0.6, 0)), false, 'behind me');
   assert.equal(inWay(at(0, 0), at(0, 0), at(0, 0)), false);
+});
+
+test('I push it when I walk into it or against its side, not when I walk by with room, away from it or stand still', () => {
+  const on = { x: 1, z: 0 };
+  assert.equal(pushing(at(0, 0), on, at(0.41, 0)), true, 'into it');
+  assert.equal(pushing(at(0, 0), on, at(0.1, 0.4)), true, 'against its side: on the stairs we would stand there for good');
+  assert.equal(pushing(at(0, 0), on, at(0.2, 0.5)), false, 'by with room');
+  assert.equal(pushing(at(0, 0), on, at(-0.1, 0.4)), false, 'past it');
+  assert.equal(pushing(at(0, 0), on, at(0.7, 0)), false, 'not yet at it');
+  assert.equal(pushing(at(0, 0), { x: 0, z: 0 }, at(0.41, 0)), false, 'standing');
+  assert.equal(pushing(at(0, 0), on, { x: 0.41, y: -3, z: 0 }), false, 'on another floor');
 });
 
 test('inside: up against it, beside it on a stair or on top of it is not; in it is', () => {

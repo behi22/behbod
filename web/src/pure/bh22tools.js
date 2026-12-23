@@ -70,10 +70,10 @@ export const startLanes = (plan, at) => ({ ...plan, n: 0, x: at.x, z: at.z, x0: 
 
 // ---------- the watering hose ----------
 // From the port in its top, up, over the rim and down to a hand above the soil, as a smooth curve. `port`, `end`: [x, y, z];
-// `over`: how high it must pass over the rim, `rim`: [the rim's height, its distance along the way as a share]. Points at
-// `gap` along it from the spout's end back, so it can come out of the port bead by bead: `n` of them for `share` of its length.
+// `over`: how high it must pass over the rim. Points at `gap` along it from the spout's end back, so it can come out of the port
+// bead by bead: `n` of them for `share` of its length.
 export function hose(port, end, over, share, gap, put) {
-  const dx = end[0] - port[0], dz = end[2] - port[2], flat = Math.hypot(dx, dz) || 1e-6, top = Math.max(over, end[1] + 0.05, port[1] + 0.05);
+  const dx = end[0] - port[0], dz = end[2] - port[2], top = Math.max(over, end[1] + 0.05, port[1] + 0.05);
   // Straight up out of the port, an arch, and straight down at the end.
   const p1 = [port[0] - dx * 0.12, port[1] + (top - port[1]) * 1.28, port[2] - dz * 0.12], p2 = [end[0] + dx * 0.02, top + (top - end[1]) * 0.42 + 0.02, end[2] + dz * 0.02];
   const N = 60, at = (t, i) => { const u = 1 - t; return u * u * u * port[i] + 3 * u * u * t * p1[i] + 3 * u * t * t * p2[i] + t * t * t * end[i]; };
@@ -87,5 +87,5 @@ export function hose(port, end, over, share, gap, put) {
     const t = (i - 1 + (s - L[i - 1]) / Math.max(1e-9, L[i] - L[i - 1])) / N, e = 1e-3, a = Math.max(0, t - e), b = Math.min(1, t + e);
     put(n++, [at(t, 0), at(t, 1), at(t, 2)], [at(b, 0) - at(a, 0), at(b, 1) - at(a, 1), at(b, 2) - at(a, 2)]);
   }
-  return { n, whole, flat };
+  return { n, whole };
 }

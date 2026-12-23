@@ -210,6 +210,11 @@ const STUDIO_FLOOR = [19.2, 1.7, 0.45];
       await p.evaluate(([x, y, z]) => __loft.pos.set(x, z + 0.05, -y), [8.9, 2.25, 0]);
       await p.waitForTimeout(900);
       check('on the spot, E takes a penalty', await p.evaluate(() => __loft.near) === 'penalties');
+      // BH-22's way to the goal given up twice: it says so and I walk on, and it is not suddenly in the goal.
+      await p.keyboard.press('KeyE');
+      await p.waitForFunction(() => __loft.mode !== 'walk' && __loft.creatures.bh22.state === 'keeperGo' && __loft.creatures.bh22.then, null, { timeout: 15000 });
+      const gone = await p.evaluate(() => { const r = __loft.creatures.bh22, was = r.pos.clone(); r.then(false); r.then(false); return { state: r.state, moved: r.pos.distanceTo(was), mode: __loft.mode, line: !!document.querySelector('.pen-hud'), kept: !!r.keep }; });
+      check('BH-22 finds no way to the goal: no penalties, and it stays where it is', gone.state === 'pause' && gone.moved === 0 && gone.mode === 'walk' && !gone.line && !gone.kept, JSON.stringify(gone));
       check('penalty ball: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
     }
