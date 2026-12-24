@@ -25,6 +25,10 @@ test('the faces of a zone come in one order however Blender made them, so a save
   assert.equal(got.order[0].length, 5);
 });
 
+test('a lamp kept for one zone is off for the others, and one kept out of a zone is off for that one', () => {
+  assert.deepEqual(got.off, { shell: ['hard'], mezz: ['mine'] });
+});
+
 test('a zone is written without its normals, its light at 92, not at the exporter\'s own 75', () => {
   assert.deepEqual(got.model, { has: ['POSITION'], quality: 92 });
 });

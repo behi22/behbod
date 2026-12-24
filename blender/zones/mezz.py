@@ -129,7 +129,11 @@ def build(M, E, G):
         box('kilim_light_glow', (0.03, 0.66, 0.004), (0.16, KY, KZ + KH / 2 + 0.173), E['warm_soft'], kind='emit')
 
         lamp('L_arc', 120, (2.95, 1.65, z + 1.8), (1.0, 0.75, 0.45))
-        area('L_kilim', 55, (0.65, 0.06), (0.22, 2.3, z + 2.5), (0, math.radians(35), 0), (1.0, 0.8, 0.55))
+        # Right under its lamp, along it, down over the kilim. On the wall so near a lamp would be a hard bright strip, finer
+        # than the wall's light map can hold: the wall has a wide soft light of its own instead.
+        k = area('L_kilim', 22, (0.03, 0.64), (0.16, KY, KZ + KH / 2 + 0.168), (0, math.radians(-5), 0), (1.0, 0.8, 0.55))
+        k.data.spread, k['not_in'] = math.radians(150), 'shell'
+        area('L_kilim_wall', 5, (0.3, 0.9), (0.42, KY, KZ + KH / 2 + 0.09), (0, math.radians(90), 0), (1.0, 0.8, 0.55))['zone'] = 'shell'
         lamp('L_dressing', 70, (6.8, 1.8, z + 2.7), (1.0, 0.85, 0.7))
         lamp('L_collection', 50, (10.1, 0.8, z + 2.2), (1.0, 0.85, 0.7))
         char_light('point', '#ffc08a', 2.0, (3.2, 2.0, z + 2.0), 4.5)
