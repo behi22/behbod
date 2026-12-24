@@ -12,7 +12,7 @@ import { underShoe } from './pure/shade.js';
 const HEADS = { hood: ['V3_head_void'], tv: ['V3_head_tv', 'V3_head_tv_neck'], visor: ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], emoji: ['V3_head_emoji'], mosaic: ['V3_head_toy', 'V3_head_toy_neck'] };
 // His picked proportions: 90% height overall and the head at 90%.
 const HEIGHT = 0.9, HEAD_SIZE = 0.9;
-const ONCE = ['Jump_Start', 'Jump_Land', 'Sitting_Enter', 'Sitting_Exit', 'Interact', 'Roll'];
+const ONCE = ['Jump_Start', 'Jump_Land', 'Sitting_Enter', 'Sitting_Exit', 'Roll'];
 // Gold: a polished gold finish (his pick) on any part that wears it, suited to what it is: cloth keeps its weave under
 // a sheen, leather and the shoes shine more, the watch case and the headphones are metal. [metalness, roughness].
 const GOLD_FINISH = { cloth: [0.85, 0.28], leather: [1, 0.16], metal: [1, 0.1] };
@@ -290,10 +290,10 @@ export function makeMe(scene, gltf, opts) {
   function headNow() { bones.Head.getWorldPosition(headPos); return headPos.clone().add(new THREE.Vector3(0, 0.12 * HEIGHT * HEAD_SIZE, 0)); }
   const headRest = bones.Head?.scale.clone();
 
-  // My head turns toward things I pass, and wanders a little when I stand still.
+  // My head turns toward things I pass; standing still, see idle/index.js.
   const lookQ = new THREE.Quaternion(), qTmp = new THREE.Quaternion(), qParent = new THREE.Quaternion(), qWorld = new THREE.Quaternion();
   let lookYaw = 0, lookPitch = 0;
-  function lookAround(dt, idle, facing, active, looks) {
+  function lookAround(dt, facing, active, looks) {
     const h = bones.Head;
     if (!h || !active) { lookYaw *= 0.9; lookPitch *= 0.9; }
     else {
@@ -304,7 +304,6 @@ export function makeMe(scene, gltf, opts) {
         const rel = Math.atan2(Math.sin(Math.atan2(d.x, d.z) - facing), Math.cos(Math.atan2(d.x, d.z) - facing));
         if (dl < bestD && Math.abs(rel) < 1.6) { bestD = dl; want = [rel, Math.atan2(d.y, Math.hypot(d.x, d.z))]; }
       }
-      if (!want && idle > 4) want = [Math.sin(performance.now() / 2300) * 0.6, 0.05];
       const [ty, tp] = want || [0, 0];
       lookYaw += (THREE.MathUtils.clamp(ty, -1, 1) - lookYaw) * Math.min(1, dt * 3);
       lookPitch += (THREE.MathUtils.clamp(tp, -0.4, 0.35) - lookPitch) * Math.min(1, dt * 3);
@@ -421,6 +420,8 @@ export function makeMe(scene, gltf, opts) {
     get head() { return look.head; },
     get look() { return structuredClone(look); },
     get hoodUp() { return hoodUp(look); },
+    // Whether he has a part on, by its name in the file.
+    wears: n => (parts[n] || []).some(o => { let on = false; o.traverse(c => { on ||= c.isMesh && c.visible; }); return on; }),
     setLook, toggleHood() { setLook({ hood: !hoodUp(look) }); },
     get mosaicUnlocked() { return mosaicUnlocked; },
     watchKit,

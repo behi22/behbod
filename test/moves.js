@@ -354,7 +354,7 @@ async function runJump(p, label) {
   check(`${label}: a running jump makes no footstep in the air or while landing, one thud on landing, and the run's steps come back after`, r.filter(x => x.t < jumpAt && x.kind === 'step').length > 3 && !!land && !inJump.length && after.length >= 3 && firstAfter > 150, `${inJump.length} steps in the jump (${inJump.map(x => x.shot).join(' ')}), the first step ${firstAfter === null ? 'never' : Math.round(firstAfter) + ' ms'} after the thud, ${after.length} steps after`);
 }
 
-// ---------- the idle fidget: walking off ends it, and the steps start with the walk ----------
+// ---------- an idle movement: walking off ends it, and the steps start with the walk ----------
 async function fidget(p, label) {
   await standAt(p, [11.5, 11, 0], 0, 1200);
   const r = await p.evaluate(() => new Promise(res => {
@@ -364,14 +364,14 @@ async function fidget(p, label) {
     m.lookAround = (...a) => {
       look(...a);
       const t = performance.now() - t0;
-      if (step === 0) { m.playOnce('Interact'); step = 1; }
-      if (step === 1 && t > 300) { L.keys.add('KeyW'); step = 2; }
-      if (step === 2 && t > 650) { still = m.oneShot?.getClip().name || null; step = 3; }
-      if (t > 2000) { m.lookAround = look; F.step = own; L.keys.delete('KeyW'); res({ long: m.acts.Interact.getClip().duration, still, steps }); }
+      if (step === 0) { __idle.start('stretch'); step = 1; }
+      if (step === 1 && t > 1300) { L.keys.add('KeyW'); step = 2; }
+      if (step === 2 && t > 1650) { still = __idle.now; step = 3; }
+      if (t > 3000) { m.lookAround = look; F.step = own; L.keys.delete('KeyW'); res({ still, steps }); }
     };
   }));
-  const first = r.steps.find(t => t > 300);
-  check(`${label}: walking off during the idle fidget ends it, and the footsteps start with the walk`, r.still === null && first !== undefined && first - 300 < 1000 && r.steps.length >= 2, `fidget ${r.long.toFixed(2)} s long, still playing 350 ms into the walk: ${r.still}, first step ${first === undefined ? 'never' : Math.round(first - 300) + ' ms'} after W, ${r.steps.length} steps`);
+  const first = r.steps.find(t => t > 1300);
+  check(`${label}: walking off during an idle movement ends it, and the footsteps start with the walk`, r.still === null && first !== undefined && first - 1300 < 1000 && r.steps.length >= 2, `still playing 350 ms into the walk: ${r.still}, first step ${first === undefined ? 'never' : Math.round(first - 1300) + ' ms'} after W, ${r.steps.length} steps`);
 }
 
 // ---------- the face blur stays on my head while the hips drop on the stairs ----------
