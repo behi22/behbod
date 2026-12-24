@@ -6,10 +6,11 @@ import { makeTag } from './tag.js';
 // side at the fire, BH-22 bringing Jessi her ball (ballgame.js) and tag (tag.js). Each is told as a story, step after step, and
 // is over for whoever something else takes away in the middle of it (I pet her, the treat jar, an errand): she goes on with that, the
 // others with their day.
-//   cat: Pishi's own stories (pishi.js); dog, bot: what Jessi and BH-22 can be told (creatures.js); free: { pishi, jessi, bh22 }.
+//   cat: Pishi's own stories (pishi.js); dog, bot: what Jessi and BH-22 can be told (creatures.js); free: { pishi, jessi, bh22 };
+//   petting(): whether my hand is on one of them.
 const at = v => [v.x, -v.z, v.y], rnd = (a, b) => a + Math.random() * (b - a);
 
-export function makeTogether({ pishi, jessi, r2, moves, cat, dog, bot, free, goTo, groundAt }) {
+export function makeTogether({ pishi, jessi, r2, moves, cat, dog, bot, free, petting, goTo, groundAt }) {
   let now = 0, ctx = null, on = null;
   const HERS = { pishi, jessi }, waits = [], sleepy = { pishi: ['tofire', 'sunnap'], jessi: ['tofire', 'nap'] };
 
@@ -81,7 +82,7 @@ export function makeTogether({ pishi, jessi, r2, moves, cat, dog, bot, free, goT
   }
 
   // For the house's list of moments (creatures.js: SHOW): each goes on while `state` is its name.
-  const all = { get state() { return on?.id ?? null; } }, calm = c => c.free && !c.visits && !cat.hands;
+  const all = { get state() { return on?.id ?? null; } }, calm = c => c.free && !c.visits && !petting();
   const near = (p, c, d) => Math.hypot(p.x - c.player.x, p.z - c.player.z) < d;
   const ball = makeBallgame({ begin, end, calm, near, free, pishi, jessi, r2, moves, dog, bot, goTo, groundAt, all, on: () => on });
   const tag = makeTag({ begin, end, calm, near, free, jessi, r2, dog, bot, goTo, all });

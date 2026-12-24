@@ -18,8 +18,9 @@ const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 // Left alone, he stands easy, looks round, and now and then does something: see moves.js for what, choose.js for when.
 // Each frame, in this order: before() ahead of the animation, under(dt, on) after it, over(dt, now) once the legs stand.
 // `pin`: { id, slow } plays one movement over and over, for looking at it.
-export function makeIdle(me, { pin = null, rand = Math.random } = {}) {
-  if (!pin || !Object.hasOwn(MOVES, pin.id)) pin = null;
+// `deeds`: what he does with more than his own body, by name: called, it is under way until he is no longer left alone.
+export function makeIdle(me, { pin = null, deeds = {}, rand = Math.random } = {}) {
+  if (!pin || !(Object.hasOwn(MOVES, pin.id) || Object.hasOwn(deeds, pin.id))) pin = null;
   const list = []; me.root.traverse(o => { if (o.isBone) list.push(o); });
   const at = new Map(list.map((o, i) => [o, i])), clip = me.acts.Idle_Loop.getClip(), first = Object.fromEntries(clip.tracks.map(t => [t.name, t.values.slice(0, t.getValueSize())]));
   let skin = null; me.root.traverse(o => { if (!skin && o.isSkinnedMesh && o.skeleton.bones.includes(me.bones.index_01_l)) skin = o.skeleton; });
@@ -37,9 +38,10 @@ export function makeIdle(me, { pin = null, rand = Math.random } = {}) {
   function under(dt, on) {
     w = clamp(w + (on ? dt : -dt) * SETTLE); if (!w && !body.busy) return;
     for (let i = 0; i < list.length; i++) raw[i].copy(list[i].quaternion); rawP.copy(hips.position); held = true;
-    if (w) { for (const [o, v] of standQ) o.quaternion.slerp(v, w); hips.position.lerp(standP, w); }
+    const k = w * w * (3 - 2 * w); if (w) { for (const [o, v] of standQ) o.quaternion.slerp(v, k); hips.position.lerp(standP, k); }
   }
   function start(id, here) {
+    if (Object.hasOwn(deeds, id)) { deeds[id](); chooser.done(); rest = 1.5; return; }
     const look = me.look, made = MOVES[id]({ face: faceOf(look.head, me.hoodUp), beat: here.beat?.secs, ahead: here.beat?.ahead });
     move = makeMove(made); now = id; t = 0;
   }

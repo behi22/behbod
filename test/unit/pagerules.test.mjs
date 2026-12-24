@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { PETS } from '../../web/src/pure/petted.js';
 
 // Rules inside files that need the browser's three.js. Each is taken out of its file as it stands and run here, so a merge that loses one shows at once.
 const read = f => readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
@@ -38,6 +39,7 @@ test('the downlights glow with the lamps: both layers follow the switch itself, 
 test('asleep, Jessi lies the right way up: only a belly rub or a trick she was asked for turns her over', () => {
   const src = read('src/creatures.js');
   assert.match(only(src, /\n  function lieDown\(\) \{(.*)\}\n/g), /perform\('nest'\)/);
-  assert.deepEqual([...src.matchAll(/perform\('(belly|dead|roll)'/g)].map(m => m[1]), ['belly']);
+  assert.deepEqual([...src.matchAll(/perform\('(belly|dead|roll)'/g)].map(m => m[1]), []);
+  assert.deepEqual(Object.values(PETS.jessi.ways).map(w => w.clip).filter(c => /belly|dead|roll/.test(c)), ['belly']);
   assert.match(only(src, /\n  const TRICKS = (\{.*\});/g), /dead: .*roll: /);
 });

@@ -215,7 +215,7 @@ const creatures = makeCreatures(scene, meta, {
   house: { piano: audio.piano, music: () => (audio.piano.playing || audio.piano.idle < 2 ? 'piano' : sound.on && audio.music.current ? 'record' : null), sun: () => (sunbeams.on && sunbeams.k > 0.3 ? sunbeams.sun : null), dark: () => !!out3d && out3d.light.dayK < 0.15, clear: () => outside.weather === 'clear', about: () => progress.has('about') },
   onEvent: name => { if (name === 'fan') { deskBits.fanOn(performance.now() / 1000); audio.sfx.fan(world.fanAt); } else earn(name); },
 });
-const petHands = makePetHands(me, creatures.pishi);
+const petHands = makePetHands(me);
 function toast(text) { notes.push(text); }
 function earn(id) {
   const title = progress.earn(id);
@@ -449,7 +449,9 @@ const camLook = new THREE.Vector3();
 const keys = new Set();
 const LOOKS = meta.looks.map(p => b2t(...p));
 // ?idle=<name> plays one of my idle movements over and over, seen from the front; &slow=4 slows it down, &close comes near.
-const idle = window.__idle = makeIdle(me, { pin: params.get('idle') ? { id: params.get('idle'), slow: +params.get('slow') || 1 } : null }), idleHere = idlePlaces({ meta, me, creatures, audio, looks: LOOKS });
+// &with=jessi: she is the one I stroke, not Pishi.
+const stroked = params.get('with') === 'jessi' ? 'jessi' : 'pishi', slowly = +params.get('slow') || 1;
+const idle = window.__idle = makeIdle(me, { pin: params.get('idle') ? { id: params.get('idle'), slow: slowly } : null, deeds: { stroke() { if (idle.pinned) creatures.bring(stroked); return creatures.stroke(idle.pinned ? stroked : null); } } }), idleHere = idlePlaces({ meta, me, creatures, audio, looks: LOOKS });
 const SPOTS = Object.fromEntries(Object.entries(meta.spots).map(([k, p]) => [k, standAt(p)]));
 let vy = 0, grounded = true, facing = meta.spawn?.facing ?? Math.PI / 2, mode = 'walk', near = null, seat = null, airT = 0, idleT = 0, lean = 0, prevFacing = facing, leap = false;
 let crouchHeld = false, lastCrouchTap = 0, rollT = 0, showStats = params.has('stats');
@@ -473,7 +475,7 @@ const aquarium = makeAquarium(scene); window.__aquarium = aquarium;
 // out of all of it (see giveway.js).
 const room = [pos], going = new THREE.Vector3(), bot = creatures.bh22.pos, solidBot = () => (creatures.bh22.here ? bot : GONE);
 const makeRoom = (...ways) => { room.length = 1; room.push(...ways.flat()); };
-const herHead = new THREE.Vector3();
+const herHead = new THREE.Vector3(); let petted = creatures.pishi;
 const cctx = { player: pos, mode: 'walk', facing, stand: null, seated: false, seat: null, free: false, room, going, head: new THREE.Vector3() };
 me.root.position.copy(pos);
 me.root.rotation.set(0, facing, 0);
@@ -1116,18 +1118,19 @@ function walk(dt, now) {
   const was = near;
   near = null;
   // Nothing is offered while I pet her: the words would cover her.
-  if (grounded && !creatures.hands) {
+  const hands = creatures.hands, petting = !!hands && !hands.quiet;
+  if (grounded && !petting) {
     const a = things.nearest(pos), c = creatures.nearest(pos);
     near = !c ? a : !a ? c : Math.hypot(pos.x - c.x, pos.z - c.z) < Math.hypot(pos.x - a.x, pos.z - a.z) ? c : a;
   }
   if (near && (near !== was || $('prompt').lastChild.nodeValue !== near.label)) { $('prompt').lastChild.nodeValue = near.label; prompt.measure(); }
   // A panel open over the room hides the prompt, so the two never overlap.
-  const offer = !!near && !panels.open && !toGaze() && !gaze.moving;
+  const offer = !!near && !hands && !panels.open && !toGaze() && !gaze.moving;
   $('prompt').classList.toggle('on', offer);
   if (offer && !coarse) prompt.place(near);
   // On a phone the Use button says what it would do, so there is no prompt to read as well.
   if (coarse) { const say = offer ? near.label : 'Use'; if ($('use').textContent !== say) $('use').textContent = say; $('use').classList.toggle('hot', offer); }
-  controls.tick(dt, hs > 0.3 || !!creatures.hands);
+  controls.tick(dt, hs > 0.3 || petting);
   if (unlockQueue.length && !panels.open) tellUnlocks();
   return hs;
 }
@@ -1186,7 +1189,7 @@ function step(stamp) {
     gameRoom.over(stamp);
     clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); return;
   }
-  const dt = Math.min(clock.getDelta(), 1 / 20), now = performance.now(), t = now / 1000;
+  const dt = Math.min(clock.getDelta(), 1 / 20) / (idle.pinned && creatures.hands?.quiet ? slowly : 1), now = performance.now(), t = now / 1000;
   renderer.info.reset();
   const hs = mode === 'walk' && !led ? walk(dt, now) : 0;
   if (mode === 'sit' || mode === 'rising') tickSit(dt);
@@ -1194,6 +1197,7 @@ function step(stamp) {
   if (hs > 0.3) petCrouch = 0;
   idle.before();
   const hers = mode === 'walk' ? creatures.hands : null;
+  if (hers) petted = hers.pet;
   // Turned to her first, then down on my knees.
   me.kneel(hers && (me.kneltK || Math.cos(hers.way - facing) > 0.99) ? hers.knees : null, hs > 0.3 || mode !== 'walk');
   cctx.down = !hers?.knees || me.kneltK > 0.9;
@@ -1216,6 +1220,7 @@ function step(stamp) {
   me.placeShadow(col.groundAt);
   petHands.tick(dt, creatures.hands);
   if (idle.pinned && !dressCam && mode === 'walk' && now - lastLook > 2500) dressCam = { to: { yaw: facing, pitch: 0.08, dist: params.has('close') ? 1.7 : 3 } };
+  if (idle.pinned && dressCam && hers) dressCam.to.yaw = hers.way + 0.9;
   if (dressCam && mode !== 'walk' && mode !== 'sit' && mode !== 'rising') dressCam = null;
   if (led) gameRoom.look(led);
   else if (!gaze.tick(dt, camLook, mode) && !desk.tick(dt, camLook, () => mode === 'desk')) {
@@ -1226,10 +1231,10 @@ function step(stamp) {
         const g = dressCam.to, k = Math.min(1, 4 * dt), dy = Math.atan2(Math.sin(g.yaw - yaw), Math.cos(g.yaw - yaw));
         yaw += dy * k; pitch += (g.pitch - pitch) * k; dist += (g.dist - dist) * k;
         if (dressCam.closing && Math.abs(dy) < 0.005 && Math.abs(g.dist - dist) < 0.005) dressCam = null;
-      } else [yaw, pitch, dist] = petView.tick(dt, hers, pos, [yaw, pitch, dist], lastLook, performance.now());
+      } else [yaw, pitch, dist] = petView.tick(dt, hers?.quiet ? null : hers, pos, [yaw, pitch, dist], lastLook, performance.now());
       const tp = follow();
       // Both our heads in the picture; a phone's is so narrow that it looks right between them.
-      if (petView.aim) tp.l.lerp(creatures.pishi.body.bone('head').getWorldPosition(herHead).lerp(cctx.head, camera.aspect < 1 ? 0.5 : 0.3), (camera.aspect < 1 ? 1 : 0.6) * petView.aim);
+      if (petView.aim) tp.l.lerp(petted.body.bone('head').getWorldPosition(herHead).lerp(cctx.head, camera.aspect < 1 ? 0.5 : 0.3), (camera.aspect < 1 ? 1 : 0.6) * petView.aim);
       camera.position.lerp(tp.p, Math.min(1, 7 * dt));
       camLook.lerp(tp.l, Math.min(1, 9 * dt));
     } else if (mode === 'desk' && desk.range) {

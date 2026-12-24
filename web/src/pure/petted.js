@@ -1,25 +1,38 @@
-// Petting: the way my hand goes over a pet, and what she does under it. Plain sums; the hand is drawn by pethands.js and
-// her body by petfeel.js.
+// Petting: the way my hand goes over a pet, and what she does under it. Plain sums; who does what when is petting.js, the
+// hand is drawn by pethands.js and her body by petfeel.js.
 
 // Along her back from the crown of her head to her hips: these bones, and how far her fur is over each (metres).
-export const BACK = { pishi: [['head', 0.043], ['neck1', 0.066], ['chest', 0.062], ['spine2', 0.053], ['spine1', 0.054], ['hips', 0.061]] };
+export const BACK = {
+  pishi: [['head', 0.043], ['neck1', 0.066], ['chest', 0.062], ['spine2', 0.053], ['spine1', 0.054], ['hips', 0.061]],
+  jessi: [['head', 0.062], ['neck1', 0.082], ['chest', 0.074], ['spine2', 0.068], ['spine1', 0.066], ['hips', 0.066]],
+};
+// Where my hand lies on her when it is not stroking (0 the crown of her head, 1 her hips).
+export const REST = 0.4;
+// What each of them is petted as. `ahead`: how far before me she stands; `held`: how high my hand waits for her; `wide`:
+// the floor she takes to either side; `leans`: how far she leans into it (radians). The ways: `clip`, what she plays
+// meanwhile, and `lies`, how far into it my hand can go to her; `out`, how far that clip takes her to her left, and `takes`
+// the circle of floor it needs, [to her left, radius]; `sides`, which way round she may stand (beside); `rubs`: to and
+// fro across one place, not from her head to her hips; `rest`: where on her my hand waits; `span`: from where to where on her it
+// goes (0 the crown of her head, 1 her hips), clear of Pishi's tail and of Jessi's bow; `numb`: her back does not answer.
+export const PETS = {
+  pishi: { ahead: 0.43, held: 0.4, wide: 0.07, leans: 0, ways: { strokes: { clip: 'petted', sides: [1, -1], rest: REST, span: [0.11, 0.88] } } },
+  jessi: { ahead: 0.46, held: 0.52, wide: 0.1, leans: 0.1, ways: { strokes: { sides: [1, -1], rest: REST, span: [0.14, 0.86] }, belly: { clip: 'belly', lies: 2.15, out: 0.118, takes: [0.12, 0.3], sides: [1], rubs: true, rest: 0.71, span: [0, 1], numb: true } } },
+};
 
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), smooth = k => { k = clamp(k); return k * k * (3 - 2 * k); };
 const bell = (x, mid, wide) => smooth(1 - Math.abs(x - mid) / wide), toward = (from, to, dt, rate) => from + (to - from) * (1 - Math.exp(-dt * rate));
 
 // Where she stands to be petted when I look along `way`: ahead of me, under my right hand, her side to me, her head to my
 // left (`side` 1) or to my right (-1). `me` and the answer's `spot` are Blender places (x, y, z), headings as three has
-// them (0 is south, a quarter turn is east).
-export function beside(me, way, side) {
+// them (0 is south, a quarter turn is east). `on`: how far ahead.
+export function beside(me, way, side, on = PETS.pishi.ahead) {
   const s = Math.sin(way), c = Math.cos(way), right = side > 0 ? 0.17 : 0.08;
-  return { way, spot: [me[0] + 0.43 * s - right * c, me[1] - 0.43 * c - right * s, me[2]], face: way + 1.45 * side };
+  return { way, spot: [me[0] + on * s - right * c, me[1] - on * c - right * s, me[2]], face: way + 1.45 * side };
 }
 // To a pet `over` metres higher than I stand: on one knee, on both, or on my feet (pure/kneel.js); and how far down (0 to
 // 1) that is, or my crouch where there is no room to kneel.
 export const kneesTo = over => (over < 0.25 ? 'Floor' : over < 0.8 ? 'Seat' : null), crouchTo = over => clamp(1 - over / 0.95);
 
-// Where my hand lies on her when it is not stroking (0 the crown of her head, 1 her hips).
-export const REST = 0.4;
 // My hand petting her for a while: `times` strokes from her head to her hips, back to her head in a bow through the air
 // each time, and once a scratch behind her ears. No two the same. at(t): how far along her back, and how far up off her.
 export function strokes(times, rand = Math.random) {
@@ -43,13 +56,24 @@ export function strokes(times, rand = Math.random) {
   };
 }
 
+// My hand rubbing her belly: to and fro across her at `rest`, `times` times there and back, no two as far or as quick.
+export function rubs(times, rest, rand = Math.random) {
+  const legs = [], still = { at: rest, across: 0 };
+  let t = 0, from = still;
+  const go = (to, secs) => { legs.push({ t, secs, from, to }); t += secs; from = to; };
+  for (let n = 0; n < times; n++) for (const way of [1, -1]) go({ at: rest + 0.03 * (rand() - 0.5), across: way * (0.02 + 0.012 * rand()) }, 0.45 + 0.15 * rand());
+  go(still, 0.4);
+  return { secs: t, at(time) { const l = time < t && legs.findLast(g => time >= g.t), { from: a, to: b } = l || { from: still, to: still }, k = l ? smooth((time - l.t) / l.secs) : 0; return { at: a.at + (b.at - a.at) * k, across: a.across + (b.across - a.across) * k, up: 0 }; } };
+}
+
 // What she does under a hand, a little behind it: step(dt, along, near) with how far along her back the palm is and how
 // near (1 on her fur, 0 away from her). All shares of 0 to 1, but `tilt` (radians, her head to one side):
 //   head: pushed up into the palm; chin: raised as it slides off down her neck; ears: turned out; lids: shut to a slit;
-//   back: risen under it, highest at `peak` along her back; rump: her hips up as it gets there; tail: its end curled.
+//   back: risen under it, highest at `peak` along her back; rump: her hips up as it gets there; tail: its end curled;
+//   lean: her weight against it, slowly.
 // `since`: seconds since the hand left her.
 export function makeFelt(rand = Math.random) {
-  const f = { head: 0, chin: 0, tilt: 0, ears: 0, lids: 0, back: 0, peak: REST, rump: 0, tail: 0, since: 99 };
+  const f = { head: 0, chin: 0, tilt: 0, ears: 0, lids: 0, back: 0, peak: REST, rump: 0, tail: 0, lean: 0, since: 99 };
   let side = rand() < 0.5 ? -1 : 1, most = 0.25, pushed = false;
   f.step = (dt, along, near) => {
     // Each time the hand comes to her head again she leans into it another way.
@@ -64,6 +88,7 @@ export function makeFelt(rand = Math.random) {
     f.back = toward(f.back, near * smooth((along - 0.2) / 0.2), dt, 6);
     f.rump = toward(f.rump, near * smooth((along - 0.5) / 0.4), dt, 5);
     f.tail = toward(f.tail, near, dt, 2);
+    f.lean = toward(f.lean, near, dt, 1.6);
     f.since = near > 0.35 ? 0 : f.since + dt;
     return f;
   };

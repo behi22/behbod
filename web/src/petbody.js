@@ -234,7 +234,7 @@ function* makePetBody(kind, gltf, book) {
     if (L.pawT < 0.6 && asleep === 1) spin(wrists[L.paw], 0.22 * Math.sin(L.pawT * 38) * Math.sin(L.pawT / 0.6 * Math.PI) * own);
   }
   const spin = (t, angle) => { t.q.setFromAxisAngle(t.axis, angle); t.b.quaternion.multiply(t.q); };
-  const tail0 = bone(tails[0]), feel = makeFeel(kind, bone, turnOn, spin);
+  const tail0 = bone(tails[0]), feel = makeFeel(kind, bone, meshes.find(m => m.material.name.endsWith('_coat')), turnOn, spin);
 
   const lean = new THREE.Group();
   lean.add(model);
@@ -272,7 +272,7 @@ function* makePetBody(kind, gltf, book) {
     if (g.clip) layer(clips[g.clip.name], g.clip.t, g.clip.w);
     for (const o of g.overs) over(clips[o.name], o.t, o.w);
     // A happy blink (0.65 and up) shuts them too: a lid stopped halfway shows its line across the eye.
-    layer(clips.blink, 0, Math.min(1, Math.max(a.pose.blink / 0.65, feel ? feel.lids : 0)), false);
+    layer(clips.blink, 0, Math.min(1, Math.max(a.pose.blink / 0.65, feel.lids)), false);
 
     for (let b = 0; b < nb; b++) bones[b].quaternion.fromArray(Q, b * 4);
     movers.forEach((n, i) => bones[at[n]].position.fromArray(H, i * 3));
@@ -311,7 +311,7 @@ function* makePetBody(kind, gltf, book) {
     const holds = q.open / 57.3 - jaw.quaternion.angleTo(shut);
     if (holds > 0) spin(add.jaw, holds);
     tail0.scale.set(1 + puff * 0.35, 1, 1 + puff * 0.35);
-    feel?.lay(a, dt, now, 1 - g.down);
+    feel.lay(a, dt, now, 1 - g.down);
     lips(a);
 
     ground(a, dt, groundAt);

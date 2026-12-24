@@ -6,7 +6,7 @@ const RECORD = 3, GLASS = 2.6, OUT = Math.PI, EACH = 0.5;
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const clock = new Intl.DateTimeFormat('en-CA', { hour: 'numeric', hour12: false, timeZone: 'America/Vancouver' }), hourNow = () => +clock.format(new Date()) % 24;
 export function idlePlaces({ meta, me, creatures, audio, looks }) {
-  const platter = meta.points.platter ? b2t(...meta.points.platter) : null, [, deck] = meta.regions, here = { on: false, calm: false, facing: 0, spots: [...looks, ...creatures.places], watch: false, pocket: false, record: false, beat: null, hour: 12, outside: false };
+  const platter = meta.points.platter ? b2t(...meta.points.platter) : null, [, deck] = meta.regions, here = { on: false, calm: false, facing: 0, spots: [...looks, ...creatures.places], watch: false, pocket: false, record: false, beat: null, hour: 12, outside: false, get pet() { return !!creatures.strokes(); } };
   let read = 0;
   return (on, calm, facing) => {
     here.on = on; here.calm = calm; here.facing = facing; if (!on) return here;
