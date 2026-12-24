@@ -15,6 +15,7 @@ import { RIM } from './pure/brink.js';
 import { whenIdle } from './pure/slices.js';
 import { makeMoves } from './petmoves.js';
 import { makePishi } from './pishi.js';
+import { makeTogether } from './together.js';
 import { makeRoom } from './pure/petclear.js';
 import { prepare } from './range/room.js';
 import { drawAhead } from './drawahead.js';
@@ -1214,10 +1215,35 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
   const r2Free = () => r2.here && FREE.includes(r2.state) && holoT < 0;
   const within = (a, p, d) => a.pos.distanceTo(p) < d;
   const flatTo = (p, b) => Math.hypot(p.x - b[0], -p.z - b[1]);
+  // What they do together (together.js), and Jessi's part in it told as Pishi's stories are.
+  const dog = { begin(state) {
+    stopJessi(); jessi.state = state;
+    const mine = ++dog.told, ready = new Promise(done => jessiWake(done, state));
+    const next = go => ready.then(() => new Promise(done => { const on = () => dog.told === mine && jessi.state === s.state; if (on()) go(v => { if (on()) done(v); }); }));
+    const s = {
+      state,
+      go: (to, speed = jessi.base) => next(done => { jessi.speed = speed; goTo(jessi, to, done); }),
+      face: way => next(done => moves.face(jessi, way, done)),
+      wait: secs => next(done => wait(jessi, secs, done)),
+      play: (clip, opts) => next(done => perform(clip, null, { ...opts, then: done })),
+      off: () => jessiNext(null),
+      // Asleep on the floor where she is; `room`: enough to go round once first.
+      async sleep(secs, room) {
+        Object.assign(jessi, { state: s.state = 'nap', timer: secs + 60, zz: 9 });
+        if (room) perform('nest');
+        await s.wait(secs);
+        jessi.guard = now + 40; jessi.state = s.state = 'waking';
+        await s.play('stretch');
+        s.off();
+      },
+    };
+    return s;
+  }, told: 0 };
+  const pals = makeTogether({ pishi, jessi, r2, moves, cat, dog, goTo, groundAt, free: { pishi: () => pishiFree(), jessi: () => jessiFree(), bh22: () => r2Free() } });
   // Each moment: its resident, the states that belong to it, when it can happen and how it starts (and tidies up
   // when cut short).
   const SHOW = {
-    ...Object.fromEntries(Object.entries(cat.show).map(([id, m]) => [id, { a: pishi, ...m }])),
+    ...Object.fromEntries(Object.entries(cat.show).map(([id, m]) => [id, { a: pishi, ...m }])), ...pals.show,
     toy: { a: jessi, states: ['toy'], go: bringToy, stop: () => { jessi.speed = jessi.base; }, can: ctx => jessiFree() && within(jessi, ctx.player, 12) },
     howl: { a: jessi, states: ['howl'], go: howl, can: () => jessiFree() && within(jessi, PIANO_AT, 14) },
     beg: { a: jessi, states: ['beg'], go: beg, can: ctx => jessiFree() && within(jessi, ctx.player, 14) },
@@ -1473,7 +1499,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, sound, f
       if (r2.here) { tickR2(dt, ctx); tickRoom(dt, ctx); tickMood(); tickHolo(dt); }
       if (pishi.here) cat.tick(dt, now, ctx);
       if (jessi.here) tickJessi(dt, ctx);
-      tickMoments(dt, ctx);
+      tickMoments(dt, ctx); pals.tick(now, ctx);
       for (const a of agents) {
         move(a, dt);
         a.root.position.copy(a.pos);

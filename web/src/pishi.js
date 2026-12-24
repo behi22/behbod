@@ -72,6 +72,8 @@ export function makePishi(scene, meta, { pishi, moves, place, goTo, hops, ground
       toTree: speed => s.go(TREE.reach, speed, [b2t(...TREE.gap), treeFoot.clone()]),
       stretch: () => s.play('stretch', { marks: { [CLIP.stretch.yawn]: () => say('*yawn*', 1.6, true) } }),
       // Settled: here she stays, `secs` long, and then does what RESTS says.
+      // For what the three of them do together (together.js): a nap where she is, and back to her own day.
+      sleep: async (secs, room) => { if (room) await knead(s, 3); s.stay('sunnap', secs); }, off: () => next(),
       stay: (name, secs) => { pishi.state = name; pishi.timer = secs; pishi.rest = RESTS[name].how; pishi.zz = 4; },
     };
     return s;
@@ -438,7 +440,7 @@ export function makePishi(scene, meta, { pishi, moves, place, goTo, hops, ground
     // Her zoomies race past BH-22 and give it a fright.
     if (st === 'zoomies' && !pishi.startled && fright()) pishi.startled = true;
     // She runs up the cat tree when Jessi comes too close.
-    if (pishi.onFloor && !pishi.hop && jessi().onFloor && !CALM.includes(st) && pishi.pos.distanceTo(jessi().pos) < 0.9) flee();
+    if (pishi.onFloor && !pishi.hop && jessi().onFloor && !pishi.friend && !CALM.includes(st) && pishi.pos.distanceTo(jessi().pos) < 0.9) flee();
     moves.rest(pishi, pishi.rest);
     pishi.sneak += (pishi.low - pishi.sneak) * Math.min(1, dt * 3);
     pishi.bank += (slope - pishi.bank) * Math.min(1, dt * 3);
@@ -452,7 +454,7 @@ export function makePishi(scene, meta, { pishi, moves, place, goTo, hops, ground
     pishi.puffK += ((pishi.state === 'zoomies' ? 1 : 0) - pishi.puffK) * Math.min(1, dt * 5);
   }
   return {
-    show, clips, pen, toy, tick, after, come, treatFor, free,
+    show, clips, pen, toy, tick, after, come, treatFor, free, begin,
     // What she asks of my hands and my body (pethands.js), or null: on the couch room for her and then one hand on her;
     // petting her, to turn to her, to crouch if she is low, and the hand.
     get hands() {
