@@ -42,3 +42,21 @@ export function rollWay(from, her, way) {
   }
   return best;
 }
+
+// Tag through the lounge: the way they run, from the open floor before the steps round by the lamp and the armchair to the
+// beanbag, and back again. Blender axes, on the lounge's own floor. `apart`: the one behind stays so far back, `near`: how
+// close I may come to them or to the way ahead of them before they leave off.
+export const TAG = { z: -0.45, apart: 0.8, near: 0.75, lead: 1.2, dog: 1.3, bot: 1.35, way: [[7.6, 9.2], [7.55, 10.5], [8.0, 11.3], [8.6, 10.6], [8.7, 9.0], [8.0, 7.95], [6.5, 7.7], [5, 7.7], [3.75, 7.75], [3.15, 8.45], [3.15, 9.4]] };
+// A smooth line through those points: { long, at(s) -> [x, y] }, s metres along it.
+export function course(points) {
+  const n = points.length, P = i => points[Math.max(0, Math.min(n - 1, i))], out = [[...points[0], 0]];
+  for (let i = 0; i < n - 1; i++) for (let k = 1; k <= 24; k++) {
+    const t = k / 24, [a, b, c, d] = [P(i - 1), P(i), P(i + 1), P(i + 2)], q = [0, 1].map(j => 0.5 * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t * t + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t ** 3)), last = out[out.length - 1];
+    out.push([...q, last[2] + flat(q, last)]);
+  }
+  const long = out[out.length - 1][2];
+  return { long, at(s) {
+    const i = Math.max(1, out.findIndex(p => p[2] >= Math.min(long, Math.max(0, s)))), a = out[i - 1], b = out[i], k = (Math.min(long, Math.max(0, s)) - a[2]) / (b[2] - a[2]);
+    return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+  } };
+}

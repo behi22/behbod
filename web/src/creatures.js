@@ -1226,7 +1226,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
     const next = go => ready.then(() => new Promise(done => { if (on()) go(v => { if (on()) done(v); }); }));
     const s = {
       state, on,
-      go: (to, speed = jessi.base) => next(done => { jessi.speed = speed; goTo(jessi, to, done); }),
+      go: (to, speed = jessi.base, on = []) => next(done => { jessi.speed = speed; goTo(jessi, to, done, { on }); }),
       face: way => next(done => moves.face(jessi, way, done)),
       wait: secs => next(done => wait(jessi, secs, done)),
       play: (clip, opts) => next(done => perform(clip, null, { ...opts, then: done })),

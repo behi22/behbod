@@ -5,11 +5,13 @@
 //   napcut    petted on her way, called to the treat jar asleep, and one of them woken
 //   ball      BH-22 brings Jessi her ball and rolls it off, she brings it back, and the second time lies down with it
 //   ballcut   I throw it myself as it is fetched, BH-22 is spoken to while she runs, another moment as she lies there
+//   tag       BH-22 after Jessi through the lounge, then she after it, till she has it
+//   tagcut    I step in their way, sit down, or call her
 //   LOFT_URL=http://127.0.0.1:8893 node test/together.js [outdir] [only: parts, comma-separated]
 const fs = require('fs'), path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
-const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810', OUT = process.argv[2] || 'test-output/together', ONLY = (process.argv[3] || 'nap,napcut,ball,ballcut').split(',');
+const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810', OUT = process.argv[2] || 'test-output/together', ONLY = (process.argv[3] || 'nap,napcut,ball,ballcut,tag,tagcut').split(',');
 fs.mkdirSync(OUT, { recursive: true });
 let fails = 0;
 const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name}${detail ? ': ' + detail : ''} ${ok ? 'PASS' : 'FAIL'}`); };
@@ -27,6 +29,7 @@ async function open(b) {
     let ctx = null;
     C.tick = (dt, t, c) => { ctx = c; };
     await new Promise(done => { const look = () => (ctx ? done() : setTimeout(look, 50)); look(); });
+    C.tick = () => {};
     window.requestAnimationFrame = () => 0;
     ctx = { ...ctx, player: ctx.player.clone(), head: ctx.player.clone(), going: ctx.player.clone().set(0, 0, 0), mode: 'walk', free: true, seated: false, stand: null, visits: null };
     ctx.room = [ctx.player];
@@ -72,8 +75,8 @@ async function open(b) {
 const save = (name, url) => fs.writeFileSync(path.join(OUT, name), Buffer.from(url.split(',')[1], 'base64'));
 // What no moment may show, in mm. A leap: a joint's way in one frame against its way in the one before
 // (a trotting paw comes down from more than 3 m/s and stands).
-// The floor: 4, and what setting off at a walk takes her own paws in.
-const MOST = { floor: 5, furniture: 4, 'in BH-22': 4, 'ball in Jessi': 4, slide: 4, jolt: 70, 'in each other': 4 };
+// The floor: 4, and what setting off at a walk or a rug's edge taken at a trot adds.
+const MOST = { floor: 6, furniture: 4, 'in BH-22': 4, 'ball in Jessi': 4, slide: 4, jolt: 70, 'in each other': 4 };
 function clean(name, worst) {
   const over = Object.entries(worst).filter(([k, w]) => Object.entries(MOST).some(([m, most]) => k.endsWith(m) && w.mm > most));
   check(`${name} on every frame`, !over.length, Object.entries(worst).map(([k, w]) => `${k} ${w.mm}`).join(', ') + over.map(([k, w]) => ` | ${k} ${w.mm} at ${w.t} s (${w.what})`).join(''));
@@ -167,9 +170,55 @@ async function ballcut(p) {
     clean(`ball, ${name}`, r.worst);
   }
 }
+const lounge = () => { const T = __t; T.ctx.mode = 'walk'; T.ctx.free = true; T.me(11.5, 12, 0); T.put('bh22', [10.6, 9, 0], 'pause'); T.put('pishi', [3, 13, 0], 'sit'); T.put('jessi', [8.2, 9, -0.45], 'sniff'); };
+async function tag(p) {
+  await p.evaluate(lounge);
+  const r = await p.evaluate(async () => {
+    const T = __t, { C } = T, J = C.jessi, B = C.bh22, shots = [], look = () => { const at = [(J.pos.x + B.pos.x) / 2, -(J.pos.z + B.pos.z) / 2]; shots.push(T.shot([8.9, 7.4, 1.0], [...at, -0.35]), T.shot([5.6, 7.3, 1.1], [...at, -0.35])); };
+    await T.run(3);
+    const worst = T.watch(), started = C.start('tag'), run = { fast: 0, near: 9 };
+    const see = () => { run.fast = Math.max(run.fast, J.m.v); run.near = Math.min(run.near, J.pos.distanceTo(B.pos)); return false; };
+    const bow = await T.run(25, () => see() || J.m.clip?.name === 'invite'), off = await T.run(8, () => see() || J.pos.x > 8.5);
+    look();
+    // The far end: she stands, it has come up behind her, and it is off again with her behind it.
+    const caught = await T.run(20, () => see() || (J.pos.x < 3.6 && B.pos.distanceTo(J.pos) < 1 && !B.moving)), turned = await T.run(12, () => see() || (B.pos.x > 5.5 && J.pos.x < B.pos.x && J.moving));
+    look();
+    const hers = await T.run(20, () => see() || J.m.clip?.name === 'invite') && J.pos.distanceTo(B.pos);
+    look();
+    const over = await T.run(12, () => see() || C.moment !== 'tag'), rest = [B.state, J.state];
+    T.eyes = null;
+    return { worst, started, bow, off, caught, turned, hers, over, rest, run, shots };
+  });
+  r.shots.forEach((s, i) => save(`tag-${i + 1}.jpg`, s));
+  check('tag: a bow, and BH-22 after her to the far end', r.started && r.bow && r.off && r.caught);
+  check('tag: it turns round and she has it at last', r.turned && r.hers > 0 && r.hers < 1.1, `${(+r.hers).toFixed(2)} m from it`);
+  check('tag: no quicker than a small dog trots, and never into each other', r.run.fast < 1.5 && r.run.near > 0.5, `${r.run.fast.toFixed(2)} m/s, nearest ${r.run.near.toFixed(2)} m`);
+  check('tag: it ends by itself', r.over && r.rest[0] !== 'race' && r.rest[1] !== 'tag', r.rest.join(', '));
+  clean('tag', r.worst);
+}
+async function tagcut(p) {
+  for (const name of ['I step in their way', 'I sit down', 'I call her']) {
+    await p.evaluate(lounge);
+    const r = await p.evaluate(async name => {
+      const T = __t, { C, ctx } = T;
+      await T.run(3);
+      const worst = T.watch(); C.start('tag');
+      await T.run(name.endsWith('way') ? 17 : name.endsWith('down') ? 5 : 30);
+      const started = C.moment === 'tag';
+      if (name.endsWith('way')) T.me(C.jessi.pos.x + Math.sin(C.jessi.facing) * 0.7, -(C.jessi.pos.z + Math.cos(C.jessi.facing) * 0.7), -0.45); else if (name.endsWith('down')) Object.assign(ctx, { mode: 'sit', free: false, seated: true }); else { T.me(C.jessi.pos.x + 0.7, -C.jessi.pos.z, -0.45); C.start('j_pet'); }
+      await T.run(0.05);
+      const over = C.moment !== 'tag';
+      await T.run(4);
+      T.eyes = null;
+      return { worst, started, over, then: [C.jessi.state, C.bh22.state] };
+    }, name);
+    check(`tag, ${name}: they leave off at once`, r.started && r.over && r.then[0] !== 'tag' && r.then[1] !== 'race', r.then.join(', '));
+    clean(`tag, ${name}`, r.worst);
+  }
+}
 (async () => {
   const b = await launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] }), { p, errs } = await open(b);
-  for (const [id, part] of Object.entries({ nap, napcut, ball, ballcut })) if (ONLY.includes(id)) await part(p);
+  for (const [id, part] of Object.entries({ nap, napcut, ball, ballcut, tag, tagcut })) if (ONLY.includes(id)) await part(p);
   check('no error in the page', !errs.length, errs.slice(0, 3).join(' | '));
   await b.close();
   process.exit(fails ? 1 : 0);

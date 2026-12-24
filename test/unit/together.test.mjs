@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { FIRE, byTheFire, outOfStep, BALL, onField, rollWay } from '../../web/src/pure/together.js';
+import { FIRE, byTheFire, outOfStep, BALL, onField, rollWay, TAG, course } from '../../web/src/pure/together.js';
 import { fly } from '../../web/src/pure/jessi.js';
 import { MOMENTS } from '../../web/src/pure/moments.js';
 
@@ -63,6 +63,17 @@ test('her ball lies on the open floor by her bed, and nothing stands on that flo
   for (const c of W.colliders) if (c.max[2] > 0.02 && c.min[2] < 0.3) assert.ok(c.max[0] < BALL.field[0][0] || c.min[0] > BALL.field[1][0] || c.max[1] < BALL.field[0][1] || c.min[1] > BALL.field[1][1], c.name);
 });
 
+test('the way they run at tag is one smooth line through the lounge, clear of everything that stands there', () => {
+  const way = course(TAG.way), solid = W.colliders.filter(c => c.max[2] > TAG.z + 0.03 && c.min[2] < 0);
+  assert.ok(way.long > 11 && way.long < 16, `${way.long}`);
+  assert.deepEqual(way.at(0), TAG.way[0]); assert.ok(flat(way.at(way.long + 1), TAG.way.at(-1)) < 1e-9);
+  for (let s = 0; s < way.long - 0.05; s += 0.05) {
+    const p = way.at(s), q = way.at(s + 0.05);
+    assert.ok(Math.abs(flat(p, q) - 0.05) < 0.003, `even steps at ${s}`);
+    for (const c of solid) assert.ok(Math.hypot(Math.max(c.min[0] - p[0], 0, p[0] - c.max[0]), Math.max(c.min[1] - p[1], 0, p[1] - c.max[1])) > 0.28, `${c.name} at ${p}`);
+  }
+});
+
 test('what they do together is rare', () => {
-  for (const id of ['fireside', 'ballgame']) assert.ok(MOMENTS[id].cool >= 900 && MOMENTS[id].weight <= 2, id);
+  for (const id of ['fireside', 'ballgame', 'tag']) assert.ok(MOMENTS[id].cool >= 900 && MOMENTS[id].weight <= 2, id);
 });

@@ -1,9 +1,10 @@
 import { FIRE, byTheFire, outOfStep } from './pure/together.js';
 import { makeBallgame } from './ballgame.js';
+import { makeTag } from './tag.js';
 
 // What Pishi, Jessi and BH-22 do together, one thing at a time and minutes apart (pure/moments.js has the clock): asleep side by
-// side at the fire, and BH-22 bringing Jessi her ball (ballgame.js). Each is told as a story, step after step, and is over for
-// whoever something else takes away in the middle of it (I pet her, the treat jar, an errand): she goes on with that, the
+// side at the fire, BH-22 bringing Jessi her ball (ballgame.js) and tag (tag.js). Each is told as a story, step after step, and
+// is over for whoever something else takes away in the middle of it (I pet her, the treat jar, an errand): she goes on with that, the
 // others with their day.
 //   cat: Pishi's own stories (pishi.js); dog, bot: what Jessi and BH-22 can be told (creatures.js); free: { pishi, jessi, bh22 }.
 const at = v => [v.x, -v.z, v.y], rnd = (a, b) => a + Math.random() * (b - a);
@@ -18,6 +19,8 @@ export function makeTogether({ pishi, jessi, r2, moves, cat, dog, bot, free, goT
     // A step that only goes on while the story does.
     g.step = go => new Promise(done => go(v => { if (on === g) done(v); }));
     g.wait = secs => g.step(done => waits.push({ g, at: now + secs, done }));
+    g.until = async ready => { while (!ready()) await g.wait(0.05); };
+    g.ctx = () => ctx;
     return g;
   }
   function end() {
@@ -81,8 +84,9 @@ export function makeTogether({ pishi, jessi, r2, moves, cat, dog, bot, free, goT
   const all = { get state() { return on?.id ?? null; } }, calm = c => c.free && !c.visits && !cat.hands;
   const near = (p, c, d) => Math.hypot(p.x - c.player.x, p.z - c.player.z) < d;
   const ball = makeBallgame({ begin, end, calm, near, free, pishi, jessi, r2, moves, dog, bot, goTo, groundAt, all, on: () => on });
+  const tag = makeTag({ begin, end, calm, near, free, jessi, r2, dog, bot, goTo, all });
   const show = {
-    ...ball.show,
+    ...ball.show, ...tag.show,
     fireside: { a: all, states: ['fireside'], go: fireside, stop: end, can: c => calm(c) && free.pishi() && free.jessi() && near({ x: FIRE.x, z: -FIRE.at[0] }, c, 13) && !near({ x: FIRE.x, z: -FIRE.at[0] }, c, 1.3) },
   };
   // Once BH-22 has moved this frame: what it holds goes with it.
