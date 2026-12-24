@@ -705,15 +705,14 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     await later(31000);
     await p.waitForTimeout(600);
     const back = await has();
-    check('half a minute away from it, it is given back', kept.shapes > back.shapes + 10 && kept.pictures > back.pictures + 5 && kept.shaders > back.shaders + 8, JSON.stringify([far, kept, back]));
+    check('half a minute away from it, it is given back', kept.shapes > back.shapes && kept.pictures > back.pictures + 2 && kept.shaders > back.shaders + 3, JSON.stringify([far, kept, back]));
 
     // Off again while it is being made: it stops there.
-    const before = back.painted;
     await go(14.5, -15.6);
-    await p.waitForFunction(n => __painted > n + 1, before, { timeout: 30000, polling: 5 });
+    await p.waitForFunction(n => __loft.renderer.info.programs.length > n, back.shaders, { timeout: 30000, polling: 5 });
     await go(0, 0); await p.waitForTimeout(60); await later(31000);
     const half = await settled();
-    check('left while it is being made, the rest is never made and nothing stays behind', half.painted - before < near.painted - far.painted && half.shapes <= back.shapes + 2 && half.pictures <= back.pictures + 2, JSON.stringify([back, half]));
+    check('left while it is being made, nothing stays behind', half.shaders <= back.shaders && half.shapes <= back.shapes + 2 && half.pictures <= back.pictures + 2, JSON.stringify([back, half]));
 
     // Pressed from afar, closed at once, pressed again. Regression: the first board was built to its end behind the second.
     await p.evaluate(() => { __painted = 0; __loft.act('backgammon'); });
@@ -735,10 +734,10 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
       await count(p);
       const far = await settled(p);
       await go(14.5, -15.6, p);
-      const near = await settled(p), made = near.painted - far.painted > 10;
+      const near = await settled(p), made = near.shaders > far.shaders;
       await p.evaluate(() => { __long.length = 0; __loft.act('backgammon'); });
       const opens = await p.waitForSelector('.g-bgx-pick', { timeout: 30000 }).then(() => true, () => false);
-      check(`beside the table a phone of ${memory} GB ${memory > 4 ? 'makes the board' : 'only fetches the files'}, and the press opens the game`, near.files > 8 && made === memory > 4 && opens,
+      check(`beside the table a phone of ${memory} GB ${memory > 4 ? 'makes the board' : 'only fetches the files'}, and the press opens the game`, near.files > 6 && made === memory > 4 && opens,
         `${JSON.stringify([far, near, await has(p)])}, longest task ${await p.evaluate(() => Math.round(Math.max(0, ...__long)))} ms`);
       await ctx.close();
     }

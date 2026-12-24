@@ -4,7 +4,7 @@ import { tall, measure, PIXEL } from './pixels.js';
 // its colour (packed() there): the way the bare face under it looks, how light that face is, and how big the detail is. A
 // detail finer than two of the picture's dots starts to go into that face and at one dot it is gone: drawn any finer it
 // blinks as he moves.
-const FULL = '2.0', GONE = '1.0', SIZES = 'vec4(0.003, 0.0036, 0.005, 0.008)';
+const FULL = '2.0', GONE = '1.0', SIZE = 'dot(vec4(0.003, 0.0036, 0.005, 0.008), vec4(equal(uvec4(mark >> 14), uvec4(0, 1, 2, 3))))';
 const HEAD = `uniform float uTall;
 varying float vGone;
 vec3 faceWay(uint k, vec3 own) {
@@ -29,7 +29,7 @@ export function fine(m, into = null) {
   if (mark != 65535u) {
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
     uint light = (mark >> 10) & 15u;
-    vGone = 1.0 - smoothstep(${GONE}, ${FULL}, ${SIZES}[mark >> 14] / (${PIXEL}));
+    vGone = 1.0 - smoothstep(${GONE}, ${FULL}, ${SIZE} / (${PIXEL}));
     vColor.rgb = mix(vColor.rgb, vec3(light == 15u ? 3.0 : float(light) / 14.0), vGone);
   }`).replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
   objectNormal = mix(objectNormal, faceWay(mark & 1023u, objectNormal), vGone);`);

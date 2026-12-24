@@ -1,5 +1,6 @@
 // Petting: the way my hand goes over a pet, and what she does under it. Plain sums; who does what when is petting.js, the
 // hand is drawn by pethands.js and her body by petfeel.js.
+import { spring, springStep, critical } from './springs.js';
 
 // Along her back from the crown of her head to her hips: these bones, and how far her fur is over each (metres).
 export const BACK = {
@@ -32,6 +33,15 @@ export function beside(me, way, side, on = PETS.pishi.ahead) {
 // To a pet `over` metres higher than I stand: on one knee, on both, or on my feet (pure/kneel.js); and how far down (0 to
 // 1) that is, or my crouch where there is no room to kneel.
 export const kneesTo = over => (over < 0.25 ? 'Floor' : over < 0.8 ? 'Seat' : null), crouchTo = over => clamp(1 - over / 0.95);
+
+// How far my hand is lifted off her: on its way to `to`, the same whatever the frame rate, and never under `least`.
+const STIFF = 900;
+export const lifted = () => spring(STIFF, critical(STIFF));
+export function lift(s, to, least, dt) {
+  const was = s.x; springStep(s, to, dt);
+  if (s.x < least) { s.x = least; s.v = dt ? (least - was) / dt : 0; }
+  return s.x;
+}
 
 // My hand petting her for a while: `times` strokes from her head to her hips, back to her head in a bow through the air
 // each time, and once a scratch behind her ears. No two the same. at(t): how far along her back, and how far up off her.

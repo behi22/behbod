@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { reach } from './pure/ik.js';
 import { LAP } from './pure/pishi.js';
-import { bendTo, leanFor, span } from './pure/petted.js';
+import { bendTo, leanFor, span, lifted, lift } from './pure/petted.js';
 
 // Where my hands lie on the couch while she comes and treads herself a place on my lap: to the side and ahead of my
 // hips. From the wrist to the middle of the palm, on to the fingers (they, not the palm, go over her head), and up from
@@ -12,10 +12,10 @@ const ASIDE = [0.3, 0.06], PALM = 0.085, FINGERS = 0.045, THICK = 0.03;
 // my thumb, which lies beside them, `SPLAY` radians from them at each joint, and how far that gives way (metres) before my
 // whole hand does; how far down
 // at most my hand goes to lie on her, how many seconds it sees what it comes to beforehand, and
-// how nearly (metres) it keeps clear while it moves, and how briskly it rises and sinks; how much my fingers point to her head as they stroke her. `WAYS`: seconds for my hand to come, and to go over to her; `DOWN`: how far down on
+// how nearly (metres) it keeps clear while it moves; how much my fingers point to her head as they stroke her. `WAYS`: seconds for my hand to come, and to go over to her; `DOWN`: how far down on
 // my knees I am when it comes; how far round my side it goes, and how high off her it rises first (metres); how
 // much of the way it has come before it goes down to her.
-const OVER = 0.002, BENT = { air: [0.12, 0.25, 0.22], on: [0.6, 0.7, 0.65], back: -0.6 }, THUMB = { air: [0, 0, 0], on: [0, 0, 0], back: -0.6 }, SPLAY = [0.55, 0.3, 0.2], GIVES = 0.004, SINK = 0.03, SOON = 0.18, NEARLY = 0.002, STIFF = 900, ASLANT = 0.35, WAYS = [0.75, 0.8], DOWN = 0.5, ROUND = 0.4, RISES = 0.16, OVERHER = 0.99;
+const OVER = 0.002, BENT = { air: [0.12, 0.25, 0.22], on: [0.6, 0.7, 0.65], back: -0.6 }, THUMB = { air: [0, 0, 0], on: [0, 0, 0], back: -0.6 }, SPLAY = [0.55, 0.3, 0.2], GIVES = 0.004, SINK = 0.03, SOON = 0.18, NEARLY = 0.002, ASLANT = 0.35, WAYS = [0.75, 0.8], DOWN = 0.5, ROUND = 0.4, RISES = 0.16, OVERHER = 0.99;
 // At how many places along her back my arm is tried; how flat my fingers lie (0 as the animation has them, curled); and
 // how my back shares a bend, from its foot up.
 const PLACES = 11, FLAT = 0.5, DIGIT = /^(index|middle|ring|pinky|thumb)_0[123]_/, SPINE = [['spine_01', 0.4], ['spine_02', 0.35], ['spine_03', 0.25]];
@@ -34,7 +34,7 @@ export function makePetHands(me) {
   const B = me.bones, V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion();
   if (![...SPINE, ...LOOK].every(([n]) => B[n]) || !B.pelvis || !['l', 'r'].every(s => B['upperarm_' + s] && B['lowerarm_' + s] && B['hand_' + s] && B['middle_01_' + s] && B['index_01_' + s] && B['pinky_01_' + s])) return { tick() {} };
   const arm = s => ({ upper: B['upperarm_' + s], fore: B['lowerarm_' + s], hand: B['hand_' + s], mid: B['middle_01_' + s], index: B['index_01_' + s], pinky: B['pinky_01_' + s],
-    side: s === 'l' ? 1 : -1, come: 0, w: 0, go: 0, on: 0, high: 0, lift: 0, rise: 0, close: 0, out: V().copy(UP), rubs: false, resting: false, round: Q(), spot: V(), last: V(), sol: { mid: [0, 0, 0], end: [0, 0, 0], short: 0 } });
+    side: s === 'l' ? 1 : -1, come: 0, w: 0, go: 0, on: 0, high: 0, lift: 0, up: lifted(), close: 0, out: V().copy(UP), rubs: false, resting: false, round: Q(), spot: V(), last: V(), sol: { mid: [0, 0, 0], end: [0, 0, 0], short: 0 } });
   const arms = [arm('l'), arm('r')];
   // How each finger bone lies in the model at rest, the hand open and flat.
   let kit = null;
@@ -227,7 +227,7 @@ export function makePetHands(me) {
       const place = on && !right.rubs ? ask.span[0] + (ask.span[1] - ask.span[0]) * (first + (last - first) * ask.path.at) : ask?.path.at ?? 0;
       right.touch = !!(on || right.on || (right.w && !ask?.lap)); let close = 0; right.ease = Math.min(1, dt * 14); right.back = dt * 12; if (on) right.rubs = !ask.felt;
       for (const o of arms) {
-        if (!o.w) { o.resting = false; o.high = o.lift = o.rise = o.close = 0; o.out.copy(UP); o.round.identity(); o.last.set(0, 0, 0); continue; }
+        if (!o.w) { o.resting = false; o.high = o.lift = o.up.x = o.up.v = o.close = 0; o.out.copy(UP); o.round.identity(); o.last.set(0, 0, 0); continue; }
         o.upper.updateWorldMatrix(true, true);
         if (ask?.lap) aside(o, f); else if (o === right) { if (ask?.spot) o.spot.copy(ask.spot); } else if (o.resting ||= !!ask) B.calf_l.getWorldPosition(o.spot).add(p0.fromArray(KNEE).applyAxisAngle(UP, f));
         // Where she stays as she is, my hand comes over her first.
@@ -246,11 +246,11 @@ export function makePetHands(me) {
         // Lying on her or still over her, nothing of my hand is in her.
         if (o.touch) {
           o.close += (close - o.close) * Math.min(1, dt * 12);
-          const was = o.lift; fur.near(o.spot, 0.2); o.lift = 0; wrist(o, o.spot, goal);
+          fur.near(o.spot, 0.2); o.lift = 0; wrist(o, o.spot, goal);
           let need = clears(o, goal), to = need > 0 ? need : Math.max(need, -SINK) * o.close;
           // It rises for what it is about to come to, not only for what is under it.
           if (o.last.lengthSq()) to = Math.max(to, Math.min(to + 0.01, clears(o, goal.add(x.subVectors(o.spot, o.last).multiplyScalar(SOON / Math.max(dt, 1e-3)).clampLength(0, 0.08))) - NEARLY));
-          o.last.copy(o.spot); o.rise += ((to - was) * STIFF - 2 * Math.sqrt(STIFF) * o.rise) * Math.min(dt, 0.03); o.lift = Math.max(need - NEARLY, was + o.rise * dt); if (dt) o.rise = (o.lift - was) / dt;
+          o.last.copy(o.spot); o.lift = lift(o.up, to, need - NEARLY, dt);
         }
       }
       // My back bends just far enough for the hand to get there.

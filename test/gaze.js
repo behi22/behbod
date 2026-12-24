@@ -95,6 +95,8 @@ function judge(log) {
   });
   return { speed, turn, near, popped };
 }
+// Until the camera has come to rest (three seconds at the most: it is judged then as it is).
+const still = p => p.evaluate(async () => { const c = __loft.camera.position, end = performance.now() + 3000; for (let n = 0, was = c.clone(); n < 6 && performance.now() < end; was = c.clone()) { await new Promise(requestAnimationFrame); n = c.distanceTo(was) < 5e-4 ? n + 1 : 0; } });
 // Where the camera is from me.
 const arm = s => s.eye.map((v, i) => v - s.at[i]);
 
@@ -121,11 +123,11 @@ const arm = s => s.eye.map((v, i) => v - s.at[i]);
       check(`way, ${name}: the eye is straight in front of its middle`, Math.abs(there.eye[0] - 5.1) < 1e-6 && Math.abs(q[0] + q[1]) < 0.005, `${there.eye[0].toFixed(4)}, ${say(q)}`);
       await film(p);
       await p.keyboard.press('Escape');
-      await backWith(p); await p.waitForTimeout(500);
+      await backWith(p); await p.waitForTimeout(500); await still(p);
       const log = await cut(p), came = judge(log), after = await state(p), away = len(arm(after).map((v, i) => v - arm(before)[i]));
       // Squeezed in between me and the wall, the camera gets as much more room as I now stand further off it.
       const room = len(arm(before)) < 2.5 ? Math.abs(after.at[2] - before.at[2]) : 0;
-      check(`way, ${name}: and back to where it was from me`, came.speed < 13 && came.turn < 5 && came.near > 0.3 && !came.popped && away < 0.4 + room && after.fov === before.fov && after.shown && after.mode === 'walk', `${came.speed.toFixed(1)} m/s, ${(came.turn * 57.3).toFixed(0)} degrees a second, ${came.near.toFixed(2)} m, ${away.toFixed(2)} m off its place from me`);
+      check(`way, ${name}: and back to where it was from me`, came.speed < 13 && came.turn < 5 && came.near > 0.3 && !came.popped && away < 0.4 + room && after.fov === before.fov && after.shown && after.mode === 'walk', `${came.speed.toFixed(1)} m/s, ${(came.turn * 57.3).toFixed(0)} degrees a second, ${came.near.toFixed(2)} m, ${away.toFixed(2)} m off its place from me, ${came.popped} pops, my head ${after.shown ? 'there' : 'gone'}`);
       check(`way, ${name}: its words come then, not before`, after.said === words && !log.some(f => f.far && f.said), after.said.slice(0, 40));
       check(`way, ${name}: nothing lies over the painting on the way back`, log.filter(f => f.far).slice(2).every(f => f.clear) && /painting/.test(after.hint) && !after.way.says, `${after.hint} ${after.way.says}`);
     }

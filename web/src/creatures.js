@@ -1050,8 +1050,12 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
   }
   // Called by the treat jar: up from her bed if she is napping, then a run over to `spot` (Blender axes) and a treat.
   let biscuit = null;
+  let toJar = null;
   function jessiCome(spot) {
-    if (!jessi.here || jessi.hop || jessi.carry || ['fetch', 'waking', 'totreat', 'treat'].includes(jessi.state)) return false;
+    if (!jessi.here || jessi.carry || ['fetch', 'waking', 'totreat', 'treat'].includes(jessi.state)) return false;
+    // On a step she takes it first.
+    toJar = jessi.hop ? spot : null;
+    if (toJar) return true;
     stopJessi();
     jessi.bub.say('!', now); bark('jar', lastPlayer);
     jessiWake(() => {
@@ -1065,7 +1069,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
     // A little bone-shaped biscuit, made the first time she has one.
     if (!biscuit) {
       biscuit = mesh([piece(cyl(0.007, 0.007, 0.04, 8), '#d9b277', [0, 0, 0], [0, 0, Math.PI / 2]), ...[-1, 1].flatMap(s => [-1, 1].map(k => piece(sph(0.007, 8, 6), '#d9b277', [s * 0.021, 0, k * 0.006])))], PAINT);
-      scene.add(biscuit);
+      biscuit.name = 'biscuit'; scene.add(biscuit);
     }
     // Put down where her nose will find it: a sniff, a crunch, then a happy bark and a wag.
     moves.face(jessi, toward(lastPlayer), still(() => {
@@ -1189,6 +1193,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
   }
   const BUSY = ['fetch', 'petted', 'trick', 'treat', 'totreat', 'toy', 'howl', 'beg', 'tail', 'welcome', 'waking'];
   function tickJessi(dt, ctx) {
+    if (toJar && !jessi.hop) { const to = toJar; toJar = null; jessiCome(to); }
     // Called away in the middle of it, or stuck: she drops the ball and goes about her day.
     hand.tick(dt, ctx); if (hand.on) jessi.guard = Math.max(jessi.guard, now + 9);
     if (now > jessi.guard && BUSY.includes(jessi.state)) { stopJessi(); jessi.state = 'sniff'; jessi.timer = 2; }

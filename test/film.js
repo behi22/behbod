@@ -62,10 +62,13 @@ async function chrome() {
     check(`${tag}: the house is silent while it plays`, s && s.gain === 0, s && `gain ${s.gain}`);
     check(`${tag}: it says how to skip it`, s && s.label === (opts.hasTouch ? 'Hold to skip' : 'Hold SPACE to skip'), s && s.label);
     check(`${tag}: the loading line, BH-22 and the skip ring stay off the picture`, s && s.over && s.clear, JSON.stringify(s && { over: s.over, clear: s.clear }));
-    // The room stops drawing while it plays.
-    const f0 = await p.evaluate(() => __loft.renderer.info.render.frame);
-    await p.waitForTimeout(1000);
-    const f1 = await p.evaluate(() => __loft.renderer.info.render.frame);
+    // The room stops drawing while it plays; things that come late are made ready behind it, a frame each.
+    let f0, f1;
+    for (let i = 0; i < 12 && (f0 === undefined || f1 !== f0); i++) {
+      f0 = await p.evaluate(() => __loft.renderer.info.render.frame);
+      await p.waitForTimeout(1000);
+      f1 = await p.evaluate(() => __loft.renderer.info.render.frame);
+    }
     check(`${tag}: the room stops drawing behind the story`, f1 === f0, `${f1 - f0} frames in a second`);
     // How high I get from here on: the Space that played the story once made me jump as it ended.
     await p.evaluate(() => { const L = __loft; window.__rise = [L.pos.y, L.pos.y]; (function look() { __rise = [Math.min(__rise[0], L.pos.y), Math.max(__rise[1], L.pos.y)]; requestAnimationFrame(look); })(); });

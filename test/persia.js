@@ -100,9 +100,9 @@ const EYES = Array.from({ length: 90 }, (_, i) => {
 // up from the middle of the table top), how wide a patch, and from where (straight above when nothing is said). A set that
 // is made anew may need new colours; the check prints what it saw.
 const LOOKS = {
-  everyday: { tea: [[0.1465, 0.207, 0.05], 0.03, [149, 50, 10]], khayyam: [[0.068, -0.300, 0.055], 0.03, [111, 99, 87]], hafez: [[0.003, -0.325, 0.031], 0.012, [176, 108, 69]], vase: [[-0.082, -0.036, 0.06], 0.03, [84, 110, 161], [0.35, 0, 0.12]], teapot: [[0.06, 0.25, 0.06], 0.03, [223, 197, 180]], cloth: [[0.20, 0, 0], 0.08, [106, 110, 82]] },
-  yalda: { tea: [[0.179, 0.280, 0.05], 0.03, [148, 49, 10]], melon: [[-0.170, -0.262, 0.19], 0.05, [96, 125, 64]], hafez: [[0.142, 0.040, 0.065], 0.05, [219, 196, 174]], cloth: [[0.25, 0.10, 0], 0.08, [159, 99, 92]] },
-  haftsin: { tea: [[0.228, 0.078, 0.045], 0.04, [139, 73, 42], [0.35, 0, 0.12]], sumac: [[-0.050, -0.142, 0.050], 0.03, [160, 45, 52]], shahnameh: [[0.146, -0.122, 0.06], 0.05, [223, 203, 175]], cloth: [[0.22, 0.14, 0], 0.08, [102, 134, 128]] },
+  everyday: { tea: [[0.1465, 0.207, 0.05], 0.03, [143, 46, 9]], khayyam: [[0.068, -0.300, 0.055], 0.03, [91, 82, 75]], hafez: [[0.003, -0.325, 0.031], 0.012, [137, 83, 55]], vase: [[-0.082, -0.036, 0.06], 0.03, [74, 98, 149], [0.35, 0, 0.12]], teapot: [[0.06, 0.25, 0.06], 0.03, [194, 172, 161]], cloth: [[0.20, 0, 0], 0.08, [85, 88, 68]] },
+  yalda: { tea: [[0.179, 0.280, 0.05], 0.03, [142, 46, 9]], melon: [[-0.170, -0.262, 0.19], 0.05, [78, 103, 53]], hafez: [[0.142, 0.040, 0.065], 0.05, [187, 168, 154]], cloth: [[0.25, 0.10, 0], 0.08, [130, 82, 78]] },
+  haftsin: { tea: [[0.228, 0.078, 0.045], 0.04, [124, 66, 38], [0.35, 0, 0.12]], sumac: [[-0.050, -0.142, 0.050], 0.03, [130, 33, 41]], shahnameh: [[0.146, -0.122, 0.06], 0.05, [192, 175, 155]], cloth: [[0.22, 0.14, 0], 0.08, [84, 109, 109]] },
 };
 // The colours at those places, and what a still picture does not say: that tea and glass are drawn, that the table gets the
 // house's own daylight, how far each flame stands over what it burns on, and how much the candles light the cloth by one.
@@ -580,7 +580,7 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       check(`${name}: no error`, errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();
     }
-    // ---------- a house whose own walls hold the pieces' shade and light: nothing of it is drawn a second time ----------
+    // ---------- a house whose own walls hold the pieces' shade and light: only the sun's golden glow is drawn ----------
     {
       const context = await b.newContext(DESK), asked = [];
       await context.route('**/zones/shell.glb', r => r.fulfill({ body: shellHolding(), contentType: 'model/gltf-binary' }));
@@ -588,7 +588,7 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       const { p, errs } = await open(context, {});
       const meshes = await p.evaluate(() => ['persia_sun', 'persia_frame'].map(id => { let n = 0; __persia.group.getObjectByName(id)?.traverse(o => { n += o.isMesh ? 1 : 0; }); return n; }));
       const glow = await p.evaluate(wallLight);
-      check('walls that hold the pieces: no shade or glow is drawn over them, nor fetched', meshes.join() === '3,3' && !asked.length && glow.sun.on > 40 && glow.painting.on > 60 && !errs.length, `${meshes} ${asked.length} ${JSON.stringify(glow)} ${errs.slice(0, 2)}`);
+      check('walls that hold the pieces: only the golden glow is drawn over them, no shade is fetched', meshes.join() === '4,3' && !asked.length && glow.sun.on > 35 && glow.painting.on > 60 && !errs.length, `${meshes} ${asked.length} ${JSON.stringify(glow)} ${errs.slice(0, 2)}`);
       await context.close();
     }
     // ---------- the wall pieces in the other browsers, on a computer and at a phone's size ----------

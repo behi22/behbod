@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { makeCollision } from '../../web/src/pure/collide.js';
 import { TREE, SEATS, inPocket } from '../../web/src/pure/residents.js';
 import { makeNav } from '../../web/src/pure/nav.js';
-import { BACK, PETS, REST, beside, rubs, crouchTo, strokes, makeFelt, raised, leanFor, bendTo, shoulderTo, span } from '../../web/src/pure/petted.js';
+import { BACK, PETS, REST, beside, rubs, crouchTo, strokes, makeFelt, raised, leanFor, bendTo, shoulderTo, span, lifted, lift } from '../../web/src/pure/petted.js';
 
 const seeded = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} is not ${b}`);
@@ -70,6 +70,18 @@ test('she leans into it another way each time, and lets go of it all when the ha
   for (const k of ['head', 'chin', 'tilt', 'ears', 'lids', 'back', 'rump', 'tail']) near(f[k], 0, 2e-3);
   near(f.since, 4, 0.03);
   assert.equal(raised(makeFelt(), 0.5), 0);
+});
+
+test('my hand rises and sinks evenly however few pictures a second there are, and never into her', () => {
+  for (const fps of [20, 30, 40, 60, 144]) {
+    const s = lifted(), dt = 1 / fps; let last = 0;
+    for (let i = 0; i < 2 * fps; i++) { const x = lift(s, 0.03, -1, dt); assert.ok(x >= last - 1e-9 && x <= 0.0301, `${fps}: up to ${x}`); last = x; }
+    assert.ok(Math.abs(last - 0.03) < 1e-4);
+    for (let i = 0; i < 2 * fps; i++) { const x = lift(s, -0.03, 0.01, dt); assert.ok(x <= last + 1e-9 && x >= 0.01, `${fps}: down to ${x}`); last = x; }
+    assert.equal(last, 0.01);
+    // As uneven as her fur makes it.
+    for (let i = 0; i < 20 * fps; i++) assert.ok(Math.abs(lift(s, 0.02 * Math.sin(i * 1.7), -1, dt)) < 0.05, `${fps}: thrown about`);
+  }
 });
 
 test('to be petted she stands ahead of me under my right hand, side on', () => {
