@@ -1,5 +1,6 @@
 """Small corrections over the animation library's own clips, where a hand or a sleeve goes into his toy proportions: the
 clip stays what it is, only the arm is moved out of the cloth (test/unit/sitpierce.test.mjs holds it to that).
+How he sits, at the desk too, is as he chose it: no clip of that here.
 
 KEYS: for a clip, [frame, {side: row}], eased from one to the next; no row is the clip as it came. A row: the wrist moved
 (out, up, ahead; room metres), the hand turned (about his left, up, ahead; degrees), the fingers bent further, the elbow
@@ -9,10 +10,6 @@ import bpy, math
 from mathutils import Vector, Quaternion
 from . import sitposes as S
 
-# At the desk: his hands on his thighs, his elbows off his hoodie; and stood before the chair, a finger off his side.
-DESK = {'l': ((0.003, -0.001, 0.001), (-0.2, -1.8, 0.8), -5, 51.6, 11.5),
-        'r': ((0.016, 0.001, 0.006), (-1.4, -8.1, -4), -6.6, 54.1, 16.1)}
-STOOD = {'r': ((0.010, 0, 0), (0, 0, 0), 0, 0, 0)}
 # Standing, his right thumb gives way to his hoodie as he breathes; walking, each hand passes just beside it;
 # landing, his left sleeve stays off his thigh.
 SWAY = {'r': ((0.008, 0, -0.001), (1.6, 5.7, 4.9), -0.8, 0, -1.1)}
@@ -64,26 +61,6 @@ KEYS = {
         (25, {'r': ((0.019, 0.014, 0.020), (-2.8, 8.3, -8.7), 17.6, 32.8, 1.7, 14.9),
               'l': ((0.011, 0.011, -0.011), (12.7, -6.1, 2.5), -10.9, 18, -9.2)}),
         (30, {}),
-    ],
-    'Sitting_Enter': [
-        (0, STOOD),
-        (4, STOOD),
-        (13, {'l': ((0.014, 0.001, 0.007), (-17.2, 3.7, -5.5), 1.2, 44.9, -5.4),
-              'r': ((0.002, 0.002, 0.004), (1.8, 1.6, -10), -13.9, 21.9, 6.3)}),
-        (24, DESK),
-        (31, DESK),
-    ],
-    'Sitting_Idle_Loop': [
-        (0, DESK),
-        (40, DESK),
-    ],
-    'Sitting_Exit': [
-        (0, DESK),
-        (1, DESK),
-        (9, {'l': ((0.002, 0.021, 0.020), (-16.4, 22, -21.3), -12.9, 43.5, -5.7),
-              'r': ((0.010, 0.007, 0.028), (-0.7, 28.4, -13.1), -35.5, 41.7, 11.6)}),
-        (21, STOOD),
-        (24, STOOD),
     ],
 }
 

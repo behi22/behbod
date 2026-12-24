@@ -20,7 +20,7 @@ def m(v):
 
 # Every measurement in room metres. hip_back: how far the hips sit behind the point between the feet (the character's
 # origin). feet: (forward of the origin, height) of the ankles. lean: degrees the back leans back (negative: forward).
-# hands: what the hands rest on (REST says how). mid: the in-between pose when sitting down ('chair', 'crouch' or None).
+# hands: where the hands rest. mid: the in-between pose when sitting down ('chair', 'crouch' or None).
 FAMILIES = {
     # Sofas and armchairs 0.50 m high, measured from the cushion's top; the hips sit 2.5 cm up so the thighs rest on
     # the cushion instead of in it, the knees just past its front edge. The shins are too short to reach the floor
@@ -34,7 +34,9 @@ FAMILIES = {
     'stool':   dict(seat=0.77, hip_back=0.10, lean=-6, feet=(0.10, 0.33), spread=0.10, hands='counter', head=-4, mid=None),
     # The egg chair: sat low in its bowl near the lip, the legs hanging down over it, the head well under the shell's top.
     'egg':     dict(seat=0.60, hip_back=0.12, lean=14, feet=(0.28, 0.24), toes=50, spread=0.12, hands='knees', head=-8, mid=None),
-    'recline': dict(seat=0.40, hip_back=0.32, lean=38, feet=(0.34, 0.076), spread=0.14, hands='belly', head=-22, mid='chair'),
+    # The balcony's low deck chairs: the hips far enough forward that the knees clear the front board and the shins hang free
+    # of it, the shoulders back against the chair's back.
+    'recline': dict(seat=0.42, hip_back=0.32, lean=46, feet=(0.24, 0.076), spread=0.14, hands='belly', head=-22, mid='chair'),
     'piano':   dict(seat=0.57, hip_back=0.30, lean=-7, feet=(0.12, 0.076), spread=0.13, hands='keys', head=-12, mid='chair'),
     # The window seat: back against the pillows on the glass, knees up, feet on the cushion.
     'nook':    dict(seat=0.53, hip_back=0.14, lean=14, feet=(0.06, 0.60), spread=0.10, hands='knees', head=-8, mid='chair', knees_up=True),
@@ -45,44 +47,6 @@ FAMILIES = {
     # clear its piped edge, the toes down.
     'club':    dict(seat=0.49, hip_back=0.40, lean=16, feet=(0.15, 0.14), toes=40, spread=0.12, hands='lap', head=-8, mid='chair'),
 }
-
-
-# How his hands lie on him, found by letting them down onto his clothes until they touch (test/unit/sitpierce.test.mjs
-# holds them to it). The left hand, the right one is its mirror: the wrist from its anchor (out, up, ahead; room metres),
-# where the fingers point and the palm faces (turned out, up, palm rolled), how far each finger bends at its root and
-# middle joint (index, middle, ring, thumb), how far the elbow drops from straight out, and the shoulder's reach ahead,
-# all in degrees.
-REST = {
-    'sofa':     ((0.061, 0.118, -0.049), (-41, -11, -29), ((32, 33), (22, 25), (10, 13), (-3.2, 5.6)), 5.2, 19),
-    'lounge':   ((0.061, 0.106, -0.029), (-21, -4, -26), ((25, 25), (10, 13), (1.7, 7.8), (-3.2, 15)), 14, 11),
-    'bench':    ((0.032, 0.130, -0.119), (-12, -15, -23), ((20, 22), (13, 16), (8.5, 12), (-1.6, 16)), 22, 5.4),
-    'low':      ((0.187, 0.270, 0.077), (-57, -41, -86), ((19, 6.4), (12, 5.9), (8.3, 3.2), (-2.9, -0.3)), -11, 0),
-    'cross':    ((-0.002, 0.107, -0.033), (-17, -31, -19), ((22, 22), (21, 23), (20, 22), (-2.9, 2.3)), 21, 0.3),
-    'stool':    ((0.170, 0.177, 0.357), (-11, -4.6, 14), ((8, 1.7), (9.2, 5.2), (11, 6.3), (6.3, 13)), 35, 1.7),
-    'egg':      ((0.028, 0.127, -0.135), (-13, -12, -20), ((18, 20), (11, 13), (6, 8.8), (-2.8, 15)), 16, 20),
-    'recline':  ((0.213, 0.238, 0.041), (-61, -17, -84), ((26, 6.7), (15, 5.9), (8.1, 3.5), (-3, 0.3)), 5.6, 0.8),
-    'piano':    ((0.171, 0.216, 0.309), (-14, -8.2, -1.4), ((16, -3), (12, 0.7), (12, 0.8), (-3.7, -3.7)), 47, 0),
-    'nook':     ((0.030, 0.072, -0.005), (-26, -24, -30), ((34, 38), (26, 29), (19, 22), (-3.3, 15)), -81, -0.2),
-    'couch':    ((0.059, 0.120, -0.048), (-42, -12, -28), ((33, 34), (23, 25), (11, 14), (-3.2, 5.9)), 5.8, 18),
-    'club':     ((0.061, 0.115, -0.044), (-41, -8.8, -27), ((34, 34), (24, 25), (11, 14), (-3.2, 12)), 14, 15),
-}
-# The same for his arms half way down and up, from the middle of the thigh he passes.
-EASY = ((17, 17), (17, 17), (17, 17), (6, 11))
-HALF = {
-    'sofa':     ((0.075, 0.167, 0.012), (-36, -7.9, -41), EASY, 9.1, 2.5),
-    'lounge':   ((0.088, 0.184, 0.019), (-32, -13, -40), EASY, 3.5, 4.9),
-    'bench':    ((0.058, 0.197, 0.041), (-54, -20, -46), EASY, -11, 1.2),
-    'low':      ((0.246, 0.160, 0.051), (13, -22, -7.4), EASY, 38, 3.9),
-    'cross':    ((0.145, 0.120, 0.229), (17, 32, -42), EASY, 76, 13),
-    'stool':    ((0.134, 0.178, 0.028), (-11, -29, -51), EASY, 16, 1.5),
-    'egg':      ((0.120, 0.219, 0.060), (9.6, -42, -63), EASY, -18, 9.1),
-    'recline':  ((0.146, 0.154, -0.036), (-5.2, -16, -35), EASY, 30, 4.9),
-    'piano':    ((0.119, 0.175, 0.021), (-23, -15, -47), EASY, 5.8, 1.5),
-    'nook':     ((0.111, 0.150, -0.033), (4.7, -9.7, -32), EASY, 47, 2.2),
-    'couch':    ((0.078, 0.194, 0.026), (-41, -14, -30), EASY, -0.9, 3.7),
-    'club':     ((0.084, 0.197, 0.030), (-26, 0.9, -29), EASY, 16, 0.9),
-}
-FAMILIES = {name: {**spec, 'rest': REST[name], 'half': HALF[name]} for name, spec in FAMILIES.items()}
 
 
 def _update():
@@ -147,20 +111,6 @@ def room(x, y, z):
     return Vector((x, -z, y))
 
 
-ANCHOR = {
-    'lap': lambda hip, knee, pelvis: hip.lerp(knee, 0.62),
-    'knees': lambda hip, knee, pelvis: knee,
-    'belly': lambda hip, knee, pelvis: pelvis,
-    'keys': lambda hip, knee, pelvis: pelvis,
-    'counter': lambda hip, knee, pelvis: pelvis,
-}
-
-
-def shoulder_line(arm):
-    """Which way the left shoulder lies from the neck, as his upper back has it; the library holds the right one lower."""
-    return _pb(arm, 'spine_03').matrix.to_3x3().inverted() @ (tail(arm, 'clavicle_l') - head(arm, 'clavicle_l')).normalized()
-
-
 def _palm(arm, side):
     """The way the palm faces, in the hand bone's own axes."""
     bones = arm.data.bones
@@ -180,16 +130,6 @@ def bend(arm, bone, side, rad, on_top=False):
     pb.rotation_quaternion = pb.rotation_quaternion @ q if on_top else q
 
 
-def wrist_turn(arm, side):
-    """How far the hand is turned against its forearm about the forearm's length, from how it is made."""
-    bones, low, hand = arm.data.bones, f'lowerarm_{side}', f'hand_{side}'
-    made = bones[low].matrix_local.to_3x3().inverted() @ bones[hand].matrix_local.to_3x3()
-    L = _pb(arm, low).matrix.to_3x3().inverted()
-    q = (L @ _pb(arm, hand).matrix.to_3x3() @ made.inverted()).to_quaternion()
-    t = 2 * math.atan2(Vector(q[1:]).dot((L @ (head(arm, hand) - head(arm, low))).normalized()), q.w)
-    return (t + math.pi) % (2 * math.pi) - math.pi
-
-
 def turn_forearm(arm, side, rad):
     """The forearm turned about its length, the hand staying as it is."""
     low, hand = f'lowerarm_{side}', f'hand_{side}'
@@ -201,54 +141,6 @@ def turn_forearm(arm, side, rad):
     _update()
     _pb(arm, hand).matrix = held
     _update()
-
-
-def lay_arm(arm, side, anchor, rest, reach):
-    """One arm with its hand laid as a row of REST or HALF says, the forearm turned a little off the hand: a cuff in line
-    with the hand leaves the watch no room."""
-    at, turned, bends, drop, ahead = rest
-    sx = 1 if side == 'l' else -1
-    yaw, pitch, roll, drop, ahead = (math.radians(v) for v in (*turned, drop, ahead))
-    line = _pb(arm, 'spine_03').matrix.to_3x3() @ reach
-    out, up, fore = line.x, line.z, -line.y
-    aim(arm, f'clavicle_{side}', room(sx * out * math.cos(ahead), up, fore + abs(out) * math.sin(ahead)))
-    pole = room(sx * math.cos(drop), -0.4 * math.sin(drop), -0.9 * math.sin(drop))
-    two_bone(arm, f'upperarm_{side}', f'lowerarm_{side}', anchor + room(sx * m(at[0]), m(at[1]), m(at[2])), pole)
-    fingers = Vector((math.sin(yaw) * math.cos(pitch), math.sin(pitch), math.cos(yaw) * math.cos(pitch)))
-    beside = Vector((math.cos(yaw), 0, -math.sin(yaw)))
-    down = beside.cross(fingers)
-    palm = (-down if down.y > 0 else down) * math.cos(roll) + beside * math.sin(roll)
-    hand = f'hand_{side}'
-    aim(arm, hand, room(sx * fingers.x, fingers.y, fingers.z))
-    M = _pb(arm, hand).matrix.to_3x3()
-    y, now, want = M @ Vector((0, 1, 0)), M @ _palm(arm, side), room(sx * palm.x, palm.y, palm.z)
-    want = (want - y * want.dot(y)).normalized()
-    twist(arm, hand, math.degrees(math.atan2(now.cross(want).dot(y), now.dot(want))))
-    turn = wrist_turn(arm, side)
-    if -25 < math.degrees(turn) * -sx < 40:
-        turn_forearm(arm, side, turn - math.radians(25) * sx)
-    index, middle, ring, thumb = bends
-    for name, (a, b), last in (('index', index, 0.7), ('middle', middle, 0.7), ('ring', ring, 0.7), ('thumb', thumb, 1)):
-        for k, v in enumerate((a, b, b * last)):
-            bend(arm, f'{name}_0{k + 1}_{side}', side, math.radians(v))
-    # The toy hand has no little finger; its bones are kept above the cloth all the same.
-    for k, v in enumerate((ring[0] / 2 - 7, 0, 0)):
-        bend(arm, f'pinky_0{k + 1}_{side}', side, math.radians(v))
-    _update()
-
-
-def half_way(arm, stand, mid, sat, chair, row):
-    """His body as he passes `mid` (or the way from standing to sitting where a style has none), his arms by HALF."""
-    k = 4 * 0.45 ** 3
-    body = mid or {n: (stand[n][0].slerp(sat[n][0], k), stand[n][1].lerp(sat[n][1], k)) for n in stand}
-    apply(arm, chair)
-    reach = shoulder_line(arm)
-    apply(arm, {n: chair[n] if is_arm(n) else body[n] for n in body})
-    # Both from the left thigh: his legs do not pass here level with each other.
-    thigh = head(arm, 'thigh_l').lerp(head(arm, 'calf_l'), 0.5)
-    lay_arm(arm, 'l', thigh, row, reach)
-    lay_arm(arm, 'r', Vector((-thigh.x, thigh.y, thigh.z)), row, reach)
-    return capture(arm)
 
 
 def is_arm(name):
@@ -291,7 +183,6 @@ def pose_from_action(arm, action_name, frame=1):
 def build_pose(arm, base, spec, breathe=0.0, look=0.0):
     """One sitting pose from a family's spec, starting from the library's chair sit (`base`)."""
     apply(arm, base)
-    reach = shoulder_line(arm)
     hip_z = m(spec['seat'] + CONTACT)
     lean = spec['lean'] + breathe
     # Hips: placed behind the origin at seat height, tipped with the back.
@@ -326,8 +217,27 @@ def build_pose(arm, base, spec, breathe=0.0, look=0.0):
             foot_dir = Vector((0, -0.55, 0.84)) if fz > 0.3 and fy > 0.4 else Vector((0, -0.89, -0.45))
         aim(arm, f'foot_{side}', foot_dir)
         aim(arm, f'ball_{side}', Vector((0, -1, 0.02)))
-    for side in 'lr':
-        lay_arm(arm, side, ANCHOR[spec['hands']](head(arm, f'thigh_{side}'), head(arm, f'calf_{side}'), head(arm, 'pelvis')), spec['rest'], reach)
+    # Arms: hands to where this family rests them; elbows out and back.
+    for side, sx in (('l', 1), ('r', -1)):
+        knee = head(arm, f'calf_{side}')
+        hip = head(arm, f'thigh_{side}')
+        pel_h = head(arm, 'pelvis')
+        hd = tail(arm, 'Head')
+        h = spec['hands']
+        if h == 'lap':
+            target, pole = hip.lerp(knee, 0.62) + Vector((sx * 0.02, 0, m(0.07))), Vector((sx * 0.8, 0.6, -0.3))
+        elif h == 'knees':
+            target, pole = knee + Vector((sx * 0.01, m(0.02), m(0.06))), Vector((sx * 0.8, 0.4, -0.2))
+        elif h == 'belly':
+            target, pole = pel_h + Vector((sx * m(0.09), -m(0.10), m(0.20))), Vector((sx * 1.0, 0.3, -0.4))
+        elif h == 'keys':
+            target, pole = Vector((sx * m(0.17), m(spec['hip_back'] - 0.46), m(0.76))), Vector((sx * 0.9, 0.3, -0.5))
+        elif h == 'counter':
+            target, pole = Vector((sx * m(0.19), m(spec['hip_back'] - 0.40), m(1.0))), Vector((sx * 0.9, 0.2, -0.6))
+        else:  # behind_head
+            target, pole = hd + Vector((sx * m(0.09), m(0.10), -m(0.06))), Vector((sx * 1.0, 0.0, 0.5))
+        two_bone(arm, f'upperarm_{side}', f'lowerarm_{side}', target, pole)
+        aim(arm, f'hand_{side}', tail(arm, f'lowerarm_{side}') - head(arm, f'lowerarm_{side}'))
     return capture(arm)
 
 
@@ -388,8 +298,8 @@ def _fcurves(act):
 
 def add_sitting(arm, out_json=None):
     """Adds one clip, SitPoses, holding every pose the sitting styles need as single frames (standing, the chair and
-    crouch in-betweens, then each family's sitting pose, two breathing variants and its arms half way down), and writes
-    which frame is which and where each family's hips land. The page builds the sit-down, idle and stand-up motions from these poses: one
+    crouch in-betweens, then each family's sitting pose and two breathing variants), and writes which frame is which
+    and where each family's hips land. The page builds the sit-down, idle and stand-up motions from these poses: one
     clip of a few dozen frames instead of thirty clips, each of which the exporter would describe bone by bone."""
     import json
     stand = pose_from_action(arm, 'Idle_Loop')
@@ -402,11 +312,9 @@ def add_sitting(arm, out_json=None):
         hips[fam] = [round(v, 4) for v in hip_of(arm, sat)]
         a = build_pose(arm, chair, spec, breathe=-1.2, look=6)
         b = build_pose(arm, chair, spec, breathe=-1.2, look=-6)
-        mid = {'chair': 2, 'crouch': 3}.get(spec['mid'])
-        arms = half_way(arm, stand, mid and keys[mid - 1][1], sat, chair, spec['half'])
-        keys += [(f, sat), (f + 1, a), (f + 2, b), (f + 3, arms)]
-        frames[fam] = {'sat': f, 'a': f + 1, 'b': f + 2, 'mid': mid, 'arms': f + 3}
-        f += 4
+        keys += [(f, sat), (f + 1, a), (f + 2, b)]
+        frames[fam] = {'sat': f, 'a': f + 1, 'b': f + 2, 'mid': {'chair': 2, 'crouch': 3}.get(spec['mid'])}
+        f += 3
     make_action(arm, 'SitPoses', keys)
     apply(arm, stand)
     scn = bpy.context.scene
