@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { loadModel } from './model.js';
 import { JOINTS } from './pure/bh22.js';
 import { reach } from './pure/ik.js';
-import { lit, paintAhead } from './matcap.js';
+import { lit, matcap, paintAhead } from './matcap.js';
+import { fine } from './bh22fine.js';
 import { dots, round, asLight, thinShape } from './bh22lights.js';
 import { FACE, WAIST, ring } from './pure/bh22lines.js';
 import { makeVacuum, makeHose } from './bh22tools.js';
@@ -18,7 +19,8 @@ async function open(r2, url, rest) {
   await paintAhead(['plastic', 'rubber', 'metal', 'chrome', 'glass', 'china', 'tea', 'clear'], rest);
   await rest();
   const mats = (r2.looks ??= {
-    ...Object.fromEntries(['plastic', 'rubber', 'metal', 'chrome', 'china', 'tea'].map(k => ['bh_' + k, lit(k, { vertexColors: true })])), bh_glass: lit('glass', { shine: true }), bh_clear: lit('clear', { shine: true }),
+    ...Object.fromEntries(['china', 'tea'].map(k => ['bh_' + k, lit(k, { vertexColors: true })])), ...Object.fromEntries(['plastic', 'rubber', 'metal', 'chrome'].map(k => ['bh_' + k, fine(lit(k, { vertexColors: true }), k === 'chrome' ? matcap('plastic') : null)])),
+    bh_glass: lit('glass', { shine: true }), bh_clear: lit('clear', { shine: true }),
     bh_eye: dots(r2.eyeMat),
   });
   gltf.scene.updateMatrixWorld(true);

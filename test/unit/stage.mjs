@@ -64,7 +64,7 @@ export async function openStage() {
     // One frame, in the page's own order (main.js: frame).
     S.step = async (dt = 1 / fps) => {
       clock += dt; S.t += dt;
-      if (S.walk) { ctx.going.set(S.walk[0], 0, -S.walk[1]); pos.addScaledVector(ctx.going, 1.9 * dt); } else ctx.going.set(0, 0, 0);
+      if (S.walk) { const was = pos.clone(); ctx.going.set(S.walk[0], 0, -S.walk[1]); pos.addScaledVector(ctx.going, 1.9 * dt); S.solid?.(pos, was); } else ctx.going.set(0, 0, 0);
       const hs = S.walk ? 1.9 : 0, turn = turnTick(S.facing, S.spin, S.walk ? Math.atan2(ctx.going.x, ctx.going.z) : C.hands?.way ?? null, hs, dt); S.facing = turn.facing; S.spin = turn.spin;
       me.root.position.copy(pos); me.root.rotation.y = S.facing;
       S.idle?.before();
