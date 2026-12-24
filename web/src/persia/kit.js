@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // The house's light is baked, so these pieces carry theirs in vertex colours: one plain material, one mesh each.
 let shared = null;
-export function paperMaterial() {
+function paperMaterial() {
   shared ||= new THREE.MeshBasicMaterial({ vertexColors: true });
   return shared;
 }

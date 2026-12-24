@@ -23,7 +23,7 @@ function unique(st, side, seqs) {
 export const plays = (st, side, d1, d2) => unique(st, side, B.legalSequences(st, side, d1, d2));
 
 // Easy: Normal's judgement, blurred. Better plays are likelier but far from certain, and now and then any play at all.
-export function easyMove(st, side, d1, d2, rng = Math.random) {
+function easyMove(st, side, d1, d2, rng = Math.random) {
   const ps = plays(st, side, d1, d2);
   if (rng() < 0.12) return ps[Math.floor(rng() * ps.length)].seq;
   const vs = ps.map(p => B.evaluate(p.after, side)), top = Math.max(...vs);
