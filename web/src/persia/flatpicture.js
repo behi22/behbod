@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { NOTHING } from './walllook.js';
 
 // A picture of a wall piece's finished look, made by the graphics card as the house loads from the piece itself: from
 // straight in front, many times over, each time from a dot moved by part of its width and for an eye somewhere else in
@@ -19,7 +20,7 @@ const spread = (i, base) => { let x = 0, f = 1; for (let k = i + 1; k > 0; k = M
 export function makeFlatPicture(renderer, mesh, plain, U, { middle, front, half, deep, size, passes, from, even, fog }) {
   const out = new THREE.WebGLRenderTarget(size, size, { colorSpace: THREE.SRGBColorSpace, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   out.texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  const heights = new THREE.WebGLRenderTarget(256, 256, { type: THREE.HalfFloatType });
+  const heights = new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType });
   const f = new THREE.Vector3(...front), up = new THREE.Vector3(0, 1, 0), right = up.clone().cross(f), m = new THREE.Vector3(...middle);
   const cam = new THREE.OrthographicCamera(-half[0], half[0], half[1], -half[1], 0.01, deep + 1);
   cam.position.copy(m).addScaledVector(f, deep + 0.5);
@@ -85,7 +86,7 @@ export function makeFlatPicture(renderer, mesh, plain, U, { middle, front, half,
         draw(screen, sum);
       }
       cam.clearViewOffset();
-      renderer.setRenderTarget(heights); renderer.clear();
+      renderer.setClearColor(new THREE.Color(NOTHING, NOTHING, NOTHING), 1); renderer.setRenderTarget(heights); renderer.clear();
       larger(shape, plain.matrixWorld, heights);
       Object.assign(add, { blending: THREE.NoBlending });
       add.uniforms.uFrom.value = sum.texture; add.uniforms.uShare.value = 1;

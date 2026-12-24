@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { PLACES, WALLS, dotSize } from '../pure/persia.js';
-import { solid, onWall, pane, untaken } from './walllook.js';
+import { PLACES, ROUND_SUN, dotSize } from '../pure/persia.js';
+import { solid, glow, pane, untaken } from './walllook.js';
 import { makeFlatPicture } from './flatpicture.js';
 
 // The two pieces on the walls: the Simorgh in cut tile over the stairs, and the painting on the mezzanine in its carved
@@ -11,8 +11,8 @@ import { makeFlatPicture } from './flatpicture.js';
 // corners carries it: `half` how far that picture reaches along the wall and up it, `from` the sizes of a screen's dot, in
 // metres, between which it takes over, `plain` the size from where the plain shape will do.
 const FILES = {
-  sun: { half: [1.285, 1.285], from: [0.0007, 0.0013], plain: 0.0022, far: 'assets/persia/sun-far.glb', full: 'assets/persia/sun.glb', phone: 'assets/persia/sun-phone.glb', room: 'assets/persia/sun-room.webp', wall: 'assets/persia/sun-wall.webp', bloom: 'assets/persia/blossom.webp' },
-  frame: { half: [0.553, 0.5904], from: [0.0006, 0.0011], plain: 0.0022, far: 'assets/persia/frame-far.glb', full: 'assets/persia/frame.glb', phone: 'assets/persia/frame-phone.glb', room: 'assets/persia/frame-room.webp', wall: 'assets/persia/frame-wall.webp', painting: 'assets/persia/painting.webp' },
+  sun: { half: [1.285, 1.285], from: [0.0007, 0.0013], plain: 0.0022, far: 'assets/persia/sun-far.glb', full: 'assets/persia/sun.glb', phone: 'assets/persia/sun-phone.glb', room: 'assets/persia/sun-room.webp', glow: 'assets/persia/sun-glow.webp', bloom: 'assets/persia/blossom.webp' },
+  frame: { half: [0.553, 0.5904], from: [0.0006, 0.0011], plain: 0.0022, far: 'assets/persia/frame-far.glb', full: 'assets/persia/frame.glb', phone: 'assets/persia/frame-phone.glb', room: 'assets/persia/frame-room.webp', painting: 'assets/persia/painting.webp' },
 };
 
 // Decoded off the page's own thread where the browser can, and the plain way where it cannot. Read from the top down
@@ -35,12 +35,12 @@ async function picture(url, { colours = true, smooth = true } = {}) {
   return t;
 }
 
-async function piece(name, U, phone, held) {
+async function piece(name, U, phone) {
   const f = FILES[name];
   const model = url => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url);
-  const [gltf, plain, room, wall, bloom, painting] = await Promise.all([
+  const [gltf, plain, room, shine, bloom, painting] = await Promise.all([
     model(phone ? f.phone : f.full), model(f.far),
-    picture(f.room), held ? null : picture(f.wall, { colours: false, smooth: false }),
+    picture(f.room), f.glow ? picture(f.glow, { colours: false, smooth: false }) : null,
     f.bloom ? picture(f.bloom, { colours: false }) : null, f.painting ? picture(f.painting) : null,
   ]);
   room.wrapS = THREE.RepeatWrapping;
@@ -59,11 +59,9 @@ async function piece(name, U, phone, held) {
     m.renderOrder = order;
     group.add(m);
   };
-  if (wall) {
-    // Its shade on the wall behind it and the light its lamps throw there.
-    const { u, z } = WALLS[name], middle = [(u[0] + u[1]) / 2, (z[0] + z[1]) / 2], size = [u[1] - u[0], z[1] - z[0]];
-    flat(middle, size, 0.0025, onWall(own, wall, false, name), 1);
-    flat(middle, size, 0.0035, onWall(own, wall, true, name), 2);
+  if (shine) {
+    const { u, z } = ROUND_SUN;
+    flat([(u[0] + u[1]) / 2, (z[0] + z[1]) / 2], [u[1] - u[0], z[1] - z[0]], 0.0035, glow(own, shine), 1);
   }
   if (glass) flat([PLACES.miniature.center[0], PLACES.miniature.center[2]], glass, glass[2], pane(own), 3);
   // The phone's picture of the sun has half the dots, so it takes over later, at larger dots of the screen.
@@ -79,7 +77,7 @@ async function piece(name, U, phone, held) {
     swap.renderer = renderer;
     renderer.domElement.addEventListener('webglcontextrestored', () => make());
   };
-  return { group, finish, pictures: [room, wall, bloom, painting].filter(Boolean) };
+  return { group, finish, pictures: [room, shine, bloom, painting].filter(Boolean) };
 }
 
 // The piece itself, or its plain shape once a dot of the picture being drawn (the screen's or a mirror's) covers `size`
@@ -108,10 +106,10 @@ const PATIENCE = 8000;
 
 // Fetched and unpacked while the house loads. `hang` puts them up and hands their pictures to the graphics card, one at
 // a time with `rest` between; a piece that could not be fetched leaves its wall bare, and one that keeps the house waiting
-// is hung when it comes. `held`: the house's own walls hold the pieces' shade and the light of their lamps already.
-export function loadWallPieces(U, { phone = false, held = false } = {}) {
+// is hung when it comes.
+export function loadWallPieces(U, { phone = false } = {}) {
   const missed = name => e => { console.warn(`[loft] the ${name} could not be hung`, e); return null; };
-  const coming = Object.keys(FILES).map(name => [name, piece(name, U, phone, held).catch(missed(name))]);
+  const coming = Object.keys(FILES).map(name => [name, piece(name, U, phone).catch(missed(name))]);
   return {
     async hang(into, renderer, scene, rest) {
       let opened = false;

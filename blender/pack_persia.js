@@ -46,11 +46,6 @@ async function picture(name, options) {
   await Promise.all([MeshoptEncoder.ready, MeshoptSimplifier.ready]);
   fs.mkdirSync(OUT, { recursive: true });
   for (const name of ['sun', 'sun-phone', 'sun-far', 'frame', 'frame-phone', 'frame-far']) await model(name);
-  for (const side of ['sun', 'frame']) {
-    await picture(`${side}-room`, { quality: 92 });
-    // Left out by pack.py once the house's own walls hold the piece's shade.
-    if (fs.existsSync(path.join(IN, `${side}-wall.png`))) await picture(`${side}-wall`, { lossless: true });
-    else fs.rmSync(path.join(OUT, `${side}-wall.webp`), { force: true });
-  }
-  await picture('blossom', { lossless: true });
+  for (const side of ['sun', 'frame']) await picture(`${side}-room`, { quality: 92 });
+  for (const name of ['sun-glow', 'blossom']) await picture(name, { lossless: true });
 })().catch(e => { console.error(e); process.exit(1); });

@@ -19,9 +19,7 @@ export function makePersia(scene, { feast = null, day = () => 0, lamps, renderer
   let dayK = -1;
   // What the wall pieces' own light follows: the lamps, the day, and the slow glint over what is polished.
   const U = { uLamp: { value: new THREE.Vector3(1, 1, 1) }, uDay: { value: new THREE.Vector3(1, 1, 1) }, uTime: { value: 0 }, uShimmer: { value: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1 } };
-  // The shell's model says so once the light baked into its walls has the two pieces in it (blender/lib/wallpieces.py).
-  const held = scene.children.some(z => z.userData.holds?.includes('wall pieces'));
-  const walls = loadWallPieces(U, { phone: matchMedia('(pointer: coarse)').matches, held });
+  const walls = loadWallPieces(U, { phone: matchMedia('(pointer: coarse)').matches });
   // Everything carrying its own light brightens a little by day, as the baked room does.
   const mats = new Set(), lit = g => g.traverse(o => { if (o.material?.vertexColors) mats.add(o.material); });
   lit(group);

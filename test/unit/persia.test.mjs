@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { PLACES, WALLS, SPOTS, FEAST_SPOTS, SAYS, FEASTS, feastAt, addPersia, makeSayer, dotSize } from '../../web/src/pure/persia.js';
+import { PLACES, ROUND_SUN, SPOTS, FEAST_SPOTS, SAYS, FEASTS, feastAt, addPersia, makeSayer, dotSize } from '../../web/src/pure/persia.js';
 import { nowruz, EVENTS } from '../../web/src/pure/calendar.js';
 import { makeInteract } from '../../web/src/pure/interact.js';
 import { makeCollision } from '../../web/src/pure/collide.js';
@@ -131,21 +131,17 @@ test('the painting hangs in the gap on the mezzanine wall, between the trophy sh
   assert.ok(z - h / 2 > 3.4 && z + lamp < 6.3);
 });
 
-test('the wall behind each piece takes its shadow with room round it, and never runs past the wall\'s own ends', () => {
-  const { center: [, y, z], r } = PLACES.simorgh, S = WALLS.sun;
+test('the wall round the sun takes its glow with room to run out, and never runs past the wall\'s own ends', () => {
+  const { center: [, y, z], r } = PLACES.simorgh, S = ROUND_SUN;
   assert.ok(S.u[0] < y - r - 0.6 && S.u[1] > y + r + 0.6 && S.z[0] < z - r - 0.6 && S.z[1] > z + r + 0.08);
   const chimney = fresh().colliders.find(c => c.name === 'chimney');
   assert.ok(S.u[1] <= chimney.min[1] && S.z[1] < 6.18, 'up to the chimney and the beam');
-  const { center: [x, , up], w, h, lamp } = PLACES.miniature, F = WALLS.frame;
-  assert.ok(F.u[0] < x - w / 2 - 0.1 && F.u[1] > x + w / 2 + 0.1 && F.z[0] < up - h / 2 - 0.1 && F.z[1] > up + lamp);
 });
 
 // What each file may weigh, in KB, and the most triangles in it.
-const FILES = { 'sun.glb': [2200, 150000], 'sun-phone.glb': [1200, 80000], 'sun-far.glb': [70, 7000], 'frame.glb': [1500, 135000], 'frame-phone.glb': [900, 75000], 'frame-far.glb': [40, 3000], 'sun-room.webp': [60], 'frame-room.webp': [60], 'blossom.webp': [20], 'painting.webp': [1200] };
+const FILES = { 'sun.glb': [2200, 150000], 'sun-phone.glb': [1200, 80000], 'sun-far.glb': [70, 7000], 'frame.glb': [1500, 135000], 'frame-phone.glb': [900, 75000], 'frame-far.glb': [40, 3000], 'sun-room.webp': [60], 'frame-room.webp': [60], 'blossom.webp': [20], 'sun-glow.webp': [120], 'painting.webp': [1200] };
 const asset = name => new URL(`../../web/assets/persia/${name}`, import.meta.url);
 const model = url => { const b = readFileSync(url); return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8')); };
-// Two pictures of the walls behind them come along only while the house's own walls were baked without the pieces.
-if (!model(new URL('../../web/assets/zones/shell.glb', import.meta.url)).scenes[0].extras?.holds?.includes('wall pieces')) Object.assign(FILES, { 'sun-wall.webp': [400], 'frame-wall.webp': [200] });
 
 test('the wall pieces weigh what they should, on a computer and on a phone', () => {
   assert.deepEqual(readdirSync(asset('.')).sort(), Object.keys(FILES).sort());
@@ -213,12 +209,10 @@ test('pressing E: the shelf gives its two cards in turn, the others the same lin
   for (const id of ['tv', 'desk', 'holiday', '__proto__', 'constructor', 'toString', undefined]) assert.equal(say(id), null, String(id));
 });
 
-test('the wall behind each piece is the same stretch in the page and where Blender lights it', () => {
+test('the wall round the sun is the same stretch in the page and where Blender lights it', () => {
   const py = readFileSync(new URL('../../blender/build_persia.py', import.meta.url), 'utf8');
-  for (const [name, { u, z }] of Object.entries(WALLS)) {
-    const m = py.match(new RegExp(`'${name}': \\(\\(([\\d.]+), ([\\d.]+)\\), \\(([\\d.]+), ([\\d.]+)\\)`));
-    assert.deepEqual(m.slice(1).map(Number), [...u, ...z], name);
-  }
+  const m = py.match(/ROUND_SUN = \(\(([\d.]+), ([\d.]+)\), \(([\d.]+), ([\d.]+)\)/);
+  assert.deepEqual(m.slice(1).map(Number), [...ROUND_SUN.u, ...ROUND_SUN.z]);
 });
 
 test('the prompt sits on each wall piece itself', () => {

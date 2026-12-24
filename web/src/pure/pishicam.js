@@ -52,6 +52,6 @@ const DOING = {
   stretch: 'stretching', tosun: 'off to a sunny spot', sunnap: 'asleep in the sun', topiano: 'off to the piano',
   keywalk: 'walking on the piano keys', birds: 'talking to the birds', toseat: 'off to steal a seat',
   seat: 'asleep on your seat', zoomies: 'racing around', knock: 'knocking a pen off the desk',
-  stalk: 'hunting her mouse', tolap: 'off to your lap', lap: 'asleep on your lap', tofish: 'off to the aquarium', fish: 'watching the fish',
+  ride: 'out for a ride', stalk: 'hunting her mouse', tolap: 'off to your lap', lap: 'asleep on your lap', tofish: 'off to the aquarium', fish: 'watching the fish',
 };
 export const doingOf = (state, grooming = false) => (state === 'sit' ? (grooming ? 'grooming' : 'sitting') : DOING[state] || 'around');

@@ -9,12 +9,9 @@ export const PLACES = {
   table: { center: [4.5, 10.5, -0.03], size: [0.6, 1.1] },
 };
 
-// The stretch of wall behind each of the two that takes its shadow and its lamps' light (blender/build_persia.py), along
-// the wall and up it.
-export const WALLS = {
-  sun: { u: [2.6, 9.15], z: [1.95, 6.16] },
-  frame: { u: [4.3, 5.79], z: [3.5, 5.75] },
-};
+// The stretch of wall round the sun that takes the glow of the strip behind it (blender/build_persia.py), along the wall
+// and up it.
+export const ROUND_SUN = { u: [2.6, 9.15], z: [1.95, 6.16] };
 
 // `mark`: where the prompt's ring sits, on the piece itself (pure/tips.js).
 export const SPOTS = [

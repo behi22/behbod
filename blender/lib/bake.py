@@ -3,7 +3,7 @@ then turn each raw bake into a runtime texture and export one model per zone plu
 import bpy, bmesh, hashlib, json, math, os, time
 import numpy as np
 from .core import GROUPS, META, SHADE, KNEE
-from .glbtrim import note, strip_normals
+from .glbtrim import strip_normals
 from .mend import mend
 
 
@@ -354,9 +354,6 @@ def export(zid, out_dir, raw_dir):
                               export_draco_mesh_compression_enable=False, export_image_format='WEBP', export_image_quality=92, export_yup=True, export_apply=True)
     # The page draws the baked mesh with its light map and works out which way a face looks for itself.
     strip_normals(path)
-    holds = saved(zid, raw_dir, 'holds')
-    if holds:
-        note(path, 'holds', holds)
 
 
 def layout_key(zid):
@@ -373,8 +370,7 @@ def layout_key(zid):
 
 
 def saved(zid, raw_dir, key):
-    # What was written down with a zone's saved bake: its layout, its size, and what hung in the house then that is in no
-    # zone but in this one's light (`holds`).
+    # What was written down with a zone's saved bake: its layout and its size.
     try:
         with open(os.path.join(raw_dir, f'{zid}_raw.json')) as f:
             return json.load(f).get(key)
@@ -456,7 +452,7 @@ def build_all(root, draft, exposure=1.3, reuse=False, only=None, cpu=0, mid=Fals
         samples = full_samples(zid) * (40 if draft else 64 if mid else 128) // 128
         bake(zid, px, samples, raw_dir)
         with open(os.path.join(raw_dir, f'{zid}_raw.json'), 'w') as f:
-            json.dump({'layout': layout_key(zid), 'px': px, 'samples': samples, 'holds': GROUPS[zid].get('holds', [])}, f)
+            json.dump({'layout': layout_key(zid), 'px': px, 'samples': samples}, f)
         print(f'  {zid} baked in {time.time() - t0:.0f} s', flush=True)
     for o in [o for o in bpy.data.objects if o.type == 'LIGHT']:
         bpy.data.objects.remove(o)

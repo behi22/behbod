@@ -1,5 +1,5 @@
 // Half an hour of errands for each pet through the real house, from a fixed seed: to every floor at every pace she has, and
-// there she waits, spins, circles, turns, sits or lies down, while somebody else walks about the house too. Always on
+// there she waits, turns, sits or lies down, while somebody else walks about the house too. Always on
 // floor, never over an edge, in a piece of furniture or stuck.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -63,8 +63,8 @@ for (const kind of ['pishi', 'jessi']) for (const fps of [20, 144]) test(`${kind
     live(s => ends || s > 30 + 4 * far / a.speed);
     assert.ok(ends === true, `never got there, ${here()}`);
     seen.add(name); ends = false; what = `at the ${name}`;
-    const does = of(['wait', 'spin', 'circle', 'turn', 'sit', 'lie']), done = () => { ends = true; };
-    if (does === 'spin') moves.circle(a, 1, 1, 0.18, 0.9, done); else if (does === 'circle') moves.circle(a, 2, -1, 0.17, 0.95, done); else if (does === 'turn') moves.face(a, rnd() * 6.28, done);
+    const does = of(['wait', 'turn', 'sit', 'lie']), done = () => { ends = true; };
+    if (does === 'turn') moves.face(a, rnd() * 6.28, done);
     else { ends = true; if (does !== 'wait') moves.rest(a, does); }
     live(s => ends && s > 2 || s > 15); assert.ok(ends, `${does} never ends, ${here()}`);
   }

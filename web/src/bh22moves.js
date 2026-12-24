@@ -186,12 +186,13 @@ export function makeMoves(r2, { ground, solid = [], others = () => [], room = ()
     h.then?.();
   }
 
-  // One frame of wheels: whatever the behaviour asked for this frame.
-  function tick(dt, t) {
+  // One frame of wheels: whatever the behaviour asked for this frame. `stay`: none of it yet, it stands still.
+  function tick(dt, t, stay = false) {
     now = t;
     sync();
     if (act.free) { put(); return; }
     if (hop) hopping(dt);
+    else if (stay) { b.way = 0; roll(b, 0, 0, dt, may); put(); }
     else if (r2.route.length) { turning = false; drive(dt); }
     else if (act.v !== null) { roll(b, act.v, act.w, dt, may); put(); }
     else if (facing !== null) {

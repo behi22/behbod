@@ -50,18 +50,6 @@ export function smoothPath(points, from, radius, behind = null) {
   return makePath(xs, zs, ths, ks, behind);
 }
 
-// Round and round a point: `turns` times on a circle of `radius`, to her left (side 1) or right (-1), easing in and out.
-export function circlePath(from, radius, turns, side, behind = null) {
-  const xs = [from.x], zs = [from.z], ths = [from.th], ks = [from.k || 0], most = side / radius, n = Math.ceil((turns * 2 * Math.PI * radius + 0.12) / STEP);
-  let x = from.x, z = from.z, th = from.th;
-  for (let i = 1; i <= n; i++) {
-    const k = most * Math.min(1, i * STEP / 0.12, (n - i) * STEP / 0.12);
-    th += k * STEP; x += Math.sin(th) * STEP; z += Math.cos(th) * STEP;
-    xs.push(x); zs.push(z); ths.push(th); ks.push(k);
-  }
-  return makePath(xs, zs, ths, ks, behind);
-}
-
 // The path's samples, with the straight run behind (or the way she really came, `behind`: a path and how far along it
 // she was) and past the end.
 function makePath(xs, zs, ths, ks, behind) {

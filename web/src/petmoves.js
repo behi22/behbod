@@ -1,5 +1,5 @@
 import { BUILD, STAIRS, TREAD, NEAR, gaitAt, onStairs, strides, spring, treadPlace, onTread, push, brake, side, bend } from './pure/petgait.js';
-import { smoothPath, circlePath, speedOn, wrap, headingTo } from './pure/petpath.js';
+import { smoothPath, speedOn, wrap, headingTo } from './pure/petpath.js';
 import { makePaws, footing } from './pure/petstep.js';
 import { planJump } from './pure/petjump.js';
 import { brink } from './pure/brink.js';
@@ -29,13 +29,14 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
     a.m = {
       kind, build: BUILD[kind], paws: makePaws(), gait, mix: [1, 0, 0],
       mode: 'rest', path: null, s: 0, v: 0, speedAt: null, route: null, top: 0, stopping: false,
+      // `perched`, 0 to 1: how far she sits hunched on something small, her tail hanging down behind, `aside` to her left.
       // The hips' and the chest's headings, the floor under each, how she leans into a bend, how much she is walking
       // (0 to 1), and whether a paw is on its way.
       hips: a.facing, chest: a.facing, hipsY: a.pos.y, chestY: a.pos.y, roll: 0, ahead: 0, k: 0, busy: false, stepping: true,
       // What is left of the last pose where one way of moving hands over to the next, fading out.
       left: { x: 0, z: 0, hips: 0, chest: 0, hipsY: 0, chestY: 0 },
       goal: null, turnV: 0, pivot: [0, 0], onPaw: null, jump: null, pitch: 0, flex: 0, nod: 0, toNod: 0, clips: null, clip: null, past: null, overs: [], look: null, lookAt: 0, looked: null, want: 'stand', pose: 'stand', way: null, down: 0, below: 0, t: 0,
-      px: a.pos.x, py: a.pos.y, pz: a.pos.z, at: [a.pos.x, a.pos.z], was: null, toRoll: 0, toAhead: 0, steep: false, offTo: false, pace: 0, low: [0, 0], hop: [0, 0], edges: [], onStairs: 0, turned: null, pts: [], cap: Infinity, mindIn: 0, wait: null, dash: null, hurry: 0, roundAt: -9, first: 0, tail: 0, tailTo: 0, tailIn: 0, solid: [], asideAt: -9,
+      px: a.pos.x, py: a.pos.y, pz: a.pos.z, at: [a.pos.x, a.pos.z], was: null, toRoll: 0, toAhead: 0, steep: false, offTo: false, low: [0, 0], hop: [0, 0], edges: [], onStairs: 0, turned: null, pts: [], cap: Infinity, mindIn: 0, wait: null, dash: null, hurry: 0, roundAt: -9, first: 0, tail: 0, tailTo: 0, tailIn: 0, solid: [], perched: 0, aside: 0, asideAt: -9,
     };
     // On stairs a paw is let go once its leg has run out: her body has climbed away from it, or gone on down ahead of it.
     gait.short = (i, p) => {
@@ -49,7 +50,7 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
   // Down on all fours where she is, as if she had always stood there.
   function stand(a) {
     const m = a.m;
-    m.jump = null; m.pitch = m.flex = 0;
+    m.jump = null; m.pitch = m.flex = 0; a.riding = null;
     m.mode = 'rest'; m.path = null; m.v = 0; m.route = null; m.goal = null; m.turnV = 0; m.stopping = false; m.busy = false;
     m.px = a.pos.x; m.py = a.pos.y; m.pz = a.pos.z;
     m.hips = m.chest = a.facing; m.hipsY = m.chestY = a.pos.y; m.roll = 0; m.was = null; m.at = [a.pos.x, a.pos.z];
@@ -61,8 +62,14 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
     const b = a.m.build, front = i < 2, [lx, lz] = b.stance[i], j = front ? b.chest : -b.hips, y = front ? chest : hips;
     const px = x + Math.sin(th) * j, pz = z + Math.cos(th) * j, d = lz - j + (front || !a.hop?.tight ? 0 : TUCK);
     h.x = px + Math.sin(y) * d + Math.cos(y) * lx; h.z = pz + Math.cos(y) * d - Math.sin(y) * lx; h.yaw = y;
-    h.y = floor(a, h.x, h.z);
+    h.y = sole(h, floor(a, h.x, h.z));
     return h;
+  }
+  // Where a rug's edge slopes up, a paw stands on what is highest under its toes and its heel.
+  function sole({ x, z, yaw }, y) {
+    let top = y;
+    for (const d of [0.024, -0.02]) { const f = groundAt(x + Math.sin(yaw) * d, z + Math.cos(yaw) * d, y + 0.02); if (f > top && f < y + 0.02) top = f; }
+    return top;
   }
   // The floor for her paws: a shelf or a seat she is up on is level all round; a drop or a rise too far to reach from
   // where she stands is an edge, and the paw stays at her own floor.
@@ -76,7 +83,7 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
   function begin(a) {
     const m = a.m, pts = a.route.map(p => ({ x: p.x, z: p.z })), end = pts[pts.length - 1];
     if (m.route !== a.route) m.first = 0;
-    m.route = a.route; m.stopping = false; m.look = null; m.pace = 0; m.pts = pts; m.wait = null;
+    m.route = a.route; m.stopping = false; m.look = null; m.pts = pts; m.wait = null;
     const dist = Math.hypot(end.x - a.pos.x, end.z - a.pos.z);
     if (pts.length === 1 && dist < 0.05) { arrive(a); return; }
     // The way it starts: a quarter of a metre along. Turning to it moves her a little, which must not bring a point back
@@ -241,10 +248,12 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
   // ---------- jumping ----------
   // To the spot `to`, up, down or across: she gets up, squares to it, looks, and goes. `then` is called once she stands
   // there. A jump asked for while she is in the air follows the landing. `next`: the spots she goes on to from there, in
-  // one flow: she turns to the next one in the air, and lands gathered for it.
+  // one flow: she turns to the next one in the air, and lands gathered for it. `to.mount`: it is no floor but BH-22's top
+  // (ride.js), with a place for each of her paws, paws(i, out), and it carries her (`a.riding`) from when they are down on it until
+  // she springs off it again, once it stands still(). `a.hop.mount`: she is on her way up on it, or down from it.
   function jump(a, to, then = null, next = []) {
     a.route = []; a.pending = null;
-    a.hop = { b: { x: to.x, y: to.y, z: to.z }, then, next }; a.m.look = null;
+    a.hop = { b: { x: to.x, y: to.y, z: to.z, mount: to.mount }, then, next, mount: to.mount || a.riding }; a.m.look = null;
   }
   const SQUARE = 0.35, FLOW = 0.9, spot = { x: 0, z: 0, yaw: 0, y: 0 };
   const heading = (p, q, or) => (Math.hypot(q.x - p.x, q.z - p.z) > 0.03 ? headingTo(p.x, p.z, q.x, q.z) : or);
@@ -253,7 +262,7 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
   // From standing, or (`from`) from the bottom of the landing at `at`.
   function leap(a, at = a.pos, from = null) {
     const m = a.m, { b, next } = a.hop, far = Math.hypot(b.x - at.x, b.z - at.z), th = heading(at, b, a.facing);
-    if (Math.abs(wrap(th - a.facing)) > (from ? FLOW : SQUARE)) { if (!from) turnTo(a, th); return; }
+    if (Math.abs(wrap(th - a.facing)) > (a.riding ? Math.PI : from ? FLOW : SQUARE)) { if (!from) turnTo(a, th); return; }
     const rise = b.y - at.y;
     if (from) { const sx = Math.sin(th), sz = Math.cos(th), dx = a.pos.x - at.x, dz = a.pos.z - at.z; from = { s: dx * sx + dz * sz, w: dx * sz - dz * sx, y: a.pos.y - at.y, pitch: m.pitch, flex: m.flex }; }
     // As low over the edge and as straight as goes: higher, or swinging out, only where something is in the way.
@@ -263,9 +272,10 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
     const on = next[0], turn = on ? wrap(heading(b, on, th) - th) : 0;
     m.jump = {
       plan, clear, hop: a.hop, t: 0, x: at.x, z: at.z, y: at.y, th, hips: wrap(m.hips - th), chest: wrap(m.chest - th),
-      turn: Math.max(-FLOW, Math.min(FLOW, turn)), left: turn, on: on ? Math.atan2(on.y - b.y, Math.hypot(on.x - b.x, on.z - b.z)) : null, tail: from ? m.jump.tail : at.y,
+      turn: Math.max(-FLOW, Math.min(FLOW, turn)), left: turn, on: on ? Math.atan2(on.y - b.y, Math.hypot(on.x - b.x, on.z - b.z)) : null, tail: a.riding ? b.y : from ? m.jump.tail : at.y,
       // Where each paw stands now, off the place the plan gives it.
-      paws: m.paws.paws.map((p, i) => { const [lx, lz] = m.build.stance[i], sx = Math.sin(th), sz = Math.cos(th); return { x: p.x - (at.x + sx * lz + sz * lx), z: p.z - (at.z + sz * lz - sx * lx), yaw: wrap(p.yaw - th) }; }),
+      paws: m.paws.paws.map((p, i) => { const [lx, lz] = m.build.stance[i], sx = Math.sin(th), sz = Math.cos(th); return { x: p.x - (at.x + sx * lz + sz * lx), y: a.riding ? p.y - at.y : 0, z: p.z - (at.z + sz * lz - sx * lx), yaw: wrap(p.yaw - th) }; }),
+      low: a.riding || b.mount ? Math.min(at.y, b.y) : null,
     };
     hand(a, 'jump'); m.was = null; for (const k in m.left) m.left[k] = 0;
     a.onFloor = false; m.stepping = true;
@@ -295,7 +305,7 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
     m.pitch = J.pitch; m.flex = J.flex; m.hipsY = m.chestY = a.pos.y;
     // The floor her tail keeps above: what she leaves, until her hind paws are down on something higher; falling, it
     // comes down with her.
-    const to = j.hop.b.y, lies = j.t > (to < j.y ? P.off : P.hind) ? to : j.y;
+    const { y: to, mount } = j.hop.b, lies = j.low ?? (j.t > (to < j.y ? P.off : P.hind) ? to : j.y);
     if (lies < j.tail) j.tail = Math.max(lies, Math.min(j.tail, a.pos.y)); else j.tail += (lies - j.tail) * ease(dt, 12);
     m.below = a.pos.y - j.tail;
     // Her eyes, whichever way her body tips: on where she is going as she springs, never lower than straight on while she
@@ -309,9 +319,19 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
       const [bx, bz] = m.build.stance[i], lx = bx + Q.w, was = p.down, o = j.paws[i], f = 1 - Q.off, ct = Math.cos(j.turn) - 1, st = Math.sin(j.turn);
       // Its own place until it lifts; the landing's, round the spot she lands on by the turn she made.
       const ds = (bz * ct - bx * st) * Q.on, dw = (bx * ct + bz * st) * Q.on;
-      p.x = j.x + sx * (Q.s + ds) + sz * (lx + dw) + o.x * f; p.z = j.z + sz * (Q.s + ds) - sx * (lx + dw) + o.z * f; p.y = j.y + Q.y;
-      p.yaw = j.th + o.yaw * f + j.turn * Q.on; p.down = Q.down; p.s = 0; p.landed = Q.down && !was;
+      p.x = j.x + sx * (Q.s + ds) + sz * (lx + dw) + o.x * f; p.z = j.z + sz * (Q.s + ds) - sx * (lx + dw) + o.z * f; p.y = j.y + Q.y + o.y * f;
+      p.yaw = j.th + o.yaw * f + j.turn * Q.on;
+      if (mount && Q.on) { mount.paws(i, spot); for (const k of ['x', 'y', 'z']) p[k] += (spot[k] - p[k]) * Q.on; p.yaw += wrap(spot.yaw - p.yaw) * Q.on; }
+      p.down = Q.down; p.s = 0; p.landed = Q.down && !was;
     });
+    if (j.t > P.off) a.riding = null;
+    // Down on BH-22: from here on it has her.
+    if (mount && j.t > P.on && m.paws.paws.every(p => p.down)) {
+      const mine = a.hop === j.hop;
+      a.riding = mount; m.jump = null; m.mode = 'rest';
+      if (mine) { a.hop = null; j.hop.then?.(); }
+      return;
+    }
     // Down, and gathered: on to the next, if that is still what she is about.
     if (j.t >= P.load && a.hop === j.hop && j.hop.next.length) {
       const [to, ...next] = j.hop.next, was = m.jump;
@@ -362,7 +382,7 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
   // As she walks: round whoever stands in her way or comes straight at her; for whoever crosses it she slows down, and
   // stops short of where they will walk, unless she is there already: then on, and out of it.
   function mind(a) {
-    const m = a.m, hit = m.onPaw || m.pace || !a.onFloor || (m.dash && m.t < m.asideAt) ? null : inWay(a, m.path, m.s, Math.max(m.v, 0.4, m.top * 0.9));
+    const m = a.m, hit = m.onPaw || !a.onFloor || (m.dash && m.t < m.asideAt) ? null : inWay(a, m.path, m.s, Math.max(m.v, 0.4, m.top * 0.9));
     m.cap = Infinity;
     if (!hit) { if (m.dash && m.t - m.roundAt > 0.8 && m.t > m.asideAt) m.dash = null; return; }
     const { o, d, t } = hit, v = Math.hypot(o.vx, o.vz);
@@ -472,7 +492,7 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
     if ((m.mindIn -= dt) <= 0) { m.mindIn = 0.1; mind(a); }
     if (m.heed) m.cap = 0;
     if (m.cap < 0.05 && m.v < 0.06) { hold(a); resting(a, dt); return; }
-    if (!m.pace && m.dash !== m.route && a.speed !== m.top) { m.top = a.speed; m.speedAt = paced(m, P, m.top); }
+    if (m.dash !== m.route && a.speed !== m.top) { m.top = a.speed; m.speedAt = paced(m, P, m.top); }
     // Up or down a step just ahead or under her.
     const climb = m.steep ? m.rideAt(m.s + 0.2) - m.rideAt(m.s - 0.2) : 0;
     // Told to stop (her route taken away with nothing new coming), she pulls up in a step or two.
@@ -511,13 +531,14 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
       if (step) { const off = onTread(step.way, i, step.tread) - (d - step.d) / step.tread, e = off - Math.round(off); d += e * step.tread * on * ease01(2 - 4 * Math.abs(e)); }
       if (m.steep) d = foothold(m, i, d, s, m.v * m.gait.beta / 2 / m.gait.rate);
       P.at(d, s1);
-      h.x = s1.x + Math.cos(s1.th) * lx; h.z = s1.z - Math.sin(s1.th) * lx; h.yaw = s1.th; h.y = m.steep ? beside(m, h.x, h.z, m.floorAt(d)) : m.floorAt(d);
+      h.x = s1.x + Math.cos(s1.th) * lx; h.z = s1.z - Math.sin(s1.th) * lx; h.yaw = s1.th; h.y = sole(h, beside(m, h.x, h.z, m.floorAt(d)));
     });
     if (m.onPaw) for (let i = 0; i < 2; i++) if (m.paws.paws[i].landed) m.onPaw(m.paws.paws[i]);
     if (m.stopping) { if (m.v <= 0.02) { m.route = null; hand(a, 'rest'); } } else if (m.s >= end - 0.004) arrive(a);
   }
-  // The floor a little to the side of her way, where it is `y` high: no further from it than a step.
-  function beside(m, x, z, y) { const f = m.gait.floor(x, z, y); return Math.abs(f - y) > 0.24 ? y : f; }
+  // The floor a little to the side of her way, where it is `y` high: no further from it than a step, and where there are no
+  // steps than a rug.
+  function beside(m, x, z, y) { const f = m.gait.floor(x, z, y); return Math.abs(f - y) > (m.steep ? 0.24 : 0.03) ? y : f; }
   // Where paw i comes down on the stairs, near `d` along her way: flat on one tread, and never so far ahead of its joint as
   // it lands, or behind it as it lifts, that its leg cannot reach. Her middle is at `s` halfway, `half` before it as she lands.
   function foothold(m, i, d, s, half) {
@@ -573,6 +594,12 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
     m.toRoll = m.toAhead = m.toNod = 0;
     overs(m, dt);
     if (m.jump) { fade(m, dt); jumping(a, dt); after(a, dt); return; }
+    if (a.riding) {
+      fade(m, dt); tail(a, dt);
+      if (!a.hop || !a.riding.still()) return;
+      leap(a, a.pos, true); jumping(a, 0); after(a, dt);
+      return;
+    }
     posture(a, dt);
     if (m.wait) waiting(a, dt);
     stepAside(a);
@@ -665,6 +692,8 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
     }
   }
   const stop = a => { if (a.m.clip) { a.m.past = a.m.clip; a.m.clip = null; } };
+  // It is over now, wherever in it she is, and she goes on to what comes after.
+  const cut = a => { const c = a.m.clip; stop(a); c?.then?.(); };
   // What she did last lets go of her, in a leap too: held through it, a crouch would come on top of the leap's own.
   const fade = (m, dt) => { if (m.past && (m.past.w -= dt * 4.5) <= 0) m.past = null; };
   function playing(a, dt) {
@@ -688,18 +717,5 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
     }
     c.then?.();
   }
-  // Round in a small circle, on her feet: `turns` times, to her left (1) or right (-1), at a speed of `pace`: on the side
-  // where there is room for it, tighter and slower if there is little, and not at all if there is none.
-  function circle(a, turns, left, radius, pace, then = null) {
-    const m = a.m, from = { x: a.pos.x, z: a.pos.z, th: a.facing, k: 0 };
-    for (const r of [1, 0.7, 0.4]) for (const way of [1, -1]) {
-      const path = circlePath(from, radius * r, turns, left * way);
-      if (a.onFloor && !clearWay(a, path, m.build.wide)) continue;
-      a.route = [{ x: a.pos.x, z: a.pos.z }]; m.route = a.route; a.then = then; m.stopping = false; m.look = null; m.pace = pace * Math.min(1, r / 0.7);
-      start(a, path, m.pace);
-      return;
-    }
-    then?.(true);
-  }
-  return { join, stand, tick, face, heed, ahead: a => (a.m.mode === 'walk' ? ahead(a) : a.route), circle, along, jump, rest, play, finish, stop };
+  return { join, stand, tick, face, heed, ahead: a => (a.m.mode === 'walk' ? ahead(a) : a.route), along, jump, rest, play, finish, cut, stop };
 }

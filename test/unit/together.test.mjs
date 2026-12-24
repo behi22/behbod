@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { FIRE, byTheFire, outOfStep, BALL, onField, rollWay, TAG, course } from '../../web/src/pure/together.js';
+import { FIRE, byTheFire, outOfStep, BALL, onField, rollWay, TAG, course, RIDE, SEAT, nearestOn, offTo } from '../../web/src/pure/together.js';
 import { fly } from '../../web/src/pure/jessi.js';
 import { MOMENTS } from '../../web/src/pure/moments.js';
+import { JOINTS } from '../../web/src/pure/bh22.js';
+import { makeCollision } from '../../web/src/pure/collide.js';
 
 const flat = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const W = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8'));
@@ -74,6 +76,39 @@ test('the way they run at tag is one smooth line through the lounge, clear of ev
   }
 });
 
+test('the round of the ride is closed, smooth, on one floor and clear of everything, and free floor to jump down to is never far', () => {
+  const way = course(RIDE.way, true), floor = makeCollision(W).groundAt, solid = W.colliders.filter(c => c.max[2] > 0.05 && c.min[2] < 0.7);
+  const off = ([x, y]) => Math.min(...solid.map(c => Math.hypot(Math.max(c.min[0] - x, 0, x - c.max[0]), Math.max(c.min[1] - y, 0, y - c.max[1]))));
+  assert.ok(way.long > 20 && way.long < 28, `${way.long}`);
+  assert.ok(flat(way.at(0), way.at(way.long)) < 1e-9 && flat(way.at(-1), way.at(way.long - 1)) < 1e-9);
+  for (let s = 0; s < way.long; s += 0.1) {
+    const p = way.at(s), q = way.at(s + 0.1), r = way.at(s + 0.2), th = Math.atan2(q[0] - p[0], p[1] - q[1]), turn = Math.atan2(r[0] - q[0], q[1] - r[1]) - th;
+    assert.ok(Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) < 0.1 / 0.42, `too tight a bend at ${p}`);
+    assert.ok(off(p) > 0.4, `too close to something at ${p}`);
+    // The floor under it, and round it: no edge, no step.
+    for (let k = 0; k < 8; k++) assert.ok(Math.abs(floor(p[0] + Math.sin(k * 0.785) * 0.33, -p[1] + Math.cos(k * 0.785) * 0.33, 0.05)) < 0.02, `an edge by ${p}`);
+    // I stand right before them: she still has somewhere to go, within a turn she makes in the spring.
+    const me = [p[0] + Math.sin(th) * 0.7, -p[1] + Math.cos(th) * 0.7], to = offTo([p[0], -p[1]], th, (x, z) => off([x, -z]) > 0.16 && Math.abs(floor(x, z, 0.05)) < 0.02 && Math.hypot(x - me[0], z - me[1]) > 0.45), way2 = Math.atan2(to[0] - p[0], to[1] + p[1]) - th;
+    assert.ok(off([to[0], -to[1]]) > 0.16 && Math.abs(Math.atan2(Math.sin(way2), Math.cos(way2))) < 1.31, `nowhere to jump at ${p}`);
+  }
+});
+
+test('where she waits on her walks the round comes by, and the nearest place on it is found', () => {
+  const way = course(RIDE.way, true);
+  for (const p of [[11.5, 11], [10.6, 11.6], [6.6, 6.4], [14, 10.5]]) assert.ok(nearestOn(way, p).far < RIDE.by, `${p}`);
+  const { s, far } = nearestOn(way, RIDE.way[5]);
+  assert.ok(far < 0.04 && flat(way.at(s), RIDE.way[5]) < 0.04);
+});
+
+test('she sits on its top with every paw, clear of its feeler', () => {
+  for (const [x, z] of SEAT.paws) {
+    assert.ok(Math.abs(x) < 0.075 && Math.abs(z) < 0.065, `${x}, ${z}`);
+    assert.ok(Math.hypot(x - JOINTS.tip[0], z - JOINTS.tip[2]) > 0.05);
+  }
+});
+
+test('with nowhere free to jump to she still jumps', () => { assert.equal(offTo([0, 0], 0, () => false).length, 2); });
+
 test('what they do together is rare', () => {
-  for (const id of ['fireside', 'ballgame', 'tag']) assert.ok(MOMENTS[id].cool >= 900 && MOMENTS[id].weight <= 2, id);
+  for (const id of ['fireside', 'ballgame', 'tag', 'ride']) assert.ok(MOMENTS[id].cool >= 900 && MOMENTS[id].weight <= 2, id);
 });

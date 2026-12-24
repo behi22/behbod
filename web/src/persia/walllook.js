@@ -29,6 +29,9 @@ float noise(vec2 p) {
 }
 `;
 
+// Written where there is no height (flatpicture.js): far below any there is, so the least of it between two dots still tells.
+export const NOTHING = -1000;
+
 const SOLID = `float polished = 0.0;
 {
   // uTaken: while the picture is being made, the way to an eye (and 1); in the house, no such thing.
@@ -60,7 +63,16 @@ const SOLID = `float polished = 0.0;
   // leaf's side stands out of it any more, and nothing jumps when the plain shape takes over.
   float even = making ? 0.0 : smoothstep(uEvened.x, uEvened.y, wide);
   if (even > 0.0) {
-    for (int i = 0; i < 3; i++) at = spot.xy + clamp(sight.xy * ((textureLod(uEven, at, 0.0).r - spot.z) / sight.z), -0.05, 0.05);
+    // Down the line of sight from a little before the piece until it goes under the shape, and then between the last two
+    // steps. Past the outline there is no height and nothing in the picture; a line that meets nothing keeps its own place.
+    vec2 slope = sight.xy / sight.z, was = vec2(0.0);
+    for (float s = -0.08; s < 0.085; s += 0.01) {
+      vec2 there = spot.xy + slope * s;
+      float over = textureLod(uEven, there, 0.0).r - spot.z - s;
+      bool on = over > -0.5 && all(lessThan(abs(there - 0.5), vec2(0.497)));
+      if (on && over <= 0.0) { at = there - slope * 0.01 * (was.y > 0.5 ? over / min(over - was.x, -1e-4) : 0.0); break; }
+      was = vec2(over, on ? 1.0 : 0.0);
+    }
     at = mix(spot.xy, at, even);
   }
   vec2 inside = step(abs(at - 0.5), vec2(0.497));
@@ -162,20 +174,18 @@ ${sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex
   return m;
 }
 
-// These two add light to what is drawn already, so they are left as light: turned into the screen's values first, as on
-// the low setting, they came out far too strong.
-// On the wall behind a piece: its soft shadow, or (`lit`) the light its lamps throw there, a warm strip's behind the sun
-// and the spots' or the picture lamp's own.
-export function onWall(U, map, lit, name) {
-  const spill = name === 'sun' ? 'vec3(0.98, 1.0, 1.05)' : 'vec3(1.37, 0.94, 0.53)';
+// The light of the strip behind the sun on the wall round it; the wall's own light holds the rest (blender/lib/wallpieces.py).
+// It adds to what is drawn already, so it is left as light: turned into the screen's values first, as on the low setting,
+// it came out far too strong.
+export function glow(U, map) {
   return new THREE.ShaderMaterial({
-    name: lit ? 'wall_glow' : 'wall_shadow', transparent: true, depthWrite: false, blending: lit ? THREE.AdditiveBlending : THREE.NormalBlending,
+    name: 'wall_glow', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: { uMap: { value: map }, uLamp: U.uLamp },
     vertexShader: 'varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `uniform sampler2D uMap; uniform vec3 uLamp; varying vec2 vUv;
 void main() {
-  vec4 t = texture2D(uMap, vec2(vUv.x, 1.0 - vUv.y));
-  ${lit ? `gl_FragColor = vec4((t.g * t.g * vec3(1.37, 0.94, 0.53) + t.b * t.b * ${spill}) * uLamp, 1.0);` : 'gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0 - t.r);'}
+  float g = texture2D(uMap, vec2(vUv.x, 1.0 - vUv.y)).r;
+  gl_FragColor = vec4(g * g * vec3(1.37, 0.94, 0.53) * uLamp, 1.0);
 }`,
   });
 }

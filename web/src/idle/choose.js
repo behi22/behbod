@@ -5,11 +5,11 @@ const AFTER_PLAIN = 0.8, AFTER_SPECIAL = 0.2;
 const between = ([a, b], k) => a + (b - a) * k;
 
 // What fits where he is: `watch` and `pocket` whether he wears them, `record` one turning beside him, `hour` 0 to 23,
-// `outside` the bay before him.
-export function whatFits({ watch, pocket, record, hour, outside }) {
+// `outside` the bay before him, `pet` whether one of them is beside him to be stroked.
+export function whatFits({ watch, pocket, record, hour, outside, pet }) {
   return {
     plain: ['stretch', 'neck', ...(watch ? ['watch'] : []), ...(pocket ? ['pocket'] : [])],
-    special: [...(record ? ['nod'] : []), ...(hour >= 23 || hour < 5 ? ['yawn'] : []), ...(outside ? ['view'] : [])],
+    special: [...(record ? ['nod'] : []), ...(hour >= 23 || hour < 5 ? ['yawn'] : []), ...(outside ? ['view'] : []), ...(pet ? ['stroke'] : [])],
   };
 }
 
