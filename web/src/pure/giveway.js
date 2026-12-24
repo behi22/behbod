@@ -36,6 +36,8 @@ export function mayRoll(room, a, b, how = 'errand') {
   }
   return true;
 }
+// Whether a hop from `a` to `b` would bring it down where I am about to be, `way` (the first where I am), nearer to me than it was.
+export const underMe = (way, a, b) => way.length > 0 && level(way[0], b) && flat(way[0], b) < flat(way[0], a) && gap(way, b) < KEEP;
 // Points from a to b, both in, a hand's breadth apart; and the floor just ahead of me along `dir`.
 export function along(a, b, step = 0.2) {
   const n = Math.max(1, Math.ceil(flat(a, b) / step));
@@ -55,6 +57,9 @@ export function inWay(me, to, bot, far = 1.2) {
 }
 // Whether I am right at it and on my way, `dir`, into it or against its side.
 export const pushing = (me, dir, bot) => level(me, bot) && flat(me, bot) < BUMP && dir.x * (bot.x - me.x) + dir.z * (bot.z - me.z) > 0 && inWay(me, { x: me.x + dir.x, z: me.z + dir.z }, bot);
+// Whether it holds me there from beside or half behind me: right up against me as I want on, along `dir`, and get nowhere
+// (`speed`, metres a second), a wall being at my other side.
+export const pinning = (me, dir, speed, bot) => speed < 0.3 && (dir.x !== 0 || dir.z !== 0) && level(me, bot) && flat(me, bot) < TOUCH + 0.04;
 
 // Whether my body (a capsule with its feet at `me`) is inside BH-22's, by more than a graze.
 export function inside(me, bot) {

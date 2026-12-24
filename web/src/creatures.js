@@ -27,7 +27,7 @@ import { wrap } from './pure/drive.js';
 import { DANCE, JOY, PET, GREET, dance as danceAt, joy, petted, greeting, pourTea, offerTea, chat } from './pure/bh22acts.js';
 import { planLanes, startLanes, workLanes } from './pure/bh22tools.js';
 import { makeCharge } from './bh22charge.js';
-import { BUMP, TOUCH, KEEP, CLEAR, PAST, gap, ahead, discs, pushing } from './pure/giveway.js';
+import { BUMP, TOUCH, KEEP, CLEAR, PAST, gap, ahead, discs, pushing, pinning } from './pure/giveway.js';
 
 // The loft's residents: BH-22 the droid, Pishi the tabby and white cat and Jessi the white Shih Tzu.
 // They walk the same path grid I do and run small daily routines. BH-22's and the pets' bodies are models
@@ -269,6 +269,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
     solid: meta.colliders.filter(c => !doors.has(c.name)).map(c => ({ x0: c.min[0], x1: c.max[0], z0: -c.max[1], z1: -c.min[1], y0: c.min[2], y1: c.max[2] })),
     others: () => { onPets.length = 0; for (const a of [pishi, jessi]) if (a.onFloor && Math.abs(a.pos.y - r2.pos.y) < 0.3) onPets.push(a.pos); return onPets; },
     room: () => room,
+    coming: () => (lastCtx?.going.x || lastCtx?.going.z ? ahead(lastCtx.player, lastCtx.going, 1.2) : []),
   });
   const charge = makeCharge(r2, scene, new THREE.Vector3(dock.x, DOCK_TOP, dock.z));
   let tipAt = 0;
@@ -322,14 +323,17 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
       };
     });
   }
+  const meWas = new THREE.Vector3();
   function tickRoom(dt, ctx) {
+    const speed = Math.hypot(ctx.player.x - meWas.x, ctx.player.z - meWas.z) / Math.max(dt, 1e-3);
+    meWas.copy(ctx.player);
     if (botMoves.hopping || r2.state.startsWith('keeper')) return;
     if (gap(room, r2.pos) < TOUCH - 0.005) {
       if (posed()) { r2Fresh(); r2.state = 'pause'; r2.timer = 2; }
       stepAside([]);
       return;
     }
-    r2.pushed = pushing(ctx.player, ctx.going, r2.pos) && !posed() ? r2.pushed + dt : 0;
+    r2.pushed = (pushing(ctx.player, ctx.going, r2.pos) || pinning(ctx.player, ctx.going, speed, r2.pos)) && !posed() ? r2.pushed + dt : 0;
     if (r2.pushed > WAIT) stepAside(ahead(ctx.player, ctx.going));
   }
 

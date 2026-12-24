@@ -5,7 +5,7 @@ import { makeNav } from '../../web/src/pure/nav.js';
 import { makeCollision, R } from '../../web/src/pure/collide.js';
 import { PLANTS, SCOPE, PEN } from '../../web/src/pure/residents.js';
 import { FAN_SPOT } from '../../web/src/pure/desk.js';
-import { BOT, GONE, TOUCH, KEEP, CLEAR, gap, mayRoll, along, ahead, discs, inWay, pushing, inside, wayOff, stepPast, topUnder } from '../../web/src/pure/giveway.js';
+import { BOT, GONE, TOUCH, KEEP, CLEAR, gap, mayRoll, along, ahead, discs, inWay, pushing, inside, wayOff, stepPast, topUnder, pinning, underMe } from '../../web/src/pure/giveway.js';
 
 const W = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8'));
 const nav = makeNav(W, { off: n => n === 'slider_slide' });
@@ -55,6 +55,24 @@ test('I push it when I walk into it or against its side, not when I walk by with
   assert.equal(pushing(at(0, 0), on, at(0.7, 0)), false, 'not yet at it');
   assert.equal(pushing(at(0, 0), { x: 0, z: 0 }, at(0.41, 0)), false, 'standing');
   assert.equal(pushing(at(0, 0), on, { x: 0.41, y: -3, z: 0 }), false, 'on another floor');
+});
+
+test('it pins me when it is right up against me, wherever, as I want on and get nowhere; not when I get on, stand still or am clear of it', () => {
+  const on = { x: 1, z: 0 };
+  for (const bot of [at(0.41, 0), at(0.1, 0.4), at(-0.1, 0.4), at(-0.3, -0.28)]) assert.equal(pinning(at(0, 0), on, 0, bot), true, JSON.stringify(bot));
+  assert.equal(pinning(at(0, 0), on, 1.9, at(-0.1, 0.4)), false, 'I get on');
+  assert.equal(pinning(at(0, 0), { x: 0, z: 0 }, 0, at(0.41, 0)), false, 'standing');
+  assert.equal(pinning(at(0, 0), on, 0, at(-0.1, 0.5)), false, 'clear of it');
+  assert.equal(pinning(at(0, 0), on, 0, at(0.41, 0, -3)), false, 'on another floor');
+});
+
+test('a hop comes down in my way only where I am about to be, and nearer to me than it was', () => {
+  const way = ahead(at(0, 0), { x: 1, z: 0 }, 1.2);
+  assert.equal(underMe(way, at(2, 0), at(1.4, 0)), true, 'onto the tread I am walking to');
+  assert.equal(underMe(way, at(2.6, 0), at(2, 0)), false, 'with room to spare');
+  assert.equal(underMe(way, at(0.6, 0), at(1.2, 0)), false, 'away from me, before me');
+  assert.equal(underMe([], at(2, 0), at(1.4, 0)), false, 'I stand still');
+  assert.equal(underMe(way, at(2, 0, 3), at(1.4, 0, 3)), false, 'on another floor');
 });
 
 test('inside: up against it, beside it on a stair or on top of it is not; in it is', () => {

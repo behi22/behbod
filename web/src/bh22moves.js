@@ -1,5 +1,5 @@
 import { TRACK, WHEEL, HOP, makeBot, roll, swing, follow, inReverse, backUp, spring, sprung, ledge, landing, makeHop, hopOver, hopAt, wrap } from './pure/drive.js';
-import { TOUCH, KEEP, gap, mayRoll } from './pure/giveway.js';
+import { TOUCH, KEEP, gap, mayRoll, underMe } from './pure/giveway.js';
 import { RIM, brink, level } from './pure/brink.js';
 
 // BH-22 on the move: its route and its turns become two wheels on the floor (pure/drive.js), and its weight follows. It
@@ -10,12 +10,12 @@ import { RIM, brink, level } from './pure/brink.js';
 // in `act`, wiped every frame: y (down, metres), pitch, roll, yaw (radians: forward, to its left, round), head (`yaw`
 // null: looks about by itself; `level`: kept dead level, for what it carries on it), eyes (`gaze`, and `lids`: held this open, null: it blinks), `hz` how quick, and `v`, `w` to roll about freely.
 // `ground(x, z, y)`: the floor for its wheels. `solid`: the boxes it keeps out of. `others()`: the pets on the floor. `room()`:
-// where I am and am about to be moved to (pure/giveway.js), which every roll and hop of its keeps out of. `r2.aside`: it is on its
-// way out of my room, at ASIDE; `r2.detour`: round me from right beside me; `r2.lost`: it waits for a new way.
+// where I am and am about to be moved to (pure/giveway.js), which every roll and hop of its keeps out of; `coming()`: where I am
+// and my next steps, which no hop of its comes down in. `r2.aside`: it is on its way out of my room, at ASIDE; `r2.detour`: round me from right beside me; `r2.lost`: it waits for a new way.
 const PIVOT = 0.045, LOW = -0.06, HIGH = 0.004, GAP = 0.38, PET = 0.3, NOD = 0.2, ASIDE = 1.6;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-export function makeMoves(r2, { ground, solid = [], others = () => [], room = () => [] }) {
+export function makeMoves(r2, { ground, solid = [], others = () => [], room = () => [], coming = () => [] }) {
   const b = makeBot(r2.pos.x, r2.pos.z, r2.facing), from = { x: b.x, z: b.z };
   const act = {}, rest = { y: 0, pitch: 0, roll: 0, headYaw: null, headPitch: 0, headRoll: 0, gazeY: 0, lids: null, hz: 2.6, v: null, w: 0, free: false, level: false };
   const s = { y: spring(), pitch: spring(), roll: spring(), headYaw: spring(), headPitch: spring(), headRoll: spring(), gazeX: spring(), gazeY: spring() };
@@ -41,6 +41,12 @@ export function makeMoves(r2, { ground, solid = [], others = () => [], room = ()
     if (mayRoll(room(), here, there, !r2.route.length ? 'errand' : r2.aside ? 'aside' : r2.detour ? 'round' : 'errand')) return true;
     stopped = true;
     return false;
+  }
+  // Whether a hop this far on may be begun: neither into my room nor onto the tread I am walking to.
+  function mayLand(far) {
+    if (!roomFor(b.x + Math.sin(b.yaw) * far, b.z + Math.cos(b.yaw) * far)) return false;
+    if (underMe(coming(), here, there)) { stopped = true; return false; }
+    return true;
   }
   function may(x, z) {
     if (!roomFor(x, z)) return false;
@@ -134,7 +140,7 @@ export function makeMoves(r2, { ground, solid = [], others = () => [], room = ()
       limit = Math.min(limit, Math.sqrt(0.12 + 2.2 * Math.max(0, e.d - at)));
       const far = e.d < at + HOP.crouch * Math.max(0, b.v) + 0.012 && Math.abs(b.off) < 0.6 && landing(b, e.h, e.d, ground, r2.pos.y);
       if (far) {
-        if (roomFor(b.x + Math.sin(b.yaw) * far, b.z + Math.cos(b.yaw) * far)) hop = { t: -HOP.crouch, up: e.h > r2.pos.y, at };
+        if (mayLand(far)) hop = { t: -HOP.crouch, up: e.h > r2.pos.y, at };
         else { roll(b, 0, 0, dt, may); put(); }
         return;
       }
@@ -161,6 +167,8 @@ export function makeMoves(r2, { ground, solid = [], others = () => [], room = ()
       if (h.t < 0) return;
       const far = h.dist ?? (e && landing(b, e.h, e.d, ground, r2.pos.y));
       if (!far) { hop = null; noHop = now + 0.6; return; }
+      // I may have set out for that tread while it crouched.
+      if (!h.dist && !mayLand(far)) { hop = null; return; }
       if (h.dist) {
         // Onto or off something low, backwards too: over its edge if there is one.
         const way = Math.sign(far), back = { x: b.x, z: b.z, yaw: way > 0 ? b.yaw : b.yaw + Math.PI }, edge = ledge(back, r2.pos.y, ground, Math.abs(far), 0.01);
