@@ -193,18 +193,19 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
   // Paths are planned off the main thread; the answer arrives a frame or two later and is dropped if the resident has
   // been given something else to do in the meantime. From the cat tree's pocket, which the walk grid cannot plan from,
   // Pishi first walks straight out through the gap.
-  // `on`: more points to walk straight on to from there, in the same go; `reach`: BH-22's way ends that near.
-  function goTo(a, target, then, { on = [], reach = 0 } = {}) {
+  // `on`: more points to walk straight on to from there, in the same go; `reach`: BH-22's way ends that near; `exact`: a pet
+  // stops just there, not at the middle of the way finder's cell round it.
+  function goTo(a, target, then, { on = [], reach = 0, exact = false } = {}) {
     if (a === pishi && a.onFloor && !a.hop && inPocket(tb(a.pos))) {
       const epoch = ++a.epoch;
       a.pending = null; a.route = [b2t(...TREE.gap), b2t(...TREE.reach)];
-      a.then = () => { if (a.epoch === epoch) plan(a, target, then, on); };
+      a.then = () => { if (a.epoch === epoch) plan(a, target, then, on, 0, exact); };
       return;
     }
-    plan(a, target, then, on, reach);
+    plan(a, target, then, on, reach, exact);
   }
   // Everyone's ways keep off the floors' edges; BH-22's go round my room too, and end beside it when that is where they lead.
-  function plan(a, target, then, on = [], reach = 0) {
+  function plan(a, target, then, on = [], reach = 0, exact = false) {
     a.route = []; a.hop = null; a.then = null;
     const epoch = ++a.epoch;
     a.pending = true;
@@ -213,6 +214,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
       if (a.epoch !== epoch) return;
       a.pending = null;
       if (!p) { then?.(false); return; }
+      if (exact && clear(p.at(-2) || p[0], target)) p.splice(Math.max(1, p.length - 1), 1, target);
       a.route = [...p.slice(1).map(q => b2t(...q)), ...on]; a.then = then; a.onFloor = true;
       if (!a.route.length) { a.then = null; then?.(true); }
     });
@@ -967,14 +969,24 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
       if (!ok) { lost(); return; }
       jessi.speed = 1.6;
       wait(jessi, Math.max(0, secsOf(flight.at) - flight.t), () => perform('pickup', lies, { marks: { [MOUTH.pickup[0]]: take }, then: () => toMe(0.7, bringBall) }));
-    });
+    }, { exact: true });
   }
   // Held between her teeth (the mouth's own axes: to her left, ahead, down), her jaw open around it by so many degrees.
   const HOLD = { at: [0, -0.012, 0.012], open: 24 };
   function take() { flight = null; jessi.carry = true; jessi.mouth.add(ball); ball.position.set(...HOLD.at); jessi.want.open = HOLD.open; jessi.bub.say('got it!', now); }
-  function letGo() { if (jessi.carry) { jessi.carry = false; jessi.want.open = 0; scene.attach(ball); push(0); } }
+  function letGo() { if (!jessi.carry) return; jessi.carry = false; jessi.want.open = 0; if (ball.parent !== scene) { scene.attach(ball); push(0); } }
+  // Called away with it, she lets it fall out of her mouth ahead of her: hers until it is clear of her teeth.
+  function drop() {
+    if (!jessi.carry) return;
+    if (ball.parent !== scene) {
+      const e = jessi.mouth.matrixWorld.elements, th = Math.atan2(e[4], e[6]);
+      const free = ({ at }) => clearOf(at[0], at[at.length - 1]) && [r2.pos, pishi.pos, lastPlayer].every(o => at.every(p => Math.abs(p[1] - o.y) > 0.5 || Math.hypot(p[0] - o.x, p[2] - o.z) > 0.3));
+      scene.attach(ball);
+      search: for (const v of [1.1, 0.8, 0.5]) for (const side of [0, 0.5, -0.5]) { push(v, th + side); if (free(flight)) break search; }
+    } else if (jessi.mouth.getWorldPosition(V).distanceTo(ball.position) > 0.075) letGo();
+  }
   // The ball rolls off her way at `v` metres a second.
-  function push(v) { flight = { at: fly(ball.position.toArray(), [Math.sin(jessi.facing) * v, 0, Math.cos(jessi.facing) * v], under), t: 0 }; }
+  function push(v, th = jessi.facing) { flight = { at: fly(ball.position.toArray(), [Math.sin(th) * v, 0, Math.cos(th) * v], under), t: 0 }; }
   function bringBall(ok) {
     jessi.speed = jessi.base;
     perform('drop', lastPlayer, { marks: { [MOUTH.drop[0]]: letGo, 0.68: () => push(0.5) }, then: () => {
@@ -1176,7 +1188,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
     // Called away in the middle of it, or stuck: she drops the ball and goes about her day.
     hand.tick(dt, ctx); if (hand.on) jessi.guard = Math.max(jessi.guard, now + 9);
     if (now > jessi.guard && BUSY.includes(jessi.state)) { stopJessi(); jessi.state = 'sniff'; jessi.timer = 2; }
-    if (jessi.state !== 'fetch') letGo();
+    if (jessi.state !== 'fetch') drop();
     stepBall(dt);
     if (ballGone && now > ballGone && jessi.state !== 'fetch') { ball.visible = false; ballGone = 0; flight = null; }
     const st = jessi.state;
@@ -1219,6 +1231,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
       state, on,
       go: (to, speed = jessi.base, on = []) => next(done => { jessi.speed = speed; goTo(jessi, to, done, { on }); }),
       face: way => next(done => moves.face(jessi, way, done)),
+      at: (to, speed = jessi.base) => next(done => { jessi.speed = speed; goTo(jessi, to, done, { exact: true }); }),
       walk: to => next(done => moves.along(jessi, to, null, done)),
       wait: secs => next(done => wait(jessi, secs, done)),
       play: (clip, opts) => next(done => perform(clip, null, { ...opts, then: done })),

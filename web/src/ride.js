@@ -46,8 +46,8 @@ export function makeRide({ begin, end, calm, near, free, pishi, jessi, r2, cat, 
     if (!dt) return;
     if (!pishi.riding && !up) {
       held = false; was = null; m.perched = m.aside = 0;
-      // On her way down her tail goes round it.
-      if (pishi.hop?.mount) m.solid = [...m.solid, box()];
+      // Beside it, or on her way down, her tail goes round it.
+      if (pishi.hop?.mount || (Math.abs(pishi.pos.y - r2.pos.y) < 0.2 && flat(pishi.pos, r2.pos) < 0.7)) m.solid = [...m.solid, box()];
       return;
     }
     dome.updateWorldMatrix(true, false);
@@ -89,7 +89,7 @@ export function makeRide({ begin, end, calm, near, free, pishi, jessi, r2, cat, 
     await s.wait(1.1);
     pishi.rest = 'stand';
     const [x, y] = behind();
-    if (Math.hypot(pishi.pos.x - x, pishi.pos.z + y) > 0.06 && !await s.go(behind(), 0.5)) { end(); return; }
+    if (Math.hypot(pishi.pos.x - x, pishi.pos.z + y) > 0.06 && !await s.at(behind(), 0.5)) { end(); return; }
     g.does = 'waits';
     await s.face(r2.facing);
     await s.wait(0.6);
