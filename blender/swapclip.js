@@ -1,8 +1,9 @@
 // Puts one clip or one mesh from a fresh character build into the shipped character, and nothing else: build_char_v3.py
 // does not give the same file twice (vertex order, a few UVs and normals come out differently run to run), so after a
-// change to the sitting poses only the SitPoses clip is taken from the new build, and after one to the hands only
+// change to the sitting poses only the SitPoses clip is taken from the new build (after one to lib/clearance.py the clips
+// it names, one after the other), and after one to the hands only
 // V3_body. Its channels, bones and materials are matched by name, the old data dropped and the binary packed again.
-//   node blender/swapclip.js <shipped.glb> <fresh.glb> <SitPoses or V3_body> <out.glb>
+//   node blender/swapclip.js <shipped.glb> <fresh.glb> <a clip or V3_body> <out.glb>
 const fs = require('fs');
 const [oldF, newF, name, outF] = process.argv.slice(2);
 function read(f) {

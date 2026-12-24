@@ -2499,8 +2499,10 @@ for act in [a for a in bpy.data.actions if a not in before_a]:
         st.action_slot = act.slots[0]
     tr.mute = True
 # A sitting style for each kind of seat (sit down, idle, stand up), and where each style puts the hips.
-from lib import sitposes
+from lib import sitposes, clearance
 sitposes.add_sitting(arm, ROOT + '/web/assets/sitposes.json')
+# The library's own clips, his hands and sleeves out of his clothes.
+clearance.correct(arm)
 
 
 # ---------- no gaps at the joints ----------
