@@ -10,14 +10,14 @@ import { whenIdle } from '../pure/slices.js';
 
 // His size in the house, and his head's again on top of it (me.js).
 const SIZE = 0.9, HEAD = 0.9;
-// How near something is that he looks at (m), and how fast his legs go from the clip's stance to his own, per second.
-const NEAR = 5, SETTLE = 7;
+// How near something is that he looks at (m), how fast his legs go from the clip's stance to his own, per second, and how
+// long the pocket takes to fall flat behind his hands when he walks off (s).
+const NEAR = 5, SETTLE = 7, FALL = 0.35;
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 // Left alone, he stands easy, looks round, and now and then does something: see moves.js for what, choose.js for when.
 // Each frame, in this order: before() ahead of the animation, under(dt, on) after it, over(dt, now) once the legs stand.
-// `pin`: { id, slow } plays one movement over and over, for looking at it. The pocket is played no other way: his hands do
-// not go far enough in yet for him to do it by himself.
+// `pin`: { id, slow } plays one movement over and over, for looking at it.
 export function makeIdle(me, { pin = null, rand = Math.random } = {}) {
   if (!pin || !Object.hasOwn(MOVES, pin.id)) pin = null;
   const list = []; me.root.traverse(o => { if (o.isBone) list.push(o); });
@@ -29,8 +29,8 @@ export function makeIdle(me, { pin = null, rand = Math.random } = {}) {
   const rig = makeRig(list.map((o, i) => ({ name: o.name, up: at.get(o.parent) ?? -1, p: Array.from(first[`${o.name}.position`] || o.position.toArray(), x => x * SIZE), q: Array.from(first[`${o.name}.quaternion`] || made[i]) })));
   const body = makeBody(rig, made), chooser = makeChooser(rand), gaze = makeGaze(rand), hips = list[body.HIPS];
   const standQ = body.stand.q.map(([i, v]) => [list[i], new THREE.Quaternion().fromArray(v)]), standP = new THREE.Vector3().fromArray(body.stand.p).divideScalar(SIZE);
-  const raw = list.map(() => new THREE.Quaternion()), rawP = new THREE.Vector3(); let held = false, w = 0, move = null, t = 0, rest = 1.5, busy = 0, now = null, cut = false, was = false, spent = 0;
-  const eyes = makeLids(me), pocket = pin?.id === 'pocket' ? makePocket(me, list, rig, () => body.pose(makeMove(MOVES.pocket({})), 3.5)) : { show() {} }, place = [0, 0, 0], extra = {};
+  const raw = list.map(() => new THREE.Quaternion()), rawP = new THREE.Vector3(); let held = false, w = 0, move = null, t = 0, rest = 1.5, busy = 0, now = null, cut = false, was = false, cloth = 0, spent = 0;
+  const eyes = makeLids(me), pocket = makePocket(me, list, rig, () => body.pose(makeMove(MOVES.pocket({})), 3.5)), place = [0, 0, 0], extra = {};
 
   // The mixer writes only what changed since its last frame, so every bone is given back as it left it.
   function before() { if (!held) return; for (let i = 0; i < list.length; i++) list[i].quaternion.copy(raw[i]); hips.position.copy(rawP); held = false; }
@@ -62,7 +62,7 @@ export function makeIdle(me, { pin = null, rand = Math.random } = {}) {
     me.root.position.toArray(place);
     for (let i = 0; i < list.length; i++) list[i].quaternion.toArray(rig.Q[i]); for (let c = 0; c < 3; c++) rig.P[body.HIPS][c] = hips.position.getComponent(c) * SIZE;
     if (body.over(dt, { on: here.on, move, t, extra, cut }, place, me.root.rotation.y)) { for (let i = 0; i < list.length; i++) list[i].quaternion.fromArray(rig.Q[i]); hips.position.set(...rig.P[body.HIPS]).divideScalar(SIZE); }
-    pocket.show(move ? move.at(t).cloth || 0 : 0);
+    cloth = move ? move.at(t).cloth || 0 : Math.max(0, cloth - dt / FALL); pocket.show(cloth);
     spent += (performance.now() - from - spent) * 0.05;
   }
   return { before, under, over, pinned: !!pin, start(id, here = {}) { start(id, here); }, get now() { return now; }, get at() { return move ? t / move.secs : 0; }, get on() { return w > 0; }, get cost() { return spent; }, get strain() { return body.strain; } };

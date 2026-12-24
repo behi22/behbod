@@ -10,11 +10,11 @@ import { between, fade } from '../../web/src/idle/ease.js';
 import { vec } from '../../web/src/idle/rig.js';
 
 const seeded = (n = 7) => () => (n = (n * 16807) % 2147483647) / 2147483647;
-const HERE = { watch: true, record: false, hour: 14, outside: false };
+const HERE = { watch: true, pocket: true, record: false, hour: 14, outside: false };
 
 test('what he does goes with where he is, the hour and what he wears; the plain ones are always there', () => {
-  assert.deepEqual(whatFits(HERE), { plain: ['stretch', 'neck', 'watch'], special: [] });
-  assert.deepEqual(whatFits({ ...HERE, watch: false }).plain, ['stretch', 'neck']);
+  assert.deepEqual(whatFits(HERE), { plain: ['stretch', 'neck', 'watch', 'pocket'], special: [] });
+  assert.deepEqual(whatFits({ ...HERE, watch: false, pocket: false }).plain, ['stretch', 'neck']);
   for (const [k, id] of [['record', 'nod'], ['outside', 'view']]) assert.deepEqual(whatFits({ ...HERE, [k]: true }).special, [id]);
   for (const h of [23, 0, 4]) assert.deepEqual(whatFits({ ...HERE, hour: h }).special, ['yawn']);
   for (const h of [5, 12, 22]) assert.deepEqual(whatFits({ ...HERE, hour: h }).special, []);
@@ -26,7 +26,7 @@ test('the first after about 12 seconds, then every 20 to 40, never the same one 
   const wait = () => { let t = 0; while (!c.due(0.1)) t += 0.1; return t; };
   waits.push(wait()); assert.ok(waits[0] > 9.5 && waits[0] < 14.5, waits[0]);
   for (let i = 0; i < 400; i++) { ids.push(c.next(HERE)); c.done(); const w = wait(); assert.ok(w > 19.5 && w < 40.5, w); }
-  assert.ok(ids.every((id, i) => id !== ids[i - 1])); assert.equal(new Set(ids).size, 3);
+  assert.ok(ids.every((id, i) => id !== ids[i - 1])); assert.equal(new Set(ids).size, 4);
   ids = Array.from({ length: 1000 }, () => c.next({ ...HERE, record: true })); assert.ok(ids.every((id, i) => id !== ids[i - 1]));
   const share = ids.filter(id => id === 'nod').length / ids.length; assert.ok(share > 0.4 && share < 0.6, share);
   c.alone(); const again = wait(); assert.ok(again > 9.5 && again < 14.5, 'left alone again');

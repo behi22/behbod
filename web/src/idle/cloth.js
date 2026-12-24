@@ -7,7 +7,7 @@ const FINGERS = ['index', 'middle', 'ring', 'pinky'];
 const RODS = [...FINGERS.flatMap(f => [['hand', f + '_01', 0.019, 0.014], [f + '_01', f + '_02', 0.013, 0.011], [f + '_02', f + '_03', 0.011, 0.0095], [f + '_03', f + '_04_leaf', 0.0095, 0.009]]), ['hand', 'thumb_01', 0.019, 0.017], ['thumb_01', 'thumb_02', 0.017, 0.0135], ['thumb_02', 'thumb_03', 0.0135, 0.011], ['thumb_03', 'thumb_04_leaf', 0.011, 0.01]];
 // The room between hand and cloth, how the cloth falls away beside the hand, how thick its hem is, and the width of the
 // strip beside a seam where it is held down (metres).
-const ROOM = 0.0135, FALL = 14, HEM = 0.0035, SEAM = 0.02;
+const ROOM = 0.017, FALL = 14, HEM = 0.0035, SEAM = 0.02;
 
 // Each bone's way from the pose a mesh was made in to the one the rig is in: three columns and a place.
 export function matrices(bind, rig, scale) {

@@ -4,11 +4,11 @@ const FIRST = [10, 14], EVERY = [20, 40];
 const AFTER_PLAIN = 0.8, AFTER_SPECIAL = 0.2;
 const between = ([a, b], k) => a + (b - a) * k;
 
-// What fits where he is: `watch` whether he wears one, `record` one turning beside him, `hour` 0 to 23,
+// What fits where he is: `watch` and `pocket` whether he wears them, `record` one turning beside him, `hour` 0 to 23,
 // `outside` the bay before him.
-export function whatFits({ watch, record, hour, outside }) {
+export function whatFits({ watch, pocket, record, hour, outside }) {
   return {
-    plain: ['stretch', 'neck', ...(watch ? ['watch'] : [])],
+    plain: ['stretch', 'neck', ...(watch ? ['watch'] : []), ...(pocket ? ['pocket'] : [])],
     special: [...(record ? ['nod'] : []), ...(hour >= 23 || hour < 5 ? ['yawn'] : []), ...(outside ? ['view'] : [])],
   };
 }
