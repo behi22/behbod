@@ -494,10 +494,10 @@ export function mount(body, api, cover, way) {
     }
     hinted = true; hintSure = -1e9; said = 'Working out the best play.'; saidHint = true;
     refresh();
-    const mine = gen, at = played.length;
+    const mine = gen, were = played.slice();
     let moves = await helper.ask({ kind: 'hint', start: startSt, side: 0, seqs, played, cap: 700 });
     if (moves === undefined) moves = bestRest(await pageNet(), startSt, 0, seqs, played, { until: performance.now() + 30 });
-    if (mine !== gen || phase !== 'move' || played.length !== at) return;
+    if (mine !== gen || phase !== 'move' || played.length !== were.length || played.some((m, i) => m !== were[i])) return;
     hintMoves = moves;
     said = moves.length ? `Hint: ${B.moveWords(0, moves)}` : '';
     if (moves.length) { choose(moves[0].from); aim = moves[0].to; }

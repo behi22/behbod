@@ -47,12 +47,12 @@ function trace() {
 async function open(b, { block = false, sound = true } = {}) {
   const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } }), p = await ctx.newPage(), errs = [], asked = [];
   await ctx.addInitScript(trace);
-  p.on('pageerror', e => errs.push(e.message));
+  p.on('pageerror', e => errs.push(String(e.stack || e.message).split('\n').slice(0, 3).join(' < ')));
   p.on('console', m => { if (m.type() === 'error' && !/favicon|compute-pressure/.test(m.text()) && !OUTSIDE.test(m.text()) && !OUTSIDE.test(m.location()?.url || '')) errs.push(m.text().slice(0, 200)); });
   p.on('request', r => { if (/assets\/residents\//.test(r.url())) asked.push(r.url().replace(/^.*\/|\.mp3$/g, '')); });
   if (block) await p.route('**/assets/residents/**', r => r.abort());
   await p.goto(`${BASE}/?auto&matchday=off&q=low`);
-  await p.waitForFunction(() => window.__loft && __loft.renderer.info.render.calls > 0, null, { timeout: 180000 });
+  await p.waitForFunction(() => window.__loft && __loft.renderer.info.render.calls > 0 && ['pishi', 'jessi', 'bh22'].every(k => __loft.creatures[k].here), null, { timeout: 180000 });
   // Someone put where a moment wants them (Blender axes), out of whatever they were doing; the others out of the way.
   await p.evaluate(() => {
     const L = __loft, C = L.creatures;
@@ -65,6 +65,10 @@ async function open(b, { block = false, sound = true } = {}) {
     window.__me = at => { L.pos.set(at[0], at[2] + 0.05, -at[1]); };
     window.__calm = () => { __put('jessi', L.meta.points.jessi_bed, 'nap', { onFloor: false }); __put('bh22', L.meta.points.bh22_dock, 'dock'); __put('pishi', [3.0, 13.0, 0], 'sit'); };
     window.__act = who => C.act(who, { player: L.pos, mode: 'walk', facing: 0 });
+    // Her purr starts once my hand is on her: 0.7 s into it.
+    window.__purring = then => { const look = setInterval(() => { if (__plays.some(q => q.name === 'purr')) { clearInterval(look); setTimeout(then, 700); } }, 50); };
+    // How far her nose is over her ears, in metres.
+    window.__headUp = () => { const at = b => C.jessi.body.bone(b).getWorldPosition(C.jessi.pos.clone()).y; return at('mouth') - at('head'); };
     // Her ball thrown whichever way there is room for it.
     window.__throw = () => { for (let i = 0; i < 8 && C.jessi.state !== 'fetch'; i++) C.act('jessi', { player: L.pos, mode: 'walk', facing: (i * Math.PI) / 4 }); };
     __calm();
@@ -168,10 +172,10 @@ function stager(p) {
     if (want('purr')) {
       const { ctx, p, errs } = await open(b), { C, moment, byPishi } = stager(p);
       const letGo = () => { const [purr, next] = __plays; return purr.ended !== null && purr.ended - (next ? next.at : __up) < 0.7; };
-      await moment('petted with Jessi close behind me: the hiss takes over from the purr', byPishi, () => { __act('pishi'); setTimeout(() => __put('jessi', [6.5, 10, 0], 'sniff'), 700); }, null, [['purr', 'pishi'], ['hiss', 'pishi']]);
+      await moment('petted with Jessi close behind me: the hiss takes over from the purr', byPishi, () => { __act('pishi'); __purring(() => __put('jessi', [6.5, 10, 0], 'sniff')); }, null, [['purr', 'pishi'], ['hiss', 'pishi']]);
       check('the purr stops as she hisses', await until(p, letGo, null, 4000));
-      await moment('petted, then off she runs', byPishi, () => { __act('pishi'); __act('pishi'); setTimeout(() => { window.__up = __loft.sound.ctx.currentTime; __loft.creatures.force('zoomies'); }, 700); }, null, [['purr', 'pishi']]);
-      check('the purr does not stay where she was', await until(p, letGo, null, 4000));
+      await moment('petted, then off she runs', byPishi, () => { __act('pishi'); __act('pishi'); window.__up = NaN; __purring(() => { const c = __loft.creatures; c.force('zoomies'); const look = setInterval(() => { if (c.pishi.moving || c.pishi.hop) { clearInterval(look); __up = __loft.sound.ctx.currentTime; } }, 16); }); }, null, [['purr', 'pishi']]);
+      check('the purr does not stay where she was', await until(p, letGo, null, 6000), await C(() => `${(__plays[0].ended - __up).toFixed(2)} s after she is off`));
       check('purr: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
     }
@@ -186,14 +190,14 @@ function stager(p) {
         Object.defineProperty(P, 'playing', { get: () => true, configurable: true });
         __put('jessi', [16.4, 9.2, 0], 'sniff', { timer: 60 }); __me([15, 7.5, 0]); __loft.creatures.force('howl');
       });
-      const up = await until(p, () => __howls.length > 0) && await until(p, () => __loft.creatures.jessi.pose.up > 0.8, null, 2500);
+      const up = await until(p, () => __howls.length > 0) && await until(p, () => __headUp() > 0.03, null, 2500);
       const three = await until(p, () => __howls.length >= 3, null, 25000), done = await until(p, () => __loft.creatures.jessi.state === 'happy', null, 12000);
       await until(p, () => __plays.filter(q => q.name === 'howl').every(q => q.ended !== null), null, 5000);
       const r = await p.evaluate(() => ({ at: __howls, plays: __plays.filter(q => q.name === 'howl') }));
       const SECS = 3.56, gaps = r.at.slice(1).map((t, i) => t - r.at[i]);
       check('three howls, never one over another', three && done && gaps.length === 2 && gaps.every(g => g > SECS * 0.98 + 0.3 && g < SECS * 1.02 + 1.5), `${gaps.map(g => g.toFixed(2))} s apart`);
       check('each one heard to its end before the next', r.plays.length === 3 && r.plays.every((q, i) => q.ended !== null && (!r.plays[i + 1] || r.plays[i + 1].at > q.ended)), r.plays.map(q => `${q.at.toFixed(2)} to ${q.ended?.toFixed(2)}`).join(', '));
-      check('her head goes up with it', up);
+      check('her head goes up with it', up, await p.evaluate(() => `${(__headUp() * 100).toFixed(1)} cm now`));
       // Petted in the middle of a howl, she stops howling. (Her ball first: petting is what comes after it.)
       await p.evaluate(() => { __me([8, 11, 0]); __put('jessi', [8.7, 11, 0], 'sniff', { timer: 60 }); });
       await until(p, () => { __throw(); return __loft.creatures.jessi.state === 'fetch'; });
@@ -201,7 +205,7 @@ function stager(p) {
       await p.waitForTimeout(1200);
       await p.evaluate(() => { __plays.length = 0; __loft.creatures.force('howl'); });
       const again = await until(p, () => __plays.length === 1);
-      const headUp = await until(p, () => __loft.creatures.jessi.pose.up > 0.8, null, 2500);
+      const headUp = await until(p, () => __headUp() > 0.03, null, 2500);
       const now = await p.evaluate(() => { __act('jessi'); return __loft.creatures.jessi.state; });
       const cut = again && (await until(p, () => __plays[0].ended !== null, null, 2500)), [len, whole] = cut ? await p.evaluate(() => [__plays[0].ended - __plays[0].at, __plays[0].secs]) : [];
       check('petted mid-howl, the howl stops with her', again && headUp && now === 'petted' && cut && len < whole - 0.1, `${now}, ${cut ? `after ${len.toFixed(2)} of ${whole.toFixed(2)} s` : 'not stopped'}`);
@@ -212,7 +216,7 @@ function stager(p) {
     if (want('levels') && WHICH === 'chromium') {
       // Each sound on its own, through the house's own engine, its every sample read off just before the speakers.
       const ctx = await b.newContext(), p = await ctx.newPage(), errs = [];
-      p.on('pageerror', e => errs.push(e.message));
+      p.on('pageerror', e => errs.push(String(e.stack || e.message).split('\n').slice(0, 3).join(' < ')));
       await p.goto(`${BASE}/dev/audio.html`);
       await p.evaluate(async () => {
         const { makeEngine } = await import('/src/audio/core.js'), { makeSfx } = await import('/src/audio/sfx.js'), sr = 48000, N = 512;

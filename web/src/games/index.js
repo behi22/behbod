@@ -35,10 +35,15 @@ export function passTables([x, y, z], now, room) {
   for (const t of tables) {
     const far = Math.abs(y - t.table[1]) > 2 ? Infinity : Math.hypot(x - t.table[0], z - t.table[2]), say = t.watch(far, now, isGameOpen() && current.title === t.title);
     if (!say) continue;
-    const mine = t.making = say === 'ready' ? {} : null, over = () => { if (t.making === mine) { t.making = null; quiet(); } };
-    quiet();
-    // One that fails is fetched again by the press.
-    t.load().then(m => (mine ? ahead.make && m.ready(room) : m.giveBack())).then(over, over);
+    const mine = t.wanted = say === 'ready' ? {} : null, over = () => { if (t.making === mine) { t.making = null; quiet(); } };
+    if (!mine) { t.making = null; quiet(); }
+    // Only the making has the page to itself, not the wait for its files; one that fails is fetched again by the press.
+    Promise.all([t.load(), mine && ahead.make && room.set()]).then(([m]) => {
+      if (!mine) return m.giveBack();
+      if (t.wanted !== mine || !ahead.make) return;
+      t.making = mine; quiet();
+      return m.ready(room);
+    }).then(over, over);
   }
   return tables.some(t => t.making);
 }

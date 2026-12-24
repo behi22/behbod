@@ -399,11 +399,14 @@ const solid = async (p, how) => {
       // Back on my seat: she is petted only within my reach.
       await C(at => { __loft.pos.fromArray(at); }, seat);
       check('pishi: on the couch she curls up on my lap', onLap && Math.hypot(lapAt[0] - LAP.lap[0], lapAt[1] - LAP.lap[1]) < 0.05, String(lapAt.map(v => v.toFixed(2))));
-      // A click on her: my right palm over her fur from her head to her hips, on her all the way.
+      // A click on her, BH-22 offering a story meanwhile: my right palm over her fur from her head to her hips, on her all
+      // the way.
       await p.waitForTimeout(2500);
       const stroke = onLap && await C(async () => {
-        const c = __loft.creatures.pishi, v = __loft.camera.position.clone();
+        const all = __loft.creatures, c = all.pishi, v = __loft.camera.position.clone(), offer = all.storyOffer, at = all.bh22.pos;
+        all.storyOffer = () => ({ label: 'Hear a story', x: at.x, y: at.y, z: at.z });
         __click('pishi');
+        all.storyOffer = offer;
         const out = { head: 9, hips: 9, off: 0 }, end = performance.now() + 9000;
         while (performance.now() < end) {
           await new Promise(requestAnimationFrame);
@@ -940,6 +943,14 @@ const solid = async (p, how) => {
       check('jessi: she brings her rope toy and drops it at my feet', dropped && toy.d < 1.3 && Math.abs(toy.y) < 0.2, JSON.stringify(toy));
       // Lying on the floor, never sunk into it (its old balls sank 8 mm).
       check('jessi: her rope toy lies on the floor, its lowest point just clear of it', toy.low >= 0 && toy.low < 2, `${toy.low} mm`);
+      // A click on her out on the floor: I stop beside her, not in her, and she answers.
+      await C(() => { __calm(); __me([12.6, 9.4, 0]); __put('jessi', [15.0, 9.2, 0], 'sniff', { timer: 60 }); __loft.yaw = -Math.PI / 2; });
+      await p.waitForTimeout(900);
+      const toHer = await C(() => new Promise(done => {
+        const L = __loft, j = L.creatures.jessi, t0 = performance.now(); let least = 9, went = false; __click('jessi');
+        (function look() { went ||= L.route > 0; least = Math.min(least, Math.hypot(L.pos.x - j.pos.x, L.pos.z - j.pos.z)); if ((went && !L.route) || performance.now() - t0 > 9000) return done({ went, least: +least.toFixed(2), state: j.state }); requestAnimationFrame(look); })();
+      }));
+      check('jessi: a click on her and I walk up beside her, not into her', toHer.went && toHer.least > 0.5 && toHer.least < 1.1 && toHer.state !== 'sniff', JSON.stringify(toHer));
       // Howling along with the piano.
       await C(() => { __put('jessi', [15.0, 9.2, 0], 'sniff', { timer: 60 }); __me([15, 6, 0]); __loft.creatures.force('howl'); });
       const howled = await until(p, () => __loft.creatures.jessi.howls >= 1, null, 20000);

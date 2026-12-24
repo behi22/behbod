@@ -851,7 +851,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyK' && !e.repeat && mode === 'walk') controls.toggle();
   if (e.code === 'Backquote') { showStats = !showStats; $('stats').style.display = showStats ? 'block' : 'none'; }
   // Pressed and let go within one long frame it is a jump all the same.
-  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat && mode === 'walk') leap = true; }
+  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat && mode === 'walk' && door.inside) leap = true; }
 });
 addEventListener('keyup', e => { keys.delete(e.code); if (pianoMode.active) pianoMode.keyup(e); if (mode === 'range') range.key(e, false); if (mode === 'saber') saber.key(e, false); });
 addEventListener('blur', () => keys.clear());
@@ -875,10 +875,9 @@ canvas.addEventListener('pointerup', e => {
   // Only the finger that started the drag counts, so a second finger never turns into a tap.
   if (!dragging || e.pointerId !== dragging.id) return;
   if (dragging.moved < 6 && mode === 'walk') tapMove(e);
-  else if (dragging.moved < 6 && mode === 'sit' && creatures.storyOffer()) { aim(e); if (creatures.hit(ray) === 'bh22') openBook('fire'); }
+  else if (dragging.moved < 6 && mode === 'sit') { aim(e); const who = creatures.hit(ray); if (who === 'bh22' && creatures.storyOffer()) openBook('fire'); else if (who === 'pishi' && creatures.hands?.lap) creatures.act('pishi', cctx); }
   // At the desk Aria answers a click on her, and Ferdowsi's note gives its line in English.
   else if (dragging.moved < 6 && mode === 'desk') { aim(e); if (aria?.hit(ray)) toast(aria.say()); else if (shah.noteHit(ray)) toast(shah.noteSay); }
-  else if (dragging.moved < 6 && creatures.hands?.lap) { aim(e); if (creatures.hit(ray) === 'pishi') creatures.act('pishi', cctx); }
   dragging = null;
 });
 canvas.addEventListener('pointercancel', e => { if (dragging && e.pointerId === dragging.id) dragging = null; });
