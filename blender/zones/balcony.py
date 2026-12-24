@@ -1,8 +1,8 @@
 """The balcony over the bay: the deck, the glass railing, planters, string lights between two posts, the telescope, the
-backgammon table with two chairs, two deck chairs, and the gull on the railing."""
+backgammon set's place, two deck chairs, and the gull on the railing."""
 import math
-from lib.core import zone, box, cyl, sphere, plane, tube, collider, floor, point, interact, seat, char_light, lamp, potted, META
-from zones.layout import BALCONY
+from lib.core import zone, box, cyl, sphere, tube, collider, floor, point, interact, seat, char_light, lamp, potted, META
+from zones.layout import BALCONY, NARD, NARD_CHAIR, NARD_STAND
 
 
 def build(M, E, G):
@@ -49,22 +49,17 @@ def build(M, E, G):
         point('telescope', (tx, ty, 1.2))
         collider('telescope', (tx - 0.4, ty - 0.4, -1), (tx + 0.4, ty + 0.4, 1.4))
         interact('telescope', 'Look through the telescope', (tx, ty - 0.95, 0), r=0.55)
-        # Backgammon on a bistro table with two chairs.
-        bx, by = 15.0, 16.6
-        cyl('bistro_top', 0.45, 0.03, (bx, by, 0.74), M['walnut'], seg=32)
-        cyl('bistro_post', 0.03, 0.72, (bx, by, 0.37), M['black'])
-        cyl('bistro_foot', 0.25, 0.02, (bx, by, 0.01), M['black'], seg=24)
-        box('backgammon', (0.5, 0.36, 0.04), (bx, by, 0.775), M['walnut'], bevel=0.005)
-        plane('screen_backgammon', 0.46, 0.32, (bx, by, 0.797), M['oak'], '+Z')
-        collider('bistro', (bx - 0.45, by - 0.45, -1), (bx + 0.45, by + 0.45, 0.76))
-        for s in (-1, 1):
-            cx = bx + s * 0.8
-            box(f'bistro_chair{s}_seat', (0.4, 0.4, 0.04), (cx, by, 0.46), M['black'], bevel=0.01)
-            box(f'bistro_chair{s}_back', (0.04, 0.4, 0.45), (cx + s * 0.2, by, 0.7), M['black'], bevel=0.01)
-            for lx in (-0.17, 0.17):
-                for ly in (-0.17, 0.17):
-                    cyl(f'bistro_chair{s}_leg{lx}{ly}', 0.012, 0.45, (cx + lx, by + ly, 0.225), M['black'])
-            collider(f'bistro_chair{s}', (cx - 0.22, by - 0.22, -1), (cx + 0.22, by + 0.22, 0.48))
+        # The backgammon set and the stand of its plaque are lit by themselves (build_nard.py): here only what they block,
+        # where one sits and where one plays.
+        (bx, by), (px, py) = NARD, NARD_STAND
+        collider('backgammon_table', (bx - 0.525, by - 0.525, -1), (bx + 0.525, by + 0.525, 0.76))
+        for side, s, face in (('west', -1, 0), ('east', 1, 180)):
+            cx = bx + s * NARD_CHAIR
+            near, back = sorted((cx - s * 0.245, cx + s * 0.17)), sorted((cx + s * 0.17, cx + s * 0.30))
+            collider(f'backgammon_chair_{side}', (near[0], by - 0.262, -1), (near[1], by + 0.262, 0.49))
+            collider(f'backgammon_chair_{side}_back', (back[0], by - 0.19, -1), (back[1], by + 0.19, 0.92))
+            seat(f'backgammon_{side}', 'Sit down', (cx, by - 0.75, 0), (cx + s * 0.02, by, 0.45), face, 'bench', r=0.5)
+        collider('nard_stand', (px - 0.2, py - 0.2, -1), (px + 0.2, py + 0.2, 0.93))
         interact('backgammon', 'Play backgammon', (bx, by - 0.95, 0), r=0.55)
         # Two deck chairs facing the water.
         for i, cx in enumerate((4.6, 5.8)):

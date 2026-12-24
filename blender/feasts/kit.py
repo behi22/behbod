@@ -512,14 +512,14 @@ def in_sight(t, at, side, off=0.00025, steep=0.04, reach=0.5):
     return any(d.dot(side) > steep and t.ray_cast(at + side * off, d, reach)[0] is None for d in WAYS_OUT)
 
 
-def inside_out(least=0.02):
+def inside_out(least=0.02, reach=0.5):
     """Things a part of which can be seen from behind, where the page would leave it open: {thing: area}. A sliver of a
-    part (the open edge of a blade of grass) does not count."""
+    part (the open edge of a blade of grass) does not count. `reach`: longer than the widest closed hollow in it."""
     t, out = tree([o for objs in THINGS.values() for o in objs if o['layer'] != 'glass']), {}
     for n, objs in THINGS.items():
         for o in objs:
             if o['layer'] not in ('glass', 'cloth'):
-                back = sum(p.area for p in o.data.polygons if in_sight(t, p.center, -p.normal, 0.00004, 0.2))
+                back = sum(p.area for p in o.data.polygons if in_sight(t, p.center, -p.normal, 0.00004, 0.2, reach))
                 if back > least * sum(p.area for p in o.data.polygons):
                     out[n] = out.get(n, 0) + back
     return out
