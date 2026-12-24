@@ -1,10 +1,10 @@
-// Puts one clip from a fresh character build into the shipped character, and nothing else: build_char_v3.py does not
-// give the same file twice (vertex order, a few UVs and normals come out differently run to run), so after a change
-// to the sitting poses only the SitPoses clip is taken from the new build, its channels pointed at the same bones by
-// name, the old clip's data dropped and the binary packed again.
-//   node blender/swapclip.js <shipped.glb> <fresh.glb> SitPoses <out.glb>
+// Puts one clip or one mesh from a fresh character build into the shipped character, and nothing else: build_char_v3.py
+// does not give the same file twice (vertex order, a few UVs and normals come out differently run to run), so after a
+// change to the sitting poses only the SitPoses clip is taken from the new build, and after one to the hands only
+// V3_body. Its channels, bones and materials are matched by name, the old data dropped and the binary packed again.
+//   node blender/swapclip.js <shipped.glb> <fresh.glb> <SitPoses or V3_body> <out.glb>
 const fs = require('fs');
-const [oldF, newF, clip, outF] = process.argv.slice(2);
+const [oldF, newF, name, outF] = process.argv.slice(2);
 function read(f) {
   const b = fs.readFileSync(f), jl = b.readUInt32LE(12);
   return { json: JSON.parse(b.slice(20, 20 + jl).toString()), bin: b.slice(20 + jl + 8, 20 + jl + 8 + b.readUInt32LE(20 + jl)) };
@@ -12,9 +12,7 @@ function read(f) {
 const O = read(oldF), N = read(newF);
 const oj = O.json, nj = N.json;
 const viewBytes = (G, i) => { const v = G.json.bufferViews[i]; return G.bin.slice(v.byteOffset || 0, (v.byteOffset || 0) + v.byteLength); };
-// The new clip's accessors, copied over with their bytes as new views.
-const na = nj.animations.find(a => a.name === clip), oi = oj.animations.findIndex(a => a.name === clip);
-if (!na || oi < 0) throw new Error('clip missing');
+// The new accessors, copied over with their bytes as new views.
 const extra = [];
 const accMap = new Map();
 const copyAcc = i => {
@@ -28,10 +26,18 @@ const copyAcc = i => {
   accMap.set(i, oj.accessors.length - 1);
   return oj.accessors.length - 1;
 };
-const byName = new Map(oj.nodes.map((n, i) => [n.name, i]));
-const anim = { ...na, samplers: na.samplers.map(s => ({ ...s, input: copyAcc(s.input), output: copyAcc(s.output) })),
-  channels: na.channels.map(c => { const name = nj.nodes[c.target.node].name; if (!byName.has(name)) throw new Error('no bone ' + name); return { ...c, target: { ...c.target, node: byName.get(name) } }; }) };
-oj.animations[oi] = anim;
+const find = (list, n, what) => { const at = list.flatMap((x, i) => (x.name === n ? [i] : [])); if (at.length !== 1) throw new Error(`${at.length} times the ${what} ${n}`); return at[0]; };
+if (oj.animations.some(a => a.name === name)) {
+  const na = nj.animations[find(nj.animations, name, 'clip')];
+  oj.animations[find(oj.animations, name, 'clip')] = { ...na, samplers: na.samplers.map(s => ({ ...s, input: copyAcc(s.input), output: copyAcc(s.output) })),
+    channels: na.channels.map(c => ({ ...c, target: { ...c.target, node: find(oj.nodes, nj.nodes[c.target.node].name, 'bone') } })) };
+} else {
+  const on = oj.nodes[find(oj.nodes, name, 'mesh')], nn = nj.nodes[find(nj.nodes, name, 'mesh')], bones = G => skin => G.skins[skin].joints.map(i => G.nodes[i].name).join();
+  if (bones(oj)(on.skin) !== bones(nj)(nn.skin)) throw new Error('the bones are numbered differently');
+  const nm = nj.meshes[nn.mesh];
+  oj.meshes[on.mesh] = { ...nm, primitives: nm.primitives.map(p => ({ ...p, attributes: Object.fromEntries(Object.entries(p.attributes).map(([k, i]) => [k, copyAcc(i)])), indices: copyAcc(p.indices),
+    material: find(oj.materials, nj.materials[p.material].name, 'material') })) };
+}
 // Pack again: keep only the views something still uses, accessors and images renumbered to match.
 const usedAcc = new Set();
 const markAcc = i => { if (i !== undefined) usedAcc.add(i); };
