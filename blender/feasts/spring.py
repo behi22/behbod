@@ -394,7 +394,8 @@ def mirror(name, w=0.190, h=0.262, band=0.021, tilt=9):
         o.data.transform(Matrix.Translation((0, 0, lift)))
     v, f = tube([(0, math.sin(t) * h * 0.62 + d / 2 + 0.0035, lift + math.cos(t) * h * 0.62), (0, 0.080, 0.0032)], [0.0032, 0.0032], seg=8)
     out.append(ware.part(name, v, f, BRASS, layer='small', gloss=0.75, metal=1.0, crease=70))
-    v, f = tube([(-w * 0.36, 0.049, 0.0032), (w * 0.36, 0.049, 0.0032)], [0.0024, 0.0024], seg=7)
+    # Its two ends are inside the feet, where no light comes: the corners between them carry it.
+    v, f = tube([(w * 0.36 * k, 0.049, 0.0032) for k in (-1, -0.93, -0.62, -0.31, 0, 0.31, 0.62, 0.93, 1)], 0.0024, seg=7)
     out.append(ware.part(name, v, f, BRASS, layer='small', gloss=0.75, metal=1.0, crease=70))
     v, f = tube([(0, 0.049, 0.0032), (0, 0.080, 0.0032)], [0.0024, 0.0028], seg=7)
     out.append(ware.part(name, v, f, BRASS, layer='small', gloss=0.75, metal=1.0, crease=70))

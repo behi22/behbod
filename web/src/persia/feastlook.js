@@ -11,17 +11,28 @@ const HEAD = `uniform sampler2D uRoom, uPaint, uLight, uCandle;
 uniform vec3 uLamp, uDay;
 uniform float uGlow;
 uniform vec4 uFlames[${FLAMES}];
-varying vec3 vPlace, vFacing;
+varying vec3 vPlace;
 varying vec2 vLay, vDesign;
-varying vec4 vPaint, vLit;
+centroid varying vec3 vFacing;
+centroid varying vec4 vPaint, vLit;
 vec3 opened(vec3 x) { return x / (1.0 - min(x, 0.996)); }
 vec3 fromEye(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
 vec3 shoulder(vec3 x) { return x * (1.0 + x / 6.0) / (1.0 + x); }
+// How far a direction turns from one dot of the screen to the next, squared. What a small round thing mirrors is spread
+// over the dot by it: sharp, it would blink at every step.
+float turned(vec3 d) { vec3 x = dFdx(d), y = dFdy(d); return max(dot(x, x), dot(y, y)); }
 vec3 roomSeen(vec3 d, float dull) {
-  return opened(textureLod(uRoom, vec2(0.5 + atan(d.x, -d.z) / 6.2831853, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / 3.1415927), dull * 5.5).rgb);
+  float wide = 0.5 * log2(turned(d) + 1e-9) + log2(float(textureSize(uRoom, 0).x) / 6.2831853);
+  return opened(textureLod(uRoom, vec2(0.5 + atan(d.x, -d.z) / 6.2831853, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / 3.1415927), max(dull * 5.5, wide)).rgb);
+}
+// A dot takes the pattern at four places in itself: at one, fine lines come and go as one walks.
+vec3 pattern(sampler2D of, vec2 at) {
+  vec2 x = dFdx(at), y = dFdy(at), a = 0.125 * x + 0.375 * y, b = 0.375 * x - 0.125 * y;
+  return 0.25 * (texture2D(of, at + a).rgb + texture2D(of, at - a).rgb + texture2D(of, at + b).rgb + texture2D(of, at - b).rgb);
 }
 float flamesSeen(vec3 at, vec3 n, vec3 v, float gloss) {
   float e = exp2(3.0 + gloss * 8.0), sum = 0.0;
+  e /= 1.0 + e * 0.5 * turned(n);
   for (int i = 0; i < ${FLAMES}; i++) {
     vec3 l = uFlames[i].xyz - at;
     float d2 = dot(l, l);
@@ -34,9 +45,9 @@ float flamesSeen(vec3 at, vec3 n, vec3 v, float gloss) {
 
 // Each kind of surface says its paint, the light on it, the candles' light and how it shines.
 const KIND = {
-  cloth: `vec3 paint = texture2D(uPaint, vDesign).rgb, light = opened(texture2D(uLight, vLay).rgb), warm = opened(texture2D(uCandle, vLay).rgb);
+  cloth: `vec3 paint = pattern(uPaint, vDesign), light = opened(texture2D(uLight, vLay).rgb), warm = opened(texture2D(uCandle, vLay).rgb);
     float metal = 0.0, gloss = 0.0;`,
-  items: `vec3 paint = texture2D(uPaint, vLay).rgb, light = opened(texture2D(uLight, vLay).rgb), warm = opened(texture2D(uCandle, vLay).rgb);
+  items: `vec3 paint = pattern(uPaint, vLay), light = opened(texture2D(uLight, vLay).rgb), warm = opened(texture2D(uCandle, vLay).rgb);
     float metal = step(0.5, vPaint.a), gloss = clamp((vPaint.a - metal * 0.51) / 0.49, 0.0, 1.0);`,
   // On an edge that is smoothed the card reads a corner's value from beside the surface: past 0 and 1, a dot is no number.
   small: `vec4 pigment = clamp(vPaint, 0.0, 1.0), lit = clamp(vLit, 0.0, 1.0);
@@ -113,7 +124,7 @@ export function look(kind, U, pictures = {}) {
     Object.assign(sh.uniforms, U);
     for (const [k, t] of Object.entries(pictures)) sh.uniforms[k] = { value: t };
     const { head, body } = VERTEX[kind];
-    sh.vertexShader = `varying vec3 vPlace, vFacing;\nvarying vec2 vLay, vDesign;\nvarying vec4 vPaint, vLit;\n${head}${sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+    sh.vertexShader = `varying vec3 vPlace;\nvarying vec2 vLay, vDesign;\ncentroid varying vec3 vFacing;\ncentroid varying vec4 vPaint, vLit;\n${head}${sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
   vPlace = (modelMatrix * vec4(transformed, 1.0)).xyz;
   vFacing = mat3(modelMatrix) * normal;
   ${body}`)}`;
