@@ -114,12 +114,13 @@ def join(zid):
 
 
 def shut_lights(lights, zid):
-    # A light kept for one zone's bake is off while any other zone bakes.
-    return [o for o in lights if o.get('zone') not in (None, zid)]
+    # A light kept for one zone's bake is off while any other zone bakes, and one kept out of a zone while that one does.
+    return [o for o in lights if o.get('zone') not in (None, zid) or o.get('not_in') == zid]
 
 
-def bake(zid, px, samples, raw_dir):
-    o = GROUPS[zid]['object']
+def bake(zid, px, samples, raw_dir, only=None):
+    # `only`: a piece of the zone's object, cut out of it, to be baked again into the zone's saved bake.
+    o = only or GROUPS[zid]['object']
     scn = bpy.context.scene
     scn.cycles.samples = samples
     scn.cycles.use_denoising = False
@@ -133,6 +134,8 @@ def bake(zid, px, samples, raw_dir):
     bpy.ops.object.select_all(action='DESELECT')
     o.select_set(True)
     bpy.context.view_layer.objects.active = o
+    if only:
+        img.pixels.foreach_set(np.full(px * px * 4, -1, np.float32))
     print(f'baking {zid}: {len(o.data.polygons)} faces at {px} px, {samples} samples', flush=True)
     lit, finish_was = GROUPS[zid].get('lit'), []
     clamp = scn.cycles.sample_clamp_indirect
@@ -149,12 +152,20 @@ def bake(zid, px, samples, raw_dir):
     shut = shut_lights([o for o in scn.objects if o.type == 'LIGHT'], zid)
     for light in shut:
         light.hide_render = True
-    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'} if lit else {'DIRECT', 'INDIRECT', 'COLOR'}, margin=6, use_clear=True)
+    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'} if lit else {'DIRECT', 'INDIRECT', 'COLOR'}, margin=0 if only else 6, use_clear=not only)
     for light in shut:
         light.hide_render = False
     for socket, v in finish_was:
         socket.default_value = v
     scn.cycles.sample_clamp_indirect = clamp
+    if only:
+        was = bpy.data.images.load(os.path.join(raw_dir, f'{zid}_raw.exr'))
+        old, new = (np.empty(px * px * 4, np.float32) for _ in range(2))
+        was.pixels.foreach_get(old)
+        img.pixels.foreach_get(new)
+        bpy.data.images.remove(was)
+        img.pixels.foreach_set(np.where(new < 0, old, new))
+        print(f'  {np.count_nonzero(new[::4] >= 0)} of {px * px} dots made again', flush=True)
     img.filepath_raw = os.path.join(raw_dir, f'{zid}_raw.exr')
     img.file_format = 'OPEN_EXR'
     img.save()
@@ -251,6 +262,32 @@ def mend_thin(zid, x, filled):
     me.uv_layers['Lightmap'].data.foreach_get('uv', uv)
     missed = mend(x, filled, corner.reshape(-1, 3), uv.reshape(-1, 2)[loops].reshape(-1, 3, 2), mat)
     print(f'  {zid}: {missed} pieces thinner than a texel took the light of what they touch', flush=True)
+
+
+def again(zid, box, samples, raw_dir):
+    # Bakes the faces that reach into `box` (x0, y0, z0, x1, y1, z1) once more and leaves the rest of the saved bake as it is:
+    # for one lamp put right, minutes instead of the zone's hour. The zone is cut in two for it, its faces all still there.
+    o = GROUPS[zid]['object']
+    co = [o.matrix_world @ v.co for v in o.data.vertices]
+    hit = {p.index for p in o.data.polygons if all(min(co[i][a] for i in p.vertices) <= box[a + 3] and max(co[i][a] for i in p.vertices) >= box[a] for a in range(3))}
+    halves = []
+    for name, drop in (('part', lambda f: f.index not in hit), ('rest', lambda f: f.index in hit)):
+        half = o.copy()
+        half.data = o.data.copy()
+        half.name = f'{zid}_{name}'
+        bpy.context.scene.collection.objects.link(half)
+        bm = bmesh.new()
+        bm.from_mesh(half.data)
+        bm.faces.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if drop(f)], context='FACES_ONLY')
+        bm.to_mesh(half.data)
+        bm.free()
+        halves.append(half)
+    o.hide_render = True
+    bake(zid, saved(zid, raw_dir, 'px'), samples, raw_dir, only=halves[0])
+    o.hide_render = False
+    for half in halves:
+        bpy.data.objects.remove(half)
 
 
 def finish_lit(zid, web_dir):
@@ -411,7 +448,7 @@ def load_raw(zid, raw_dir, quiet=False):
     return True
 
 
-def build_all(root, draft, exposure=1.3, reuse=False, only=None, cpu=0, mid=False):
+def build_all(root, draft, exposure=1.3, reuse=False, only=None, cpu=0, mid=False, box=None):
     scn = bpy.context.scene
     if cpu:
         # A fixed number of processor cores, for when the graphics chip is busy or stuck.
@@ -436,6 +473,8 @@ def build_all(root, draft, exposure=1.3, reuse=False, only=None, cpu=0, mid=Fals
     for zid in baked:
         if reuse or (only and zid not in only):
             if os.path.exists(os.path.join(raw_dir, f'{zid}_raw.exr')) and saved(zid, raw_dir, 'layout') == layout_key(zid):
+                if box and only and zid in only:
+                    again(zid, box, full_samples(zid), raw_dir)
                 load_raw(zid, raw_dir)
                 # A saved bake from a `draft` or `mid` run is a trial: say so every time it is used again.
                 if trial(zid, raw_dir):

@@ -5,6 +5,7 @@ blender -b --factory-startup -P blender/build_world.py              (full qualit
 blender -b --factory-startup -P blender/build_world.py -- mid      (half the full bake's size and samples: enough to judge a look)
 blender -b --factory-startup -P blender/build_world.py -- reuse     (finish and export the last full bake again)
 blender -b --factory-startup -P blender/build_world.py -- reuse only=shell   (finish and export just these again from their saved bakes)
+blender -b --factory-startup -P blender/build_world.py -- reuse only=shell box=-0.1,1,5,0.1,3.6,6   (bake just the faces that reach into that box again, in Blender's metres, into the saved bake)
 blender -b --factory-startup -P blender/build_world.py -- only=gallery,shell   (bake just these zones; the rest stay as they are)
 blender -b --factory-startup -P blender/build_world.py -- rugs cpu=12   (the light on each rug, about a quarter of an hour; only=rug_lounge,kilim for some)
 blender -b --factory-startup -P blender/build_world.py -- meta  (only write web/assets/world.json, for the layout checks)
@@ -57,9 +58,10 @@ if not ONLY or ONLY & {'lounge', 'lounge_soft', 'rug_lounge'}:
 # The Persian wall pieces shade and light the rooms they hang in; their own light is baked by blender/build_persia.py.
 from lib import wallpieces
 wallpieces.hang()
+BOX = next((tuple(float(v) for v in a[4:].split(',')) for a in ARGS if a.startswith('box=')), None)
 CPU = next((int(a[4:]) for a in ARGS if a.startswith('cpu=')), 0)
 if 'rugs' in ARGS:
     from lib import ruglight
     ruglight.bake(ROOT, ONLY, CPU)
     sys.exit(0)
-bake.build_all(ROOT, draft='draft' in ARGS, exposure=EXPOSURE, reuse='reuse' in ARGS, only=ONLY, cpu=CPU, mid='mid' in ARGS)
+bake.build_all(ROOT, draft='draft' in ARGS, exposure=EXPOSURE, reuse='reuse' in ARGS, only=ONLY, cpu=CPU, mid='mid' in ARGS, box=BOX)

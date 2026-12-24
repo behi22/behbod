@@ -137,6 +137,7 @@ def written():
 
 
 real, sys.stdout = sys.stdout, sys.stderr
-got = dict(finish=finished(lambda: bake.finish('t', 1.0, TMP)), lit=finished(lambda: bake.finish_lit('t', TMP)), order=[ordered(s) for s in range(4)], model=written())
+got = dict(finish=finished(lambda: bake.finish('t', 1.0, TMP)), lit=finished(lambda: bake.finish_lit('t', TMP)), order=[ordered(s) for s in range(4)], model=written(),
+           off={z: [l['name'] for l in bake.shut_lights([dict(name='lamp'), dict(name='mine', zone='shell'), dict(name='hard', not_in='shell')], z)] for z in ('shell', 'mezz')})
 sys.stdout = real
 print(json.dumps(got))
