@@ -7,6 +7,7 @@ import { MOODS } from '../pure/moods.js';
 import { inSlices, whenIdle, breathe as breath } from '../pure/slices.js';
 import { useAhead } from '../useahead.js';
 import { sendInBands } from '../canvastex.js';
+import { halfPicture } from '../halfpicture.js';
 
 // The range's rooms. Unlike the house, whose zones are baked pictures, these are real materials: each surface's own
 // colour and finish, lit by a lightmap that holds the light alone, with the room reflected in the floor and the
@@ -44,7 +45,9 @@ export const breathe = () => whenIdle();
 let linear = null;
 // `into`: the scene a piece added later will be drawn in, whose lights its shaders are built for. `rest`: a short
 // breath for work somebody waits on (the bench, the gunsmith, a gun taken); the background build passes `breathe`.
-export async function prepare(renderer, scene, camera, { screen = true, picture = true, into = null, rest = breath } = {}) {
+// `as`: the ways it will be drawn, if neither of those two: each runs what it is given with that in place.
+const onto = (renderer, target) => ask => { const was = renderer.getRenderTarget(); try { renderer.setRenderTarget(target); ask(); } finally { renderer.setRenderTarget(was); } };
+export async function prepare(renderer, scene, camera, { screen = true, picture = true, as = null, into = null, rest = breath } = {}) {
   // Asked a piece at a time, in slices of a frame's time: asking for a whole room at once held a slow phone for up to
   // a quarter of a second. One piece per material, kind of mesh and set of shape data (each may need its own program:
   // colours, tangents, extra UVs, morphs); the rest share its program.
@@ -57,16 +60,13 @@ export async function prepare(renderer, scene, camera, { screen = true, picture 
     }
   });
   // One kind of target at a time, each waited for: three only watches the programs it was last asked for.
-  for (const target of [picture ? (linear ||= new THREE.WebGLRenderTarget(1, 1)) : undefined, screen ? null : undefined]) {
-    if (target === undefined) continue;
+  for (const way of as || [picture && onto(renderer, linear ||= new THREE.WebGLRenderTarget(1, 1)), screen && onto(renderer, null)].filter(Boolean)) {
     const jobs = [];
-    await inSlices(pieces, o => {
-      const was = renderer.getRenderTarget();
-      // The target is in place only while three decides what to build, and is put back whatever happens.
-      try { renderer.setRenderTarget(target); if (renderer.compileAsync) jobs.push(renderer.compileAsync(o, camera, lights)); else renderer.compile(o, camera, lights); }
-      finally { renderer.setRenderTarget(was); }
-    }, { rest });
-    await Promise.all(jobs);
+    // The target is in place only while three decides what to build, and is put back whatever happens. A build given up
+    // part way still waits for what it asked for: three's own wait throws once their materials are gone.
+    try {
+      await inSlices(pieces, o => way(() => { if (renderer.compileAsync) jobs.push(renderer.compileAsync(o, camera, lights)); else renderer.compile(o, camera, lights); }), { rest });
+    } finally { await Promise.all(jobs); }
   }
   const mats = new Set();
   for (const o of pieces) for (const m of [].concat(o.material || [])) mats.add(m);
@@ -79,7 +79,7 @@ export async function prepare(renderer, scene, camera, { screen = true, picture 
 // own inner names (three 0.170, pinned in index.html); if any of them differs, this does nothing and three builds them
 // itself, as before.
 const SOURCES = { cubemap: ['compileCubemapShader', '_cubemapMaterial'], equirect: ['compileEquirectangularShader', '_equirectMaterial'] };
-export async function readyBlur(renderer, pmrem, size, source = 'cubemap') {
+export async function readyBlur(renderer, pmrem, size, source = 'cubemap', rest = breathe) {
   try {
     const [compile, material] = SOURCES[source] || [];
     if (!renderer.compileAsync || ['_setSize', '_allocateTargets', compile].some(k => k && typeof pmrem[k] !== 'function')) return;
@@ -98,33 +98,19 @@ export async function readyBlur(renderer, pmrem, size, source = 'cubemap') {
     } finally { renderer.setRenderTarget(was); }
     if (!job) return;
     await job;
-    await useAhead(renderer, mats, { rest: breathe });
+    await useAhead(renderer, mats, { rest });
   } catch (e) { /* three builds them itself */ }
 }
 
 async function picture(url, small) {
-  // Decoded off the main thread where the browser can, so a big lightmap never stalls a frame. `small` halves it
-  // each way: a quarter of the memory, for phones. A browser resizes on the page's own thread, so that is done in a
-  // worker; if the worker cannot, it is done here as before.
+  // Decoded off the main thread where the browser can, so a big lightmap never stalls a frame; at half size on phones.
   if (typeof createImageBitmap === 'function') {
-    if (small) { const shrunk = await shrinkInWorker(url, 2048).catch(() => null); if (shrunk) return new THREE.Texture(shrunk); }
+    if (small) return new THREE.Texture(await halfPicture(url));
     const res = await fetch(url);
     if (!res.ok) throw new Error(`could not load ${url} (${res.status})`);
-    const blob = await res.blob();
-    // A browser that cannot resize while decoding gets the picture whole.
-    if (small) { try { return new THREE.Texture(await createImageBitmap(blob, { resizeWidth: 2048, resizeHeight: 2048, resizeQuality: 'medium' })); } catch (e) { /* whole, below */ } }
-    return new THREE.Texture(await createImageBitmap(blob));
+    return new THREE.Texture(await createImageBitmap(await res.blob()));
   }
   return new THREE.TextureLoader().loadAsync(url);
-}
-function shrinkInWorker(url, size) {
-  if (typeof Worker !== 'function') return Promise.resolve(null);
-  return new Promise((resolve, reject) => {
-    const w = new Worker(new URL('./pictureworker.js', import.meta.url), { type: 'module' });
-    w.onmessage = ({ data }) => { w.terminate(); if (data.bitmap) resolve(data.bitmap); else reject(new Error(data.error)); };
-    w.onerror = e => { w.terminate(); reject(e); };
-    w.postMessage({ url: new URL(url, location.href).href, width: size, height: size });
-  });
 }
 
 export async function loadRangeRoom(meta, renderer, { small = false } = {}) {

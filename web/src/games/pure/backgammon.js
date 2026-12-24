@@ -12,6 +12,8 @@ export const clone = st => ({ b: [st.b[0].slice(), st.b[1].slice()] });
 export const onBoard = (st, side) => st.b[side].reduce((a, n) => a + n, 0);
 export const borneOff = (st, side) => 15 - onBoard(st, side);
 export const pipCount = (st, side) => st.b[side].reduce((a, n, i) => a + n * (i + 1), 0);
+// How far ahead you are in the race: the bot's pips to go less yours (fewer to go is better).
+export const lead = st => pipCount(st, 1) - pipCount(st, 0);
 const allHome = own => { for (let i = 6; i <= BAR; i++) if (own[i]) return false; return true; };
 
 export function canMove(st, side, from, die) {
@@ -41,9 +43,11 @@ export function applyMove(st, side, m) {
   return n;
 }
 
+// On the bar with every point of the other side's home closed: no roll could bring a checker in.
+export const shutOut = (st, side) => st.b[side][BAR] > 0 && st.b[1 - side].slice(0, 6).every(n => n > 1);
 export const applySeq = (st, side, seq) => seq.reduce((s, m) => applyMove(s, side, m), st);
 export const diceList = (d1, d2) => (d1 === d2 ? [d1, d1, d1, d1] : [d1, d2]);
-const posKey = st => st.b[0].join(',') + '|' + st.b[1].join(',');
+export const posKey = st => st.b[0].join(',') + '|' + st.b[1].join(',');
 
 // Every legal way to play the roll: as many dice as possible, and the larger one when only one of two can be used.
 export function legalSequences(st, side, d1, d2) {
@@ -128,7 +132,7 @@ export function winner(st) {
 const SHOTS = [0, 11, 12, 14, 15, 15, 17, 6, 6, 5, 3, 2, 3, 0, 0, 1, 1, 0, 1, 0, 1, 0, 0, 0, 1];
 
 // Higher is better for `side`. Weights are hand tuned: hit, make points, keep blots out of reach, race when ahead.
-function evaluate(st, side) {
+export function evaluate(st, side) {
   const own = st.b[side], opp = st.b[1 - side];
   const myPips = pipCount(st, side), oppPips = pipCount(st, 1 - side);
   let myBack = -1, oppBack = -1;
@@ -188,3 +192,27 @@ export function botMove(st, side, d1, d2) {
 }
 
 export function rollDice(rng = Math.random) { return [1 + Math.floor(rng() * 6), 1 + Math.floor(rng() * 6)]; }
+
+// ---------- the moves in plain words ----------
+// A point as you see it: yours are 1 to 24 counted from your home, and the bot's moves are told in your numbers too.
+const pointName = (side, i) => (i === BAR ? 'bar' : String(side === 0 ? i + 1 : 24 - i));
+const TIMES = ['', '', ' twice', ' three times', ' four times'];
+// One turn's moves: a checker's steps joined into one ("13 to 4") unless it hit on the way, a hit marked, the same move
+// made more than once counted: "13 to 7, 13 to 10", "bar to 20 (hit), 6 off", "13 to 9 twice, 6 to 2 twice".
+export function moveWords(side, moves) {
+  const chains = [];
+  for (const m of moves) {
+    let c = null;
+    for (let i = chains.length - 1; i >= 0 && !c; i--) if (chains[i].to === m.from && !chains[i].hit) c = chains[i];
+    if (c) { c.to = m.to; c.hit = m.hit; } else chains.push({ from: m.from, to: m.to, hit: m.hit });
+  }
+  const said = new Map();
+  for (const c of chains) {
+    const w = `${pointName(side, c.from)}${c.to === OFF ? ' off' : ` to ${pointName(side, c.to)}`}${c.hit ? ' (hit)' : ''}`;
+    said.set(w, (said.get(w) || 0) + 1);
+  }
+  return [...said].map(([w, n]) => w + TIMES[n]).join(', ');
+}
+// A whole turn, the higher die first: "You rolled 6 and 3: 13 to 7, 13 to 10", "Bot rolled double 5: no move".
+export const turnWords = (side, d1, d2, moves) =>
+  `${side === 0 ? 'You' : 'Bot'} rolled ${d1 === d2 ? `double ${d1}` : `${Math.max(d1, d2)} and ${Math.min(d1, d2)}`}: ${moves.length ? moveWords(side, moves) : 'no move'}`;

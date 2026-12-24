@@ -6,10 +6,12 @@ import { makeOutside } from './src/outside.js';
 import { makeUmbrella } from './src/umbrella.js';
 import { makeAquarium } from './src/aquarium.js';
 import { makePhysics } from './src/physics.js';
+import { fontsListed } from './src/fonts.js';
 import { makeMe, readyGold } from './src/me.js';
 import { makeFollowCam, makePetLook } from './src/camera.js';
 import { makePetView } from './src/pure/petview.js';
 import { makeDesk } from './src/desk.js';
+import { makeGaze } from './src/gaze.js';
 import { makeDeskHands } from './src/deskhands.js';
 import { makeDeskMouse } from './src/deskmouse.js';
 import { makeDesktopView } from './src/desktop.js';
@@ -17,13 +19,12 @@ import { makeCmdFill } from './src/cmdfill.js';
 import { forIme } from './src/pure/ime.js';
 import { makeWardrobe } from './src/wardrobe.js';
 import { makeCreatures } from './src/creatures.js';
-import { openGame, isGameOpen, hasOwnSound } from './src/games/index.js';
+import { openGame, isGameOpen, hasOwnSound, passTables } from './src/games/index.js';
 import { makeAudio } from './src/audio/index.js';
 import { makeOutside3d } from './src/outside3d.js';
 import { makeRange } from './src/range/index.js';
 import { makeTelescope } from './src/telescope.js';
 import { makePianoMode } from './src/pianomode.js';
-import { makeMetronome } from './src/metronome.js';
 import { makePianoLamp } from './src/pianolamp.js';
 import { makeSheetMusic } from './src/sheetmusic.js';
 import { makePanels } from './src/panel.js';
@@ -49,12 +50,16 @@ import { makeSpots } from './src/spots.js';
 import { makePersia, addPersia, feastAt } from './src/persia/index.js';
 import { makeHello } from './src/hello.js';
 import { makeLights } from './src/lightswitch.js';
+import { widenLightLines } from './src/lightlines.js';
+import { lightDownlights } from './src/downlights.js';
+import { makeRugs } from './src/rugs.js';
 import { makePishiCam } from './src/pishicam.js';
 import { lightsCommand } from './src/pure/lamps.js';
 import { makeCollision } from './src/pure/collide.js';
 import { GONE, along, discs, inWay, inside, stepPast, topUnder, wayOff } from './src/pure/giveway.js';
 import { sightBoxes, inPocket, TREE } from './src/pure/residents.js';
 import { turnTick } from './src/pure/steps.js';
+import { wrap } from './src/pure/scope.js';
 import { makeLegs } from './src/legs.js';
 import { makePetHands } from './src/pethands.js';
 import { makeInteract, headingToFacing } from './src/pure/interact.js';
@@ -114,7 +119,7 @@ const persiaAt = addPersia(meta, feastAt(new Date(), params.get('holiday')));
 // Where each sitting style puts the hips, and which poses build its motions.
 const sitInfo = await load.json('assets/sitposes.json').catch(() => null);
 // The house's zones come first; a lit zone (the range) is fetched once the house is up.
-const [zoneGltfs, meGltf] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb, z.id))), load.glb('assets/behbod_v3.glb', 'me')]);
+const [zoneGltfs, meGltf] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb, z.id))), load.glb('assets/behbod_v3.glb', 'me'), fontsListed()]);
 
 await settle();
 const screens = makeCanvases(meta, { awake: key => awakeFor(key), holiday: params.get('holiday') });
@@ -132,7 +137,7 @@ const NAVS = {
   open: makeNav(meta, { off: n => n === 'slider_slide' || n === 'secret_door' }),
 };
 const buildNav = () => { nav = world.doors.secret?.open ? NAVS.open : NAVS.shut; };
-const audio = makeAudio(sound);
+const audio = makeAudio(sound, meta.rugs, coarse);
 let doorsReady = false;
 // Doors tell the collision, the physics and the walk grid when they stop or start being solid.
 world = makeWorld(scene, zoneGltfs.map(g => g.scene), meta, screens, (name, on) => {
@@ -199,23 +204,59 @@ function dressing(on) {
 }
 wardrobe = makeWardrobe(me, { unlocked: () => progress.unlocked(), onOpen: () => { dressing(true); me.warm(renderer, camera, scene); }, onClose: () => dressing(false) });
 addEventListener('resize', wardrobeView);
-const legs = window.__legs = makeLegs(me, col, { onStep: () => sound.burst(250 + Math.random() * 90, 1.2, 0.07, 0.1) });
+const legs = window.__legs = makeLegs(me, col, { onStep: () => audio.feet.shuffle(pos) });
 const creatures = makeCreatures(scene, meta, {
   renderer, camera, adopt: o => lights.adopt(o), coarse, toScreen: () => !engine.tier.post,
-  findPath, clear: (a, b) => nav.clear(a, b), groundAt: col.groundAt, sound, fx: audio.sfx, toast,
-  fan: world.fanAt && { spot: FAN_SPOT, at: world.fanAt }, holo: params.has('holo'),
+  findPath, clear: (a, b) => nav.clear(a, b), groundAt: col.groundAt, fx: audio.sfx, toast,
+  fan: world.fanAt && { spot: FAN_SPOT, at: world.fanAt }, holo: params.has('holo'), story: { ready: () => fetchBook().then(b => b.left), open: () => openBook('fire') },
   house: { piano: audio.piano, music: () => (audio.piano.playing || audio.piano.idle < 2 ? 'piano' : sound.on && audio.music.current ? 'record' : null), sun: () => (sunbeams.on && sunbeams.k > 0.3 ? sunbeams.sun : null), dark: () => !!out3d && out3d.light.dayK < 0.15, clear: () => outside.weather === 'clear', about: () => progress.has('about') },
-  onEvent: name => { if (name === 'fan') { deskBits.fanOn(performance.now() / 1000); audio.sfx.click(world.fanAt); } else earn(name); },
+  onEvent: name => { if (name === 'fan') { deskBits.fanOn(performance.now() / 1000); audio.sfx.fan(world.fanAt); } else earn(name); },
 });
 const petHands = makePetHands(me, creatures.pishi);
 function toast(text) { notes.push(text); }
 function earn(id) {
   const title = progress.earn(id);
-  if (title) tellEarned(title);
+  if (title && isGameOpen()) heldAch.push(title); else if (title) tellEarned(title);
 }
 function tellEarned(title) { setTimeout(() => { notes.push({ kind: 'ach', title, count: progress.list().length, of: Object.keys(ACHIEVEMENTS).length }); audio.sfx.achievement(); }, 400); }
-// Opening the about page earns its achievement; the page covers the lane, so the card waits until I am back in the house.
-let heldAch = null;
+// The storybook, fetched the first time a story is offered or the reading chair is sat in. The room holds still under it.
+let book = null, bookAsk = null;
+function fetchBook() {
+  return bookAsk ||= import('./src/storybook.js').then(m => (book = m.makeStorybook({ store,
+    onOpen: restJudge,
+    // The chair's reader gets up with the book shut; by the fire I stay sat.
+    onClose: from => { restJudge(); if (from === 'chair') stand(); else { creatures.storyOver(!!book.left); earn('bh22'); } },
+    onAll: () => earn('tales') })), e => { bookAsk = null; throw e; });
+}
+// Something of its own lies over the house.
+const covered = () => film.playing || screening.isOpen || panels.open || wardrobe.open || isGameOpen() || plaqueOpen || !!book?.isOpen;
+// `from`: 'chair', the library's reading chair, or 'fire', BH-22. The first time it may take a while to fetch: then it
+// opens only if I am still where I asked for it, with nothing else over the house.
+let bookSlow = 0;
+function openBook(from) {
+  const was = mode, place = seat?.id, spot = pos.clone();
+  bookSlow ||= setTimeout(() => toast('The stories are on their way.'), 800);
+  fetchBook().then(b => {
+    if (mode !== was || seat?.id !== place || (!seat && pos.distanceTo(spot) > 1) || covered()) return;
+    keys.clear(); route = null;
+    b.open(from);
+  }, () => toast('The stories could not be fetched.')).finally(() => { clearTimeout(bookSlow); bookSlow = 0; });
+}
+// Seated, how to get up stays on the screen (the piano has its own way out), and what BH-22 offers by the fire comes
+// beside it, never in its place.
+function offerStory() {
+  const seated = mode === 'sit' && !book?.isOpen, it = seated ? creatures.storyOffer() : null, chip = $('story');
+  if (chip.hidden === !!it) { chip.hidden = !it; if (it) chip.textContent = it.label; }
+  const up = $('up'), way = mode === 'gaze' ? 'Back' : 'Stand';
+  up.classList.toggle('on', mode === 'gaze' || (seated && seat.id !== 'piano'));
+  if (up.lastChild.nodeValue !== way) up.lastChild.nodeValue = way;
+  if (coarse || (mode !== 'sit' && mode !== 'rising')) return;
+  if (it && $('prompt').lastChild.nodeValue !== it.label) { $('prompt').lastChild.nodeValue = it.label; prompt.measure(); }
+  $('prompt').classList.toggle('on', !!it);
+  if (it) prompt.place(it);
+}
+// The about page, whose opening earns one, and the games cover the lane, so their cards wait until I am back in the house.
+const heldAch = [];
 // What a run or the saber unlocks is told once I am back in the house, where I can go and wear it.
 const UNLOCK_SAY = { kit: ['The keeper kit', 'wear'], gold: ['The gold colorway', 'wear'], visor: ['The red visor', 'wear'], vault: ['The secret room', 'Its door is at the range'] };
 let toldUnlocks = new Set(progress.unlocked()), unlockQueue = [];
@@ -256,21 +297,19 @@ const scope = makeTelescope(scene, camera, meta, {
   onSpot: () => { toast('That is no moon.'); earn('telescope'); },
   onExit: () => { mode = 'walk'; me.root.visible = true; },
 });
-// The metronome on the piano's lid, the piano lamp that warms while it plays and the sheet music that turns its pages.
-const metronome = makeMetronome({ scene, arm: world.pianoParts.arm, sound, audio, store });
+// The piano lamp that warms while it plays and the sheet music that turns its pages.
 const pianoLamp = makePianoLamp({ scene, bulb: world.pianoParts.lamp });
 const sheetMusic = makeSheetMusic({ scene, meta, sheet: world.pianoParts.sheet, texture: screens.textures.sheet, leaf: screens.textures.sheet_leaf });
-const pianoMode = makePianoMode(audio.piano, { onExit: () => stand(), onPlay: () => earn('piano'), onSilent: () => toast('Turn the sound on (top right) to hear a song.'), onLearned: title => toast(`You played ${title} all the way through.`), metronome, store });
-window.__piano = { metronome, lamp: pianoLamp, sheet: sheetMusic };
+const pianoMode = makePianoMode(audio.piano, { onExit: () => stand(), onPlay: () => earn('piano'), onSilent: () => toast('Turn the sound on (top right) to hear a song.'), onLearned: title => toast(`You played ${title} all the way through.`), store });
+window.__piano = { lamp: pianoLamp, sheet: sheetMusic };
 const panels = makePanels(store);
 const fleet = makeFleet(scene, meta);
-const persia = makePersia(scene, { feast: persiaAt.feast, day: () => out3d?.light.dayK ?? 0 }); window.__persia = persia;
-const printer = makePrinter({ scene, meta, parts: world.printParts, store, b2t, renderer, sfx: audio.sfx, coarse });
+const persia = makePersia(scene, { feast: persiaAt.feast, day: () => out3d?.light.dayK ?? 0, lamps: () => lights.uniforms.room, renderer, camera }); window.__persia = persia;
+const printer = makePrinter({ scene, meta, parts: world.printParts, store, b2t, renderer, coarse });
 const rubik = meta.points.rubik ? makeRubik(scene, b2t(...meta.points.rubik)) : null;
 const aria = makeAria(scene, meta);
 const shah = makeShahnameh(scene, meta);
 const hello = makeHello(scene, { day: () => out3d?.light.dayK ?? 0 }); window.__hello = hello;
-world.retireFighters();
 const tvMatch = meta.screens.tv ? makeTvMatch({ texture: screens.textures.tv, at: b2t(...meta.screens.tv.center).toArray(), normal: [1, 0, 0], fps: () => (tierName === 'high' || tierName === 'ultra' ? 30 : tierName === 'low' ? 5 : 15), head: () => me.head }) : null;
 // The range is fetched behind the scenes, with no click: as soon as I head for the library, where its door is, or
 // (on a computer) once the house has been open for a quiet while. A phone only fetches it on the way there.
@@ -311,10 +350,12 @@ knightReady();
 await breathe(); await settle();
 // The light switch by the front door; the knight's glass case keeps its own light.
 const lights = makeLights(scene, world, { sfx: audio.sfx, skip: [knight?.root] }); window.__lights = lights;
+widenLightLines(scene, o => lights.adopt(o));
+lightDownlights(scene, meta.downlights, lights.uniforms.bulb);
 // The shell's floors, walls, ceilings and glass finished over their baked light, on top of the light switch's change.
 const finish = makeShellFinish({ scene, renderer, coarse, adopt: o => lights.adopt(o) }); window.__finish = finish;
 const pishiCam = makePishiCam({ renderer, scene, screen: scene.getObjectByName('screen_pishi'), texture: screens.textures.pishi, pishi: creatures.pishi, me, coarse }); window.__pishiCam = pishiCam;
-persia.tableReady.then(() => lights.adopt());
+const rugs = makeRugs({ scene, house: meta, lamps: lights.uniforms.room, day: () => out3d?.light.dayK ?? 0, renderer, coarse }); window.__rugs = rugs;
 const sunbeams = makeSunbeams({ scene, renderer, camera, sky: out3d, weather: () => (outside.known ? outside.weather : null), lamps: lights.uniforms.room, quality: () => tierName }); window.__sunbeams = sunbeams;
 const saber = makeSaber({ engine, camera, canvas, coarse, knight, meta, audio: audio.saber, store, progress, onExit: () => { mode = 'walk'; me.root.visible = true; },
   onUnlock: () => { world.showUnlocks(progress.unlocked()); screens.showUnlocks(progress.unlocked()); wardrobe.render(); noteUnlocks(); } });
@@ -410,6 +451,9 @@ let yaw = meta.spawn?.yaw ?? 0, pitch = meta.spawn?.pitch ?? 0.3, dist = coarse 
 // Where click-to-walk is heading: the waypoints still to reach, and what to do on arrival.
 let route = null;
 const things = makeInteract(meta.interact || []);
+// A holiday's table is spoken of once it stands there, and never when its file does not come.
+const feastSpot = persia.feast && things.items.splice(things.items.findIndex(i => i.id === persia.feast), 1)[0];
+persia.feastReady.then(() => things.items.push(feastSpot));
 things.items.push(...shah.spots);
 things.items.push(...hello.spots);
 const keeper = makeKeeper(scene, meta, { coarse, creatures }); window.__keeper = keeper;
@@ -442,6 +486,7 @@ things.items.push(deskBits.spot, jar.spot); window.__desk = deskBits; window.__j
 const followPose = makeFollowCam(col, meta.regions);
 const follow = () => followPose(pos, yaw, pitch, dist, me.crouchK, petView.loose), petView = makePetView(makePetLook(followPose, col, makeCollision({ ...meta, colliders: sightBoxes(meta) })));
 const desk = makeDesk({ camera, me, meta, coarse, follow });
+const gaze = makeGaze({ camera, me, follow, coarse });
 const deskHands = makeDeskHands({ scene, world, me, renderer, camera, lamp: () => lights.k, playing: () => { const g = screens.desktop.games.playing; return !!(g && !g.paused && !g.done); } }); window.__deskHands = deskHands;
 window.__deskMouse = makeDeskMouse({ scene, world });
 // The computer's desktop, laid over the monitor while I sit at it.
@@ -519,6 +564,7 @@ function sit(it) {
     // Sat down, the way I came in is free again; only the way out is kept.
     makeRoom(along(place.root, b2t(...it.at)));
     me.holdPose(place.clips[1]);
+    if (it.id === 'read_chair') openBook('chair');
   } };
   // The camera swings round to a three-quarter front view, so I can see myself sit, whichever way the seat faces.
   const sideA = place.face + 0.85, sideB = place.face - 0.85, gap = a => Math.abs(Math.atan2(Math.sin(a - yaw), Math.cos(a - yaw)));
@@ -539,13 +585,15 @@ function stand() {
     mode = 'walk'; seat = null; makeRoom(); me.endOneShot(); phys?.place(pos); physAt.copy(pos); $('use').textContent = 'Use';
   } };
 }
+// Brings the camera round me by itself, toward `to`, no faster than `most` (radians a second).
+function swing(to, dt, most = Infinity) { yaw += THREE.MathUtils.clamp(wrap(to - yaw) * 3, -most, most) * dt; lastLook = performance.now(); }
 // Moves the character through a sit or a stand: the turn in the first half, the glide either over `settle` of the
 // time (sitting back into the seat) or after `wait` (stepping away once up). BH-22 in the way rolls out of it first.
 const BOT_WAIT = 3;
 function tickSit(dt) {
   const m = sitMove;
   if (!m) return;
-  if (yawGoal !== null) { yaw += Math.atan2(Math.sin(yawGoal - yaw), Math.cos(yawGoal - yaw)) * Math.min(1, dt * 3); lastLook = performance.now(); }
+  if (yawGoal !== null) swing(yawGoal, dt);
   if (m.clip) {
     if (creatures.inMyWay && (m.held = (m.held || 0) + dt) < BOT_WAIT) return;
     me.playOnce(m.clip, true);
@@ -559,6 +607,37 @@ function tickSit(dt) {
   me.root.position.copy(pos);
   me.root.rotation.set(0, facing, 0);
   if (m.t >= 1) { sitMove = null; yawGoal = null; m.then(); if (m.thenStand) stand(); }
+}
+
+// ---------- the painting up close ----------
+// I walk to where it is looked at from and turn to it while the camera comes round behind me, then the camera glides
+// past me to the painting (gaze.js). What there is to say about it comes once the camera is back with me.
+// Seen from my place the painting is straight ahead of a camera turned to FRONT.
+const FRONT = Math.PI;
+let cameFrom = 0;
+const toGaze = () => mode === 'walk' && route?.how.face !== undefined;
+function lookClose() {
+  if (toGaze()) return leaveGaze();
+  if (rollT > 0) return;
+  wardrobe.hide();
+  if (dressCam) { ({ yaw, pitch, dist } = dressCam.to); dressCam = null; }
+  cameFrom = yaw; keys.clear();
+  const { at, face } = gaze.stand(), to = standAt(at), turn = () => { route = { points: [], then: enterGaze, how: { face } }; };
+  if (Math.hypot(pos.x - to.x, pos.z - to.z) < 0.25) { walkToken++; turn(); } else walkTo(to, enterGaze, turn, { face });
+}
+function enterGaze() {
+  wardrobe.hide();
+  mode = 'gaze'; vel.set(0, 0, 0); yaw = FRONT;
+  gaze.enter(camera.position, camLook);
+  $('use').textContent = 'Back'; $('prompt').classList.remove('on');
+}
+// By a movement key I walk off at once, the way the painting is seen; otherwise the camera goes back to where it was.
+function leaveGaze(moving = false) {
+  if (mode !== 'gaze') { route = null; walkToken++; return; }
+  mode = 'walk'; lastLook = performance.now();
+  if (!moving) yaw = cameFrom;
+  $('use').textContent = 'Use'; $('prompt').classList.remove('on');
+  gaze.leave(camera.position, camLook, () => toast(persia.poke(gaze.id)));
 }
 
 // ---------- things you walk up to and press E on ----------
@@ -581,12 +660,46 @@ const SAY = {
 // The arcade, the mini goal and the console all play the shootout; the boards play their own games.
 const GAME_AT = { arcade: 'arcade', holochess: 'holochess', backgammon: 'backgammon' };
 const GAME_WIN = { striker: 'striker', holochess: 'chess', backgammon: 'backgammon' };
+// A game played on a table in the room (backgammon on the balcony) is drawn by the house itself: the camera goes from
+// where it is (`eye`) to the table, me out of the picture, and the house lives on until it is there; then its last
+// picture is held behind the game, with no darkened corners. The camera goes back where it was when the game closes.
+const gameRoom = (() => {
+  let was = null, visit = null;
+  return {
+    renderer, canvas: renderer.domElement, sharpen: engine.sharpen,
+    day: () => out3d?.light.dayK ?? 1,
+    eye: () => ({ position: camera.position.toArray(), quaternion: camera.quaternion.toArray(), fov: camera.fov }),
+    // From here on `v` says where the camera is (`pose`: null while the house is to hold still) and draws over the house's
+    // picture (`over`), each once a frame.
+    lead(v) {
+      visit = v;
+      was = { p: camera.position.clone(), q: camera.quaternion.clone(), fov: camera.fov, seen: me.root.visible };
+      me.root.visible = false;
+    },
+    pose: (now, wiped) => visit?.pose(now, wiped) || null,
+    over: now => visit?.over(now),
+    look({ position, quaternion, fov, offset, dark }) {
+      camera.position.fromArray(position); camera.quaternion.fromArray(quaternion);
+      camera.fov = fov; camera.aspect = innerWidth / innerHeight;
+      camera.setViewOffset(innerWidth, innerHeight, offset[0], offset[1], innerWidth, innerHeight);
+      camera.updateMatrixWorld();
+      engine.vignette(dark);
+    },
+    free() {
+      if (!was) return;
+      camera.position.copy(was.p); camera.quaternion.copy(was.q); camera.fov = was.fov;
+      camera.clearViewOffset(); camera.updateMatrixWorld();
+      me.root.visible = was.seen; was = visit = null;
+      engine.vignette(1); engine.sharpen(null);
+    },
+  };
+})();
 function playGame(name) {
   wardrobe.hide();
   keys.clear(); route = null;
   restJudge();
   openGame(name, {
-    onClose: restJudge, sound, toggleSound: () => sound.toggle(),
+    onClose: restJudge, sound, toggleSound: () => sound.toggle(), room: gameRoom,
     onEvent: (type, d) => {
       if (type === 'win' && GAME_WIN[d.game]) { earn(GAME_WIN[d.game]); creatures.feel('happy'); }
       if (type === 'goal' && d.by === 'you') { earn('goal'); world.goal(performance.now() / 1000); if (!hasOwnSound(d.game)) audio.sfx.goalHorn(); creatures.feel('happy'); }
@@ -610,6 +723,7 @@ function act(it, close = false) {
   }
   if (it.id === 'wardrobe') { world.openWardrobe(performance.now() / 1000); audio.sfx.door('wardrobe', at); return wardrobe.show(); }
   if (it.id === 'holiday') return notes.push({ kind: 'msg', icon: 'day', ...dayCard(new Date(), params.get('holiday')) });
+  if (it.id === gaze.id) return lookClose();
   { const said = persia.poke(it.id); if (said) return toast(said); }
   if (it.id === 'bh22' || it.id === 'pishi' || it.id === 'jessi') {
     if (!close && creatures.beyond(it.id, pos)) return walkToPet(it.id, () => act(it, true));
@@ -628,7 +742,7 @@ function act(it, close = false) {
   if (it.id === 'range') return enterRange();
   if (it.id === 'tea') { earn('tea'); audio.sfx.pour(at); }
   if (it.id === 'book') { earn('book'); return panels.book(); }
-  if (it.id === 'about') { heldAch = progress.earn('about') || heldAch; return panels.about(); }
+  if (it.id === 'about') { const title = progress.earn('about'); if (title) heldAch.push(title); return panels.about(); }
   if (it.id === 'guestbook' || it.id === 'mailbox') return panels[it.id]();
   if (it.id === 'printer' && printer) return enterPrinter();
   if (it.id === 'secret_room' && progress.unlocked().includes('vault')) { earn('vault'); return toast('The secret room is yours.'); }
@@ -683,12 +797,13 @@ function hush(quiet) {
 }
 
 // ---------- input ----------
+const MOVES = /^(Key[WASD]|Arrow)/;
 addEventListener('keydown', e => {
   if (e.target && (e.target.id === 'cmd' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
   if (mode === 'desk') { if (e.key.length === 1 || e.key === 'Enter') sound.key(); return screens.terminalKey(e, () => leaveDesk()); }
   // A held key repeats; the action keys only count the first press, or holding E would sit, stand, sit.
-  if (e.repeat && (e.code === 'KeyE' || e.code === 'KeyO' || e.code === 'KeyH' || e.code === 'KeyG')) return;
-  if (mode === 'range') { if (e.code === 'Escape') { if (!e.repeat) range.escape(); } else if (range.key(e, true)) e.preventDefault(); return; }
+  if (e.repeat && (e.code === 'Escape' || e.code === 'KeyE' || e.code === 'KeyO' || e.code === 'KeyH' || e.code === 'KeyG')) return;
+  if (mode === 'range') { if (e.code === 'Escape') range.escape(); else if (range.key(e, true)) e.preventDefault(); return; }
   if (mode === 'pens') {
     if (e.code === 'Escape') pens.exit();
     // One kick per press: a held Space must not fire the next kick, or start a new round.
@@ -704,6 +819,12 @@ addEventListener('keydown', e => {
     return;
   }
   if (mode === 'saber') { if (saber.key(e, true)) e.preventDefault(); return; }
+  // At the painting, or on my way to it, any of these is the way out.
+  if (mode === 'gaze' || toGaze()) {
+    if (e.code === 'Space') e.preventDefault(); else if (!e.repeat) keys.add(e.code);
+    if (!e.repeat && /^(Key[EWASD]|Arrow|Escape$|Space$)/.test(e.code)) leaveGaze(MOVES.test(e.code));
+    return;
+  }
   // At the piano the letter keys play it; Esc stands up.
   if (mode === 'sit' && pianoMode.active) {
     if (e.code === 'Escape') { stand(); return; }
@@ -713,11 +834,12 @@ addEventListener('keydown', e => {
   if (!e.repeat && e.code === 'KeyC' && mode === 'walk') {
     const now = performance.now();
     // Double tap C to roll; hold it to crouch. (Ctrl is avoided on purpose: Ctrl+W closes the tab.)
-    if (now - lastCrouchTap < 300 && grounded && rollT <= 0) { rollT = 0.85; me.playOnce('Roll'); }
+    if (now - lastCrouchTap < 300 && grounded && rollT <= 0) { rollT = 0.85; me.playOnce('Roll'); audio.feet.roll(pos); }
     lastCrouchTap = now;
   }
   keys.add(e.code);
-  if (mode === 'sit' && (e.code === 'KeyE' || e.code === 'Escape' || /^(Key[WASD]|Arrow)/.test(e.code))) { stand(); return; }
+  if (mode === 'sit' && e.code === 'KeyE' && creatures.storyOffer()) { openBook('fire'); return; }
+  if (mode === 'sit' && (e.code === 'KeyE' || e.code === 'Escape' || MOVES.test(e.code))) { stand(); return; }
   if (e.code === 'KeyE' && mode === 'walk' && near) act(near);
   if (e.code === 'KeyH' && mode === 'walk') me.nextHead();
   if (e.code === 'KeyG') me.toggleHood();
@@ -749,6 +871,7 @@ canvas.addEventListener('pointerup', e => {
   // Only the finger that started the drag counts, so a second finger never turns into a tap.
   if (!dragging || e.pointerId !== dragging.id) return;
   if (dragging.moved < 6 && mode === 'walk') tapMove(e);
+  else if (dragging.moved < 6 && mode === 'sit' && creatures.storyOffer()) { aim(e); if (creatures.hit(ray) === 'bh22') openBook('fire'); }
   // At the desk Aria answers a click on her, and Ferdowsi's note gives its line in English.
   else if (dragging.moved < 6 && mode === 'desk') { aim(e); if (aria?.hit(ray)) toast(aria.say()); else if (shah.noteHit(ray)) toast(shah.noteSay); }
   else if (dragging.moved < 6 && creatures.hands?.lap) { aim(e); if (creatures.hit(ray) === 'pishi') creatures.act('pishi', cctx); }
@@ -757,11 +880,12 @@ canvas.addEventListener('pointerup', e => {
 canvas.addEventListener('pointercancel', e => { if (dragging && e.pointerId === dragging.id) dragging = null; });
 canvas.addEventListener('wheel', e => {
   if (mode === 'scope') { scope.wheel(e.deltaY, e.deltaMode); return; }
+  if (mode === 'gaze') return;
   dressCam = null;
   dist = Math.max(1.8, Math.min(6, dist * (1 + Math.sign(e.deltaY) * 0.08)));
 }, { passive: true });
 // Phones: a thumb stick in the corner walks me the way WASD does.
-const joy = { x: 0, y: 0, id: null };
+const joy = { x: 0, y: 0, id: null }, pushed = () => Math.hypot(joy.x, joy.y) > 0.18;
 {
   const pad = $('joy'), nub = pad.firstElementChild;
   const move = e => {
@@ -769,6 +893,7 @@ const joy = { x: 0, y: 0, id: null };
     let x = (e.clientX - r.left - r.width / 2) / (r.width / 2), y = (e.clientY - r.top - r.height / 2) / (r.height / 2);
     const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
     joy.x = x; joy.y = y; nub.style.transform = `translate(${x * 30}px, ${y * 30}px)`;
+    if (mode === 'gaze' && pushed()) leaveGaze(true);
   };
   const end = e => { if (e.pointerId !== joy.id) return; joy.id = null; joy.x = joy.y = 0; nub.style.transform = ''; };
   pad.addEventListener('pointerdown', e => { joy.id = e.pointerId; pad.setPointerCapture(e.pointerId); move(e); });
@@ -777,10 +902,10 @@ const joy = { x: 0, y: 0, id: null };
   pad.addEventListener('pointercancel', end);
 }
 
-// Walk somewhere along a path round the furniture and up the stairs; `then` runs on arrival. The path is planned off
-// the main thread, so it starts a frame or two later; a newer click, or a movement key pressed meanwhile, wins.
+// Walk somewhere along a path round the furniture and up the stairs; `then` runs on arrival. `how.reach`: up to this near, not
+// onto it; `how.who`: a pet, up to my hand on her; `how.face`: which way I stand there first. The path is planned off the main
+// thread, so it starts a frame or two later; a newer click, or a movement key pressed meanwhile, wins.
 let walkToken = 0;
-// `how.reach`: up to this near, not onto it; `how.who`: a pet, up to my hand on her.
 function walkTo(target, then, orElse, how = {}) {
   const token = ++walkToken;
   return planWalk(target, how).then(points => {
@@ -843,8 +968,10 @@ $('cmd').addEventListener('keydown', e => {
 });
 makeCmdFill($('cmd'), screens.commands);
 $('use').addEventListener('click', () => {
-  if (mode === 'desk') leaveDesk(); else if (mode === 'sit') stand(); else if (mode === 'range') range.exit(); else if (mode === 'scope') scope.exit(); else if (mode === 'pens') pens.exit(); else if (mode === 'saber') saber.exit(); else if (near) act(near);
+  if (mode === 'desk') leaveDesk(); else if (mode === 'sit') stand(); else if (mode === 'gaze') leaveGaze(); else if (mode === 'range') range.exit(); else if (mode === 'scope') scope.exit(); else if (mode === 'pens') pens.exit(); else if (mode === 'saber') saber.exit(); else if (near) act(near);
 });
+$('story').addEventListener('click', () => openBook('fire'));
+$('up').addEventListener('click', () => { if (mode === 'gaze') leaveGaze(); else stand(); });
 $('closet').addEventListener('click', () => wardrobe.toggle());
 const ray = new THREE.Raycaster(), floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 // What a click can land on to walk there: the house's zones, and the range's rooms once they are in.
@@ -886,10 +1013,12 @@ function forwardInput() {
   if (keys.has('KeyS') || keys.has('ArrowDown')) f.z += 1;
   if (keys.has('KeyA') || keys.has('ArrowLeft')) f.x -= 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) f.x += 1;
-  if (Math.hypot(joy.x, joy.y) > 0.18) { f.x += joy.x; f.z += joy.y; }
+  if (pushed()) { f.x += joy.x; f.z += joy.y; }
   if (f.lengthSq()) { route = null; walkToken++; }
   if (route) {
     const next = route.points[0];
+    // Arrived; a way that ends facing something waits until I have stopped and turned to it.
+    if (!next && route.how.face !== undefined && (Math.abs(wrap(route.how.face - facing)) > 0.03 || Math.abs(spin) > 0.2 || Math.hypot(vel.x, vel.z) > 0.4)) return f;
     if (!next) { arrive(); return f; }
     const d = next.clone().sub(pos); d.y = 0;
     if (d.length() < (route.points.length > 1 ? 0.3 : 0.2)) { route.points.shift(); return forwardInput(); }
@@ -912,17 +1041,19 @@ function walk(dt, now) {
   const want = forwardInput();
   going.copy(want);
   if (route) goRound(dt, now);
+  // On my way to the painting the camera starts round behind me, unless it is over there already, looking back at me.
+  if (toGaze() && Math.abs(wrap(FRONT - yaw)) < 2) swing(FRONT, dt, 2);
   // Arriving can sit me down or start the desk (a path's `then`); that mode places me from here on.
   if (mode !== 'walk') return 0;
   const speed = want.lengthSq() ? (crouchHeld ? 1.2 : run ? 5.6 : route ? 2.2 : 1.9) : 0;
   // From standing, a big change of way is a turn on the spot first (the feet step round), then the walk.
-  const turn = rollT > 0 ? null : turnTick(facing, spin, want.lengthSq() ? Math.atan2(want.x, want.z) : creatures.hands?.way ?? null, Math.hypot(vel.x, vel.z), dt, undefined, turned);
+  const turn = rollT > 0 ? null : turnTick(facing, spin, want.lengthSq() ? Math.atan2(want.x, want.z) : route?.how.face ?? creatures.hands?.way ?? null, Math.hypot(vel.x, vel.z), dt, undefined, turned);
   let target = want.multiplyScalar(speed * (turn ? turn.gate : 1));
   if (rollT > 0) { rollT -= dt; target = new THREE.Vector3(Math.sin(facing), 0, Math.cos(facing)).multiplyScalar(4.2); }
   const k = grounded ? 10 : 2.5;
   vel.x += (target.x - vel.x) * Math.min(1, k * dt);
   vel.z += (target.z - vel.z) * Math.min(1, k * dt);
-  if ((leap || keys.has('Space')) && grounded && rollT <= 0) { vy = 5.1; grounded = false; airT = 0; me.playOnce('Jump_Start'); sound.jump(); keys.delete('Space'); }
+  if ((leap || keys.has('Space')) && grounded && rollT <= 0) { vy = 5.1; grounded = false; airT = 0; me.playOnce('Jump_Start'); audio.feet.jump(pos); keys.delete('Space'); }
   leap = false;
   vy -= 18 * dt;
   const wasGrounded = grounded;
@@ -949,7 +1080,7 @@ function walk(dt, now) {
   }
   physAt.copy(pos);
   // Landing on the run, the landing's first moment and then the run again; standing, the whole of it.
-  if (grounded && !wasGrounded && airT > 0.25) { me.playOnce('Jump_Land', false, Math.hypot(vel.x, vel.z) > 1.5 ? LAND_ON_THE_RUN : 0); sound.land(); }
+  if (grounded && !wasGrounded && airT > 0.25) { me.playOnce('Jump_Land', false, Math.hypot(vel.x, vel.z) > 1.5 ? LAND_ON_THE_RUN : 0); audio.feet.land(pos); }
   // Safety net: if anything ever lets me slip out of the world, put me back where I last stood.
   if (grounded) { lastSafe.copy(pos); airT = 0; }
   else if (pos.y < -2) { pos.copy(lastSafe); vy = 0; vel.set(0, 0, 0); }
@@ -969,8 +1100,8 @@ function walk(dt, now) {
   else if (hs > 0.3 && me.oneShot === me.acts.Interact) me.endOneShot();
   me.root.position.copy(pos);
   me.root.rotation.set(0, facing, lean, 'YXZ');
-  if (grounded && rollT <= 0 && !me.oneShot && hs > 0.3) sound.stepTick(hs > 4.5 ? me.acts.Sprint_Loop : hs > 2.6 ? me.acts.Jog_Fwd_Loop : me.acts.Walk_Loop, hs);
-  else sound.stepRest();
+  if (grounded && rollT <= 0 && !me.oneShot && hs > 0.3) audio.feet.tick(hs > 4.5 ? me.acts.Sprint_Loop : hs > 2.6 ? me.acts.Jog_Fwd_Loop : me.acts.Walk_Loop, hs, pos);
+  else audio.feet.rest();
   // Let the camera drift back behind me while I move and nobody is steering it.
   if (hs > 0.5 && now - lastLook > 1600 && !coarse) { let d = (facing + Math.PI) - yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); yaw += d * Math.min(1, 1.2 * dt); }
   if (-pos.z > meta.regions[1].min[1]) earn('balcony');
@@ -987,21 +1118,24 @@ function walk(dt, now) {
   }
   if (near && (near !== was || $('prompt').lastChild.nodeValue !== near.label)) { $('prompt').lastChild.nodeValue = near.label; prompt.measure(); }
   // A panel open over the room hides the prompt, so the two never overlap.
-  const offer = !!near && !panels.open;
+  const offer = !!near && !panels.open && !toGaze() && !gaze.moving;
   $('prompt').classList.toggle('on', offer);
   if (offer && !coarse) prompt.place(near);
   // On a phone the Use button says what it would do, so there is no prompt to read as well.
   if (coarse) { const say = offer ? near.label : 'Use'; if ($('use').textContent !== say) $('use').textContent = say; $('use').classList.toggle('hot', offer); }
   controls.tick(dt, hs > 0.3 || !!creatures.hands);
   if (unlockQueue.length && !panels.open) tellUnlocks();
-  if (heldAch && !panels.open) { tellEarned(heldAch); heldAch = null; }
   return hs;
 }
 
-// ---------- sound of the room: the city through the glass, the sea and wind outside, rain, the fire ----------
-let ambT = 0;
+// ---------- sound of the house: the fire, the city through the glass, the sea and wind outside, rain, its hum ----------
+let ambT = 0, hearT = 0;
 let pianoPlaced = false, musicDucked = false;
 function ambience(dt) {
+  if ((hearT -= dt) <= 0) {
+    hearT = 0.1;
+    audio.background.follow(pos, outside.weather === 'rain', printer?.sounding);
+  }
   if ((ambT -= dt) > 0) return;
   ambT = 0.5;
   // The piano's sound comes from the piano; its recordings load once the sound is on.
@@ -1009,12 +1143,6 @@ function ambience(dt) {
   // The records fade out while the piano is in use or playing, and come back a few seconds after it stops.
   const pianoBusy = pianoMode.active || audio.piano.playing || audio.piano.idle < 3;
   if (pianoBusy !== musicDucked) { musicDucked = pianoBusy; audio.duckMusic(pianoBusy ? 0 : 1, pianoBusy ? 0.9 : 3); }
-  const north = -pos.z, out = north > 15.1, rainy = outside.weather === 'rain';
-  audio.ambience.set('city', out ? 0.9 : Math.max(0.15, 0.6 - Math.max(0, 15 - north) * 0.05));
-  audio.ambience.set('waves', out ? 0.6 : 0);
-  audio.ambience.set('wind', out ? 0.5 : 0);
-  audio.ambience.set('rain', rainy ? (out ? 1 : 0.45) : 0);
-  audio.ambience.set('fire', Math.max(0, 1 - Math.hypot(pos.x - 4.35, north - 10.6) / 5));
 }
 
 // ---------- frame loop ----------
@@ -1039,20 +1167,24 @@ function notice(text) { notes.push({ kind: 'note', eyebrow: 'Quality', title: 'L
 const qualityNotice = makeQualityNotice({ seen: () => !!store.get('home.qnote'), remember: () => store.set('home.qnote', '1'), show: notice });
 // The automatic quality moves to another level (the judge in the frame loop calls this).
 function autoTierTo(next) { heldTier = null; qualityNotice.stepped(tierName, next); tierName = next; engine.setTier(next); }
-function step() {
+function step(stamp) {
+  // Asked for first: a fault in one frame costs that frame, never the house.
+  requestAnimationFrame(step);
   // Under my story, the films' corner, any panel but the printer's (you watch it print), the saber's card, a game or a plaque
-  // read up close the room holds still (a weak phone spends itself on what is in front, and nothing behind blinks
+  // read up close, or the storybook, the room holds still (a weak phone spends itself on what is in front, and nothing behind blinks
   // mid-read); the pause must not count as slow frames, or the automatic quality would step down.
-  if (film.playing || screening.isOpen || (panels.open && panels.variant !== 'printer') || saber?.still || isGameOpen() || plaqueOpen) {
+  const led = gameRoom.pose(stamp, engine.cleared);
+  if (film.playing || screening.isOpen || (panels.open && panels.variant !== 'printer') || saber?.still || (isGameOpen() && !led) || plaqueOpen || book?.still) {
     // Walking would have let go of the prompt and the Use button under a panel (the two never overlap); held, it cannot.
     if (panels.open && mode === 'walk') { $('prompt').classList.remove('on'); if (coarse) { $('use').classList.remove('hot'); if ($('use').textContent !== 'Use') $('use').textContent = 'Use'; } }
     // Every hold but the two black films shows the room, so a new size redraws it once with everything at the new shape.
     if (engine.cleared && !film.playing && screening.view !== 'play') { out3d?.follow(camera); saber?.fit(); me.tickMosaic(performance.now(), camera, engine.mosaicU); engine.render(0); }
-    clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); requestAnimationFrame(step); return;
+    gameRoom.over(stamp);
+    clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); return;
   }
   const dt = Math.min(clock.getDelta(), 1 / 20), now = performance.now(), t = now / 1000;
   renderer.info.reset();
-  const hs = mode === 'walk' ? walk(dt, now) : 0;
+  const hs = mode === 'walk' && !led ? walk(dt, now) : 0;
   if (mode === 'sit' || mode === 'rising') tickSit(dt);
   // Petting crouches me down for a moment; walking off ends it.
   if (hs > 0.3) petCrouch = 0;
@@ -1066,14 +1198,15 @@ function step() {
   // A step up the stairs lifts me off the floor for a few frames: the legs stay on through that, but never in a jump or a
   // fall from higher than a stair.
   const onFloor = grounded || (vy <= 0 && airT < 0.35 && pos.y - col.groundAt(pos.x, pos.z, pos.y) < 0.25);
-  legsAsk.on = mode === 'walk' && onFloor && rollT <= 0 && me.root.visible; legsAsk.stand = !me.oneShot || me.oneShot === me.acts.Interact;
+  legsAsk.on = (mode === 'walk' || mode === 'gaze') && onFloor && rollT <= 0 && me.root.visible; legsAsk.stand = !me.oneShot || me.oneShot === me.acts.Interact;
   legsAsk.vx = vel.x; legsAsk.vz = vel.z; legsAsk.spin = spin;
   legs.tick(dt, legsAsk);
   me.placeShadow(col.groundAt);
   petHands.tick(dt, creatures.hands);
   me.lookAround(dt, idleT, facing, mode === 'walk' && !hers, LOOKS);
   if (dressCam && mode !== 'walk' && mode !== 'sit' && mode !== 'rising') dressCam = null;
-  if (!desk.tick(dt, camLook, () => mode === 'desk')) {
+  if (led) gameRoom.look(led);
+  else if (!gaze.tick(dt, camLook, mode) && !desk.tick(dt, camLook, () => mode === 'desk')) {
     if (mode === 'walk' || mode === 'sit' || mode === 'rising') {
       // Eased round to my front while dressing and back after; looking around by hand takes over at once.
       if (dressCam && performance.now() - lastLook < 60) dressCam = null;
@@ -1108,7 +1241,7 @@ function step() {
     }
   }
   // At the firing line the range holds the camera (my eye, the aim, the kick of each shot).
-  if (mode === 'range') range.pose(dt, camLook); else if (mode === 'saber') saber.pose(dt, camLook); else camera.lookAt(camLook);
+  if (mode === 'range') range.pose(dt, camLook); else if (mode === 'saber') saber.pose(dt, camLook); else if (!led) camera.lookAt(camLook);
   range.tick(dt, t); scope.tick(dt); saber?.tick(dt, t, saberEye.copy(pos).setY(pos.y + 1.6));
   wall.tick();
   fleet.tick(dt, t);
@@ -1131,11 +1264,14 @@ function step() {
   if (mode !== 'walk') going.set(0, 0, 0);
   cctx.mode = mode; cctx.facing = facing; cctx.stand = seat ? seat.at : null; cctx.seated = mode === 'sit' && !sitMove; cctx.seat = mode === 'sit' ? seat.id : null; cctx.visits = route?.how.who; cctx.free = mode === 'walk' && door.inside && !panels.open && !wardrobe.open;
   // The page knows the mode, so the walking controls strip can step aside while a game or the desk has the screen.
-  if (document.body.dataset.mode !== mode) document.body.dataset.mode = mode;
+  // It keeps out of the painting's way until the camera is back from it.
+  const forPage = mode === 'walk' && gaze.moving ? 'gaze' : mode;
+  if (document.body.dataset.mode !== forPage) document.body.dataset.mode = forPage;
   me.bones.Head.getWorldPosition(cctx.head);
   creatures.tick(dt, t, cctx);
   // Solid where it stands, unless something put the two of us inside each other: then I am let go while it rolls clear.
   phys?.moveBot(bot, creatures.bh22.here && !inside(pos, bot));
+  offerStory();
   outside.tick(dt, t);
   if (out3d) {
     out3d.tick(dt, t, camera);
@@ -1144,20 +1280,23 @@ function step() {
     scene.fog.color.lerpColors(FOG_NIGHT, FOG_DAY, k);
     world.daylight(k);
   }
-  hello.tick();
+  hello.tick(); rugs.tick();
   lights.tick(dt, out3d ? out3d.light.dayK : 0, pos);
   // After the switch, so the sun takes this frame's lamp level back out, not the last one's.
   if (out3d) sunbeams.tick(dt);
-  metronome.tick(dt); pianoLamp.tick(dt, audio.piano.playing, pianoMode.struck); sheetMusic.tick(dt, audio.piano.song || pianoMode.lesson, pianoMode.active);
+  pianoLamp.tick(dt, audio.piano.playing, pianoMode.struck); sheetMusic.tick(dt, audio.piano.song || pianoMode.lesson, pianoMode.active);
   audio.setListener(camera.position, camera.getWorldDirection(tmpP));
   audio.tick();
   ambience(dt);
   pishiCam.tick(dt, now, camera, engine.tier.post);
   doorsReady = true;
   engine.render(dt);
+  gameRoom.over(stamp);
+  const making = passTables(pos.toArray(), now, gameRoom);
+  if (!led && !panels.open) for (const title of heldAch.splice(0)) tellEarned(title);
 
   if (houseLoading) { houseLoading = false; tierState = { ...tierState, refresh: refreshFrom(loadFrames) }; }
-  if (judgeRest || mode !== judgedMode || range.building) { judgeRest = false; judgedMode = mode; tierState = { ...tierState, from: now }; frameTimes = []; tierChecked = now; }
+  if (judgeRest || led || making || mode !== judgedMode || range.building) { judgeRest = false; judgedMode = mode; tierState = { ...tierState, from: now }; frameTimes = []; tierChecked = now; }
   camera.getWorldDirection(eyeDir);
   lens.was = lens.fov; lens.fov = camera.fov;
   viewMoved = lastMoved(viewMoved, camera.position.distanceTo(lastEye), eyeDir.angleTo(lastDir), (now - lastFrame) / 1000, now, lens);
@@ -1176,7 +1315,6 @@ function step() {
     tierState = { ...tierState, from: now }; frameTimes = []; tierChecked = now;
   }
   if (showStats) $('stats').textContent = `${(1 / Math.max(dt, 1e-3)).toFixed(0)} fps · ${renderer.info.render.calls} calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris · ${physName} · ${outside.weather}${screens.holiday ? ' · ' + screens.holiday.id : ''}`;
-  requestAnimationFrame(step);
 }
 
 function setQuality(next) {
@@ -1211,9 +1349,12 @@ await breathe();
 // picture) or until it is skipped or ends, and while the screening corner is open.
 await door.quiet();
 endPacing();
+lights.adopt();
+// The coffee table is laid, the wall pieces are up and the rugs lie before anyone comes in; a file that is slow holds the door for 8
+// seconds at most, all of them together.
+await Promise.all([persia.setTable({ small: coarse || tierName === 'low' }), persia.hangWalls(), rugs.wait(4000)]);
 // The room warming up (the checks wait for this mark to lose the graphics context mid-way).
 door.progress(0.95); $('gate').dataset.stage = 'warming';
-lights.adopt();
 await engine.warmUp();
 screens.contrib.start(() => !film.playing && !screening.isOpen);
 function goIn() { $('gate').classList.add('gone'); qualityNotice.opened(); sound.start(); earn('welcome'); controls.start(); rangeLater(); }
@@ -1222,7 +1363,7 @@ const matchday = makeMatchday({ world, store, clock: () => (out3d ? out3d.clock(
 // In through the door: straight from Enter, or from my story's end; the sound comes up as I step in.
 door.ready(() => { hush(false); goIn(); });
 if (params.has('auto')) { door.skip(); $('gate').classList.add('gone'); qualityNotice.opened(); sound.startOnInput(); controls.start(); rangeLater(); }
-window.__loft = { pos, keys, useDesk, leaveDesk, nextHead: () => me.nextHead(), renderer, camera, scene, meta, world, me, progress, creatures, range, scope, audio, out3d, pianoMode, wall, screening, printer, rubik, act: id => act(things.items.find(i => i.id === id)), stand,
+window.__loft = { pos, keys, gaze, useDesk, leaveDesk, nextHead: () => me.nextHead(), renderer, camera, scene, meta, world, me, progress, creatures, range, scope, audio, out3d, pianoMode, wall, screening, printer, rubik, act: id => act(things.items.find(i => i.id === id)), stand,
   walkTo: (x, y, z) => walkTo(b2t(x, y, z)), goTo, chair, get route() { return route ? route.points.length : 0; }, wardrobe,
   get near() { return near?.id ?? null; }, get facing() { return facing; }, get dressing() { return dressCam ? (dressCam.closing ? 'closing' : 'open') : null; },
   get head() { return me.head; }, get mode() { return mode; }, get tier() { return tierName; }, get tierHeld() { return heldTier?.to ?? null; }, setQuality, autoTierTo, get physics() { return physName; },

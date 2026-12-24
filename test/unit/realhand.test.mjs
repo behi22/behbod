@@ -8,7 +8,7 @@ const near = (a, b, eps) => a.every((x, i) => Math.abs(x - b[i]) < eps);
 const N = { thumb: 1, index: 2, middle: 3, ring: 4, pinky: 5 };
 const bone = name => BONES.indexOf(name);
 
-test('at rest every bone sits on MakeHuman\'s own joint, and the skin points where the mesh put them', () => {
+test('at rest every bone sits on the mesh\'s own joint, and the skin points where the mesh put them', () => {
   const F = world(rest());
   for (const d of DIGITS) for (let k = 1; k <= 3; k++) {
     const b = F[bone(d === 'thumb' ? 'thumb' + k : d + k)].p;

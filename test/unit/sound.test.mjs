@@ -87,6 +87,32 @@ test('a phone that will not restart the sound on its own gets it back on the nex
   }
 });
 
+// Regression: a call or Siri stops the sound with the page in view, and the switch went on saying it was on.
+test('sound a phone stops by itself is started by the next press, the switch off until then and no knock saved up', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const h = startWith('running');
+  try {
+    const { s, on, shown } = h, made = [], source = s.ctx.createBufferSource;
+    s.ctx.createBufferSource = () => { made.push(1); return source(); };
+    s.ctx.state = 'interrupted'; s.ctx.onstatechange(); mock.timers.tick(400);
+    assert.ok(on.pointerdown && s.shownOn === false && shown.at(-1) === false);
+    s.chair(); s.key(); assert.equal(made.length, 0);
+    on.pointerdown({ type: 'pointerdown' });
+    assert.ok(s.ctx.state === 'running' && s.shownOn && shown.at(-1) === true && !on.pointerdown);
+  } finally { h.done(); mock.timers.reset(); }
+});
+
+// Regression: once clicked the switch keeps the focus, so every key after that was taken for a press on it and none woke the sound.
+test('with the focus still on the switch any key brings the sound back but the two that press it', () => {
+  const { s, on, done } = startWith('suspended');
+  try {
+    const target = { closest: () => ({}) };
+    for (const e of [{ type: 'pointerdown' }, { type: 'keydown', key: 'Enter' }, { type: 'keydown', key: ' ' }]) { on[e.type]({ ...e, target }); assert.equal(s.ctx.state, 'suspended', e.key || 'a click'); }
+    on.keydown({ type: 'keydown', key: 'w', target });
+    assert.ok(s.ctx.state === 'running' && s.shownOn);
+  } finally { done(); }
+});
+
 test('before the sound has ever started, hiding the page does nothing', () => {
   const s = new Sound();
   assert.doesNotThrow(() => { s.setHidden(true); s.setHidden(false); });

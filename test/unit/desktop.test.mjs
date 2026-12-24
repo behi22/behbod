@@ -112,7 +112,7 @@ test('an action keeps the colons in its argument', () => {
 test('every window lays its rows out inside itself, with no text running under a button', async () => {
   const { layout, textWidth, appById } = await import('../../web/src/pure/desktop.js');
   const records = [
-    { id: 'lofi', title: 'Night Shift', mood: 'Chill lo-fi hip hop: dusty drums, warm Rhodes chords, vinyl crackle' },
+    { id: 'lofi', title: 'Night Shift', mood: 'Chill lo-fi hip hop: dusty drums and warm Rhodes chords' },
     { id: 'synth', title: 'Lions Gate', mood: 'Synthwave night drive: arpeggios, pads, gated snare' },
     { id: 'persian', title: 'Dastgah', mood: 'Persian-inspired: santur in Shur over tombak and a soft drone' },
     { id: 'piano', title: 'Rain Piano', mood: 'Soft solo piano' },

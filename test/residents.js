@@ -935,9 +935,11 @@ const solid = async (p, how) => {
       // The toy at my feet.
       await C(() => { __put('jessi', [11.0, 12.0, 0], 'sniff', { timer: 60 }); __loft.creatures.force('toy'); });
       const dropped = await until(p, () => __loft.creatures.jessi.state === 'happy', null, 25000);
-      const toy = await C(() => { const o = __loft.scene.getObjectByName('jessi_toy'), L = __loft; return { d: +Math.hypot(o.position.x - L.pos.x, o.position.z - L.pos.z).toFixed(2), y: +(o.position.y - L.pos.y).toFixed(2) }; });
+      const toy = await C(() => { const o = __loft.scene.getObjectByName('jessi_toy'), L = __loft; return { d: +Math.hypot(o.position.x - L.pos.x, o.position.z - L.pos.z).toFixed(2), y: +(o.position.y - L.pos.y).toFixed(2), low: (o.geometry.computeBoundingBox(), +((o.position.y + o.geometry.boundingBox.min.y - L.pos.y) * 1000).toFixed(1)) }; });
       await shot('jessi-toy', 'jessi', 1.8, -1.2, 0);
       check('jessi: she brings her rope toy and drops it at my feet', dropped && toy.d < 1.3 && Math.abs(toy.y) < 0.2, JSON.stringify(toy));
+      // Lying on the floor, never sunk into it (its old balls sank 8 mm).
+      check('jessi: her rope toy lies on the floor, its lowest point just clear of it', toy.low >= 0 && toy.low < 2, `${toy.low} mm`);
       // Howling along with the piano.
       await C(() => { __put('jessi', [15.0, 9.2, 0], 'sniff', { timer: 60 }); __me([15, 6, 0]); __loft.creatures.force('howl'); });
       const howled = await until(p, () => __loft.creatures.jessi.howls >= 1, null, 20000);
@@ -1281,18 +1283,19 @@ const solid = async (p, how) => {
     if (want('way')) {
       const seat = id => W.interact.find(i => i.id === id);
       for (const [id, side] of [['stool'], ['couch_east'], ['mezz_bean1'], ['couch_south', [3.9, 9.6, -0.45]]]) {
-        const { at } = seat(id);
+        // By the fire it comes to offer a story; anywhere else it brings tea.
+        const { at } = seat(id), fire = id.startsWith('couch');
         await C(at => { __put('bh22', [14.6, 9.0, 0], 'pause'); __me(at); window.__rand = Math.random; Math.random = () => 0.1; }, side || at);
         await p.waitForTimeout(400);
         await C(id => __loft.act(id), id);
-        const pours = await until(p, () => __loft.creatures.bh22.state === 'tea', null, 4000);
+        const pours = await until(p, state => __loft.creatures.bh22.state === state, fire ? 'toStory' : 'tea', 4000);
         await C(() => { Math.random = window.__rand; });
-        const came = pours && await until(p, () => { const b = __loft.creatures.bh22; return b.cup.visible && !b.pending && !b.route.length && b.pos.distanceTo(__loft.pos) < 2.2; }, null, 60000);
+        const came = pours && await until(p, fire => { const b = __loft.creatures.bh22; return (fire ? b.state === 'offer' : b.cup.visible) && !b.pending && !b.route.length && b.pos.distanceTo(__loft.pos) < 2.2; }, fire, 60000);
         await C(() => { __see(); __loft.stand(); });
         await until(p, () => __loft.mode === 'walk', null, 5000);
         await p.waitForTimeout(500);
         const r = await C(() => __seen());
-        check(`way: BH-22's tea at the ${id}${side ? ', sat down on from its end,' : ''} comes beside me, and I stand up onto clear floor`, came && !r.inside && r.near >= TOUCH && away(r.me, at) < 0.05 && r.mode === 'walk', JSON.stringify(r));
+        check(`way: BH-22's ${fire ? 'offer of a story' : 'tea'} at the ${id}${side ? ', sat down on from its end,' : ''} comes beside me, and I stand up onto clear floor`, came && !r.inside && r.near >= TOUCH && away(r.me, at) < 0.05 && r.mode === 'walk', JSON.stringify(r));
       }
       // It stands right where I sit down from and stand up to: it rolls clear first, then I sit; and the same leaving the desk.
       for (const id of ['window_seat', 'couch_north', 'read_chair']) {
@@ -1303,7 +1306,9 @@ const solid = async (p, how) => {
         await p.waitForTimeout(2600);
         await C(() => { Math.random = window.__rand; });
         const down = await C(() => __seen());
-        await C(() => { __see(); __loft.stand(); });
+        // The reading chair opens the storybook, and shutting it stands me up.
+        const book = id === 'read_chair' && await until(p, () => document.querySelector('.sbk-x')?.offsetParent, null, 20000);
+        await C(book => { __see(); if (book) document.querySelector('.sbk-x').click(); else __loft.stand(); }, book);
         await until(p, () => __loft.mode === 'walk', null, 5000);
         const up = await C(() => __seen());
         check(`way: BH-22 on the spot in front of the ${id}: it rolls clear, I sit and stand up again`, down.mode === 'sit' && !down.inside && up.mode === 'walk' && !up.inside && away(up.me, at) < 0.05, JSON.stringify([down, up]));
@@ -1349,7 +1354,7 @@ const solid = async (p, how) => {
           await p.mouse.click(at.x, at.y);
           clicked = await until(p, () => __loft.route > 0, null, 700);
         }
-        const answered = clicked && await until(p, () => ['talk', 'petted', 'play', 'story'].includes(__loft.creatures.bh22.state), null, 20000);
+        const answered = clicked && await until(p, () => ['talk', 'petted', 'play'].includes(__loft.creatures.bh22.state), null, 20000);
         const r = await C(() => __seen());
         check(`way: a click on BH-22 ${name} walks me up beside it and it answers`, answered && r.apart <= 1.1 && !r.inside, JSON.stringify(r));
         await p.keyboard.press('w');
@@ -1364,8 +1369,8 @@ const solid = async (p, how) => {
     // ---------- its story by the fire ----------
     if (want('story')) {
       await C(() => __calm());
-      // Sat down by the fire from every place its seat is offered at (a hand's breadth apart), the story comes: BH-22 finds
-      // its way over each time, and at the last of each seat it is told.
+      // Sat down by the fire from every place its seat is offered at (a hand's breadth apart), BH-22 finds its way over each
+      // time, and at the last of each seat it offers a story.
       const things = makeInteract(W.interact), walls = makeCollision(W);
       for (const it of W.interact.filter(i => i.seat && byFire(...i.at))) {
         const from = [], none = [];
@@ -1378,24 +1383,22 @@ const solid = async (p, how) => {
           await C(at => { __put('bh22', [7.6, 10.2, -0.45], 'pause'); __me(at); }, at);
           await p.waitForTimeout(150);
           const got = await C(id => new Promise(done => {
-            const b = __loft.creatures.bh22, rand = Math.random, t0 = performance.now();
+            const b = __loft.creatures.bh22, t0 = performance.now();
             let asked = false;
-            Math.random = () => 0.99;
             __loft.act(id);
             (function look() {
               asked ||= b.state === 'toStory';
               if (!(asked && (b.state !== 'toStory' || (!b.pending && b.route.length))) && performance.now() - t0 < 5000) return requestAnimationFrame(look);
-              Math.random = rand;
-              done(['toStory', 'story'].includes(b.state) ? null : asked ? 'no way' : 'never asked');
+              done(['toStory', 'offer'].includes(b.state) ? null : asked ? 'no way' : 'never asked');
             })();
           }), it.id);
           if (got) none.push(`${got} from ${at.map(v => +v.toFixed(2)).join()}`);
-          const last = at === from.at(-1), told = !last || await until(p, () => __loft.creatures.bh22.state === 'story', null, 20000);
-          if (!told) none.push('not told');
+          const last = at === from.at(-1), offered = !last || await until(p, () => __loft.creatures.bh22.state === 'offer', null, 20000);
+          if (!offered) none.push('not offered');
           await C(() => __loft.stand());
           await until(p, () => __loft.mode === 'walk', null, 5000);
         }
-        check(`story: BH-22 comes with a story to the ${it.id} wherever I sat down on it from`, from.length > 5 && !none.length, none.length ? `${none.length} of ${from.length}: ${none.slice(0, 4).join(' | ')}` : `${from.length} places`);
+        check(`story: BH-22 comes to offer a story at the ${it.id} wherever I sat down on it from`, from.length > 5 && !none.length, none.length ? `${none.length} of ${from.length}: ${none.slice(0, 4).join(' | ')}` : `${from.length} places`);
       }
       const bad = clipped(await walksOf(p));
       check('story: no furniture rolled through', bad.length === 0, bad.slice(0, 3).join(' | '));
@@ -1409,7 +1412,7 @@ const solid = async (p, how) => {
         const THREE = await import('three'), L = __loft, blobs = [];
         L.scene.traverse(o => { if (o.geometry?.type === 'CircleGeometry' && o.renderOrder === 1 && Math.abs(o.rotation.x + Math.PI / 2) < 1e-6) blobs.push(o); });
         // The highest thing of the house itself within a hand's breadth of the floor at (x, y).
-        const house = L.scene.children.filter(o => o.name === 'Scene' && o !== L.me.root), ray = new THREE.Raycaster();
+        const house = L.scene.children.filter(o => (o.name === 'Scene' || o.name === 'rugs') && o !== L.me.root), ray = new THREE.Raycaster();
         const topAt = (x, y, z) => { ray.set(new THREE.Vector3(x, z + 0.1, -y), new THREE.Vector3(0, -1, 0)); ray.far = 0.2; return Math.max(-9, ...house.flatMap(o => ray.intersectObject(o, true)).map(h => h.point.y)); };
         window.__stood = (who, [x, y, z]) => {
           const root = who === 'me' ? L.me.root : L.creatures[who].root, v = new THREE.Vector3();
@@ -1430,15 +1433,15 @@ const solid = async (p, how) => {
       // Put there sitting, a pet gets up first and is at the floor's height once she has gone the few steps.
       // On the bare floor: how high my ankle is over what I stand on, and that everyone's shadow is clear of it.
       for (const who of Object.keys(off)) { const r = await stand(who, off[who]); flat[who] = r.foot - r.top; }
-      for (const [rug, at, edge] of [['the studio rug', [19.45, 2.35, 0.45], [18.8, 2.35, 0.45]], ['the lounge rug', [3.7, 9.0, -0.45], [7.2, 9.4, -0.45]], ['the mezzanine rug', [3.7, 2.1, 3], [4.7, 1.75, 3]], ['the welcome mat', [2.55, 0.5, 0], [2.0, 0.95, 0]]]) for (const who of Object.keys(off)) {
+      for (const [rug, at, edge] of [['the studio rug', [19.45, 2.35, 0.45], [18.8, 2.35, 0.45]], ['the lounge rug', [3.7, 9.0, -0.45], [2.7, 9.0, -0.45]], ['the mezzanine rug', [3.7, 2.1, 3], [4.85, 1.75, 3]], ['the welcome mat', [2.55, 0.5, 0], [2.0, 0.95, 0]]]) for (const who of Object.keys(off)) {
         const r = await stand(who, at), e = await stand(who, edge);
         check(`rugs: ${who === 'me' ? 'I stand' : who + ' stands'} on ${rug}, not in it, the shadow clear of it there and at its edge`, Math.abs(r.foot - r.top - flat[who]) < 0.004 && Math.min(r.shadow, e.shadow) > 0.008, JSON.stringify({ sunk: +(flat[who] - (r.foot - r.top)).toFixed(4), shadow: +r.shadow.toFixed(4), edge: +e.shadow.toFixed(4) }));
       }
       // Over its edge at a walk: up it as up a slope, never in one jump.
-      await C(() => { __calm(); __me([2.75, 8.7, -0.45], -Math.PI / 2); });
+      await C(() => { __calm(); __me([3.4, 7.5, -0.45], 0); });
       await p.waitForTimeout(500);
-      await C(() => { const L = __loft, at = L.pos.clone(); window.__rise = { jump: 0, up: 0, x: at.x }; (function f() { const e = window.__rise; if (!e) return; e.jump = Math.max(e.jump, Math.abs(L.pos.y - at.y) - 0.15 * Math.hypot(L.pos.x - at.x, L.pos.z - at.z)); at.copy(L.pos); e.x = at.x; e.up = at.y + 0.45; requestAnimationFrame(f); })(); });
-      await p.keyboard.down('w'); const on = await p.waitForFunction(() => window.__rise.x > 3.7, null, { timeout: 8000 }).catch(() => null); await p.keyboard.up('w');
+      await C(() => { const L = __loft, at = L.pos.clone(); window.__rise = { jump: 0, up: 0, north: -at.z }; (function f() { const e = window.__rise; if (!e) return; e.jump = Math.max(e.jump, Math.abs(L.pos.y - at.y) - 0.15 * Math.hypot(L.pos.x - at.x, L.pos.z - at.z)); at.copy(L.pos); e.north = -at.z; e.up = at.y + 0.45; requestAnimationFrame(f); })(); });
+      await p.keyboard.down('w'); const on = await p.waitForFunction(() => window.__rise.north > 8.7, null, { timeout: 8000 }).catch(() => null); await p.keyboard.up('w');
       const rise = await C(() => { const e = window.__rise; window.__rise = null; return e; });
       check('rugs: walking onto the lounge rug I go up onto it without a jump', !!on && rise.jump < 0.003 && Math.abs(rise.up - 0.012) < 0.003, JSON.stringify(rise));
       // At the desk my body is not drawn, so no shadow of it may lie on the rug under the chair.

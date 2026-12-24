@@ -422,7 +422,7 @@ const STUDIO_FLOOR = [19.2, 1.7, 0.45];
           const sr = 48000, ctx = new OfflineAudioContext(1, sr * dur, sr), an = ctx.createAnalyser(), buf = new Float32Array(512), env = [];
           an.fftSize = 512; an.connect(ctx.destination);
           const e = makeEngine(ctx, an);
-          play(makeSfx({ ready: () => e, eng: () => e, sound: { on: true } }));
+          play(makeSfx({ ready: () => e, awake: () => e, eng: () => e, sound: { on: true } }));
           for (let k = 1; k <= Math.round(dur * 100) - 1; k++) ctx.suspend(k / 100).then(() => { an.getFloatTimeDomainData(buf); let s = 0, pk = 0; for (const v of buf) { s += v * v; pk = Math.max(pk, Math.abs(v)); } env.push([Math.sqrt(s / buf.length), pk]); ctx.resume(); });
           await ctx.startRendering();
           out[name] = env;

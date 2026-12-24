@@ -5,6 +5,7 @@ import bpy
 from mathutils import Vector
 from lib.core import zone, box, cyl, sphere, plane, tube, prism, collider, point, screen, interact, seat, wallspot, char_light, area, lamp, potted, principled, META
 from zones.layout import DAIS, DAIS_Z, W
+from zones import corner
 
 
 def grand_outline(cx, cy, s=1.0):
@@ -48,13 +49,11 @@ def build(M, E, G):
                 cyl(f'bench_leg{sx}{sy}', 0.022, 0.47, (px + sx * 0.37, py - 1.35 + sy * 0.14, z + 0.235), M['piano'])
         collider('piano', (px - 0.76, py - 1.07, z - 1), (px + 0.76, py + 1.05, z + 1.0))
         collider('piano_bench', (px - 0.43, py - 1.53, z - 1), (px + 0.43, py - 1.17, z + 0.57))
-        # The piano lamp and the metronome on the lid's flat edge.
+        # The piano lamp on the lid's flat edge.
         cyl('pianolamp_base', 0.07, 0.02, (px + 0.55, py - 0.62, z + 0.99), M['brass'])
         tube('pianolamp_neck', [(px + 0.55, py - 0.62, z + 1.0), (px + 0.5, py - 0.66, z + 1.25), (px + 0.3, py - 0.72, z + 1.28)], 0.008, M['brass'])
         cyl('pianolamp_shade', 0.05, 0.12, (px + 0.26, py - 0.72, z + 1.26), M['brass'], axis='X', r2=0.035)
         sphere('pianolamp_glow', 0.025, (px + 0.24, py - 0.72, z + 1.245), E['warm'], sub=1, kind='emit')
-        prism('metronome', [(px - 0.6, py - 0.64), (px - 0.52, py - 0.64), (px - 0.55, py - 0.58)], z + 0.98, z + 1.18, M['walnut'])
-        tube('metronome_arm', [(px - 0.553, py - 0.64, z + 1.0), (px - 0.553, py - 0.645, z + 1.16)], 0.003, M['brass'], kind='emit')
         point('piano_seat', (px, py - 1.35, z))
         seat('piano', 'Play the piano', (px + 0.8, py - 1.43, z), (px, py - 1.38, z + 0.57), 90, 'piano')
 
@@ -106,7 +105,10 @@ def build(M, E, G):
         screen('wall', (W - 0.042, 10.15, 1.6), 1.36, 0.76)
         wallspot('wall_screen', 'e', 9.43, 10.87, 1.18, 2.02)
         interact('wall', 'Check the weather and the calendar', (20.9, 10.15, 0), r=0.8)
-        potted('piano_plant', (15.9, 13.7, 0), M, r=0.2, h=0.5, mat='pot', leaves=10, size=0.2)
+        # The bird of paradise east of Jessi's bed, near the glass (zones/corner.py); its leaves keep off the glass wall.
+        with corner.light_map():
+            corner.mats(M)
+            corner.plant(M, [bpy.data.objects[n] for n in ('window_glass_e', 'glass_sill', 'mullion7', 'mullion8', 'mullion9')])
         potted('glass_plant', (21.45, 11.45, 0), M, r=0.22, h=0.6, mat='pot_white', leaves=12, size=0.24)
 
         lamp('L_pianolamp', 30, (px + 0.25, py - 0.72, z + 1.22), (1.0, 0.75, 0.45), soft=0.05)

@@ -1,500 +1,793 @@
-// Backgammon against a bot on a walnut board inlaid with khatam. You play the ivory checkers, moving from your 24 point
-// home to your 1 point.
+// Backgammon on the balcony's bistro table: a walnut and bone board in 3D, the room around it, against a bot at
+// three levels. You play ivory from the near side, moving round to your home by the tray; you roll from the cup, the
+// bot tosses its dice in. Wins on Normal and Hard count for the achievement, unless a hint was used.
 import * as B from './pure/backgammon.js';
-import * as K from '../khatam.js';
-import { h, button, fit, endCard, injectStyles, ACCENT, DIM, INK, MONO, reducedMotion } from './ui.js';
+import { LEVELS, counts, botPlay, makeNet, hint as bestRest } from './pure/bgbot.js';
+import { quickThrow, sameThrow } from './pure/bgdice.js';
+import { HOLD } from './pure/bgcup.js';
+import { diceWorld, diceArea } from './pure/bglayout.js';
+import { makeView } from './bgview.js';
+import { makeHelper } from './bghelper.js';
+import { makeKeep } from './pure/bgkeep.js';
+import { startCard, helpCard, CARDS } from './bgcards.js';
+import { h, button, injectStyles, ACCENT, DIM, INK, PURPLE, BAD, reducedMotion } from './ui.js';
+import { spare } from '../pure/slices.js';
 
-const STYLE = { id: 'backgammon', css: `
-.g-bg { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; }
-.g-bg-board { flex: none; position: relative; }
-.g-bg-board canvas { display: block; touch-action: none; cursor: pointer; border-radius: 8px; }
-.g-bg-bar { flex: none; display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; justify-content: space-between; }
-.g-bg-info { min-width: 0; flex: 1 1 260px; }
-.g-bg-status { font-size: 13px; color: ${INK}; min-height: 18px; }
-.g-bg-pips { font-size: 11px; color: ${DIM}; margin-top: 2px; }
-.g-bg-bar .g-row { flex: none; }
-.g-bg-bar .g-btn[hidden] { display: none; }
-@media (max-width: 560px) { .g-bg { padding: 10px 8px 12px; gap: 10px; } .g-bg-bar .g-row { width: 100%; } .g-bg-bar .g-row .g-btn { flex: 1; } }
+const COUNT = ['No moves left', 'One move left', 'Two moves left', 'Three moves left', 'Four moves left'];
+const KIND = { 1: 'SINGLE GAME, 1 POINT', 2: 'GAMMON, 2 POINTS', 3: 'BACKGAMMON, 3 POINTS' };
+const LEVEL_KEY = 'backgammon.level';
+const tally = { you: 0, them: 0 };
+const savedLevel = () => { let v = null; try { v = localStorage.getItem(LEVEL_KEY); } catch (e) { v = null; } return Object.hasOwn(LEVELS, v) ? v : 'normal'; };
+const rolled = ([a, b]) => (a === b ? `double ${a}` : `${Math.max(a, b)} and ${Math.min(a, b)}`);
+
+const STYLE = { id: 'backgammon', css: `${CARDS}
+.g-bgx-c { position: fixed; inset: 0; z-index: 0; touch-action: none; }
+.g-bgx, .g-bgx-nums { transition: opacity .35s; } .g-bgx.g-wait, .g-bgx-nums.g-wait { opacity: 0; visibility: hidden; } .g-wait .g-card { animation: none; }
+.g-bgx { position: absolute; inset: 0; z-index: 1; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; padding: 12px 16px 14px; }
+.g-bgx-top { display: grid; grid-template-columns: minmax(0, 330px) minmax(max-content, 1fr) minmax(0, 330px); grid-template-areas: "you turn bot"; gap: 12px; align-items: start; }
+.g-bgx-top > *, .g-bgx-bottom > *, .g-bgx-tab, .g-bgx-drawer, .g-bgx .g-card-wrap { pointer-events: auto; }
+.g-bgx-turn { grid-area: turn; justify-self: center; display: flex; flex-direction: column; justify-content: center; min-height: 50px; max-width: 100%;
+  padding: 7px 16px 7px 30px; position: relative; border-radius: 12px; border: 1px solid rgba(62,230,196,.35); background: rgba(8,16,18,.86);
+  color: ${ACCENT}; font-weight: 700; font-size: 13px; text-align: left; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+.g-bgx-turn::before { content: ''; position: absolute; left: 12px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
+/* Nothing behind a card repeats it: these two are back when it goes, in the space kept for them. */
+.g-bgx-turn, .g-bgx-dock { transition: opacity .25s; } .g-covered :is(.g-bgx-turn, .g-bgx-dock) { visibility: hidden; opacity: 0; }
+.g-bgx-turn.g-bot { border-color: rgba(180,156,255,.4); background: rgba(16,12,26,.86); color: ${PURPLE}; }
+.g-bgx-turn.g-bot::before { animation: g-bgx-blink .7s infinite alternate; }
+.g-bgx-turn small { display: block; font-weight: 400; color: ${DIM}; font-size: 11px; margin-top: 2px; }
+.g-bgx-p { position: relative; }
+.g-bgx-p.g-you { grid-area: you; --c: 62,230,196; } .g-bgx-p.g-them { grid-area: bot; --c: 180,156,255; }
+.g-bgx-pb { width: 100%; display: grid; grid-template-columns: 46px minmax(0, 1fr) auto 12px; grid-template-rows: auto auto; column-gap: 10px; row-gap: 6px;
+  align-items: center; padding: 10px 12px; text-align: left; font: inherit; color: inherit; cursor: pointer; border-radius: 12px;
+  border: 1px solid rgba(var(--c),.22); background: rgba(8,12,18,.86); box-shadow: 0 6px 20px rgba(0,0,0,.35); transition: border-color .2s, box-shadow .2s; }
+.g-bgx-pb::after { content: ''; grid-column: 4; grid-row: 1 / span 2; width: 7px; height: 7px; border-right: 2px solid ${DIM}; border-bottom: 2px solid ${DIM};
+  transform: rotate(45deg) translateY(-2px); transition: transform .2s; }
+.g-bgx-pb[aria-expanded="true"]::after { transform: rotate(225deg) translateY(-2px); }
+.g-bgx-pb:focus-visible { outline: 2px solid rgb(var(--c)); outline-offset: 2px; }
+.g-bgx-p.g-on .g-bgx-pb { border-color: rgba(var(--c),.8); box-shadow: 0 0 0 1px rgba(var(--c),.35) inset, 0 0 22px rgba(var(--c),.2); }
+.g-bgx-ck { grid-row: 1 / span 2; width: 46px; height: 46px; }
+.g-bgx-who { grid-column: 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
+.g-bgx-who b { color: rgb(var(--c)); font-size: 14px; letter-spacing: .06em; }
+.g-bgx-lv:not(:empty) { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: ${INK}; padding: 1px 7px; border-radius: 99px; border: 1px solid rgba(var(--c),.4); }
+.g-bgx-who:has(.g-bgx-tag:not(:empty)) .g-bgx-lv { display: none; }
+.g-bgx-tag:not(:empty) { font-size: 10px; white-space: nowrap; color: ${BAD}; padding: 1px 6px; border-radius: 99px; border: 1px solid rgba(255,107,122,.5); }
+.g-bgx-pb em { grid-column: 3; grid-row: 1; font-style: normal; font-weight: 700; font-size: 15px; color: rgb(var(--c)); text-align: right; white-space: nowrap; }
+.g-bgx-pb em small { display: block; font-weight: 400; font-size: 10px; color: ${DIM}; letter-spacing: .1em; }
+.g-bgx-pb em i { font-style: normal; font-size: 12px; margin-right: 6px; color: ${INK}; padding: 1px 6px; border-radius: 99px; background: rgba(var(--c),.18); }
+.g-bgx-pb em i:empty { display: none; }
+.g-bgx-off { grid-column: 2 / span 2; grid-row: 2; display: grid; grid-template-columns: repeat(15, 1fr); gap: 2px; height: 6px; }
+.g-bgx-off i { border-radius: 1px; background: rgba(255,255,255,.1); }
+.g-bgx-off i.g-f { background: rgb(var(--c)); box-shadow: 0 0 6px rgba(var(--c),.5); }
+.g-bgx-pop { position: absolute; z-index: 3; left: 0; right: 0; top: calc(100% + 6px); padding: 12px 14px; border-radius: 10px; background: rgb(11,15,21);
+  border: 1px solid rgba(var(--c),.55); box-shadow: 0 14px 34px rgba(0,0,0,.6); font-size: 12px; color: ${INK}; animation: g-fade .15s ease-out; }
+.g-bgx-pop[hidden] { display: none; }
+.g-bgx-pop h3 { margin: 0 0 8px; font-size: 10px; letter-spacing: .16em; color: rgb(var(--c)); }
+.g-bgx-pop dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; }
+.g-bgx-pop dt { color: ${DIM}; } .g-bgx-pop dd { margin: 0; }
+.g-bgx-pop p { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.08); color: ${DIM}; }
+.g-bgx-bottom { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+/* What to do next keeps its room whether it says anything or not, so the board never has to move for it. */
+.g-bgx-say { width: 100%; min-height: 32px; display: flex; align-items: flex-end; justify-content: center; }
+.g-bgx-chip { position: relative; max-width: 100%; min-height: 30px; padding: 6px 14px 6px 28px; border-radius: 99px; font-size: 12px; color: ${INK};
+  background: rgba(8,12,18,.88); border: 1px solid rgba(62,230,196,.45); box-shadow: 0 6px 20px rgba(0,0,0,.5); text-align: center; }
+.g-bgx-chip::before { content: ''; position: absolute; left: 12px; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%; background: ${ACCENT}; box-shadow: 0 0 8px ${ACCENT}; }
+.g-bgx-chip:empty { visibility: hidden; }
+.g-bgx-chip.g-hint { border-color: rgba(180,156,255,.6); } .g-bgx-chip.g-hint::before { background: ${PURPLE}; box-shadow: 0 0 8px ${PURPLE}; }
+.g-bgx-dock { display: flex; align-items: center; gap: 10px; height: 62px; padding: 0 10px; border-radius: 14px; max-width: 100%;
+  background: rgba(8,12,18,.9); border: 1px solid rgba(255,255,255,.1); box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+.g-bgx-dice { display: flex; align-items: center; gap: 8px; min-width: 196px; }
+.g-bgx-dl { min-width: 0; font-size: 11px; color: ${DIM}; white-space: nowrap; }
+.g-bgx-dl b { display: block; color: ${INK}; font-size: 13px; }
+.g-bgx-sep { width: 1px; align-self: stretch; margin: 12px 0; background: rgba(255,255,255,.1); }
+.g-bgx-dock .g-btn { min-width: 70px; }
+.g-bgx-dock .g-btn kbd { font: inherit; font-size: 10px; opacity: .6; margin-left: 6px; padding: 0 4px; border-radius: 4px; border: 1px solid currentColor; }
+.g-bgx-dock .g-quiet { border-color: transparent; background: transparent; color: ${DIM}; min-width: 0; padding: 8px 8px; }
+.g-bgx-dock .g-btn.g-sure { border-color: ${BAD}; color: ${BAD}; }
+.g-bgx-die { flex: none; width: 34px; height: 34px; border-radius: 7px; background: linear-gradient(160deg, #fbf6ea, #e3d8bf); box-shadow: inset 0 -2px 0 rgba(120,95,60,.35), 0 3px 8px rgba(0,0,0,.5);
+  display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); padding: 6px; position: relative; transition: opacity .2s; }
+.g-bgx-die.g-blank { background: rgba(255,255,255,.05); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+.g-bgx-die i { width: 6px; height: 6px; border-radius: 50%; background: #17110d; place-self: center; visibility: hidden; }
+.g-bgx-die.g-used { opacity: .3; }
+.g-bgx-die.g-used::after { content: ''; position: absolute; left: -3px; right: -3px; top: 50%; height: 2px; background: ${DIM}; transform: rotate(-35deg); }
+.g-bgx-die.g-two { box-shadow: inset 0 -2px 0 rgba(120,95,60,.35), 0 3px 8px rgba(0,0,0,.5), 3px 3px 0 -1px #cfc3a6; }
+${[[1, [5]], [2, [3, 7]], [3, [3, 5, 7]], [4, [1, 3, 7, 9]], [5, [1, 3, 5, 7, 9]], [6, [1, 3, 4, 6, 7, 9]]].map(([v, ks]) => ks.map(k => `.g-bgx-die[data-v="${v}"] i:nth-child(${k})`).join(', ') + ' { visibility: visible; }').join('\n')}
+.g-bgx-tab { position: absolute; right: 0; top: 50%; transform: translateY(-50%); writing-mode: vertical-rl; padding: 14px 7px; font: inherit; font-size: 10px; letter-spacing: .22em;
+  color: ${DIM}; background: rgba(8,12,18,.88); border: 1px solid rgba(255,255,255,.12); border-right: 0; border-radius: 8px 0 0 8px; cursor: pointer; }
+.g-bgx-tab[aria-expanded="true"] { color: ${ACCENT}; border-color: rgba(62,230,196,.5); }
+.g-bgx-tab:focus-visible { outline: 2px solid ${ACCENT}; outline-offset: 2px; }
+.g-bgx-drawer { position: absolute; right: 30px; top: 50%; transform: translateY(-50%); width: min(340px, calc(100% - 46px)); max-height: 56%; display: flex; flex-direction: column;
+  border-radius: 12px; background: rgba(8,12,18,.95); border: 1px solid rgba(255,255,255,.12); box-shadow: 0 14px 34px rgba(0,0,0,.6); animation: g-fade .15s ease-out; }
+.g-bgx-drawer[hidden] { display: none; }
+.g-bgx-drawer h3 { margin: 0; padding: 9px 12px; font-size: 10px; letter-spacing: .18em; color: ${DIM}; border-bottom: 1px solid rgba(255,255,255,.06); }
+.g-bgx-drawer ol { margin: 0; padding: 4px 0; list-style: none; overflow-y: auto; font-size: 12px; }
+.g-bgx-drawer li { padding: 4px 12px; color: ${INK}; }
+.g-bgx-drawer li.g-b { color: ${PURPLE}; } .g-bgx-drawer li.g-o { color: ${DIM}; }
+.g-bgx-drawer li.g-last { background: rgba(62,230,196,.1); }
+@media (hover: hover) { .g-bgx-tab:hover { color: ${ACCENT}; } }
+.g-bgx-nums span { position: fixed; z-index: 0; transform: translate(-50%, -50%); font-size: 10px; color: rgba(240,232,214,.62); text-shadow: 0 1px 3px #000, 0 0 6px #000; pointer-events: none; }
+.g-bgx-end { width: min(400px, 100%); } .g-bgx-end .g-row { justify-content: center; }
+.g-bgx-end .g-kind { display: inline-block; margin-bottom: 10px; padding: 3px 10px; border-radius: 99px; font-size: 11px; letter-spacing: .12em; color: #05070b; background: ${ACCENT}; font-weight: 700; }
+.g-bgx-end.g-bad .g-kind { background: ${BAD}; }
+.g-bgx-end .g-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 16px; }
+.g-bgx-end .g-stats div { padding: 8px 6px; border-radius: 8px; border: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.02); }
+.g-bgx-end .g-stats b { display: block; font-size: 16px; color: ${INK}; }
+.g-bgx-end .g-stats small { font-size: 10px; color: ${DIM}; letter-spacing: .06em; }
+@keyframes g-bgx-blink { from { opacity: .25; } }
+@media (max-width: 640px) {
+  .g-bgx { padding: 8px 8px 10px; }
+  /* Rows of one height whatever they say, so the board below never has to move for them. */
+  .g-bgx-top { grid-template: "turn turn" 44px "you bot" 68px / minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: stretch; }
+  .g-bgx-turn { justify-self: stretch; min-height: 0; margin-right: 66px; padding: 0 12px 0 28px; }
+  .g-bgx-turn small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .g-bgx-tab { right: 8px; top: 8px; transform: none; width: 60px; height: 44px; padding: 0; writing-mode: horizontal-tb; letter-spacing: .1em; border-right: 1px solid rgba(255,255,255,.12); border-radius: 12px; }
+  .g-bgx-tab[aria-expanded="true"] { border-color: rgba(62,230,196,.5); }
+  .g-bgx-drawer { right: 8px; top: 58px; transform: none; z-index: 3; background: rgb(8,12,18); }
+  .g-bgx-p, .g-bgx-pb { height: 100%; }
+  .g-bgx-dock { width: 100%; height: auto; flex-wrap: wrap; justify-content: center; gap: 6px 8px; padding: 8px; }
+  .g-bgx-dice { min-width: 0; flex: 1 1 100%; justify-content: center; }
+  .g-bgx-sep { display: none; }
+  .g-bgx-dock .g-btn { min-width: 0; flex: 1; padding: 8px 6px; }
+  .g-bgx-dock .g-quiet { flex: 0 1 auto; }
+  .g-bgx-chip { font-size: 11px; }
+  .g-bgx-say { min-height: 44px; }
+}
+/* A phone on its side: the panel down both sides, the board between. */
+@media (max-height: 520px) and (min-width: 641px) {
+  .g-bgx { padding: 0; }
+  .g-bgx-top, .g-bgx-bottom { position: absolute; top: 8px; bottom: 8px; width: 176px; }
+  .g-bgx-top { left: 8px; grid-template: "turn" 44px "you" auto "bot" auto / minmax(0, 1fr); align-content: start; gap: 6px; }
+  .g-bgx-bottom { right: 8px; justify-content: flex-end; }
+  .g-bgx-turn { justify-self: stretch; height: 44px; min-height: 0; padding: 0 10px 0 26px; }
+  .g-bgx-turn small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .g-bgx-say { flex: 1; min-height: 0; } .g-bgx-chip { font-size: 11px; border-radius: 12px; text-align: left; }
+  .g-bgx-dock { width: 100%; height: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 5px; padding: 8px; }
+  .g-bgx-dice, .g-bgx-dock .g-main, .g-bgx-dock .g-quiet { grid-column: 1 / -1; min-width: 0; }
+  .g-bgx-sep { display: none; }
+  .g-bgx-dock .g-btn { min-width: 0; min-height: 0; padding: 7px 6px; }
+  .g-bgx-tab { left: 8px; right: auto; top: auto; bottom: 8px; transform: none; width: 176px; height: 36px; padding: 0; writing-mode: horizontal-tb; border: 1px solid rgba(255,255,255,.12); border-radius: 12px; }
+  .g-bgx-drawer { left: 192px; right: auto; top: auto; bottom: 8px; transform: none; max-height: calc(100% - 16px); background: rgb(8,12,18); }
+  .g-bgx-dl { font-size: 0; white-space: normal; } .g-bgx-dl b { font-size: 11px; line-height: 1.3; }
+}
+@media (max-width: 640px), (max-height: 520px) {
+  .g-bgx-who { flex-direction: column; min-height: 38px; justify-content: center; } .g-bgx-tag span { display: none; } .g-bgx-tag:not(:empty) { padding: 1px 4px; }
+  .g-bgx-pb { grid-template-columns: 32px minmax(0, 1fr) auto 10px; padding: 7px 9px; column-gap: 8px; row-gap: 5px; }
+  .g-bgx-ck { width: 32px; height: 32px; }
+  .g-bgx-pb em { font-size: 13px; } .g-bgx-pb em i { display: none; }
+  .g-bgx-dock .g-btn kbd { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .g-bgx-turn.g-bot::before, .g-bgx-pop, .g-bgx-drawer { animation: none; } .g-bgx, .g-bgx-nums, .g-bgx-turn, .g-bgx-dock { transition: none; } }
 ` };
 
-const C = {
-  frame: ['#7a4e2d', '#55331b'], field: '#2a1910', red: ['#b53a33', '#8f2a25'], cream: ['#efe3c7', '#d6c39d'],
-  ivory: ['#fbf4e4', '#d9c8a6', '#9d8661'], walnut: ['#4a3023', '#1c120c', '#b07a4f'],
-};
-const tally = { you: 0, them: 0 };
-const ease = t => 1 - Math.pow(1 - t, 3);
+// One board for every game of a visit, made ready before anybody presses and given back (games/index.js). Its pieces are
+// made in the page's spare time, one a frame once somebody waits for it.
+const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
+const keep = makeKeep({ help: makeHelper, make: (room, mine) => makeView({ room, calm: reducedMotion(),
+  phone: matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600, rest: () => (mine.waited ? nextFrame() : spare()), gone: () => mine.gone, waited: () => mine.waited }) });
+export const ready = room => keep.ready(room).view;
+export const giveBack = () => keep.giveBack();
 
-export function mount(body, api) {
+// `way`: the camera's way to the table, begun with the press (bgtable.js).
+export function mount(body, api, cover, way) {
   injectStyles(STYLE);
-  const calm = reducedMotion();
-  const coarse = matchMedia('(pointer: coarse)').matches;
-  const canvas = h('canvas', { 'aria-label': 'Backgammon board. Pick a checker, then where it goes.' });
-  const boardBox = h('div', { class: 'g-bg-board' }, canvas);
-  const status = h('div', { class: 'g-bg-status', 'aria-live': 'polite' });
-  const pips = h('div', { class: 'g-bg-pips' });
-  const undoBtn = button('Undo', () => undo());
-  const rollBtn = button('Roll', () => roll(), 'g-main');
-  const doneBtn = button('Done', () => endTurn(), 'g-main');
-  const controls = h('div', { class: 'g-bg-bar' }, h('div', { class: 'g-bg-info' }, status, pips), h('div', { class: 'g-row' }, undoBtn, rollBtn, doneBtn));
-  const wrap = h('div', { class: 'g-bg' }, boardBox, controls);
-  body.append(wrap);
+  const calm = reducedMotion(), coarse = matchMedia('(pointer: coarse)').matches;
+  const { room } = api, overlay = body.closest('.g-overlay');
+  // The board itself is drawn by the house, under the page; this is where it is pressed.
+  const canvas = h('div', { class: 'g-bgx-c', role: 'img', 'aria-label': 'The backgammon board. Pick a glowing checker, then where it goes. Arrow keys and Enter work too.' });
+  const nums = h('div', { class: 'g-bgx-nums g-wait', 'aria-hidden': 'true' });
 
-  let g, G = null, bg = null;
-  let state, shown, phase, dice = null, opening = null, seqs = [], played = [], turnStart = null, sel = null, card = null;
-  let queue = [], cur = null, timers = [], gen = 0, raf = 0, alive = true;
-  const later = (fn, ms) => { const mine = gen; const id = setTimeout(() => { timers = timers.filter(t => t !== id); if (mine === gen && alive) fn(); }, ms); timers.push(id); };
-  const die = () => 1 + Math.floor(Math.random() * 6);
+  // ---------- the panel ----------
+  const turn = h('div', { class: 'g-bgx-turn', 'aria-live': 'polite' });
+  const player = (cls, name, whose) => {
+    const ck = h('canvas', { class: 'g-bgx-ck', width: '160', height: '160' }), lv = h('span', { class: 'g-bgx-lv' }), tag = h('span', { class: 'g-bgx-tag' });
+    const lead = h('i'), togo = h('span'), em = h('em', {}, lead, togo, h('small', { text: 'TO GO' }));
+    const off = h('span', { class: 'g-bgx-off', 'aria-hidden': 'true' }, Array.from({ length: 15 }, () => h('i')));
+    const pop = h('div', { class: 'g-bgx-pop', id: `g-bgx-pop-${cls}`, role: 'region', 'aria-label': `About ${whose}`, hidden: true, onclick: () => expand(null, false) });
+    const btn = h('button', { type: 'button', class: 'g-bgx-pb', 'aria-expanded': 'false', 'aria-controls': pop.id, onclick: () => expand(side, !side.open) },
+      ck, h('span', { class: 'g-bgx-who' }, h('b', { text: name }), lv, tag), em, off);
+    const side = { el: h('div', { class: `g-bgx-p ${cls}` }, btn, pop), btn, pop, ck, lv, tag, lead, togo, off, open: false };
+    return side;
+  };
+  const you = player('g-you', 'You', 'you'), them = player('g-them', 'Bot', 'the bot');
+  function expand(side, open) {
+    for (const s of [you, them]) { s.open = s === side && open; s.pop.hidden = !s.open; s.btn.setAttribute('aria-expanded', String(s.open)); }
+    refresh();
+  }
+  const outside = e => { if ((you.open || them.open) && !e.target.closest?.('.g-bgx-p')) expand(null, false); };
+  document.addEventListener('pointerdown', outside, true);
 
-  // ---------- geometry ----------
+  const die = () => h('span', { class: 'g-bgx-die g-blank' }, Array.from({ length: 9 }, () => h('i')));
+  const dieA = die(), dieB = die(), diceText = h('span', { class: 'g-bgx-dl' });
+  const label = (text, k) => [text, coarse ? '' : h('kbd', { text: k })];
+  const undoBtn = h('button', { class: 'g-btn', type: 'button', onclick: () => undo() }, label('Undo', 'U'));
+  const hintBtn = h('button', { class: 'g-btn', type: 'button', onclick: () => showHint() }, label('Hint', 'H'));
+  const mainBtn = h('button', { class: 'g-btn g-main', type: 'button', onclick: () => main() });
+  const helpBtn = button('How to play', () => showHelp(), 'g-quiet');
+  const resignBtn = button('Resign', () => resign(), 'g-quiet');
+  const chip = h('div', { class: 'g-bgx-chip', 'aria-live': 'polite' });
+  const dock = h('div', { class: 'g-bgx-dock' }, h('div', { class: 'g-bgx-dice' }, dieA, dieB, diceText), h('span', { class: 'g-bgx-sep' }),
+    undoBtn, hintBtn, mainBtn, h('span', { class: 'g-bgx-sep' }), helpBtn, resignBtn);
+  const list = h('ol');
+  const drawer = h('div', { class: 'g-bgx-drawer', id: 'g-bgx-moves', role: 'region', 'aria-label': 'Moves so far', hidden: true }, h('h3', { text: 'MOVES' }), list);
+  const tab = h('button', { class: 'g-bgx-tab', type: 'button', 'aria-expanded': 'false', 'aria-controls': drawer.id, text: 'MOVES', onclick: () => showMoves(drawer.hidden) });
+  const top = h('div', { class: 'g-bgx-top' }, you.el, turn, them.el), say = h('div', { class: 'g-bgx-say' }, chip), bottom = h('div', { class: 'g-bgx-bottom' }, say, dock);
+  const wrap = h('div', { class: 'g-bgx g-wait' }, top, bottom, tab, drawer);
+  body.append(canvas, nums, wrap);
+  function showMoves(open) {
+    drawer.hidden = !open;
+    tab.setAttribute('aria-expanded', String(open));
+    if (open) list.lastElementChild?.scrollIntoView({ block: 'nearest' });
+  }
+
+  // ---------- the game's state ----------
+  let level = savedLevel(), phase = 'pick', fresh = B.newGame(), st = fresh, view = null, card = null, start = null, help = null, alive = true;
+  // The roll in play ({ side, d: [d1, d2] }), the ways to play it, the moves made so far this turn and where it began;
+  // the checker picked, the landing picked with the keys, the hint's moves.
+  let roll = null, seqs = [], played = [], startSt = st, sel = null, aim = null, byKeys = false, hintMoves = [], hinted = false;
+  let log = [], stats = { turns: 0, hits: [0, 0] }, over = null, sure = -1e9, hintSure = -1e9, said = '', saidHint = false, drag = null;
+  let gen = 0, timers = [];
+  const later = (fn, ms) => { const id = setTimeout(() => { timers = timers.filter(t => t !== id); fn(); }, ms); timers.push(id); };
+  const kept = keep.ready(room, true), { helper } = kept;
+  // The network for a browser the helper cannot answer in; null when it cannot be had in 3 s, and Hard and the hint then
+  // judge as Normal does.
+  const pageNet = () => Promise.race([import('./pure/bgnet.js').then(m => makeNet(m.WEIGHTS), () => null), new Promise(r => setTimeout(() => r(null), 3000))]);
+
+  // The dice's paths, worked out by the helper: your roll from the cup, and the bot's toss. Without one (none found in
+  // time, no helper in this browser, reduced motion) the quick drop plays instead.
+  const seed = () => (Math.random() * 2 ** 31) >>> 0;
+  const pathOf = q => (calm ? Promise.resolve(null) : helper.ask({ ...q, seed: seed() }).then(found => found || null));
+  const pourOf = (at, n) => pathOf({ kind: 'pour', st: at, n, hold: HOLD[view.shape], budget: 1500 });
+  const tossOf = (at, n, budget = 900) => pathOf({ kind: 'toss', st: at, n, budget });
+  // The next roll is worked out while you wait for your turn to press Roll, so the cup never has to wait for it; for the
+  // opening, the bot's one die with it.
+  let ahead = null;
+  const readyRoll = n => { ahead = { n, at: st, shape: view.shape, pour: pourOf(st, n), toss: n === 1 ? tossOf(st, 1) : null }; };
+  const takeRoll = n => { if (ahead?.n !== n || ahead.at !== st || ahead.shape !== view.shape) readyRoll(n); const r = ahead; ahead = null; return r; };
+  // The bot's toss too: found during your turn for the board as it stands, it serves after your moves as long as none of
+  // them crosses its way; if one does, another is looked for at once.
+  let tosses = [], tossing = null;
+  const tossFor = at => tosses.find(t => sameThrow(t.frames, diceWorld(t.at), diceWorld(at)))?.frames;
+  function readyToss(tries = 5) {
+    if (tossing || !tries || tossFor(st)) return;
+    const mine = tossing = { at: st, found: tossOf(st, 2) };
+    mine.found.then(frames => { if (tossing !== mine) return; tossing = null; if (frames) tosses.push({ at: mine.at, frames }); readyToss(tries - 1); });
+  }
+  function takeToss() {
+    const at = st, out = Promise.resolve(tossFor(at) || (tossing?.at === at ? tossing.found : null)).then(found => found || tossOf(at, 2, 2500));
+    tosses = []; tossing = null;
+    return out;
+  }
+  const quick = (at, side, n) => () => quickThrow(diceWorld(at), diceArea(side), n, seed()).frames;
+  async function botChoice(at, d1, d2) {
+    if (level !== 'hard') return botPlay(level, at, 1, d1, d2);
+    const r = await helper.ask({ kind: 'bot', st: at, side: 1, d1, d2, cap: 600 });
+    if (r !== undefined) return r || [];
+    return botPlay('hard', at, 1, d1, d2, { net: await pageNet(), until: performance.now() + 30 });
+  }
+
+  // ---------- the board in 3D ----------
+  // It was made ready on the way here, or is being finished while the camera comes to the table; the levels come up once
+  // both are there.
+  kept.view.then(async v => {
+    if (!alive) return;
+    if (!v) throw new Error('the board was given back before it was used');
+    view = v;
+    view.daylight();
+    view.place(st); view.clearDice(1);
+    layout();
+    readyRoll(1);
+    start.draw();
+    refresh();
+    await way.join(view);
+    if (!alive) return;
+    cover.el.remove();
+    for (const e of [wrap, nums]) e.classList.remove('g-wait');
+    card.querySelector('.g-main').focus({ preventScroll: true });
+  }).catch(err => {
+    console.error(err);
+    if (alive) cover.fail('This game needs 3D graphics, which this browser could not start. Close it and try again.');
+  });
+
+  // The camera fits the board into the space the panel leaves free, and the room is drawn behind from there; each
+  // card's checker is drawn as it looks from that side.
+  let drawnFrom = null;
   function layout() {
-    const r = body.getBoundingClientRect();
-    const ctrlH = controls.getBoundingClientRect().height + 12;
-    const narrow = r.width <= 560;
-    const maxW = Math.min(r.width - (narrow ? 16 : 32), ((r.height - ctrlH - (narrow ? 22 : 32)) * 15.36) / 11.74, 1000);
-    const pw = Math.max(16, Math.floor(maxW / 15.36));
-    const fr = Math.round(pw * 0.42), barW = Math.round(pw * 0.95), trayW = Math.round(pw * 1.15);
-    const W = fr + 12 * pw + barW + fr + trayW + fr, H = Math.round(fr * 2 + pw * 10.9);
-    ({ g } = fit(canvas, W, H));
-    const leftX = fr, barX = fr + 6 * pw, rightX = barX + barW, fieldEnd = rightX + 6 * pw, trayX = fieldEnd + fr;
-    G = { W, H, pw, fr, barW, trayW, leftX, barX, rightX, fieldEnd, trayX, top: fr, bottom: H - fr, mid: H / 2, d: pw * 0.94, pointH: pw * 4.7 };
-    controls.style.width = W + 'px';
-    controls.style.maxWidth = '100%';
-    bg = paintBoard();
+    const head = overlay?.querySelector('.g-head')?.getBoundingClientRect().bottom || 0;
+    const above = top.getBoundingClientRect(), below = say.getBoundingClientRect(), side = tab.getBoundingClientRect(), sides = above.right < below.left;
+    const place = way.to(sides ? { left: above.right + 4, right: below.left - 4, top: head + 4, bottom: innerHeight - 4 }
+      : { left: 3, right: (side.top > above.bottom ? side.left : innerWidth) - 3, top: Math.max(head, above.bottom) + 6, bottom: below.top - 4 });
+    if (!view) return;
+    view.sit(place);
+    if (view.shape !== drawnFrom) { drawnFrom = view.shape; [you, them].forEach((s, side) => view.swatch(side, s.ck)); }
+    showSpots();
   }
+  // The points' numbers just outside the board, and (for the tests) where each point, the badges and the board are on the
+  // screen.
+  function showSpots() {
+    if (!view) return;
+    const sp = view.spots();
+    if (nums.children.length !== 24) nums.replaceChildren(...sp.labels.map((_, i) => h('span', { text: String(i + 1) })));
+    sp.labels.forEach(([x, y], i) => { const s = nums.children[i].style; s.left = x + 'px'; s.top = y + 'px'; });
+    wrap.dataset.spots = JSON.stringify({ points: sp.points, bar: sp.bar, off: sp.off, frame: sp.frame, badges: sp.badges });
+  }
+  const onResize = () => { layout(); start?.draw(); help?.draw(); };
+  addEventListener('resize', onResize);
 
-  // Player-side index 0..23 to the column's centre x and whether it hangs from the top.
-  function col(i) {
-    const { pw, leftX, rightX } = G;
-    if (i < 6) return { x: rightX + (5 - i + 0.5) * pw, top: false };
-    if (i < 12) return { x: leftX + (11 - i + 0.5) * pw, top: false };
-    if (i < 18) return { x: leftX + (i - 12 + 0.5) * pw, top: true };
-    return { x: rightX + (i - 18 + 0.5) * pw, top: true };
-  }
-  const step = n => (n > 5 ? Math.min(G.d, (G.pointH - G.d) / (n - 1)) : G.d);
-  function slot(side, idx, k, n) {
-    if (idx === B.BAR) {
-      const x = G.barX + G.barW / 2, off = G.d * 0.75 + k * G.d * 0.9;
-      return { x, y: side === 0 ? G.mid + off : G.mid - off };
-    }
-    if (idx === B.OFF) {
-      const slab = G.d * 0.27, x = G.trayX + G.trayW / 2;
-      return { x, y: side === 0 ? G.bottom - 4 - slab / 2 - k * slab : G.top + 4 + slab / 2 + k * slab, slab: true };
-    }
-    const c = col(side === 0 ? idx : 23 - idx), s = step(Math.max(n, k + 1));
-    return { x: c.x, y: c.top ? G.top + G.d / 2 + k * s : G.bottom - G.d / 2 - k * s };
-  }
-
-  function paintBoard() {
-    const c = document.createElement('canvas');
-    const { g: b } = fit(c, G.W, G.H);
-    const { W, H, pw, fr } = G;
-    const wood = b.createLinearGradient(0, 0, W, H);
-    wood.addColorStop(0, C.frame[0]); wood.addColorStop(1, C.frame[1]);
-    b.fillStyle = wood; round(b, 0, 0, W, H, Math.max(6, pw * 0.25)); b.fill();
-    let seed = 7;
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    b.save(); round(b, 0, 0, W, H, Math.max(6, pw * 0.25)); b.clip();
-    for (let i = 0; i < 70; i++) {
-      const y = rnd() * H, amp = 2 + rnd() * 6, ph = rnd() * 6;
-      b.strokeStyle = `rgba(${rnd() < 0.5 ? '40,20,8' : '150,100,60'},${0.08 + rnd() * 0.12})`;
-      b.lineWidth = 0.6 + rnd() * 1.4;
-      b.beginPath();
-      for (let x = 0; x <= W; x += 12) b.lineTo(x, y + Math.sin(x / (40 + amp * 10) + ph) * amp);
-      b.stroke();
-    }
-    b.restore();
-    const field = (x, w) => {
-      const f = b.createLinearGradient(0, G.top, 0, G.bottom);
-      f.addColorStop(0, '#2f1c11'); f.addColorStop(0.5, '#23150c'); f.addColorStop(1, '#2f1c11');
-      b.fillStyle = f; b.fillRect(x, G.top, w, G.bottom - G.top);
-      b.strokeStyle = 'rgba(0,0,0,.45)'; b.lineWidth = 2; b.strokeRect(x + 1, G.top + 1, w - 2, G.bottom - G.top - 2);
-    };
-    field(G.leftX, 6 * pw); field(G.rightX, 6 * pw);
-    const tray = b.createLinearGradient(G.trayX, 0, G.trayX + G.trayW, 0);
-    tray.addColorStop(0, '#140b06'); tray.addColorStop(1, '#22150c');
-    b.fillStyle = tray; b.fillRect(G.trayX, G.top, G.trayW, G.bottom - G.top);
-    b.fillStyle = 'rgba(0,0,0,.35)'; b.fillRect(G.trayX, G.mid - 1, G.trayW, 2);
-    // Khatam down both ends, beside the tray and along the bar; the top and bottom keep their numbers on plain walnut.
-    const kw = Math.round(fr * 0.78), kb = Math.round(G.barW * 0.62);
-    b.save(); round(b, 0, 0, W, H, Math.max(6, pw * 0.25)); b.clip();
-    for (const x of [0, G.fieldEnd, G.trayX + G.trayW]) K.bar(b, x + (fr - kw) / 2, 0, kw, H);
-    b.restore();
-    K.bar(b, G.barX + (G.barW - kb) / 2, G.top, kb, G.bottom - G.top);
-    for (let i = 0; i < 24; i++) {
-      const { x, top } = col(i), red = i % 2 === 0;
-      const tip = top ? G.top + G.pointH : G.bottom - G.pointH, base = top ? G.top : G.bottom;
-      const grad = b.createLinearGradient(0, base, 0, tip);
-      const pal = red ? C.red : C.cream;
-      grad.addColorStop(0, pal[0]); grad.addColorStop(1, pal[1]);
-      b.fillStyle = grad;
-      b.beginPath(); b.moveTo(x - pw / 2 + 1, base); b.lineTo(x + pw / 2 - 1, base); b.lineTo(x, tip); b.closePath(); b.fill();
-      b.strokeStyle = 'rgba(0,0,0,.25)'; b.lineWidth = 1; b.stroke();
-      b.fillStyle = 'rgba(245,232,205,.55)';
-      b.font = `400 ${Math.max(7, fr * 0.5)}px ${MONO}`; b.textAlign = 'center'; b.textBaseline = 'middle';
-      b.fillText(String(i + 1), x, top ? fr / 2 : H - fr / 2);
-    }
-    const vig = b.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
-    vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(0,0,0,.28)');
-    b.fillStyle = vig; b.fillRect(0, 0, W, H);
-    return c;
-  }
-
-  // ---------- game flow ----------
+  // ---------- turns ----------
   function newGame() {
-    gen++; timers.forEach(clearTimeout); timers = [];
-    state = B.newGame(); shown = B.clone(state);
-    queue = []; cur = null; dice = null; seqs = []; played = []; sel = null;
-    card?.remove(); card = null;
-    opening = null;
-    phase = 'start';
+    cancel();
+    // The first time the board already lies like this, its roll worked out.
+    if (st !== fresh) st = fresh = B.newGame();
+    startSt = st; roll = null; seqs = []; played = []; sel = null; aim = null; hintMoves = []; hinted = false;
+    log = []; stats = { turns: 0, hits: [0, 0] }; over = null; said = ''; saidHint = false;
+    view?.place(st); view?.clearDice(1);
+    phase = 'open';
+    if (ahead?.at !== st) readyRoll(1);
     api.score(tally.you, tally.them);
-    say('Roll to see who goes first.');
-    sync();
+    refresh();
   }
+  function cancel() {
+    gen++; timers.forEach(clearTimeout); timers = [];
+    tosses = []; tossing = null;
+    putBack();
+    sure = hintSure = -1e9;
+  }
+  // A checker still in the hand goes back to its place before the game goes on by other means.
+  function putBack() { if (drag) { drag = null; view?.letBack(); } }
+  const r6 = () => 1 + Math.floor(Math.random() * 6);
 
-  function roll() {
-    if (card) return;
-    if (phase === 'start') {
-      const a = die(), b = die();
-      opening = { you: a, them: b };
-      if (a === b) { say(`You both rolled ${a}. Roll again.`); return sync(); }
-      if (a > b) { say(`You rolled ${a}, the bot rolled ${b}. You start.`); startMove(a, b); }
-      else { say(`The bot rolled ${b}, you rolled ${a}. The bot starts.`); phase = 'wait'; sync(); later(() => botTurn(b, a), 1100); }
-      return;
+  async function opening() {
+    if (phase !== 'open' || !view) return;
+    phase = 'rolling'; said = '';
+    refresh();
+    const mine = gen, a = r6(), b = r6(), ready = takeRoll(1);
+    await view.opening(a, b, ready.pour, ready.toss, quick(st, 0, 1), quick(st, 1, 1));
+    if (mine !== gen) return;
+    if (a === b) { phase = 'open'; readyRoll(1); said = `You both rolled ${a}. Roll again.`; return refresh(); }
+    log.push({ open: true, a, b });
+    if (b > a) return pass(`The bot rolled ${b}, you ${a}. The bot goes first.`, botTurn);
+    said = `You rolled ${a}, the bot ${b}. You go first: roll again.`;
+    yourTurn();
+  }
+  // A short wait on a line that says why there is nothing to do.
+  function pass(line, next) {
+    const mine = gen;
+    phase = 'pass'; said = line;
+    readyToss();
+    refresh();
+    later(() => { if (mine === gen) next(); }, 2200);
+  }
+  // On the bar against a closed home no roll could bring a checker in, so none is asked for.
+  function yourTurn() {
+    if (B.shutOut(st, 0)) {
+      log.push({ side: 0, shut: true });
+      return pass("The bot's home is closed, so you cannot come in. The bot plays again.", botTurn);
     }
-    if (phase === 'roll') startMove(die(), die());
+    phase = 'roll';
+    readyRoll(2); readyToss();
+    refresh();
   }
-
-  function startMove(a, b) {
-    opening = null;
-    dice = { side: 0, values: a === b ? [a, a, a, a] : [a, b] };
-    seqs = B.legalSequences(state, 0, a, b);
-    played = []; sel = null; turnStart = B.clone(state);
-    phase = 'move';
-    if (!seqs[0].length) {
-      say(`No moves with ${a} and ${b}. Your turn passes.`);
-      phase = 'wait'; sync();
-      return later(() => botTurn(), 1500);
+  async function yourRoll() {
+    if (phase !== 'roll' || !view) return;
+    phase = 'rolling'; said = '';
+    refresh();
+    const mine = gen, d = B.rollDice().sort((x, y) => y - x);
+    await view.rollCup(d, takeRoll(2).pour, quick(st, 0, 2));
+    if (mine === gen) startMoves(d);
+  }
+  function startMoves(d) {
+    roll = { side: 0, d };
+    startSt = st; played = []; sel = null; aim = null; hintMoves = []; saidHint = false;
+    seqs = B.legalSequences(st, 0, d[0], d[1]);
+    view.used([false, false]);
+    if (!seqs.some(s => s.length)) {
+      phase = 'stuck';
+      said = `No move with ${rolled(d)}. The bot plays next.`;
+      view.shrug();
+      refresh();
+      const mine = gen;
+      return later(() => { if (mine === gen) endYours(); }, 1800);
     }
-    autoSelect();
-    hint();
-    sync();
+    phase = 'move'; said = '';
+    autoPick();
+    refresh();
   }
-
-  function hint() {
-    if (phase !== 'move') return;
-    const verb = coarse ? 'Tap' : 'Click';
-    if (B.turnDone(seqs, played)) return say(`All moves made. ${verb} Done, or Undo.`);
-    const rolled = played.length ? '' : `You rolled ${dice.values[0]} and ${dice.values[1]}. `;
-    const opts = B.nextMoves(seqs, played);
-    if (opts.every(m => m.from === B.BAR)) return say(`${rolled}Enter from the bar first: pick a point in the top right.`);
-    if (sel != null) return say(`${rolled}Now pick where it goes.`);
-    const left = seqs[0].length - played.length;
-    const forced = seqs[0].length < dice.values.length ? ' Not every die can be used.' : '';
-    say(`${rolled}${verb} a checker. ${left} move${left === 1 ? '' : 's'} left.${forced}`);
+  const maxLen = () => Math.max(0, ...seqs.map(s => s.length));
+  const movable = () => (phase === 'move' ? [...new Set(B.nextMoves(seqs, played).map(m => m.from))].sort((a, b) => b - a) : []);
+  const targets = () => (sel === null ? new Map() : B.targetsFrom(seqs, played, sel));
+  function choose(i) {
+    sel = i; aim = null;
+    if (i !== null) { const t = [...targets().keys()]; aim = t.length === 1 ? t[0] : null; }
   }
-
-  function autoSelect() {
-    const froms = [...new Set(B.nextMoves(seqs, played).map(m => m.from))];
-    sel = froms.length === 1 ? froms[0] : null;
+  // With only one checker able to move, it is picked for you.
+  function autoPick() {
+    const from = movable();
+    if (from.length === 1 && !B.turnDone(seqs, played)) choose(from[0]);
   }
-
-  function tap(target) {
-    if (card) return;
-    if (phase === 'start' || phase === 'roll') return roll();
-    if (phase !== 'move') return;
-    const froms = new Set(B.nextMoves(seqs, played).map(m => m.from));
-    if (sel != null) {
-      const key = target === 'off' ? B.OFF : typeof target === 'number' ? target : null;
-      const found = B.targetsFrom(seqs, played, sel);
-      if (key != null && found.has(key)) return move(found.get(key));
-    }
-    const from = target === 'bar' ? B.BAR : typeof target === 'number' ? target : null;
-    sel = from != null && froms.has(from) && sel !== from ? from : null;
-    hint(); sync();
-  }
-
-  function move(path) {
+  function moveTo(to) {
+    const path = targets().get(to);
+    if (!path) return false;
     for (const m of path) {
       played.push(m);
-      state = B.applyMove(state, 0, m);
-      queue.push({ side: 0, m });
+      st = B.applyMove(st, 0, m);
+      if (m.hit) stats.hits[0]++;
     }
-    sel = null;
-    autoSelect();
-    if (B.turnDone(seqs, played)) sel = null;
-    hint(); sync();
-    if (B.winner(state)) later(endTurn, 450);
+    view.play(0, path);
+    sel = null; aim = null; hintMoves = hintMoves.length && hintMoves[0].from === path[0].from && hintMoves[0].to === path[0].to ? hintMoves.slice(path.length) : [];
+    saidHint = hintMoves.length > 0; said = saidHint ? `Hint: ${B.moveWords(0, hintMoves)}` : '';
+    usedDice();
+    if (B.winner(st)) { done(true); return true; }
+    readyToss();
+    autoPick();
+    refresh();
+    return true;
   }
-
+  function usedDice() {
+    const [a, b] = roll.d, n = played.length;
+    if (a === b) return view.used([n >= 2, n >= 4]);
+    view.used([played.some(m => m.die === a), played.some(m => m.die === b)]);
+  }
   function undo() {
-    if (phase !== 'move' || !played.length) return;
-    state = B.clone(turnStart); shown = B.clone(turnStart);
-    queue = []; cur = null; played = [];
-    autoSelect(); hint(); sync();
+    if (phase !== 'move' || !played.length || card) return;
+    putBack();
+    const m = played.pop();
+    if (m.hit) stats.hits[0]--;
+    st = B.applySeq(startSt, 0, played);
+    sel = null; aim = null; hintMoves = []; saidHint = false; said = '';
+    view.place(st);
+    readyToss();
+    usedDice();
+    autoPick();
+    refresh();
   }
-
-  function endTurn() {
-    if (phase !== 'move' || !B.turnDone(seqs, played)) return;
-    sel = null;
-    if (finishIfWon()) return;
-    phase = 'wait'; sync();
-    later(() => botTurn(), 350);
+  function done(force = false) {
+    if (phase !== 'move' || (!force && !B.turnDone(seqs, played))) return;
+    log.push({ side: 0, d: roll.d, moves: played.slice() });
+    stats.turns++;
+    endYours();
   }
-
-  function botTurn(a = die(), b = die()) {
-    phase = 'bot'; opening = null; sel = null;
-    dice = { side: 1, values: a === b ? [a, a, a, a] : [a, b] };
-    played = [];
-    say(`The bot rolled ${a} and ${b}.`);
-    sync();
-    const seq = B.botMove(state, 1, a, b);
-    if (!seq.length) {
-      say(`The bot rolled ${a} and ${b} and has no moves.`);
-      return later(yourRoll, 1400);
+  function endYours() {
+    if (phase === 'stuck') { log.push({ side: 0, d: roll.d, moves: [] }); stats.turns++; }
+    sel = null; aim = null; hintMoves = []; said = ''; saidHint = false;
+    const w = B.winner(st);
+    if (w) return finish(w);
+    botTurn();
+  }
+  async function botTurn() {
+    if (B.shutOut(st, 1)) {
+      log.push({ side: 1, shut: true });
+      said = 'Your home is closed, so the bot cannot come in. You roll again.';
+      return yourTurn();
     }
-    seq.forEach((m, i) => later(() => {
-      state = B.applyMove(state, 1, m);
-      played.push(m);
-      queue.push({ side: 1, m });
-      sync();
-      if (i === seq.length - 1) later(() => { if (!finishIfWon()) yourRoll(); }, 650);
-    }, 700 + i * 520));
+    phase = 'bot'; said = ''; roll = { side: 1, d: B.rollDice().sort((x, y) => y - x) };
+    refresh();
+    const mine = gen, [d1, d2] = roll.d, at = st;
+    view.used([false, false]);
+    const plan = botChoice(at, d1, d2);
+    await view.toss(roll.d, takeToss(), quick(at, 1, 2));
+    if (mine !== gen) return;
+    const seq = await plan;
+    if (mine !== gen) return;
+    phase = 'botmove';
+    refresh();
+    for (const m of seq) { st = B.applyMove(st, 1, m); if (m.hit) stats.hits[1]++; }
+    const there = view.play(1, seq, calm ? 0.1 : 0.35);
+    refresh();
+    if (seq.length) await there; else await new Promise(r => later(r, 1400));
+    if (mine !== gen) return;
+    log.push({ side: 1, d: roll.d, moves: seq });
+    const w = B.winner(st);
+    if (w) return finish(w);
+    yourTurn();
   }
 
-  function yourRoll() {
-    phase = 'roll'; dice = null; played = [];
-    say(`Your turn. ${coarse ? 'Tap Roll or the board' : 'Roll the dice, or press Space'}.`);
-    sync();
+  // ---------- the hint ----------
+  async function showHint() {
+    if (phase !== 'move' || B.turnDone(seqs, played) || card) return;
+    putBack();
+    // On a level that counts, the first press says what a hint costs; the second shows it.
+    if (counts(level, hinted) && performance.now() - hintSure > 4000) {
+      hintSure = performance.now(); saidHint = false;
+      said = 'A hint means this game will not count for the achievement. Press Hint again to see it.';
+      refresh();
+      return later(() => { if (said.startsWith('A hint')) { said = ''; refresh(); } }, 4050);
+    }
+    hinted = true; hintSure = -1e9; said = 'Working out the best play.'; saidHint = true;
+    refresh();
+    const mine = gen, at = played.length;
+    let moves = await helper.ask({ kind: 'hint', start: startSt, side: 0, seqs, played, cap: 700 });
+    if (moves === undefined) moves = bestRest(await pageNet(), startSt, 0, seqs, played, { until: performance.now() + 30 });
+    if (mine !== gen || phase !== 'move' || played.length !== at) return;
+    hintMoves = moves;
+    said = moves.length ? `Hint: ${B.moveWords(0, moves)}` : '';
+    if (moves.length) { choose(moves[0].from); aim = moves[0].to; }
+    refresh();
   }
 
-  function finishIfWon() {
-    const w = B.winner(state);
-    if (!w) return false;
-    phase = 'over';
+  // ---------- the end ----------
+  function resign() {
+    if (over || card || phase === 'pick' || phase === 'open') return;
+    if (performance.now() - sure > 3000) { sure = performance.now(); refresh(); later(refresh, 3050); return; }
+    cancel();
+    finish({ side: 1, points: 1, resigned: true });
+  }
+  async function finish(w) {
+    over = w; phase = 'over'; sel = null; aim = null; hintMoves = [];
     const won = w.side === 0;
     if (won) tally.you += w.points; else tally.them += w.points;
     api.score(tally.you, tally.them);
-    api.emit(won ? 'win' : 'lose', { points: w.points });
-    const kind = w.points === 3 ? 'A backgammon, worth 3 points.' : w.points === 2 ? 'A gammon, worth 2 points.' : 'One point.';
-    say(won ? 'You bore off all fifteen.' : 'The bot bore off all fifteen.');
-    sync();
-    later(() => { card = endCard(wrap, { title: won ? 'YOU WIN' : 'YOU LOSE', good: won, text: kind, again: newGame, close: api.close }); }, 700);
+    if (won && counts(level, hinted)) api.emit('win', { level, points: w.points });
+    if (!won) api.emit('lose', { level, points: w.points });
+    refresh();
+    const mine = gen;
+    if (!w.resigned) await view.cheer(w.side);
+    if (mine !== gen || !alive) return;
+    endCard(w);
+  }
+  function endCard(w) {
+    // One card at a time: under How to play it waits until that is closed.
+    if (help) { afterHelp = () => endCard(w); return; }
+    const won = w.side === 0;
+    const note = won && !LEVELS[level].counts ? ' Win on Normal or Hard for the achievement.' : '';
+    const text = w.resigned ? 'You resigned. The bot takes this one.' : `${won ? 'You won' : 'The bot won'} on ${LEVELS[level].name}.${note}`;
+    const close = () => { card?.remove(); card = null; };
+    const again = button('Play again', () => { close(); newGame(); }, 'g-main');
+    card = h('div', { class: 'g-card-wrap' }, h('div', { class: `g-card g-bgx-end${won ? '' : ' g-bad'}`, role: 'alertdialog', 'aria-label': won ? 'You win' : 'You lose' },
+      w.resigned ? null : h('span', { class: 'g-kind', text: KIND[w.points] }),
+      h('h2', { text: won ? 'YOU WIN' : 'YOU LOSE' }), h('p', { text }),
+      h('div', { class: 'g-stats' },
+        h('div', {}, h('b', { text: String(stats.turns) }), h('small', { text: 'YOUR TURNS' })),
+        h('div', {}, h('b', { text: String(stats.hits[0]) }), h('small', { text: 'YOUR HITS' })),
+        h('div', {}, h('b', { text: String(B.pipCount(st, won ? 1 : 0)) }), h('small', { text: won ? 'BOT TO GO' : 'YOU TO GO' }))),
+      h('div', { class: 'g-row' }, again, button('Change level', () => { close(); pickLevel(); }), button('Close', api.close))));
+    wrap.append(card);
+    again.focus({ preventScroll: true });
+    refresh();
+  }
+
+  // ---------- cards: the level, how to play ----------
+  function pickLevel() {
+    cancel();
+    phase = 'pick';
+    start = startCard({ level, view: () => view, help: showHelp, play(picked) {
+      level = picked;
+      try { localStorage.setItem(LEVEL_KEY, level); } catch (e) { /* remembered for this visit only */ }
+      card.remove(); card = null;
+      newGame();
+    } });
+    card?.remove();
+    card = start.el;
+    wrap.append(card);
+    card.querySelector('.g-main').focus({ preventScroll: true });
+    refresh();
+    if (view) start.draw();
+  }
+  let afterHelp = null;
+  function closeHelp() {
+    if (!help) return false;
+    help.el.remove(); help = null;
+    const next = afterHelp;
+    afterHelp = null;
+    if (next) next(); else (card?.querySelector('.g-main') || overlay).focus({ preventScroll: true });
+    refresh();
     return true;
   }
-
-  const say = s => { status.textContent = s; };
-  function sync() {
-    rollBtn.hidden = !(phase === 'start' || phase === 'roll');
-    doneBtn.hidden = !(phase === 'move');
-    doneBtn.disabled = !(phase === 'move' && B.turnDone(seqs, played));
-    undoBtn.disabled = !(phase === 'move' && played.length);
-    undoBtn.hidden = phase === 'start';
-    pips.textContent = `Pips: you ${B.pipCount(state, 0)}, bot ${B.pipCount(state, 1)}.  Off: you ${B.borneOff(state, 0)}, bot ${B.borneOff(state, 1)}.`;
-    // The position as data, for tests and tools that cannot read a canvas.
-    boardBox.dataset.phase = phase;
-    boardBox.dataset.board = JSON.stringify({ b: state.b, dice: dice && dice.side === 0 ? dice.values : null, played: played.length });
+  function showHelp() {
+    if (help) return;
+    help = helpCard({ coarse, view: () => view, close: closeHelp });
+    wrap.append(help.el);
+    help.el.querySelector('.g-main').focus({ preventScroll: true });
+    refresh();
+    help.draw();
   }
+  // One line of the game so far, in plain words.
+  const words = l => (l.open ? `Opening roll: you ${l.a}, bot ${l.b}` : l.shut ? `${l.side ? 'Bot' : 'You'} could not come in: no roll` : B.turnWords(l.side, ...l.d, l.moves));
 
-  // ---------- animation ----------
-  function startNext() {
-    cur = null;
-    const a = queue.shift();
-    if (!a) return;
-    const own = shown.b[a.side];
-    const from = slot(a.side, a.m.from, own[a.m.from] - 1, own[a.m.from]);
-    const n = a.m.to === B.OFF ? B.borneOff(shown, a.side) : own[a.m.to];
-    const to = slot(a.side, a.m.to, n, n + 1);
-    let hit = null;
-    if (a.m.hit) {
-      const o = 1 - a.side, oi = 23 - a.m.to;
-      hit = { from: slot(o, oi, 0, 1), to: slot(o, B.BAR, shown.b[o][B.BAR], shown.b[o][B.BAR] + 1), side: o };
-    }
-    cur = { ...a, from, to, hit, t: 0, dur: calm ? 0.01 : 0.32 };
+  // ---------- what the panel and the board show ----------
+  function instruction() {
+    if (said) return said;
+    if (phase === 'open') return 'Both sides roll, and the higher number goes first.';
+    if (phase === 'roll') return coarse ? 'Tap Roll to throw the dice from the cup.' : 'Press Roll, or Space, to throw the dice from the cup.';
+    if (phase !== 'move') return '';
+    if (B.turnDone(seqs, played)) return 'All played. Press Done, or Undo to change it.';
+    if (sel === null) return st.b[0][B.BAR] ? 'You are on the bar: bring that checker in first.' : `Pick a glowing checker${coarse ? '' : ', or drag it'}.`;
+    const far = path => path.reduce((a, m) => a + m.die, 0);
+    const words = [...new Set([...targets()].sort(([a, p], [b, q]) => (a === B.OFF) - (b === B.OFF) || far(p) - far(q)).map(([to, path]) => (to === B.OFF ? 'off'
+      : path.length > 1 ? `${path.length === 2 && roll.d[0] !== roll.d[1] ? 'both' : `${path.length} moves`} for ${far(path)}` : String(path[0].die))))];
+    const from = sel === B.BAR ? 'From the bar' : `From ${sel + 1}`, hits = to => (targets().get(to).at(-1).hit ? ', a hit' : '');
+    // With the arrows each place is named as it comes up.
+    if (byKeys && aim !== null) return `${from} ${aim === B.OFF ? 'off the board' : `to ${aim + 1}${hits(aim)}`}. Enter plays it.`;
+    return `${from}, pick where it goes: ${words.length > 1 ? `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}` : words[0]}`;
   }
+  function refresh() {
+    if (!alive) return;
+    // A card covers the rest, for the keys as for the pointer.
+    const covered = !!(card || help);
+    wrap.classList.toggle('g-covered', covered);
+    for (const e of [top, bottom, tab, drawer]) e.inert = covered;
+    const botNow = phase === 'bot' || phase === 'botmove';
+    turn.classList.toggle('g-bot', botNow);
+    let head = '', sub = '';
+    const lastBot = [...log].reverse().find(l => l.side === 1);
+    if (phase === 'open') head = 'Opening roll';
+    else if (phase === 'rolling') head = log.length ? 'Rolling' : 'Opening roll';
+    else if (phase === 'roll') { head = 'Your roll'; if (lastBot) sub = words(lastBot); }
+    else if (phase === 'pass') head = log.at(-1).open ? 'The bot goes first' : 'No roll this time';
+    else if (phase === 'move' || phase === 'stuck') { head = 'Your move'; sub = `You rolled ${rolled(roll.d)}`; }
+    else if (phase === 'bot') head = 'Bot is rolling';
+    else if (phase === 'botmove') { head = 'Bot is moving'; sub = `Bot rolled ${rolled(roll.d)}`; }
+    else if (phase === 'over') head = over.side === 0 ? 'You win' : 'The bot wins';
+    if (log.length === 1 && (phase === 'roll' || phase === 'pass')) sub = `Opening roll: you ${log[0].a}, bot ${log[0].b}`;
+    turn.replaceChildren(head, sub ? h('small', { text: sub }) : '');
 
-  function update(dt) {
-    if (!cur && queue.length) startNext();
-    if (cur) {
-      cur.t += dt;
-      if (cur.t >= cur.dur) {
-        shown = B.applyMove(shown, cur.side, cur.m);
-        startNext();
+    // The cards: how far each side has to go, the lead, the borne off meter, anyone on the bar.
+    const pips = [B.pipCount(st, 0), B.pipCount(st, 1)], lead = B.lead(st);
+    them.lv.textContent = phase === 'pick' ? '' : LEVELS[level].name;
+    for (const [s, side] of [[you, 0], [them, 1]]) {
+      const off = B.borneOff(st, side), bar = st.b[side][B.BAR], ahead = side === 0 ? lead : -lead;
+      s.togo.textContent = String(pips[side]);
+      s.lead.textContent = ahead > 0 ? `+${ahead}` : '';
+      s.tag.replaceChildren(...(bar ? [`${bar} on `, h('span', { text: 'the ' }), 'bar'] : []));
+      [...s.off.children].forEach((i, k) => i.classList.toggle('g-f', k < off));
+      s.btn.setAttribute('aria-label', `${side ? 'Bot' : 'You'}: ${pips[side]} to go${ahead > 0 ? `, ahead by ${ahead}` : ''}, ${off} borne off${bar ? `, ${bar} on the bar` : ''}. Show more.`);
+      if (s.open) {
+        s.pop.replaceChildren(h('h3', { text: side ? `THE BOT, ${LEVELS[level].name.toUpperCase()}` : 'YOU, IVORY' }),
+          h('dl', {}, h('dt', { text: 'To go' }), h('dd', { text: `${pips[side]} pips` }), h('dt', { text: 'Borne off' }), h('dd', { text: `${off} of 15` }),
+            h('dt', { text: 'On the bar' }), h('dd', { text: String(bar) }), h('dt', { text: 'Hits' }), h('dd', { text: String(stats.hits[side]) })),
+          h('p', { text: lead === 0 ? 'The race is level.' : `${lead > 0 ? 'You lead' : 'The bot leads'} the race by ${Math.abs(lead)}: fewer pips to go is ahead.` }));
       }
     }
-  }
+    you.el.classList.toggle('g-on', phase === 'move' || phase === 'roll' || phase === 'stuck');
+    them.el.classList.toggle('g-on', botNow);
 
-  // ---------- drawing ----------
-  function draw(time) {
-    if (!g || !bg) return;
-    g.clearRect(0, 0, G.W, G.H);
-    g.drawImage(bg, 0, 0, G.W, G.H);
-    const view = B.clone(shown);
-    if (cur) {
-      view.b[cur.side][cur.m.from]--;
-      if (cur.hit) view.b[cur.hit.side][23 - cur.m.to]--;
+    // The dock: the dice in play (used ones crossed out), the moves left, the buttons.
+    const show = !!roll && (phase === 'move' || phase === 'stuck' || phase === 'botmove' || (phase === 'roll' && roll.side === 1));
+    for (const [el, k] of [[dieA, 0], [dieB, 1]]) {
+      el.classList.toggle('g-blank', !show);
+      if (show) el.dataset.v = String(roll.d[k]); else delete el.dataset.v;
+      const dbl = show && roll.d[0] === roll.d[1];
+      el.classList.toggle('g-two', dbl);
+      let used = phase === 'roll';
+      if (phase === 'move') used = dbl ? played.length >= (k ? 4 : 2) : played.some(m => m.die === roll.d[k]);
+      el.classList.toggle('g-used', show && used);
     }
-    const idle = !cur && !queue.length && phase === 'move';
-    const froms = idle ? new Set(B.nextMoves(seqs, played).map(m => m.from)) : new Set();
-    const found = idle && sel != null ? B.targetsFrom(seqs, played, sel) : new Map();
-    if (found.has(B.OFF)) glowTray(time);
-    for (const side of [0, 1]) {
-      const own = view.b[side];
-      for (let i = 0; i <= B.BAR; i++) {
-        const n = own[i];
-        for (let k = 0; k < n; k++) {
-          const p = slot(side, i, k, n);
-          checker(p.x, p.y, side);
-          if (k === n - 1 && n > 5 && i !== B.BAR) count(p.x, p.y, n, side);
-        }
-        if (side === 0 && n && froms.has(i)) ring(slot(0, i, n - 1, n), i === sel, time);
-      }
-      const off = B.borneOff(shown, side);
-      for (let k = 0; k < off; k++) { const p = slot(side, B.OFF, k, off); slab(p.x, p.y, side); }
-    }
-    for (const [to] of found) if (to !== B.OFF) { const n = view.b[0][to]; marker(slot(0, to, n, n + 1), time); }
-    if (cur) {
-      const u = ease(Math.min(1, cur.t / cur.dur));
-      const x = cur.from.x + (cur.to.x - cur.from.x) * u, y = cur.from.y + (cur.to.y - cur.from.y) * u - Math.sin(u * Math.PI) * G.d * 0.5;
-      if (cur.hit) checker(cur.hit.from.x + (cur.hit.to.x - cur.hit.from.x) * u, cur.hit.from.y + (cur.hit.to.y - cur.hit.from.y) * u, cur.hit.side);
-      if (cur.to.slab && u > 0.85) slab(cur.to.x, cur.to.y, cur.side); else checker(x, y, cur.side, 1 + 0.12 * Math.sin(u * Math.PI));
-    }
-    drawDice(time);
-  }
+    const left = phase === 'move' ? maxLen() - played.length : 0;
+    diceText.replaceChildren(...(phase === 'move' ? [h('b', { text: COUNT[left] }), rolled(roll.d)]
+      : phase === 'roll' && roll?.side === 1 ? [h('b', { text: 'Your roll' }), `the bot had ${rolled(roll.d)}`]
+        : phase === 'botmove' ? [h('b', { text: "The bot's roll" }), rolled(roll.d)]
+          : phase === 'stuck' ? [h('b', { text: 'No move' }), rolled(roll.d)]
+            : [h('b', { text: phase === 'open' ? 'Opening roll' : phase === 'over' ? 'Game over' : phase === 'roll' ? 'Your roll' : phase === 'pass' ? 'No roll' : 'Rolling' }), phase === 'open' ? 'the higher goes first' : '']));
+    const rollNow = ['open', 'roll', 'rolling', 'pass'].includes(phase);
+    mainBtn.replaceChildren(...label(rollNow ? 'Roll' : 'Done', 'Space'));
+    mainBtn.disabled = !view || !(phase === 'open' || phase === 'roll' || (phase === 'move' && B.turnDone(seqs, played)));
+    undoBtn.disabled = phase !== 'move' || !played.length;
+    hintBtn.disabled = phase !== 'move' || B.turnDone(seqs, played);
+    hintBtn.firstChild.textContent = performance.now() - hintSure < 4000 ? 'Show hint' : 'Hint';
+    resignBtn.disabled = !!over || phase === 'open';
+    const sureNow = !over && performance.now() - sure < 3000;
+    resignBtn.textContent = sureNow ? 'Really resign?' : 'Resign';
+    resignBtn.classList.toggle('g-sure', sureNow);
+    chip.textContent = covered ? '' : instruction();
+    chip.classList.toggle('g-hint', saidHint && !!said);
 
-  function checker(x, y, side, scale = 1) {
-    const r = (G.d / 2) * scale, pal = side === 0 ? C.ivory : C.walnut;
-    g.save();
-    g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = r * 0.35; g.shadowOffsetY = r * 0.12;
-    const grad = g.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.1, x, y, r);
-    grad.addColorStop(0, pal[0]); grad.addColorStop(1, pal[1]);
-    g.fillStyle = grad; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
-    g.restore();
-    g.strokeStyle = pal[2]; g.lineWidth = Math.max(1, r * 0.1);
-    g.beginPath(); g.arc(x, y, r * 0.94, 0, 7); g.stroke();
-    g.globalAlpha = 0.55; g.lineWidth = Math.max(1, r * 0.06);
-    g.beginPath(); g.arc(x, y, r * 0.6, 0, 7); g.stroke();
-    g.globalAlpha = 1;
-  }
-  function slab(x, y, side) {
-    const w = G.trayW * 0.74, hh = G.d * 0.22, pal = side === 0 ? C.ivory : C.walnut;
-    g.fillStyle = pal[1]; round(g, x - w / 2, y - hh / 2, w, hh, hh / 2); g.fill();
-    g.strokeStyle = pal[2]; g.lineWidth = 1; g.stroke();
-  }
-  function count(x, y, n, side) {
-    g.fillStyle = side === 0 ? '#3a2a1a' : '#f3e7cf';
-    g.font = `700 ${Math.max(9, G.d * 0.42)}px ${MONO}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(String(n), x, y + 1);
-  }
-  function ring(p, on, time) {
-    g.save();
-    g.strokeStyle = ACCENT; g.shadowColor = ACCENT; g.shadowBlur = on ? 14 : 8;
-    g.lineWidth = on ? 3 : 2;
-    g.globalAlpha = on ? 1 : 0.55 + 0.35 * Math.sin(time / 260);
-    g.beginPath(); g.arc(p.x, p.y, G.d / 2 + 2, 0, 7); g.stroke();
-    g.restore();
-  }
-  function marker(p, time) {
-    g.save();
-    g.fillStyle = 'rgba(62,230,196,.22)'; g.strokeStyle = ACCENT; g.shadowColor = ACCENT; g.shadowBlur = 12; g.lineWidth = 2;
-    g.setLineDash([4, 3]); g.lineDashOffset = -time / 60;
-    g.beginPath(); g.arc(p.x, p.y, G.d / 2 - 1, 0, 7); g.fill(); g.stroke();
-    g.restore();
-  }
-  function glowTray(time) {
-    g.save();
-    g.strokeStyle = ACCENT; g.shadowColor = ACCENT; g.shadowBlur = 16; g.lineWidth = 2.5;
-    g.globalAlpha = 0.7 + 0.3 * Math.sin(time / 200);
-    g.strokeRect(G.trayX + 2, G.mid + 3, G.trayW - 4, G.bottom - G.mid - 6);
-    g.fillStyle = 'rgba(62,230,196,.12)'; g.fillRect(G.trayX + 2, G.mid + 3, G.trayW - 4, G.bottom - G.mid - 6);
-    g.restore();
-  }
+    // The moves so far, in plain words.
+    list.replaceChildren(...(log.length ? log.map((l, i) => h('li', { class: `${l.open ? 'g-o' : l.side ? 'g-b' : ''}${i === log.length - 1 ? ' g-last' : ''}`,
+      text: words(l) })) : [h('li', { class: 'g-o', text: 'No moves yet.' })]));
+    if (!drawer.hidden) list.lastElementChild?.scrollIntoView({ block: 'nearest' });
 
-  function drawDice(time) {
-    const size = G.pw * 0.82, gap = size * 0.3;
-    const row = (vals, used, side, cx) => {
-      const s = vals.length > 2 ? size * 0.8 : size;
-      const total = vals.length * s + (vals.length - 1) * gap;
-      vals.forEach((v, i) => dieFace(cx - total / 2 + i * (s + gap) + s / 2, G.mid, s, v, side, used[i]));
-    };
-    const rightC = G.rightX + 3 * G.pw, leftC = G.leftX + 3 * G.pw;
-    if (opening) {
-      dieFace(rightC, G.mid, size, opening.you, 0, false);
-      dieFace(leftC, G.mid, size, opening.them, 1, false);
-      return;
+    // The board: what can move, what is picked, where it can go, the hint.
+    if (view) {
+      const t = phase === 'move' ? [...targets()].map(([to, path]) => ({ to, hit: path[path.length - 1].hit, on: to === aim, text: to === B.OFF ? 'OFF' : String(path.reduce((a, m) => a + m.die, 0)) })) : [];
+      // The hint steps back while another checker is picked, so that one's places can be read.
+      const hint = phase === 'move' && (sel === null || sel === hintMoves[0]?.from) ? hintMoves : [];
+      view.light({ st, movable: movable(), sel, targets: t, hint });
+      showSpots();
     }
-    if (phase === 'roll' || phase === 'start') {
-      g.save();
-      g.globalAlpha = 0.55 + 0.25 * Math.sin(time / 300);
-      g.fillStyle = 'rgba(245,232,205,.85)';
-      g.font = `700 ${Math.max(10, G.pw * 0.32)}px ${MONO}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(phase === 'start' ? 'ROLL TO START' : 'ROLL', rightC, G.mid);
-      g.restore();
-      return;
-    }
-    if (!dice) return;
-    const used = dice.values.map(() => false);
-    for (const m of played) { const i = dice.values.findIndex((v, k) => v === m.die && !used[k]); if (i >= 0) used[i] = true; }
-    row(dice.values, used, dice.side, dice.side === 0 ? rightC : leftC);
-  }
-
-  function dieFace(x, y, s, v, side, used) {
-    g.save();
-    g.globalAlpha = used ? 0.3 : 1;
-    g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = s * 0.2; g.shadowOffsetY = s * 0.06;
-    g.fillStyle = side === 0 ? '#f6eedc' : '#2a1b13';
-    round(g, x - s / 2, y - s / 2, s, s, s * 0.18); g.fill();
-    g.shadowColor = 'transparent';
-    g.strokeStyle = side === 0 ? '#bfa983' : '#a3714a'; g.lineWidth = 1; g.stroke();
-    g.fillStyle = side === 0 ? '#2a1b13' : '#f3e7cf';
-    const o = s * 0.27, pr = s * 0.085;
-    const spots = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]],
-      5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] }[v];
-    for (const [a, b] of spots) { g.beginPath(); g.arc(x + a * o, y + b * o, pr, 0, 7); g.fill(); }
-    g.restore();
+    wrap.dataset.phase = phase;
+    wrap.dataset.level = level;
+    wrap.dataset.hinted = String(hinted);
+    wrap.dataset.board = JSON.stringify({ b: st.b, roll: roll && roll.side === 0 && phase === 'move' ? roll.d : null, played: played.length, next: phase === 'move' ? B.nextMoves(seqs, played).map(m => [m.from, m.to]) : [] });
   }
 
   // ---------- input ----------
-  function hitTest(px, py) {
-    if (px >= G.trayX && px <= G.trayX + G.trayW && py >= G.top && py <= G.bottom) return 'off';
-    if (px >= G.barX && px < G.rightX) return 'bar';
-    const top = py < G.mid;
-    let c;
-    if (px >= G.leftX && px < G.barX) { c = Math.floor((px - G.leftX) / G.pw); return top ? 12 + c : 11 - c; }
-    if (px >= G.rightX && px < G.fieldEnd) { c = Math.floor((px - G.rightX) / G.pw); return top ? 18 + c : 5 - c; }
-    return null;
+  function main() {
+    if (phase === 'open') opening();
+    else if (phase === 'roll') yourRoll();
+    else if (phase === 'move') done();
   }
+  const pickAt = (x, y) => { const id = view?.pick(x, y); return id === 'bar' ? B.BAR : id === 'off' ? B.OFF : id ?? null; };
+  const busy = () => phase !== 'move' || !!card || !!help;
   canvas.addEventListener('pointerdown', e => {
-    const r = canvas.getBoundingClientRect();
-    tap(hitTest(e.clientX - r.left, e.clientY - r.top));
+    // One checker at a time: another finger meanwhile does nothing.
+    if (!view || busy() || drag || e.button) return;
+    byKeys = false;
+    const i = pickAt(e.clientX, e.clientY), was = sel;
+    if (sel !== null && i !== sel && targets().has(i)) { moveTo(i); return; }
+    if (i !== null && movable().includes(i)) {
+      choose(i);
+      refresh();
+      view.hold(i);
+      // A second press on the picked checker lets it go, unless it is the only one that can move.
+      drag = { id: e.pointerId, from: i, x0: e.clientX, y0: e.clientY, moved: false, was: was === i && movable().length > 1 };
+      canvas.setPointerCapture(e.pointerId);
+    } else { choose(null); refresh(); }
   });
+  canvas.addEventListener('pointermove', e => {
+    if (!view) return;
+    if (!drag) {
+      if (busy() || coarse) return;
+      const i = pickAt(e.clientX, e.clientY);
+      canvas.style.cursor = i !== null && (movable().includes(i) || (sel !== null && targets().has(i))) ? 'pointer' : '';
+      return;
+    }
+    if (e.pointerId !== drag.id) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 8) drag.moved = true;
+    if (drag.moved) view.follow(e.clientX, e.clientY);
+  });
+  canvas.addEventListener('pointerup', e => {
+    if (e.pointerId !== drag?.id) return;
+    const d = drag;
+    drag = null;
+    if (d.moved) {
+      const i = pickAt(e.clientX, e.clientY), ok = !busy() && i !== d.from && targets().has(i);
+      view.letGo(ok);
+      if (ok) moveTo(i);
+    } else {
+      view.letGo(false);
+      if (d.was) { choose(null); refresh(); }
+    }
+  });
+  canvas.addEventListener('pointercancel', e => { if (e.pointerId === drag?.id) { drag = null; view?.letGo(false); } });
+  // Pressed with the pointer a button does not keep the keys, or Enter would press it again.
+  const toBoard = () => overlay.focus({ preventScroll: true });
+  wrap.addEventListener('click', e => { if (e.detail && !card && !help) toBoard(); });
+
   function key(e) {
-    if (card || e.target.closest?.('button')) return;
-    if (e.code === 'Space' || e.code === 'Enter') {
+    const k = e.key;
+    if (card || help) return;
+    // A focused button takes Space and Enter itself.
+    if (k === ' ' || k === 'Enter') {
+      if (e.target.closest?.('button, input')) return;
       e.preventDefault();
-      if (phase === 'start' || phase === 'roll') roll();
-      else if (phase === 'move' && B.turnDone(seqs, played)) endTurn();
-    } else if (e.key === 'u' || e.key === 'U') undo();
+      putBack();
+      if (phase === 'move' && sel !== null && aim !== null) return moveTo(aim);
+      return main();
+    }
+    if (k === 'u' || k === 'U') return undo();
+    if (k === 'h' || k === 'H') return showHint();
+    if (phase !== 'move' || !k.startsWith('Arrow')) return;
+    e.preventDefault();
+    putBack(); toBoard();
+    byKeys = true; said = ''; saidHint = false;
+    if (k === 'ArrowLeft' || k === 'ArrowRight') {
+      const from = movable();
+      if (!from.length) return;
+      const at = from.indexOf(sel), step = k === 'ArrowRight' ? 1 : -1;
+      choose(from[(at + step + from.length) % from.length]);
+    } else if (sel !== null) {
+      const t = [...targets().keys()].sort((a, b) => b - a);
+      if (!t.length) return;
+      aim = t[(t.indexOf(aim) + (k === 'ArrowDown' ? 1 : -1) + t.length) % t.length];
+    }
+    refresh();
   }
 
-  const ro = new ResizeObserver(() => layout());
-  ro.observe(body);
-  newGame();
+  // The panel filled in first: the board is fitted to what it leaves.
+  pickLevel();
+  api.score(tally.you, tally.them);
   layout();
-  let last = 0;
-  const frame = time => {
-    if (!alive) return;
-    const dt = last ? Math.min(0.05, (time - last) / 1000) : 0;
-    last = time;
-    update(dt);
-    draw(time);
-    raf = requestAnimationFrame(frame);
-  };
-  raf = requestAnimationFrame(frame);
-  return { key, destroy() { alive = false; gen++; cancelAnimationFrame(raf); timers.forEach(clearTimeout); ro.disconnect(); } };
-}
 
-function round(g, x, y, w, hh, r) {
-  g.beginPath();
-  if (g.roundRect) g.roundRect(x, y, w, hh, r); else g.rect(x, y, w, hh);
+  return {
+    key, back: closeHelp,
+    destroy() {
+      alive = false;
+      cancel();
+      helper.forget();
+      kept.waited = false;
+      removeEventListener('resize', onResize);
+      document.removeEventListener('pointerdown', outside, true);
+      view?.idle();
+      view = null;
+      way.leave();
+    },
+  };
 }

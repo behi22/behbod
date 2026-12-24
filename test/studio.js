@@ -420,7 +420,7 @@ const exact = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
         const sr = 48000, dur = 2.6, ctx = new OfflineAudioContext(1, sr * dur, sr), an = ctx.createAnalyser(), buf = new Float32Array(2048), env = {};
         an.fftSize = 2048; an.connect(ctx.destination);
         const e = makeEngine(ctx, an);
-        makeSfx({ ready: () => e, eng: () => e, sound: { on: true } }).goalHorn();
+        makeSfx({ ready: () => e, awake: () => e, eng: () => e, sound: { on: true } }).goalHorn();
         for (let k = 2; k <= 50; k++) {
           const t = k * 0.05;
           ctx.suspend(t).then(() => { an.getFloatTimeDomainData(buf); let s = 0, pk = 0; for (const v of buf) { s += v * v; pk = Math.max(pk, Math.abs(v)); } env[t.toFixed(2)] = [Math.sqrt(s / buf.length), pk]; ctx.resume(); });

@@ -59,8 +59,13 @@ test('every export is used inside its own file or by a file that loads it', () =
 const NAMED_AT_RUN_TIME = [
   [/^assets\/piano\/(A|C|Ds|Fs)\d\.mp3$/, 'audio/piano.js builds each sample\'s name from its note'],
   [/^assets\/piano\/CREDITS\.txt$/, 'the piano samples\' licence asks for this credit; the page never loads it'],
-  [/^assets\/stadium\/CREDITS\.txt$/, 'where the match\'s crowd recordings come from; the page never loads it'],
+  [/^assets\/background\/[a-z]+\.mp3$/, 'audio/background.js builds each recording\'s name from its entry in pure/background.js'],
+  [/^assets\/feet\/[a-z]+\.mp3$/, 'audio/feet.js builds each floor\'s name from pure/feet.js'],
+  [/^assets\/residents\/[a-z-]+\.mp3$/, 'audio/residents.js builds each recording\'s name from its entry in pure/residentsound.js'],
+  [/^assets\/rugs\/(\w+)\.webp$/, 'rugs.js builds each rug\'s name and its light\'s from pure/rugs.js'],
   [/^assets\/screening\/loop-\w+\.(mp4|jpg)$/, 'pure/screening.js builds each loop\'s and still\'s name from its film'],
+  [/^assets\/shah\/tales\/[a-z]+-(cover|\d+)(-[mt])?\.webp$/, 'pure/storybook.js builds each painting\'s name from its story, part and size'],
+  [/^assets\/feasts\/\w+\.glb$/, 'persia/feasts.js builds the name from the set it lays: a holiday\'s, an ordinary day\'s or the low shelf\'s'],
   [/^assets\/pets\/(jessi|pishi)\.glb$/, 'petbody.js builds each pet\'s model name from its kind'],
 ];
 test('every asset is named by the page, its data, or a name the page builds at run time', () => {

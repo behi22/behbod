@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { astro, makeAstro, vanDate } from '../../web/src/pure/outside.js';
-import { GLASS, sunThrough, landing, throughGlass, glassView, midsummer } from '../../web/src/pure/sunbeams.js';
+import { GLASS, SUNLIT, sunThrough, landing, throughGlass, glassView, midsummer } from '../../web/src/pure/sunbeams.js';
 
 const RAD = Math.PI / 180;
 const dir = (az, el) => [Math.sin(az * RAD) * Math.cos(el * RAD), Math.sin(el * RAD), -Math.cos(az * RAD) * Math.cos(el * RAD)];
@@ -19,6 +19,15 @@ function morning(y, m, d) {
 
 test('the glass wall is the one in the house: the north wall, floor to ceiling, end to end', () => {
   assert.deepEqual(GLASS, { z: -15.06, x0: 0, x1: 22, y0: 0, y1: 6.5 });
+});
+
+test('the sun falls on every zone of the house inside the glass but the downlights', () => {
+  const { zones } = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8'));
+  // Out in the open or in the basement, where no sun comes through the glass; and one fitting drawn at 47 places at once.
+  const left = new Set(['balcony', 'outside', 'range', 'downlight']);
+  for (const { id } of zones) assert.equal(SUNLIT.test(`${id}_baked`), !left.has(id), id);
+  const listed = SUNLIT.source.match(/\((.*)\)/)[1].split('|');
+  assert.deepEqual(listed.filter(id => !zones.some(z => z.id === id)), [], 'no zone in the list that is gone from the house');
 });
 
 test('sun comes through only from the north-east, above the hills, and fades as it grazes the glass', () => {
