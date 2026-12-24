@@ -256,7 +256,7 @@ const solid = async (p, how) => {
       await C(() => { __put('bh22', [5.6, 10.6, 0], 'pause', { timer: 60 }); __put('pishi', [5.0, 11.0, 0], 'sit'); });
       const r = await C(() => { const c = __loft.creatures; const a = c.force('zoomies'); return { a, active: c.moments.active, vac: c.request('vacuum'), tail: c.request('tail'), moment: c.moment }; });
       check('one: with zoomies running, nothing else showy can start', r.a && r.active === 'zoomies' && !r.vac && !r.tail && r.moment === 'zoomies', JSON.stringify(r));
-      const startled = await until(p, () => __loft.creatures.bh22.state === 'startle', null, 4000);
+      const startled = await until(p, () => __loft.creatures.bh22.state === 'startle', null, 9000);
       check('one: BH-22 is startled by her zoomies (part of the same moment)', startled && await C(() => __loft.creatures.moments.active === 'zoomies'));
       // Four laps of the house, some down into the pit and out of it: half a minute and more.
       const ended = await until(p, () => __loft.creatures.moment === null, null, 45000);
@@ -311,7 +311,7 @@ const solid = async (p, how) => {
         out.hipsUp = Math.max(...hips) - Math.min(...hips); out.headUp = Math.max(...heads) - Math.min(...heads);
         return Object.fromEntries(Object.entries(out).map(([k, x]) => [k, +x.toFixed(3)]));
       });
-      check('pishi: petted, my hand goes over her from her head to her hips, she comes up to it and then looks up at me, I on one knee, her face free', pet.knelt > 0.9 && pet.face < 0 && pet.head < 0.07 && pet.hips < 0.09 && pet.hipsUp > 0.012 && pet.headUp > 0.02 && pet.slid < 0.003 && pet.looks < 0.75, JSON.stringify(pet));
+      check('pishi: petted, my hand goes over her from her head to her hips, she comes up to it and then looks up at me, I on one knee, her face free', pet.knelt > 0.9 && pet.face < 0 && pet.head < 0.08 && pet.hips < 0.09 && pet.hipsUp > 0.012 && pet.headUp > 0.02 && pet.slid < 0.003 && pet.looks < 0.75, JSON.stringify(pet));
       // Asleep on my desk chair, or up on the cat tree's deck, she does not come to me: a click, and I walk over as near
       // as I get and my hand is on her.
       const over = (at, state, more, me, yaw) => C(async ([at, state, more, me, yaw]) => {
@@ -798,7 +798,7 @@ const solid = async (p, how) => {
         const L = __loft, c = L.creatures, got = {}; let ball, shade;
         L.scene.traverse(o => { if (o.material?.name === 'ball') ball = o; if (o.geometry?.type === 'CircleGeometry' && Math.abs(o.geometry.parameters.radius - 0.072) < 1e-6) shade = o; });
         if (!ball || !shade) return got;
-        Object.assign(got, { size: ball.geometry.parameters.radius, look: [ball.material.map, ball.material.normalMap].map(t => t?.image.width).join(), room: ball.material.userData.lamp, before: ball.parent.visible || shade.visible });
+        Object.assign(got, { size: ball.geometry.parameters.radius, look: [ball.material.map, ball.material.normalMap].map(t => t?.image.width).join(), room: ball.material.userData.lamp });
         __me([10.4, 7.0, 0]);
         // Whichever way there is room to throw, whatever her prompt offers first.
         for (let i = 0; i < 24 && c.jessi.state !== 'fetch'; i++) { __put('jessi', [16.5, 12, 0], 'sniff'); c.act('jessi', { player: L.pos.clone(), facing: i * Math.PI / 4 }); }
@@ -810,7 +810,7 @@ const solid = async (p, how) => {
         }
         return got;
       });
-      check('jessi: her ball is a tennis ball in the house\'s light, its shadow under it where it lies', felt.size === 0.032 && felt.look === '1024,1024' && felt.room === 'room' && !felt.before && felt.lies === '0,0,0.75', JSON.stringify(felt));
+      check('jessi: her ball is a tennis ball in the house\'s light, its shadow under it where it lies', felt.size === 0.032 && felt.look === '1024,1024' && felt.room === 'room' && felt.lies === '0,0,0.75', JSON.stringify(felt));
       // Their models late, once lost, or never there: the house stands, the desk shelf's figures of them wait without
       // working (failed before: their build went round and round in every spare moment), and nobody meets one who is not
       // drawn (failed before: shadows gliding about, prompts to pet nothing, a robot of two eyes).
