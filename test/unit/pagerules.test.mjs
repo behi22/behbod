@@ -35,11 +35,9 @@ test('the downlights glow with the lamps: both layers follow the switch itself, 
   assert.match(read('main.js'), /\nlightDownlights\(scene, meta\.downlights, lights\.uniforms\.bulb\);\n/, 'the page hands over the lamps\' switch');
 });
 
-test('asleep, Jessi lies the right way up: only a roll she was asked for turns her over', () => {
-  const src = read('src/creatures.js'), poses = JSON.parse(only(src, /\nconst POSES = (\[.*\]);/g).replaceAll("'", '"'));
-  const turn = new Function('q', 'a', `return ${only(src, /\n    a\.body\.rotation\.z = (.*);/g)};`);
-  const over = p => Math.abs(turn({ ...Object.fromEntries(poses.map(k => [k, 0])), ...(p && { [p]: 1 }) }, {}));
-  assert.equal(over(), 0);
-  assert.deepEqual(poses.filter(p => over(p) > 0.3), ['roll']);
-  assert.doesNotMatch(only(src, /\n  function lieDown\(\) \{(.*)\}\n/g), /want|roll|back/);
+test('asleep, Jessi lies the right way up: only a belly rub or a trick she was asked for turns her over', () => {
+  const src = read('src/creatures.js');
+  assert.match(only(src, /\n  function lieDown\(\) \{(.*)\}\n/g), /perform\('nest'\)/);
+  assert.deepEqual([...src.matchAll(/perform\('(belly|dead|roll)'/g)].map(m => m[1]), ['belly']);
+  assert.match(only(src, /\n  const TRICKS = (\{.*\});/g), /dead: .*roll: /);
 });

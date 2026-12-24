@@ -5,12 +5,15 @@ import { R } from './collide.js';
 // My room is a list of points in three's axes, the first where I am, the rest along the way I will be moved.
 export const BOT = { r: 0.14, h: 0.34 };
 // Middle to middle, on the floor: TOUCH, the two against each other; KEEP, as near as it rolls to me; CLEAR, what its
-// paths keep; BUMP, near enough for me to have walked into it.
-export const TOUCH = R + BOT.r, KEEP = 0.5, CLEAR = 0.6, BUMP = 0.55;
+// paths keep; PAST, what I just get past it with; BUMP, near enough for me to have walked into it.
+export const TOUCH = R + BOT.r, KEEP = 0.5, CLEAR = 0.6, PAST = TOUCH + 0.06, BUMP = 0.55;
 // How near its way may bring it: on an errand; on one planned round me from right beside me, whose corners cut a little; and
 // rolling aside, out of my way, where only I count and it may brush by.
 const NEAR = { errand: KEEP, round: TOUCH + 0.04, aside: TOUCH };
 const TALL = 1.7;
+
+// Where he is while his body is still on its way: in nobody's.
+export const GONE = { x: 0, y: -100, z: 0 };
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 // Up to a jump above it still counts, so it never rolls in under me.
@@ -29,20 +32,9 @@ export function mayRoll(room, a, b, how = 'errand') {
     const p = room[i];
     if (!level(p, b)) continue;
     const d = flat(p, b);
-    if (d < keep && d < flat(p, a) - 1e-5) return false;
+    if (d < keep && d < flat(p, a) - 1e-7) return false;
   }
   return true;
-}
-// Where it gets to from `bot`, `step` metres further on its way to `to`, put in `out`: 2 there, 1 on its way, 0 held up by me.
-// Rolling out of my way it starts right up against me, where the straight line may cut across me: there it rolls round me.
-export function rollOn(room, bot, to, step, how, out) {
-  const dx = to.x - bot.x, dz = to.z - bot.z, k = Math.min(1, step / Math.max(1e-6, Math.hypot(dx, dz)));
-  out.x = bot.x + dx * k; out.y = bot.y; out.z = bot.z + dz * k;
-  if (mayRoll(room, bot, out, how)) return k === 1 ? 2 : 1;
-  if (how !== 'aside') return 0;
-  const mx = room[0].x - bot.x, mz = room[0].z - bot.z, into = ((out.x - bot.x) * mx + (out.z - bot.z) * mz) / (mx * mx + mz * mz);
-  out.x -= mx * into; out.z -= mz * into;
-  return 1;
 }
 // Points from a to b, both in, a hand's breadth apart; and the floor just ahead of me along `dir`.
 export function along(a, b, step = 0.2) {
@@ -61,6 +53,8 @@ export function inWay(me, to, bot, far = 1.2) {
   const t = Math.max(0, Math.min(1, far / len, ((bot.x - me.x) * dx + (bot.z - me.z) * dz) / (len * len)));
   return Math.hypot(bot.x - me.x - dx * t, bot.z - me.z - dz * t) < TOUCH + 0.04;
 }
+// Whether I am right at it and on my way, `dir`, into it or against its side.
+export const pushing = (me, dir, bot) => level(me, bot) && flat(me, bot) < BUMP && dir.x * (bot.x - me.x) + dir.z * (bot.z - me.z) > 0 && inWay(me, { x: me.x + dir.x, z: me.z + dir.z }, bot);
 
 // Whether my body (a capsule with its feet at `me`) is inside BH-22's, by more than a graze.
 export function inside(me, bot) {

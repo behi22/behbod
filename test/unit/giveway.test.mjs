@@ -5,7 +5,7 @@ import { makeNav } from '../../web/src/pure/nav.js';
 import { makeCollision, R } from '../../web/src/pure/collide.js';
 import { PLANTS, SCOPE, PEN } from '../../web/src/pure/residents.js';
 import { FAN_SPOT } from '../../web/src/pure/desk.js';
-import { BOT, TOUCH, KEEP, CLEAR, gap, mayRoll, rollOn, along, ahead, discs, inWay, inside, wayOff, stepPast, topUnder } from '../../web/src/pure/giveway.js';
+import { BOT, GONE, TOUCH, KEEP, CLEAR, gap, mayRoll, along, ahead, discs, inWay, pushing, inside, wayOff, stepPast, topUnder } from '../../web/src/pure/giveway.js';
 
 const W = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8'));
 const nav = makeNav(W, { off: n => n === 'slider_slide' });
@@ -38,59 +38,23 @@ test('BH-22 never rolls closer to me than it keeps, and may always roll away', (
   }
 });
 
-test('walked into from any side, dead on or not, BH-22 rolls clear of my way, never deeper into me', () => {
-  const spots = [[12.8, 11.1, 0], [9.3, 10.3, -0.3], [5.2, 10.4, -0.45], [6, 2.6, 3], [16, 8.9, 0], [10, 16.4, 0]], out = {}, col = makeCollision(W);
-  let tried = 0;
-  for (const s of spots) for (let k = 0; k < 24; k++) for (const slide of [0, 0.04]) {
-    const a = k * Math.PI / 12, dir = { x: Math.cos(a), z: Math.sin(a) }, bot = t3(s);
-    const me = at(bot.x - dir.x * TOUCH - dir.z * slide, bot.z - dir.z * TOUCH + dir.x * slide, bot.y), room = [me], put = { ...me };
-    col.pushOut(put, put.y);
-    // Nobody walks into it from inside the furniture.
-    if (Math.hypot(put.x - me.x, put.z - me.z) > 1e-3) continue;
-    tried++;
-    const way = nav.path([bot.x, -bot.z, bot.y], null, { avoid: discs([me, ...ahead(me, dir)], undefined, true) });
-    assert.ok(way, `no way at ${s}, from side ${k}`);
-    let near = Infinity, frames = 0;
-    for (const p of way.slice(1).map(t3)) for (let on = 1; on !== 2; frames++) {
-      on = rollOn(room, bot, p, 1.6 / 60, 'aside', out);
-      assert.ok(on && frames < 200, `stuck at ${bot.x.toFixed(2)},${(-bot.z).toFixed(2)} from ${s}, side ${k}`);
-      bot.x = out.x; bot.z = out.z;
-      near = Math.min(near, gap(room, bot));
-    }
-    assert.ok(near > TOUCH - 0.002, `${near} from me at ${s}, side ${k}`);
-    assert.ok(!inWay(me, { x: me.x + dir.x * 3, z: me.z + dir.z * 3 }, bot), `still in my way at ${s}, side ${k}`);
-  }
-  assert.ok(tried > 200, `${tried} tried`);
-  assert.equal(rollOn([at(0, 0)], at(0.6, 0), at(0, 0), 0.2, 'errand', out), 0, 'on an errand it waits');
-});
-
-test('held up right beside me, the way round me that it plans from there never brings it to a stop again', () => {
-  const out = {}, col = makeCollision(W), clearOf = p => { const q = { ...p }; col.pushOut(q, q.y); return Math.hypot(q.x - p.x, q.z - p.z) < 1e-3; };
-  let tried = 0;
-  for (const s of [[12.8, 11.1, 0], [15.9, 6.9, 0], [1.4, 9.2, 0], [6, 2.6, 3], [16, 8.9, 0], [10, 16.4, 0]]) for (let k = 0; k < 24; k++) for (const slide of [0, 0.2]) {
-    const a = k * Math.PI / 12, dir = { x: Math.cos(a), z: Math.sin(a) }, me = t3(s), room = [me];
-    const bot = at(me.x - dir.x * KEEP, me.z - dir.z * KEEP, me.y), goal = at(me.x + dir.x * 1.2 - dir.z * slide, me.z + dir.z * 1.2 + dir.x * slide, me.y);
-    if (!clearOf(bot) || !clearOf(goal)) continue;
-    const way = nav.path([bot.x, -bot.z, bot.y], [goal.x, -goal.z, goal.y], { avoid: discs(room) });
-    if (!way) continue;
-    tried++;
-    let near = Infinity, frames = 0;
-    for (const p of way.slice(1).map(t3)) for (let on = 1; on !== 2; frames++) {
-      on = rollOn(room, bot, p, 0.8 / 60, 'round', out);
-      assert.ok(on && frames < 2000, `held up at ${bot.x.toFixed(2)},${(-bot.z).toFixed(2)}, me at ${s}, side ${k}`);
-      bot.x = out.x; bot.z = out.z; near = Math.min(near, gap(room, bot));
-    }
-    assert.ok(near > TOUCH, `${near} from me at ${s}, side ${k}`);
-  }
-  assert.ok(tried > 80, `${tried} tried`);
-});
-
 test('BH-22 stands in my way only when the next stretch of it goes through where it stands', () => {
   assert.equal(inWay(at(0, 0), at(3, 0), at(1, 0.2)), true);
   assert.equal(inWay(at(0, 0), at(3, 0), at(1, 0.6)), false);
   assert.equal(inWay(at(0, 0), at(3, 0), at(2.5, 0)), false, 'not yet');
   assert.equal(inWay(at(0, 0), at(3, 0), at(-0.6, 0)), false, 'behind me');
   assert.equal(inWay(at(0, 0), at(0, 0), at(0, 0)), false);
+});
+
+test('I push it when I walk into it or against its side, not when I walk by with room, away from it or stand still', () => {
+  const on = { x: 1, z: 0 };
+  assert.equal(pushing(at(0, 0), on, at(0.41, 0)), true, 'into it');
+  assert.equal(pushing(at(0, 0), on, at(0.1, 0.4)), true, 'against its side: on the stairs we would stand there for good');
+  assert.equal(pushing(at(0, 0), on, at(0.2, 0.5)), false, 'by with room');
+  assert.equal(pushing(at(0, 0), on, at(-0.1, 0.4)), false, 'past it');
+  assert.equal(pushing(at(0, 0), on, at(0.7, 0)), false, 'not yet at it');
+  assert.equal(pushing(at(0, 0), { x: 0, z: 0 }, at(0.41, 0)), false, 'standing');
+  assert.equal(pushing(at(0, 0), on, { x: 0.41, y: -3, z: 0 }), false, 'on another floor');
 });
 
 test('inside: up against it, beside it on a stair or on top of it is not; in it is', () => {
@@ -182,7 +146,10 @@ test('at every seat, standing anywhere in my way, BH-22 finds its way out of it'
 
 test('wherever BH-22 stands, a walk to it from any room ends beside it, in reach, with nothing between', () => {
   const s = W.spots;
-  const byPot = ({ pot, stand }) => { const d = Math.hypot(stand[0] - pot[0], stand[1] - pot[1]); return [pot[0] + (stand[0] - pot[0]) / d * 0.4, pot[1] + (stand[1] - pot[1]) / d * 0.4, stand[2]]; };
+  const byPot = ({ name, floor }) => {
+    const { min, max } = W.colliders.find(c => c.name === name), pot = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2], e = nav.path([14.6, 9.4, 0], [...pot, floor]).at(-1), d = Math.hypot(e[0] - pot[0], e[1] - pot[1]);
+    return [pot[0] + (e[0] - pot[0]) / d * 0.42, pot[1] + (e[1] - pot[1]) / d * 0.42, floor];
+  };
   const stands = [W.points.bh22_dock, s.lounge, s.window, s.desk, [14.6, 9.4, 0], [16.0, 8.9, 0], [9.0, 3.6, 0], [2.6, 2.4, 0], [12.0, 12.0, 0], FAN_SPOT, PEN.pick, SCOPE.stand, W.points.pen_line, ...PLANTS.map(byPot)];
   for (const b of stands) for (const from of [[1, 9, 0], [12, 9.4, 0], [7, 10, -0.45], [6, 2.5, 3], [19, 3, 0.45], [10, 17, 0], [2.5, 1.2, 0]]) {
     const p = nav.path(from, b, { avoid: [[...b, 0.52]], reach: 0.7 });
@@ -190,4 +157,13 @@ test('wherever BH-22 stands, a walk to it from any room ends beside it, in reach
     const e = p.at(-1), d = Math.hypot(e[0] - b[0], e[1] - b[1]);
     assert.ok(d >= 0.5 && d <= 0.7 && Math.abs(e[2] - b[2]) < 0.6, `${b} from ${from}: ends ${d} away`);
   }
+});
+
+test('until his body is there BH-22 is in nobody\'s way: nothing at his place holds me, lifts me or sends me round', () => {
+  const dock = { x: W.points.bh22_dock[0], y: 0, z: -W.points.bh22_dock[1] }, step = { ...dock };
+  assert.equal(inWay({ ...dock, x: dock.x - 1 }, dock, GONE), false);
+  stepPast(step, { ...dock, x: dock.x - 0.5 }, GONE, () => {});
+  assert.deepEqual(step, dock);
+  assert.ok(topUnder({ ...dock, y: 0.6 }, GONE) < 0 && topUnder({ x: 0, y: 0.6, z: 0 }, GONE) < 0);
+  assert.equal(wayOff({ x: 0, y: 0.35, z: 0 }, GONE, 0, 0), null);
 });

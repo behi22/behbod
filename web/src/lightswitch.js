@@ -34,14 +34,16 @@ export function makeLights(scene, world, { sfx = null, skip = [] } = {}) {
   const seen = new WeakSet(), skipped = new Set(skip.filter(Boolean));
   const count = { room: 0, bulb: 0 };
   function patch(m, u) {
-    m.onBeforeCompile = sh => {
+    const own = m.onBeforeCompile === PLAIN_HOOK ? null : m.onBeforeCompile, key = m.customProgramCacheKey;
+    m.onBeforeCompile = (sh, r) => {
+      own?.call(m, sh, r);
       sh.uniforms.uLamp = u;
       sh.uniforms.uOwnLo = ownLo;
       sh.uniforms.uOwnHi = ownHi;
       sh.vertexShader = VERT_HEAD + sh.vertexShader.replace('#include <project_vertex>', VERT_TAIL);
       sh.fragmentShader = FRAG_HEAD + sh.fragmentShader.replace('#include <colorspace_fragment>', FRAG_TAIL);
     };
-    m.customProgramCacheKey = () => 'lamp';
+    m.customProgramCacheKey = own ? () => key.call(m) + '-lamp' : () => 'lamp';
     m.needsUpdate = true;
   }
   // Pieces added later (a holiday table) are adopted when they arrive; `root` limits it to one piece.
@@ -53,8 +55,8 @@ export function makeLights(scene, world, { sfx = null, skip = [] } = {}) {
         if (seen.has(m)) continue;
         seen.add(m);
         const kind = kindOf(m);
-        // A material with a shader change of its own is left alone.
-        if (!kind || m.onBeforeCompile !== PLAIN_HOOK) continue;
+        // A material with a shader change of its own is left alone, unless it asks for the lamps on top (lampOver).
+        if (!kind || (m.onBeforeCompile !== PLAIN_HOOK && !m.userData.lampOver)) continue;
         patch(m, U[kind]);
         count[kind]++; n++;
       }

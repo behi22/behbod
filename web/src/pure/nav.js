@@ -1,9 +1,13 @@
 // A walk grid over every floor (Blender axes: x east, y north, z up) and A* paths across it, for click-to-walk, the
 // phone chips, BH-22 and the pets. Cells are free when a floor covers them and nothing solid stands within `radius`
 // at body height; neighbours connect when their heights differ by no more than a step.
-const STEP = 0.32;
+import { STEP } from './collide.js';
+import { brink } from './brink.js';
+
 // How much air my body needs, and how thick a floor is over my head (both as in physics.js).
 const TALL = 1.56, SLAB = 0.5;
+// The smallest floor, in square metres, that nobody is stuck on when nothing joins it to the others.
+const SMALL = 1;
 
 // Cells must be smaller than the shallowest stair tread (0.24 m), or a tread can fall between cell centres.
 export function makeNav(meta, { cell = 0.2, radius = 0.3, height = 1.6, off = () => false } = {}) {
@@ -61,6 +65,15 @@ export function makeNav(meta, { cell = 0.2, radius = 0.3, height = 1.6, off = ()
       for (let q = 0; q < zs.length; q++) if (Math.abs(zs[q] - z) <= STEP) yield [id(a, b, q), Math.hypot(di, dj) * cell + Math.abs(zs[q] - z)];
     }
   }
+  // The places too small to live in with no way out of them (behind a rack, between a chair and a wall): whoever ended up
+  // in one steps out onto the nearest floor that leads somewhere.
+  const seen = new Set(), shut = new Set();
+  levels.forEach((zs, c) => zs.forEach((z, k) => {
+    const part = seen.has((c << 2) | k) ? [] : [(c << 2) | k];
+    part.forEach(n => seen.add(n));
+    for (const n of part) for (const [m] of neighbours(n)) if (!seen.has(m)) { seen.add(m); part.push(m); }
+    if (part.length * cell * cell < SMALL) part.forEach(n => shut.add(n));
+  }));
   // Straight-line check across the grid, used to pull the path tight.
   function clear(p, q, ok = null) {
     const steps = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / (cell * 0.5));
@@ -93,15 +106,26 @@ export function makeNav(meta, { cell = 0.2, radius = 0.3, height = 1.6, off = ()
   // The stairs' treads a resident rolls in under and I do not fit beneath.
   const treads = meta.floors.filter(f => meta.floors.some(g => f.z > g.z + 1 && f.z < g.z + TALL + SLAB && f.min[0] < g.max[0] && f.max[0] > g.min[0] && f.min[1] < g.max[1] && f.max[1] > g.min[1]));
   const under = (x, y, z) => treads.some(f => f.z > z + 1 && f.z < z + TALL + SLAB && x > f.min[0] - radius && x < f.max[0] + radius && y > f.min[1] - radius && y < f.max[1] + radius);
+  const floorAt = (x, y, z) => { let h = -Infinity; for (const f of meta.floors) if (f.z > h && f.z <= z + STEP && x >= f.min[0] && x <= f.max[0] && y >= f.min[1] && y <= f.max[1]) h = f.z; return h; };
+  // How far (x, y) hangs over an edge, worked out only in the cells that have one near.
+  const edges = new Map();
+  function overEdge(x, y, z, rim) {
+    const i = Math.floor((x - x0) / cell), j = Math.floor((y - y0) / cell), key = ((j * nx + i) * 1000 + Math.round(z * 100)) * 100 + Math.round(rim * 100);
+    if (!edges.has(key)) edges.set(key, brink(x0 + (i + 0.5) * cell, y0 + (j + 0.5) * cell, z, floorAt, rim + cell) > 0);
+    return edges.get(key) && brink(x, y, z, floorAt, rim) > 0;
+  }
   // `avoid`: places to keep out of, each [x, y, z, r]; from inside one, the way only leads out of it (with a fifth number,
   // the way itself may pass that near and only its end keeps r). `reach`: ends at the first cell this near `to` with
   // nothing between, not at `to` itself. No `to`: the nearest cell clear of `avoid`. `tall`: a way I fit through standing.
-  function path(from, to, { avoid = null, reach = 0, tall = false } = {}) {
+  // `rim`: stays that far off every edge where the floor falls away (pure/brink.js).
+  function path(from, to, { avoid = null, reach = 0, tall = false, rim = 0 } = {}) {
     const keeps = avoid && avoid.map(([x, y, z, r, near = r]) => [x, y, z, r, Math.min(near, Math.hypot(from[0] - x, from[1] - y))]);
-    const clearOf = (x, y, z, r) => !(tall && under(x, y, z)) && (!keeps || keeps.every(a => Math.abs(z - a[2]) > 1 || Math.hypot(x - a[0], y - a[1]) >= a[r] - 1e-6));
-    const picky = tall || !!keeps, free = picky && (n => { const p = pointOf(n); return clearOf(p[0], p[1], p[2], 3); }), pass = picky && ((x, y, z) => clearOf(x, y, z, 4));
-    const s = nodeAt(...from), g = to && !reach ? nodeAt(...to, free) : null;
-    if (s === null || (to && !reach && g === null)) return null;
+    const clearOf = (x, y, z, r) => !(tall && under(x, y, z)) && !(rim && overEdge(x, y, z, rim)) && (!keeps || keeps.every(a => Math.abs(z - a[2]) > 1 || Math.hypot(x - a[0], y - a[1]) >= a[r] - 1e-6));
+    const picky = tall || !!keeps || !!rim, free = picky && (n => { const p = pointOf(n); return clearOf(p[0], p[1], p[2], 3); }), pass = picky && ((x, y, z) => clearOf(x, y, z, 4));
+    const s0 = nodeAt(...from), g = to && !reach ? nodeAt(...to, free) : null;
+    if (s0 === null || (to && !reach && g === null)) return null;
+    const s = !shut.has(s0) || shut.has(g) ? s0 : nodeAt(...from, n => !shut.has(n));
+    if (s === null) return null;
     const goal = g === null ? null : pointOf(g);
     const h = n => {
       const p = pointOf(n);
@@ -142,7 +166,7 @@ export function makeNav(meta, { cell = 0.2, radius = 0.3, height = 1.6, off = ()
         const out = [pointOf(n)];
         while (came.has(n)) { n = came.get(n); out.push(pointOf(n)); }
         out.reverse();
-        if (keeps) out.splice(0, out.length > 1 ? 1 : 0, [from[0], from[1], out[0][2]]);
+        if (keeps && s === s0) out.splice(0, out.length > 1 ? 1 : 0, [from[0], from[1], out[0][2]]);
         const tight = [out[0]];
         for (let a = 0; a < out.length - 1;) {
           let b = out.length - 1;
@@ -150,7 +174,7 @@ export function makeNav(meta, { cell = 0.2, radius = 0.3, height = 1.6, off = ()
           tight.push(out[b]);
           a = b;
         }
-        return tight;
+        return s === s0 ? tight : [[from[0], from[1], tight[0][2]], ...tight];
       }
       closed.add(n);
       for (const [m, c] of neighbours(n)) {

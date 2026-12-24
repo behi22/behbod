@@ -8,7 +8,8 @@ import { makeAquarium } from './src/aquarium.js';
 import { makePhysics } from './src/physics.js';
 import { fontsListed } from './src/fonts.js';
 import { makeMe, readyGold } from './src/me.js';
-import { makeFollowCam } from './src/camera.js';
+import { makeFollowCam, makePetLook } from './src/camera.js';
+import { makePetView } from './src/pure/petview.js';
 import { makeDesk } from './src/desk.js';
 import { makeGaze } from './src/gaze.js';
 import { makeDeskHands } from './src/deskhands.js';
@@ -54,10 +55,12 @@ import { lightDownlights } from './src/downlights.js';
 import { makePishiCam } from './src/pishicam.js';
 import { lightsCommand } from './src/pure/lamps.js';
 import { makeCollision } from './src/pure/collide.js';
-import { along, discs, inWay, inside, stepPast, topUnder, wayOff } from './src/pure/giveway.js';
+import { GONE, along, discs, inWay, inside, stepPast, topUnder, wayOff } from './src/pure/giveway.js';
+import { sightBoxes, inPocket, TREE } from './src/pure/residents.js';
 import { turnTick } from './src/pure/steps.js';
 import { wrap } from './src/pure/scope.js';
 import { makeLegs } from './src/legs.js';
+import { makePetHands } from './src/pethands.js';
 import { makeInteract, headingToFacing } from './src/pure/interact.js';
 import { makeNav } from './src/pure/nav.js';
 import { makeProgress, ACHIEVEMENTS } from './src/pure/progress.js';
@@ -202,11 +205,13 @@ wardrobe = makeWardrobe(me, { unlocked: () => progress.unlocked(), onOpen: () =>
 addEventListener('resize', wardrobeView);
 const legs = window.__legs = makeLegs(me, col, { onStep: () => audio.feet.shuffle(pos) });
 const creatures = makeCreatures(scene, meta, {
+  renderer, camera, adopt: o => lights.adopt(o), coarse, toScreen: () => !engine.tier.post,
   findPath, clear: (a, b) => nav.clear(a, b), groundAt: col.groundAt, fx: audio.sfx, toast,
   fan: world.fanAt && { spot: FAN_SPOT, at: world.fanAt }, holo: params.has('holo'), story: { ready: () => fetchBook().then(b => b.left), open: () => openBook('fire') },
   house: { piano: audio.piano, music: () => (audio.piano.playing || audio.piano.idle < 2 ? 'piano' : sound.on && audio.music.current ? 'record' : null), sun: () => (sunbeams.on && sunbeams.k > 0.3 ? sunbeams.sun : null), dark: () => !!out3d && out3d.light.dayK < 0.15, clear: () => outside.weather === 'clear', about: () => progress.has('about') },
   onEvent: name => { if (name === 'fan') { deskBits.fanOn(performance.now() / 1000); audio.sfx.fan(world.fanAt); } else earn(name); },
 });
+const petHands = makePetHands(me, creatures.pishi);
 function toast(text) { notes.push(text); }
 function earn(id) {
   const title = progress.earn(id);
@@ -437,7 +442,7 @@ const camLook = new THREE.Vector3();
 const keys = new Set();
 const LOOKS = meta.looks.map(p => b2t(...p));
 const SPOTS = Object.fromEntries(Object.entries(meta.spots).map(([k, p]) => [k, standAt(p)]));
-let vy = 0, grounded = true, facing = meta.spawn?.facing ?? Math.PI / 2, mode = 'walk', near = null, seat = null, airT = 0, idleT = 0, lean = 0, prevFacing = facing;
+let vy = 0, grounded = true, facing = meta.spawn?.facing ?? Math.PI / 2, mode = 'walk', near = null, seat = null, airT = 0, idleT = 0, lean = 0, prevFacing = facing, leap = false;
 let crouchHeld = false, lastCrouchTap = 0, rollT = 0, showStats = params.has('stats');
 const LAND_ON_THE_RUN = 0.3;
 let yaw = meta.spawn?.yaw ?? 0, pitch = meta.spawn?.pitch ?? 0.3, dist = coarse ? 4.3 : 3.3, dragging = null, lastLook = 0;
@@ -457,9 +462,10 @@ const umbrella = makeUmbrella(scene, { outside, adopt: o => lights.adopt(o) }); 
 const aquarium = makeAquarium(scene); window.__aquarium = aquarium;
 // What the residents need to know about me each frame. `room`: where I am, then the way I am about to be moved; BH-22 keeps
 // out of all of it (see giveway.js).
-const room = [pos], going = new THREE.Vector3(), bot = creatures.bh22.pos;
+const room = [pos], going = new THREE.Vector3(), bot = creatures.bh22.pos, solidBot = () => (creatures.bh22.here ? bot : GONE);
 const makeRoom = (...ways) => { room.length = 1; room.push(...ways.flat()); };
-const cctx = { player: pos, mode: 'walk', facing, stand: null, seated: false, free: false, room, going };
+const herHead = new THREE.Vector3();
+const cctx = { player: pos, mode: 'walk', facing, stand: null, seated: false, seat: null, free: false, room, going, head: new THREE.Vector3() };
 me.root.position.copy(pos);
 me.root.rotation.set(0, facing, 0);
 phys?.place(pos);
@@ -476,7 +482,7 @@ window.__holo = holo;
 things.items.push(deskBits.spot, jar.spot); window.__desk = deskBits; window.__jar = jar;
 
 const followPose = makeFollowCam(col, meta.regions);
-const follow = () => followPose(pos, yaw, pitch, dist, me.crouchK);
+const follow = () => followPose(pos, yaw, pitch, dist, me.crouchK, petView.loose), petView = makePetView(makePetLook(followPose, col, makeCollision({ ...meta, colliders: sightBoxes(meta) })));
 const desk = makeDesk({ camera, me, meta, coarse, follow });
 const gaze = makeGaze({ camera, me, follow, coarse });
 const deskHands = makeDeskHands({ scene, world, me, renderer, camera, lamp: () => lights.k, playing: () => { const g = screens.desktop.games.playing; return !!(g && !g.paused && !g.done); } }); window.__deskHands = deskHands;
@@ -607,15 +613,15 @@ function tickSit(dt) {
 // Seen from my place the painting is straight ahead of a camera turned to FRONT.
 const FRONT = Math.PI;
 let cameFrom = 0;
-const toGaze = () => mode === 'walk' && route?.face !== undefined;
+const toGaze = () => mode === 'walk' && route?.how.face !== undefined;
 function lookClose() {
   if (toGaze()) return leaveGaze();
   if (rollT > 0) return;
   wardrobe.hide();
   if (dressCam) { ({ yaw, pitch, dist } = dressCam.to); dressCam = null; }
   cameFrom = yaw; keys.clear();
-  const { at, face } = gaze.stand(), to = standAt(at), turn = () => { route = { points: [], then: enterGaze, face }; };
-  if (Math.hypot(pos.x - to.x, pos.z - to.z) < 0.25) { walkToken++; turn(); } else walkTo(to, enterGaze, turn, 0, face);
+  const { at, face } = gaze.stand(), to = standAt(at), turn = () => { route = { points: [], then: enterGaze, how: { face } }; };
+  if (Math.hypot(pos.x - to.x, pos.z - to.z) < 0.25) { walkToken++; turn(); } else walkTo(to, enterGaze, turn, { face });
 }
 function enterGaze() {
   wardrobe.hide();
@@ -699,7 +705,7 @@ function playGame(name) {
   });
 }
 let petCrouch = 0;
-function act(it) {
+function act(it, close = false) {
   if (!it) return;
   if (it.id === 'desk') return useDesk();
   if (it.seat) return sit(it);
@@ -718,8 +724,10 @@ function act(it) {
   if (it.id === gaze.id) return lookClose();
   { const said = persia.poke(it.id); if (said) return toast(said); }
   if (it.id === 'bh22' || it.id === 'pishi' || it.id === 'jessi') {
+    if (!close && creatures.beyond(it.id, pos)) return walkToPet(it.id, () => act(it, true));
     // A pet or a treat: I crouch down to them for a moment.
-    if (creatures.act(it.id, cctx)?.crouch) petCrouch = performance.now() / 1000 + 2.4;
+    const down = creatures.act(it.id, cctx);
+    if (down?.crouch) petCrouch = performance.now() / 1000 + (down.secs || 2.4);
     return;
   }
   if (it.id === 'penalties') return enterPens();
@@ -836,7 +844,8 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyO') wardrobe.toggle();
   if (e.code === 'KeyK' && !e.repeat && mode === 'walk') controls.toggle();
   if (e.code === 'Backquote') { showStats = !showStats; $('stats').style.display = showStats ? 'block' : 'none'; }
-  if (e.code === 'Space') e.preventDefault();
+  // Pressed and let go within one long frame it is a jump all the same.
+  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat && mode === 'walk') leap = true; }
 });
 addEventListener('keyup', e => { keys.delete(e.code); if (pianoMode.active) pianoMode.keyup(e); if (mode === 'range') range.key(e, false); if (mode === 'saber') saber.key(e, false); });
 addEventListener('blur', () => keys.clear());
@@ -863,6 +872,7 @@ canvas.addEventListener('pointerup', e => {
   else if (dragging.moved < 6 && mode === 'sit' && creatures.storyOffer()) { aim(e); if (creatures.hit(ray) === 'bh22') openBook('fire'); }
   // At the desk Aria answers a click on her, and Ferdowsi's note gives its line in English.
   else if (dragging.moved < 6 && mode === 'desk') { aim(e); if (aria?.hit(ray)) toast(aria.say()); else if (shah.noteHit(ray)) toast(shah.noteSay); }
+  else if (dragging.moved < 6 && creatures.hands?.lap) { aim(e); if (creatures.hit(ray) === 'pishi') creatures.act('pishi', cctx); }
   dragging = null;
 });
 canvas.addEventListener('pointercancel', e => { if (dragging && e.pointerId === dragging.id) dragging = null; });
@@ -890,41 +900,47 @@ const joy = { x: 0, y: 0, id: null }, pushed = () => Math.hypot(joy.x, joy.y) > 
   pad.addEventListener('pointercancel', end);
 }
 
-// Walk somewhere along a path round the furniture and up the stairs; `then` runs on arrival (with `face`, once I stand
-// there turned that way). The path is planned off the main thread, so it starts a frame or two later; a newer click, or a
-// movement key pressed meanwhile, wins.
+// Walk somewhere along a path round the furniture and up the stairs; `then` runs on arrival. `how.reach`: up to this near, not
+// onto it; `how.who`: a pet, up to my hand on her; `how.face`: which way I stand there first. The path is planned off the main
+// thread, so it starts a frame or two later; a newer click, or a movement key pressed meanwhile, wins.
 let walkToken = 0;
-function walkTo(target, then, orElse, reach = 0, face = undefined) {
+function walkTo(target, then, orElse, how = {}) {
   const token = ++walkToken;
-  return planWalk(target, reach).then(points => {
+  return planWalk(target, how).then(points => {
     if (token !== walkToken || mode !== 'walk') return false;
     if (!points) { orElse?.(); return false; }
-    route = { points, then, target, reach, face, slow: 0, askAt: 0 };
+    route = { points, then, target, how, slow: 0, askAt: 0, still: 0 };
     return true;
   });
 }
-// Round BH-22 where it stands now; with no way round, straight up to it, and it makes way. `reach`: up to this near, not onto it.
-async function planWalk(target, reach) {
-  const from = [pos.x, -pos.z, pos.y], to = [target.x, -target.z, target.y];
-  const p = await findPath(from, to, { avoid: discs([bot], BOT_ROUND), reach, tall: true }) || await findPath(from, to, { reach, tall: true });
-  return p && p.slice(1).map(q => b2t(...q));
+// Round BH-22 where it stands now; with no way round, straight up to it, and it makes way. The walk grid cannot plan in the
+// pocket before the cat tree: in and out of there I go straight through its gap.
+async function planWalk(target, { reach = 0, who = null }) {
+  const here = [pos.x, -pos.z, pos.y], to = [target.x, -target.z, target.y], out = inPocket(here), into = inPocket(to);
+  if (out && into) return [target.clone()];
+  const from = out ? TREE.reach : here, end = into ? TREE.reach : to;
+  const p = await findPath(from, end, { avoid: discs([solidBot()], BOT_ROUND), reach, tall: true }) || await findPath(from, end, { reach, tall: true });
+  return p && [...(out ? [TREE.gap, TREE.reach] : []), ...p.slice(1), ...(into ? [TREE.gap, to] : who ? [to] : [])].map(q => b2t(...q));
 }
 const BOT_ROUND = 0.52, BOT_REACH = 0.7;
 // BH-22 come to a stop in my way since the walk was planned, or stopping me: planned again from here.
 function goRound(dt, now) {
   const r = route, next = r.points[0], by = pos.distanceTo(bot) < BOT_ROUND + 0.1;
   r.slow = by && Math.hypot(vel.x, vel.z) < 0.4 ? r.slow + dt : 0;
-  if (!next || now < r.askAt || !(r.slow > 0.4 || (!creatures.bh22.moving && inWay(pos, next, bot)))) return;
+  if (!next || now < r.askAt || !(r.slow > 0.4 || (!creatures.bh22.moving && inWay(pos, next, solidBot())))) return;
   r.askAt = now + 700;
-  planWalk(r.target, r.reach).then(points => { if (route === r && points) r.points = points; });
+  planWalk(r.target, r.how).then(points => { if (route === r && points) r.points = points; });
 }
 // A click on BH-22: up beside it, and after it if it has rolled on by the time I get there.
 function toBot(tries = 6) {
   walkTo(bot.clone(), () => {
     const it = creatures.nearest(pos, 'bh22');
     if (it) act(it); else if (tries && pos.distanceTo(bot) > 1.1) toBot(tries - 1);
-  }, null, BOT_REACH);
+  }, null, { reach: BOT_REACH });
 }
+function arrive() { const { then } = route; route = null; then?.(); }
+// Over to a pet, past the walk grid's end if need be, till my hand gets to them or I get no nearer.
+const walkToPet = (who, then) => void walkTo(creatures.meet(who), then, then, { who });
 // The chips walk you there when they can, and fade-jump across otherwise.
 function goTo(name) {
   if (mode !== 'walk' || !SPOTS[name]) return;
@@ -973,8 +989,7 @@ function tapMove(e) {
   const who = creatures.hit(ray);
   if (who === 'bh22') { toBot(); return; }
   if (who) {
-    const a = creatures[who];
-    walkTo(a.pos.clone(), () => { const it = creatures.nearest(pos); if (it && it.id === who) act(it); });
+    walkToPet(who, () => { const it = creatures.nearest(pos); if (it && it.id === who) act(it, true); });
     return;
   }
   { const it = spots.hit(ray, walkable); if (it) { walkTo(b2t(...it.at), () => act(it)); return; } }
@@ -1001,8 +1016,8 @@ function forwardInput() {
   if (route) {
     const next = route.points[0];
     // Arrived; a way that ends facing something waits until I have stopped and turned to it.
-    if (!next && route.face !== undefined && (Math.abs(wrap(route.face - facing)) > 0.03 || Math.abs(spin) > 0.2 || Math.hypot(vel.x, vel.z) > 0.4)) return f;
-    if (!next) { const then = route.then; route = null; then?.(); return f; }
+    if (!next && route.how.face !== undefined && (Math.abs(wrap(route.how.face - facing)) > 0.03 || Math.abs(spin) > 0.2 || Math.hypot(vel.x, vel.z) > 0.4)) return f;
+    if (!next) { arrive(); return f; }
     const d = next.clone().sub(pos); d.y = 0;
     if (d.length() < (route.points.length > 1 ? 0.3 : 0.2)) { route.points.shift(); return forwardInput(); }
     return d.normalize();
@@ -1030,30 +1045,36 @@ function walk(dt, now) {
   if (mode !== 'walk') return 0;
   const speed = want.lengthSq() ? (crouchHeld ? 1.2 : run ? 5.6 : route ? 2.2 : 1.9) : 0;
   // From standing, a big change of way is a turn on the spot first (the feet step round), then the walk.
-  const turn = rollT > 0 ? null : turnTick(facing, spin, want.lengthSq() ? Math.atan2(want.x, want.z) : route?.face ?? null, Math.hypot(vel.x, vel.z), dt, undefined, turned);
+  const turn = rollT > 0 ? null : turnTick(facing, spin, want.lengthSq() ? Math.atan2(want.x, want.z) : route?.how.face ?? creatures.hands?.way ?? null, Math.hypot(vel.x, vel.z), dt, undefined, turned);
   let target = want.multiplyScalar(speed * (turn ? turn.gate : 1));
   if (rollT > 0) { rollT -= dt; target = new THREE.Vector3(Math.sin(facing), 0, Math.cos(facing)).multiplyScalar(4.2); }
   const k = grounded ? 10 : 2.5;
   vel.x += (target.x - vel.x) * Math.min(1, k * dt);
   vel.z += (target.z - vel.z) * Math.min(1, k * dt);
-  if (keys.has('Space') && grounded && rollT <= 0) { vy = 5.1; grounded = false; airT = 0; me.playOnce('Jump_Start'); audio.feet.jump(pos); keys.delete('Space'); }
+  if ((leap || keys.has('Space')) && grounded && rollT <= 0) { vy = 5.1; grounded = false; airT = 0; me.playOnce('Jump_Start'); audio.feet.jump(pos); keys.delete('Space'); }
+  leap = false;
   vy -= 18 * dt;
   const wasGrounded = grounded;
   if (phys) {
-    grounded = phys.move(pos, { x: vel.x * dt, y: vy * dt, z: vel.z * dt });
+    // On my way up I stand on nothing, whatever my feet brush: BH-22's top would throw me off it and end the jump.
+    grounded = phys.move(pos, { x: vel.x * dt, y: vy * dt, z: vel.z * dt }) && vy <= 0;
     if (grounded && vy < 0) vy = 0;
   } else {
     const was = { x: pos.x, z: pos.z };
     pos.x += vel.x * dt; pos.z += vel.z * dt;
-    stepPast(pos, was, bot, p => col.pushOut(p, pos.y));
+    stepPast(pos, was, solidBot(), p => col.pushOut(p, pos.y));
     pos.y += vy * dt;
-    const feet = { x: pos.x, y: pos.y - vy * dt, z: pos.z }, g = Math.max(col.groundAt(feet.x, feet.z, feet.y), topUnder(feet, bot));
+    const feet = { x: pos.x, y: pos.y - vy * dt, z: pos.z }, g = Math.max(col.groundAt(feet.x, feet.z, feet.y), vy > 0 ? -10 : topUnder(feet, solidBot()));
     if (pos.y <= g) { pos.y = g; vy = 0; grounded = true; } else if (pos.y > g + 0.05) grounded = false;
   }
   // Jumped onto BH-22: it holds nobody, so I slip off the side I came down on, still falling.
   if (grounded) {
-    const off = wayOff(pos, bot, col.groundAt(pos.x, pos.z, pos.y), facing);
+    const off = wayOff(pos, solidBot(), col.groundAt(pos.x, pos.z, pos.y), facing);
     if (off) { vel.set(off.x * SLIP, 0, off.z * SLIP); vy = -0.5; grounded = false; }
+  }
+  if (route?.how.who) {
+    route.still = !turn?.on && pos.distanceTo(physAt) < 0.3 * dt ? route.still + dt : 0;
+    if (creatures.near(route.how.who, pos) || route.still > 0.3) arrive();
   }
   physAt.copy(pos);
   // Landing on the run, the landing's first moment and then the run again; standing, the whole of it.
@@ -1088,7 +1109,8 @@ function walk(dt, now) {
   if (Math.abs(pos.y - deskUse.y) < 1 && Math.hypot(pos.x - deskUse.x, pos.z - deskUse.z) < (coarse ? 3 : 5)) deskHands.ready();
   const was = near;
   near = null;
-  if (grounded) {
+  // Nothing is offered while I pet her: the words would cover her.
+  if (grounded && !creatures.hands) {
     const a = things.nearest(pos), c = creatures.nearest(pos);
     near = !c ? a : !a ? c : Math.hypot(pos.x - c.x, pos.z - c.z) < Math.hypot(pos.x - a.x, pos.z - a.z) ? c : a;
   }
@@ -1099,7 +1121,7 @@ function walk(dt, now) {
   if (offer && !coarse) prompt.place(near);
   // On a phone the Use button says what it would do, so there is no prompt to read as well.
   if (coarse) { const say = offer ? near.label : 'Use'; if ($('use').textContent !== say) $('use').textContent = say; $('use').classList.toggle('hot', offer); }
-  controls.tick(dt, hs > 0.3);
+  controls.tick(dt, hs > 0.3 || !!creatures.hands);
   if (unlockQueue.length && !panels.open) tellUnlocks();
   return hs;
 }
@@ -1164,7 +1186,11 @@ function step(stamp) {
   if (mode === 'sit' || mode === 'rising') tickSit(dt);
   // Petting crouches me down for a moment; walking off ends it.
   if (hs > 0.3) petCrouch = 0;
-  me.animate(dt, hs, mode === 'walk' && (crouchHeld || petCrouch > performance.now() / 1000));
+  const hers = mode === 'walk' ? creatures.hands : null;
+  // Turned to her first, then down on my knees.
+  me.kneel(hers && (me.kneltK || Math.cos(hers.way - facing) > 0.99) ? hers.knees : null, hs > 0.3 || mode !== 'walk');
+  cctx.down = !hers?.knees || me.kneltK > 0.9;
+  me.animate(dt, hs, mode !== 'walk' ? 0 : crouchHeld || petCrouch > performance.now() / 1000 ? 1 : hers?.low || 0);
   // A turn on the spot cut short by sitting down or the desk does not carry on when I am back on my feet.
   if (mode !== 'walk') spin = 0;
   // A step up the stairs lifts me off the floor for a few frames: the legs stay on through that, but never in a jump or a
@@ -1174,7 +1200,8 @@ function step(stamp) {
   legsAsk.vx = vel.x; legsAsk.vz = vel.z; legsAsk.spin = spin;
   legs.tick(dt, legsAsk);
   me.placeShadow(col.groundAt);
-  me.lookAround(dt, idleT, facing, mode === 'walk', LOOKS);
+  petHands.tick(dt, creatures.hands);
+  me.lookAround(dt, idleT, facing, mode === 'walk' && !hers, LOOKS);
   if (dressCam && mode !== 'walk' && mode !== 'sit' && mode !== 'rising') dressCam = null;
   if (led) gameRoom.look(led);
   else if (!gaze.tick(dt, camLook, mode) && !desk.tick(dt, camLook, () => mode === 'desk')) {
@@ -1185,8 +1212,10 @@ function step(stamp) {
         const g = dressCam.to, k = Math.min(1, 4 * dt), dy = Math.atan2(Math.sin(g.yaw - yaw), Math.cos(g.yaw - yaw));
         yaw += dy * k; pitch += (g.pitch - pitch) * k; dist += (g.dist - dist) * k;
         if (dressCam.closing && Math.abs(dy) < 0.005 && Math.abs(g.dist - dist) < 0.005) dressCam = null;
-      }
+      } else [yaw, pitch, dist] = petView.tick(dt, hers, pos, [yaw, pitch, dist], lastLook, performance.now());
       const tp = follow();
+      // Both our heads in the picture; a phone's is so narrow that it looks right between them.
+      if (petView.aim) tp.l.lerp(creatures.pishi.body.bone('head').getWorldPosition(herHead).lerp(cctx.head, camera.aspect < 1 ? 0.5 : 0.3), (camera.aspect < 1 ? 1 : 0.6) * petView.aim);
       camera.position.lerp(tp.p, Math.min(1, 7 * dt));
       camLook.lerp(tp.l, Math.min(1, 9 * dt));
     } else if (mode === 'desk' && desk.range) {
@@ -1231,14 +1260,15 @@ function step(stamp) {
   world.tick(dt, t, mode === 'desk', camera.position, pos, creatures.positions);
   deskBits.tick(dt, t, cctx); jar.tick(t); lantern.tick(dt); hearth.tick(dt); holo.tick(dt, camera);
   if (mode !== 'walk') going.set(0, 0, 0);
-  cctx.mode = mode; cctx.facing = facing; cctx.stand = seat ? seat.at : null; cctx.seated = mode === 'sit' && !sitMove; cctx.free = mode === 'walk' && door.inside && !panels.open && !wardrobe.open;
+  cctx.mode = mode; cctx.facing = facing; cctx.stand = seat ? seat.at : null; cctx.seated = mode === 'sit' && !sitMove; cctx.seat = mode === 'sit' ? seat.id : null; cctx.visits = route?.how.who; cctx.free = mode === 'walk' && door.inside && !panels.open && !wardrobe.open;
   // The page knows the mode, so the walking controls strip can step aside while a game or the desk has the screen.
   // It keeps out of the painting's way until the camera is back from it.
   const forPage = mode === 'walk' && gaze.moving ? 'gaze' : mode;
   if (document.body.dataset.mode !== forPage) document.body.dataset.mode = forPage;
+  me.bones.Head.getWorldPosition(cctx.head);
   creatures.tick(dt, t, cctx);
   // Solid where it stands, unless something put the two of us inside each other: then I am let go while it rolls clear.
-  phys?.moveBot(bot, !inside(pos, bot));
+  phys?.moveBot(bot, creatures.bh22.here && !inside(pos, bot));
   offerStory();
   outside.tick(dt, t);
   if (out3d) {
