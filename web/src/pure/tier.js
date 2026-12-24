@@ -3,20 +3,24 @@ export const TIER_ORDER = ['low', 'medium', 'high', 'ultra'];
 export const TIERS = {
   low: { ratio: 1, post: false, bloom: false },
   medium: { ratio: 1.25, post: true, bloom: true },
-  high: { ratio: 1.5, post: true, bloom: true, smaa: true, grain: true },
+  // samples: how often the graphics card looks at a dot that an edge runs through.
+  high: { ratio: 1.5, post: true, bloom: true, samples: 4, grain: true },
   // The screen's full sharpness, up to 2x. The first step down when frames stutter is to `high`, which keeps every effect.
-  ultra: { ratio: 2, post: true, bloom: true, smaa: true, grain: true },
+  ultra: { ratio: 2, post: true, bloom: true, samples: 4, grain: true },
 };
 
 // The pixel ratio a tier draws at on a screen of `dpr` device pixels to each CSS pixel: never sharper than the screen.
 export const ratioOf = (name, dpr) => Math.min(dpr, TIERS[name].ratio);
 
+// The most samples a card allows, up to what the tier wants; `allowed` is the card's list, null when it does not say.
+export const samplesOf = (want = 0, allowed = null) => allowed ? Math.max(0, ...[...allowed].filter(n => n <= want)) : want;
+
 // A tier's set of effects by name: tiers with the same set share one effects chain, so a switch between them
 // changes only the sharpness.
-const EFFECTS = ['post', 'bloom', 'smaa', 'grain'];
+const EFFECTS = ['post', 'bloom', 'samples', 'grain'];
 export function effectsOf(name) {
   const t = TIERS[name];
-  return t ? EFFECTS.filter(k => t[k]).join('+') || 'none' : null;
+  return t ? EFFECTS.filter(k => t[k]).map(k => t[k] === true ? k : k + t[k]).join('+') || 'none' : null;
 }
 
 // The frame time that one frame in ten is slower than, and the one that one frame in ten is quicker than.

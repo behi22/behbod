@@ -1,10 +1,13 @@
 import * as THREE from 'three';
-import { EffectComposer, RenderPass, Pass, EffectPass, Effect, EffectAttribute, BloomEffect, SMAAEffect, VignetteEffect, NoiseEffect, BlendFunction } from 'postprocessing';
-import { TIERS, TIER_ORDER, effectsOf, ratioOf } from './pure/tier.js';
+import { EffectComposer, RenderPass, Pass, EffectPass, Effect, EffectAttribute, BloomEffect, VignetteEffect, NoiseEffect, BlendFunction } from 'postprocessing';
+import { TIERS, TIER_ORDER, effectsOf, ratioOf, samplesOf } from './pure/tier.js';
 import { makeRebuilder, STALE } from './pure/rebuild.js';
 import { inSlices, breathe as breath } from './pure/slices.js';
 import { useAhead } from './useahead.js';
 import { usePictures } from './canvastex.js';
+
+// Colours per corner are read inside their piece: with several samples a dot, one read past its edge is a white dot.
+for (const part of ['color_pars_vertex', 'color_pars_fragment']) THREE.ShaderChunk[part] = THREE.ShaderChunk[part].replaceAll('varying ', 'centroid varying ');
 
 export { TIERS };
 
@@ -39,13 +42,16 @@ const MOSAIC_FS = `uniform vec2 centre, centre2, drift; uniform float radius, ra
   }`;
 
 export function makeEngine(canvas, coarse) {
-  // Phones skip post effects, so they get cheap hardware antialiasing instead.
+  // The low quality has no effects chain to smooth edges in, so a phone's canvas does it.
   // alpha: the live video plays in a page layer under the canvas, seen through a see-through hole in the picture.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: coarse, powerPreference: 'high-performance', stencil: false, alpha: true });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.info.autoReset = false;
   usePictures(renderer);
+  // What the card can draw into, asked once: the page waits at such a question until the card has caught up.
+  const gl = renderer.getContext(), fine = ['EXT_color_buffer_float', 'EXT_color_buffer_half_float'].some(x => renderer.extensions.has(x));
+  const allowed = gl.getInternalformatParameter(gl.RENDERBUFFER, fine ? gl.RGBA16F : gl.SRGB8_ALPHA8, gl.SAMPLES);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0a0f1c);
   scene.fog = new THREE.FogExp2(0x0a0f1c, 0.05);
@@ -99,7 +105,10 @@ export function makeEngine(canvas, coarse) {
   // The effects chain for a tier: its passes made and their shaders written, nothing drawn yet.
   function makeChain(t) {
     if (!t.post) return null;
-    const c = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType });
+    const c = new EffectComposer(renderer, { frameBufferType: fine ? THREE.HalfFloatType : THREE.UnsignedByteType });
+    // Only the picture that things are drawn into needs its edges smoothed and a depth, and nobody reads that depth.
+    c.inputBuffer.samples = samplesOf(t.samples, allowed);
+    c.inputBuffer.resolveDepthBuffer = c.outputBuffer.depthBuffer = false;
     if (bg) c.addPass(new BackgroundPass());
     else { c.addPass(new RenderPass(scene, camera)); c.addPass(new LayersPass()); }
     c.addPass(new EffectPass(camera, new Effect('Mosaic', MOSAIC_FS, { attributes: EffectAttribute.CONVOLUTION, uniforms: new Map(Object.entries(mosaicU)) })));
@@ -107,7 +116,6 @@ export function makeEngine(canvas, coarse) {
     if (t.bloom) fx.push(new BloomEffect({ luminanceThreshold: 0.82, luminanceSmoothing: 0.25, intensity: 1.15, mipmapBlur: true, radius: 0.72 }));
     fx.push(new VignetteEffect({ offset: 0.32, darkness: 0.55 }));
     if (t.grain) { const n = new NoiseEffect({ blendFunction: BlendFunction.SOFT_LIGHT, premultiply: true }); n.blendMode.opacity.value = 0.35; fx.push(n); }
-    if (t.smaa) fx.push(new SMAAEffect());
     c.addPass(new EffectPass(camera, ...fx));
     return c;
   }
@@ -117,26 +125,24 @@ export function makeEngine(canvas, coarse) {
     resize();
   }
   // Every shader of a chain built off the frame, a slice at a time, both ways it may draw (into a picture, and to the
-  // screen for its last pass), and every picture it draws into or reads made on the graphics card, so its first frame
-  // has nothing left to build.
+  // screen for its last pass), and every picture it draws into made on the graphics card, so its first frame has
+  // nothing left to build.
   async function readyChain(c, stale) {
     if (!c || !renderer.compileAsync) return;
-    const mats = new Set(), targets = new Set(), pictures = new Set(), seen = new Set();
+    const mats = new Set(), targets = new Set([c.inputBuffer, c.outputBuffer]), seen = new Set();
     const look = (o, depth) => {
       if (!o || typeof o !== 'object' || seen.has(o) || depth > 5) return;
       seen.add(o);
-      if (o.isMaterial) { mats.add(o); for (const u of Object.values(o.uniforms || {})) if (u?.value?.isTexture && !u.value.isRenderTargetTexture && u.value.image) pictures.add(u.value); return; }
+      if (o.isMaterial) { mats.add(o); return; }
       if (o.isMesh) { for (const m of [].concat(o.material || [])) look(m, depth + 1); return; }
       if (o.isRenderTarget || o.isWebGLRenderTarget) { targets.add(o); return; }
-      if (o.isTexture) { if (!o.isRenderTargetTexture && o.image) pictures.add(o); return; }
-      if (o.isWebGLRenderer || o.isObject3D || o.isBufferGeometry) return;
+      if (o.isTexture || o.isWebGLRenderer || o.isObject3D || o.isBufferGeometry) return;
       for (const v of Object.values(o)) look(v, depth + 1);
     };
     for (const p of c.passes) look(p, 0);
     // Only a pass that draws to the screen needs its shader built that way too; all draw into pictures.
     const toScreen = new Set(c.passes.filter(p => p.renderToScreen && p.fullscreenMaterial).map(p => p.fullscreenMaterial));
     await inSlices([...targets], t => { if (stale()) throw STALE; renderer.initRenderTarget(t); }, { rest: breath });
-    await inSlices([...pictures], t => { if (stale()) throw STALE; renderer.initTexture(t); }, { rest: breath });
     const tri = new THREE.BufferGeometry(), flat = new THREE.OrthographicCamera(), picture = new THREE.WebGLRenderTarget(1, 1);
     tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     tri.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
@@ -190,14 +196,17 @@ export function makeEngine(canvas, coarse) {
     for (const f of onTier) f(name);
     wanted = name;
     apply(name);
-    if (!chains) {
-      buildPost();
-      chains = makeRebuilder({ current: effectsOf(name), build: buildChain, swap: swapChain, discard: made => made.forEach(c => c?.dispose()), onError: e => console.warn('[engine] the effects could not be built', e) });
-      return;
-    }
+    if (!chains) return buildNow();
     resize();
     chains.want(effectsOf(name));
   }
+  function buildNow() {
+    chains?.stop();
+    buildPost();
+    chains = makeRebuilder({ current: effectsOf(wanted), build: buildChain, swap: swapChain, discard: made => made.forEach(c => c?.dispose()), onError: e => console.warn('[engine] the effects could not be built', e) });
+  }
+  // A lost graphics card takes the shaders of a half-built set with it, and that build would wait for them for ever.
+  canvas.addEventListener('webglcontextrestored', () => { if (chains && chains.current !== chains.target) buildNow(); });
   function render(dt) {
     cleared = false;
     if (composer) composer.render(dt);
