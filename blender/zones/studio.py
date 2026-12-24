@@ -4,7 +4,7 @@ import json, math, os, random
 import bmesh
 from mathutils import Vector, Matrix
 from lib.core import (zone, box, cyl, sphere, plane, tube, bezier, prism, link, collider, point, screen, interact, char_light,
-                      area, lamp, potted, principled, seat, rug, wallspot, at, P, L, META)
+                      area, lamp, potted, principled, seat, rug, on_rug, wallspot, at, P, L, META)
 from zones.layout import STUDIO_Z, W, STUDIO
 from zones import studio_props as props
 
@@ -295,7 +295,7 @@ def build(M, E, G):
                 box(f'lego_loose{i}', (0.016, 0.032, 0.019), WIP + Vector((dx, dy, 0.0095)), M[c], bevel=0.001, rot=r)
             box('lego_booklet', (0.07, 0.09, 0.003), WIP + Vector((0.0, -0.12, 0.002)), M['paper'], rot=0.2)
             LG = Vector((EW - 0.12, 3.0, SZ + 0.015))
-            for i, (dy, dz, c) in enumerate(((0, 0, 'lego_r'), (0.032, 0, 'lego_r'), (0.016, 0.019, 'lego_y'), (-0.016, 0.019, 'lego_b'), (0.016, 0.038, 'lego_w'), (0, 0.057, 'lego_y'))):
+            for i, (dy, dz, c) in enumerate(((-0.0325, 0, 'lego_r'), (0.0325, 0, 'lego_r'), (0.0485, 0.019, 'lego_y'), (-0.0165, 0.019, 'lego_b'), (0.016, 0.038, 'lego_w'), (0, 0.057, 'lego_y'))):
                 box(f'lego{i}', (0.032, 0.064, 0.019), LG + Vector((0, dy, dz + 0.0095)), M[c], bevel=0.001)
             for nm, yy in (('van', 1.55), ('teh', 2.85)):
                 cyl(f'clock_{nm}', 0.11, 0.025, (EW - 0.02, yy, 3.4), M['black'], axis='X', seg=32)
@@ -304,7 +304,8 @@ def build(M, E, G):
                     o = box(f'clock_{nm}_{hand}', (0.004, w, ln), (0, 0, ln / 2 - 0.01), M['black'], kind='emit')
                     for v in o.data.vertices:
                         v.co -= P((0, 0, 0))
-                    o.location = P((EW - 0.04, yy, 3.4))
+                    # The minute hand passes in front of the hour hand, clear of it.
+                    o.location = P((EW - (0.0465 if hand == 'm' else 0.04), yy, 3.4))
                 META['clocks'][nm] = L((EW - 0.04, yy, 3.4))
 
             # ---------- the wall behind: walnut slats with a teal strip, hex acoustic panels above ----------
@@ -322,10 +323,11 @@ def build(M, E, G):
                 bmesh.ops.translate(bm, vec=P((EW - 0.02, py, pz)), verts=bm.verts)
                 link(f'acoustic{i}', bm, M[m])
 
-            # ---------- the racing chair: white with gold stitching and a purple stripe, on a Persian rug ----------
+            # ---------- the racing chair: white with gold stitching and a purple stripe, on the mountain rug ----------
             # Slid out of the corner: the chair stays on it, and it sits on open floor clear of the desk's return.
-            rug('rug_studio', (CHAIR.x - 0.4, CHAIR.y + 0.5, Z0), M['rug'], r=1.05)
+            rug('rug_studio', (CHAIR.x - 0.4, CHAIR.y + 0.5, Z0), (0.035, 0.036, 0.043), r=1.05)
             cx, cy = CHAIR.x, CHAIR.y
+            zw = Z0 + on_rug(cx, cy, Z0, 0.36)       # what its wheels stand on
             box('chair_seat', (0.5, 0.52, 0.1), (cx, cy, Z0 + 0.5), M['rm_white'], bevel=0.04, seg=3)
             for s in (-1, 1):
                 box(f'chair_bolster{s}', (0.46, 0.07, 0.08), (cx, cy + s * 0.24, Z0 + 0.58), M['rm_white'], bevel=0.03, seg=3)
@@ -340,11 +342,11 @@ def build(M, E, G):
             for s in (-1, 1):
                 box(f'chair_arm{s}', (0.3, 0.06, 0.04), (cx - 0.02, cy + s * 0.29, Z0 + 0.7), M['black'], bevel=0.015)
                 box(f'chair_armpost{s}', (0.04, 0.04, 0.16), (cx - 0.02, cy + s * 0.29, Z0 + 0.61), M['metal'])
-            cyl('chair_gas', 0.025, 0.36, (cx, cy, Z0 + 0.27), M['metal'])
+            cyl('chair_gas', 0.025, Z0 + 0.45 - zw - 0.09, (cx, cy, (zw + 0.09 + Z0 + 0.45) / 2), M['metal'])
             for i in range(5):
                 a = i * 2 * math.pi / 5
-                box(f'chair_leg{i}', (0.32, 0.04, 0.03), (cx + math.cos(a) * 0.16, cy + math.sin(a) * 0.16, Z0 + 0.07), M['metal'], rot=a)
-                sphere(f'chair_wheel{i}', 0.03, (cx + math.cos(a) * 0.31, cy + math.sin(a) * 0.31, Z0 + 0.03), M['black'], sub=1)
+                box(f'chair_leg{i}', (0.32, 0.04, 0.03), (cx + math.cos(a) * 0.16, cy + math.sin(a) * 0.16, zw + 0.07 + 0.0005 * i), M['metal'], rot=a)
+                sphere(f'chair_wheel{i}', 0.03, (cx + math.cos(a) * 0.31, cy + math.sin(a) * 0.31, zw + 0.03), M['black'], sub=3)
             collider('chair', (cx - 0.34, cy - 0.33, Z0 - 1), (cx + 0.22, cy + 0.33, Z0 + 0.55))
             point('chair', (cx, cy, Z0))
             point('desk_use', (13.6, cy, Z0))
@@ -405,7 +407,7 @@ def build(M, E, G):
         screen('board', (13.95, 0.045, Z0 + 1.45), 2.6, 1.2, normal='+Y')
         box('board_tray', (2.0, 0.08, 0.02), (13.95, 0.06, Z0 + 0.78), M['steel'])
         for i, c in enumerate(('red', 'lego_b', 'black')):
-            cyl(f'marker{i}', 0.008, 0.12, (13.45 + i * 0.05, 0.07, Z0 + 0.8), M[c], axis='X', seg=10)
+            cyl(f'marker{i}', 0.008, 0.12, (13.45 + i * 0.15, 0.07, Z0 + 0.798), M[c], axis='X', seg=10)
         wallspot('board', 's', 12.6, 15.3, Z0 + 0.75, Z0 + 2.1)
         box('frame_poster', (0.62, 0.025, 0.86), (16.0, 0.013, Z0 + 1.55), M['frame'], bevel=0.004)
         plane('screen_poster', 0.56, 0.8, (16.0, 0.027, Z0 + 1.55), M['paper'], '+Y')

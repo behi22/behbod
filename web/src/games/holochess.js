@@ -266,9 +266,17 @@ export function mount(body, api) {
     const back = h('div', { class: 'g-card-wrap', style: 'z-index: 4' });
     back.append(h('div', { class: 'g-card g-ch-help', role: 'dialog', 'aria-label': 'How to play' },
       h('h2', { text: 'HOW TO PLAY' }), HELP.flatMap(([t, p]) => [h('h3', { text: t.toUpperCase() }), h('p', { text: p })]),
-      h('div', { class: 'g-row' }, button('Back to the game', () => back.remove(), 'g-main'))));
+      h('div', { class: 'g-row' }, button('Back to the game', closeHelp, 'g-main'))));
     wrap.append(back);
     back.querySelector('.g-main').focus({ preventScroll: true });
+  }
+
+  function closeHelp() {
+    const open = wrap.querySelector('.g-ch-help');
+    if (!open) return false;
+    open.parentElement.remove();
+    (card?.querySelector('.g-main') || body.closest('.g-overlay')).focus({ preventScroll: true });
+    return true;
   }
 
   const xy = i => ({ x: pad + C.fileOf(i) * sq, y: pad + (7 - C.rankOf(i)) * sq });
@@ -615,7 +623,7 @@ export function mount(body, api) {
   raf = requestAnimationFrame(frame);
 
   return {
-    key,
+    key, back: closeHelp,
     destroy() { alive = false; cancel(); bot?.terminate(); bot = null; cancelAnimationFrame(raf); ro.disconnect(); document.removeEventListener('pointerdown', outside, true); },
   };
 }

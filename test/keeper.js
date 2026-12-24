@@ -41,6 +41,8 @@ async function open(b, opts, { init = null, keeper = true } = {}) {
   // The room as it is on any day: on a Real Madrid game day it turns white and gold a few seconds in, under the pictures.
   await p.goto(`${BASE}/?auto&matchday=off&q=${opts.isMobile ? 'medium' : 'high'}`);
   await p.waitForFunction(k => window.__loft && (!k || window.__keeper) && window.__loft.renderer.info.render.calls > 0, keeper, { timeout: 120000 });
+  // BH-22 comes a while after the house.
+  await p.waitForFunction(() => __loft.creatures.bh22.here, null, { timeout: 120000 });
   return { ctx, p, errs };
 }
 // Where a point (three's axes) is on the screen, and what of the page is on top there.
@@ -210,6 +212,11 @@ const STUDIO_FLOOR = [19.2, 1.7, 0.45];
       await p.evaluate(([x, y, z]) => __loft.pos.set(x, z + 0.05, -y), [8.9, 2.25, 0]);
       await p.waitForTimeout(900);
       check('on the spot, E takes a penalty', await p.evaluate(() => __loft.near) === 'penalties');
+      // BH-22's way to the goal given up twice: it says so and I walk on, and it is not suddenly in the goal.
+      await p.keyboard.press('KeyE');
+      await p.waitForFunction(() => __loft.mode !== 'walk' && __loft.creatures.bh22.state === 'keeperGo' && __loft.creatures.bh22.then, null, { timeout: 15000 });
+      const gone = await p.evaluate(() => { const r = __loft.creatures.bh22, was = r.pos.clone(); r.then(false); r.then(false); return { state: r.state, moved: r.pos.distanceTo(was), mode: __loft.mode, line: !!document.querySelector('.pen-hud'), kept: !!r.keep }; });
+      check('BH-22 finds no way to the goal: no penalties, and it stays where it is', gone.state === 'pause' && gone.moved === 0 && gone.mode === 'walk' && !gone.line && !gone.kept, JSON.stringify(gone));
       check('penalty ball: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
     }

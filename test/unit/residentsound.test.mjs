@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { SOUNDS, PISHI, JESSI, PEN, PURR, HOWL_SECS, howlTimes, vary } from '../../web/src/audio/pure/residentsound.js';
+import { SOUNDS, PISHI, JESSI, PEN, PURR, HOWL_SECS, vary } from '../../web/src/audio/pure/residentsound.js';
 import { residentSounds } from '../../web/src/audio/residents.js';
 import { stats } from '../../web/src/audio/core.js';
 import { mp3 } from './mp3.mjs';
@@ -13,7 +13,7 @@ const PICKS = [
   ['jessi', 'hello', 'woof-soft'], ['jessi', 'throw', 'woof-sharp'], ['jessi', 'drop', 'woof'], ['jessi', 'trick', 'woof'], ['jessi', 'done', 'woof-twice'],
   ['jessi', 'jar', 'woof-twice'], ['jessi', 'biscuit', 'woof'], ['jessi', 'toy', 'woof-twice'], ['jessi', 'tail', 'woof'], ['jessi', 'welcome', 'woof-twice'],
   ['jessi', 'beg', 'whine'], ['jessi', 'door', 'woof-twice', 'soon'], ['jessi', 'tag', 'woof-soft', 'soon'], ['jessi', 'ball', 'woof', 'soon'],
-  ['pen', 'floor', 'pen-floor'], ['pen', 'desk', 'pen-desk'], ['pen', 'glass', 'paw-glass', 'soon'],
+  ['pen', 'floor', 'pen-floor'], ['pen', 'desk', 'pen-desk'], ['pen', 'glass', 'paw-glass'],
 ];
 // The ones with a function of their own (the purr is petted, on my lap and kneading).
 const OWN = ['purr', 'howl', 'fan', 'jar'];
@@ -27,8 +27,8 @@ test('every moment plays the recording he picked for it, and nothing else has on
 
 test('each moment in the house asks for a sound by a name that exists, and every name but those for moments to come is asked for', () => {
   const src = read('src/creatures.js'), asked = fn => [...src.matchAll(new RegExp(`\\b${fn}\\('(\\w+)'`, 'g'))].map(m => m[1]).sort();
-  assert.deepEqual(asked('maow'), Object.keys(PISHI).sort());
-  assert.deepEqual(asked('bark'), PICKS.filter(p => p[0] === 'jessi' && !p[3]).map(p => p[1]).sort());
+  assert.deepEqual([...read('src/pishi.js').matchAll(/\bvoice\('(\w+)'/g)].map(m => m[1]).sort(), Object.keys(PISHI).sort());
+  assert.deepEqual([...asked('bark'), ...asked('speak')].sort(), PICKS.filter(p => p[0] === 'jessi' && !p[3]).map(p => p[1]).sort());
   // A call left over from the made-up voices would throw in the frame loop and stop the picture for good.
   assert.deepEqual(src.match(/\b(?:s?fx\.(?:meow|bark|hiss|woof|chatter)|sfx\.purr|sound\.(?:tone|burst))\b|\bpurr\((?:true|false)\b/g), null);
 });
@@ -52,13 +52,6 @@ test('a sound played again differs a little, never enough to sound unnatural', (
   }
 });
 
-test('the next howl waits for this one to end and a breath after it, her head up till just before its end', () => {
-  for (const secs of [HOWL_SECS / (1 + SOUNDS.howl.bend), HOWL_SECS / (1 - SOUNDS.howl.bend), undefined]) {
-    const { down, next } = howlTimes(100, secs), end = 100 + (secs ?? HOWL_SECS);
-    assert.ok(next >= end + 0.5 && next <= end + 1, `next at ${next}, this one ends at ${end}`);
-    assert.ok(down < end && down > end - 0.5, `head down at ${down}`);
-  }
-});
 
 // The sound engine's few nodes these use: each remembers what it is connected to and what it was told.
 function engine() {

@@ -30,6 +30,17 @@ test('stairs connect two floors, a sheer edge does not', () => {
   assert.equal(makeNav(cliff).path([1, 1, 0], [9, 1, 1.0]), null);
 });
 
+test('whoever is in a closed place too small to live in steps out of it first, and nobody is sent into one', () => {
+  const wall = (n, min, max) => ({ name: n, min: [...min, 0], max: [...max, 1], kind: 'solid' });
+  const niche = s => ({ floors: room.floors, colliders: [wall('a', [2, 2], [2.1, 3 + s]), wall('b', [3 + s, 2], [3.1 + s, 3 + s]), wall('c', [2, 1.9], [3.1 + s, 2]), wall('d', [2, 3 + s], [3.1 + s, 3.1 + s])] });
+  const small = makeNav(niche(0)), out = small.path([2.55, 2.5, 0], [8, 5, 0]), into = small.path([8, 5, 0], [2.55, 2.5, 0]);
+  assert.ok(out && out.length > 2 && out.at(-1)[0] > 7.8, JSON.stringify(out));
+  assert.deepEqual(out[0], [2.55, 2.5, 0]); assert.ok(Math.hypot(out[1][0] - 2.55, out[1][1] - 2.5) < 1.1 && !(out[1][0] > 2 && out[1][0] < 3.1 && out[1][1] > 1.9 && out[1][1] < 3.1), JSON.stringify(out));
+  assert.equal(into, null);
+  const big = makeNav(niche(1.4));
+  assert.equal(big.path([3.2, 3.2, 0], [8, 5, 0]), null); assert.ok(big.path([2.7, 2.7, 0], [3.7, 3.7, 0]));
+});
+
 test('furniture blocks the cells around it', () => {
   const world = { floors: [{ min: [0, 0], max: [6, 6], z: 0 }], colliders: [{ name: 'sofa', min: [2, 2, 0], max: [4, 4, 0.8], kind: 'solid' }] };
   const nav = makeNav(world);

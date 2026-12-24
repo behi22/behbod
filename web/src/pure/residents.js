@@ -3,35 +3,55 @@
 import { throughGlass } from './sunbeams.js';
 
 // The cat tree stands in a pocket between the console shelf, the egg chair and the wall that the walk grid (sized for
-// me) cannot enter. Pishi walks to `reach`, then straight through the gap beside the shelf to the tree's foot.
-export const TREE = { reach: [1.1, 12.4, 0], gap: [1.05, 13.05, 0], foot: [1.12, 13.62, 0] };
+// me) cannot enter. Pishi walks to `reach`, then through the gap beside the shelf to the tree's foot, in line with her leap.
+// From its foot she leaps onto the corner of the middle deck that the bed above leaves free, and from there to the wall
+// shelves (`shelves`: where she stands on each, the length of her clear of the chimney's corner). Hiding, she leaps onto the
+// deck's middle (`seat`) and sits there looking out (`out`, three's heading); I pet her there from `before`. `solid`: the
+// tree as boxes, for her way through the air (its collider is one box, floor to bed).
+export const TREE = {
+  before: [0.93, 13.8, 0], seat: [0.68, 14.13, 1.2265], out: 1.5, reach: [1.1, 12.4, 0], gap: [1.1, 13.05, 0], foot: [1.0, 13.33, 0], deck: [0.82, 14.04, 1.2265], shelves: [[0.24, 13.4], [0.2, 12.9], [0.22, 12.3], [0.66, 11.55]],
+  solid: [['base', [0.3, 13.93, 0], [0.94, 14.57, 0.4]], ['deck0', [0.32, 14.03, 0.6], [0.92, 14.43, 0.64]], ['deck1', [0.47, 13.95, 1.18], [0.89, 14.31, 1.22]], ...[[0.275, 0.05], [0.254, 0.105], [0.194, 0.194], [0.105, 0.254], [0.05, 0.275]].map(([w, d]) => ['bed', [0.62 - w, 14.25 - d, 1.76], [0.62 + w, 14.25 + d, 1.87]]), ['post', [0.44, 14.31, 0], [0.56, 14.43, 1.76]]].map(([name, min, max]) => ({ name, min, max })),
+};
 export const inPocket = ([x, y, z]) => x < 1.32 && y > 12.75 && y < 13.95 && z < 0.3;
 
-// The piano: Pishi hops onto the bench from the east, onto the keys, walks along them and hops down to the west.
-export const PIANO = { reach: [19.3, 10.0, 0.3], bench: [18.62, 10.03, 0.87], benchW: [18.08, 10.03, 0.87], keys: { x0: 17.67, x1: 19.03, y: 10.42, z: 1.065 }, off: [17.5, 9.6, 0.15] };
-// The seats she steals: where she hops up from and where she curls up.
+// The piano: in one straight line, over its round steps from the east (`reach`) to beside the keys (`from`), up onto their
+// end, along them and down at the other end (`to`) and off the steps (`off`).
+export const PIANO = { reach: [20.55, 10.42, 0], from: [19.56, 10.42, 0.3], keys: { x0: 17.67, x1: 19.03, y: 10.42, z: 1.065 }, to: [17.1, 10.42, 0.3], off: [16.0, 10.42, 0],
+  solid: [{ name: 'keybed', min: [17.59, 10.31, -0.7], max: [19.11, 10.56, 1.04] }, { name: 'piano_case', min: [17.59, 10.56, -0.7], max: [19.11, 12.43, 1.3] }] };
+// The house's boxes for her way through the air: the tree's and the piano's own shapes in place of the one box each has.
+export const airBoxes = colliders => [...colliders.filter(c => c.name !== 'cat_tree' && c.name !== 'piano'), ...TREE.solid, ...PIANO.solid];
+// The same for a look at her there: her wall shelves too, the leaning back of the desk chair (its collider ends at the seat)
+// and the code screen's foot, behind her as she sits at the pen.
+const CHAIR_BACK = [[20.08, 20.2, 1.9], [20.2, 20.3, 1.6]].map(([x0, x1, top]) => ({ name: 'chair_back', min: [x0, 0.88, 1], max: [x1, 1.52, top] }));
+const SCREEN_FOOT = { name: 'code_screen', min: [21.5, 2.1, 1.2], max: [21.7, 2.3, 1.226] };
+export const sightBoxes = meta => [...airBoxes(meta.colliders), ...CHAIR_BACK, SCREEN_FOOT, ...meta.catwalk.slice(1).map(([x, y, z]) => ({ name: 'shelf', min: [x - 0.15, y - 0.24, z - 0.04], max: [x + 0.15, y + 0.24, z] }))];
+// The seats she steals: where she walks to, a last step off the walk grid (`step`) or a jump on the way (`by`), and where
+// she curls up. `pet`: where I walk to pet her there.
 export const SEATS = {
-  chair: { reach: [20.5, 2.0, 0.45], seat: [20.47, 1.2, 1.0] },
-  bench: { reach: [19.3, 10.0, 0.3], seat: [18.35, 10.03, 0.87] },
+  chair: { reach: [20.7, 2.0, 0.45], step: [20.95, 1.9, 0.45], seat: [20.47, 1.2, 1.0], pet: [20.55, 1.7, 0.45] },
+  bench: { reach: [19.95, 9.35, 0], by: [19.3, 10.0, 0.3], seat: [18.5, 10.03, 0.87], pet: [19.0, 9.97, 0.3] },
 };
 
-// The pen lying beside the sticky notes in the desk's front left corner (blender/zones/desklayout.json) that she knocks
-// off, sitting on the notes; where it lands between the chair and the desk, and where BH-22 rolls in from (on the walk
-// grid) to pick it up and put it back.
-export const PEN = { home: [21.23, 1.905, 1.213], sit: [21.215, 1.83, 1.222], fall: [20.92, 2.045, 0.45], reach: [20.7, 2.4, 0.45], pick: [20.93, 2.285, 0.45] };
+// The pen lying along the desk's front edge, in its one free corner (blender/zones/desklayout.json). `from`, `sit`, `face`,
+// `brink`, `off`: where she jumps up from, sits, facing the chair (three's heading), and jumps down from and to. `edge`: how far it goes
+// before it falls; `toe`: its middle ahead of her toe as she touches it. `fall`: where it lands between the chair and the
+// desk; `reach`, `pick`: where BH-22 rolls in from (on the walk grid) to pick it up and put it back.
+export const PEN = { home: [21.172, 2.15, 1.21], from: [20.76, 2.88, 0.45], sit: [21.3, 2.247, 1.21], face: -0.9, brink: [21.24, 2.21, 1.21], off: [20.8, 1.75, 0.45], edge: 0.024, toe: 0.0175, fall: [20.92, 2.045, 0.45], reach: [20.7, 2.4, 0.45], pick: [20.93, 2.285, 0.45] };
 
-// The plants BH-22 waters: each pot's middle and a spot beside it on the walk grid.
+// The plants BH-22 waters, by the names of their boxes in world.json, which say where each stands: the height of the floor it
+// is on, of its soil above that floor, and how far the soil reaches (blender/lib/core.py potted, lounge_props.py, entry_props.py).
 export const PLANTS = [
-  { pot: [11.85, 0.5, 0.45], stand: [11.9, 1.2, 0.45] },
-  { pot: [17.0, 0.45, 0.45], stand: [16.3, 0.4, 0.45] },
-  { pot: [9.6, 14.45, 0], stand: [8.9, 14.4, 0] },
-  { pot: [15.9, 13.7, 0], stand: [15.9, 13.0, 0] },
-  { pot: [21.45, 11.45, 0], stand: [20.7, 11.4, 0] },
-  { pot: [5.05, 4.5, 0], stand: [5.62, 4.5, 0] },
+  { name: 'studio_plant', floor: 0.45, soil: 0.495, r: 0.21 },
+  { name: 'studio_plant2', floor: 0.45, soil: 0.545, r: 0.23 },
+  { name: 'door_plant', floor: 0, soil: 0.4, r: 0.225 },
+  { name: 'piano_plant', floor: 0, soil: 0.495, r: 0.21 },
+  { name: 'glass_plant', floor: 0, soil: 0.595, r: 0.23 },
+  { name: 'entry_plant', floor: 0, soil: 0.39, r: 0.18 },
 ];
 export const SCOPE = { stand: [7.5, 15.8, 0], look: [7.5, 16.7, 1.2] };
-// Jessi's rope toy lives by her bed; she howls along from the foot of the piano's dais.
-export const TOY = [12.9, 13.2, 0], HOWL = [17.1, 9.4, 0];
+// Jessi's rope toy lives by her bed. She howls along behind whoever plays, where the player sees her clear of the piano's
+// panel from either side, on a laptop too.
+export const TOY = [12.9, 13.2, 0], HOWL = [17.95, 6.3, 0];
 // The tea bar: within this far of the samovar's spot, I am at the tea bar.
 export const TEA = { at: [13.9, 8.85, 0], r: 2.2 };
 export const atTea = ([x, y]) => Math.hypot(x - TEA.at[0], y - TEA.at[1]) < TEA.r;

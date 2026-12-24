@@ -40,7 +40,5 @@ export function vary(name, rand = Math.random) {
 // The purr's file is its loop with WRAP s of its own end before it and of its start after, so it joins without a click.
 export const PURR = { loop: 5, wrap: 0.25, secs: 2.6, fadeIn: 0.12, fadeOut: 0.16 };
 
-// A howl begun at `now`: when her head comes back down, and when the next may begin, a breath after this one has ended.
-// `secs`: how long this one lasts; without it (nobody near, the sound off, no recording) the file's own length.
+// How long her howl lasts: her head stays up till just before its end.
 export const HOWL_SECS = 3.56;
-export const howlTimes = (now, secs = HOWL_SECS) => ({ down: now + secs - 0.25, next: now + secs + 0.7 });

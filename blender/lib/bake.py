@@ -1,9 +1,10 @@
 """Bake every zone's light into its own lightmap, with the whole loft in the scene so light and shadow cross zones,
 then turn each raw bake into a runtime texture and export one model per zone plus the world metadata."""
-import bpy, hashlib, json, math, os, time
+import bpy, bmesh, hashlib, json, math, os, time
 import numpy as np
-from .core import GROUPS, META, SHADE
-from .glbtrim import strip_normals
+from .core import GROUPS, META, SHADE, KNEE
+from .glbtrim import note, strip_normals
+from .mend import mend
 
 
 def use_gpu(scn):
@@ -24,15 +25,6 @@ def use_gpu(scn):
                 continue
     except Exception as e:
         print('gpu probe failed', e)
-
-
-# The rug pattern is drawn in the zone's texture space, which would otherwise follow whatever sits at the zone's edge;
-# pinned at the extent the rugs had when he approved them, so a new piece at an edge never moves their rings.
-RUG_SPACE = {
-    'studio': ((16.69965171813965, 2.5508761405944824, 2.424999713897705), (5.300347805023193, 2.599123954772949, 1.9749997854232788)),
-    'lounge': ((7.100000381469727, 9.630000114440918, 3.0199999809265137), (7.100000381469727, 5.319999694824219, 3.4800000190734863)),
-    'mezz': ((6.315000534057617, 2.399366617202759, 3.9993741512298584), (4.585000038146973, 2.399366617202759, 1.400625467300415)),
-}
 
 
 def world_uv(me, name='UVMap'):
@@ -56,6 +48,18 @@ def world_uv(me, name='UVMap'):
     me.uv_layers.new(name=name).data.foreach_set('uv', uv.astype(np.float32).ravel())
 
 
+def own_charts(me):
+    # Which corners bring their own light map chart (lib/shapes.py), and every corner's place in it.
+    if 'Chart' not in me.uv_layers:
+        return None
+    mark, total = np.empty(len(me.polygons), np.int32), np.empty(len(me.polygons), np.int32)
+    me.attributes['charted'].data.foreach_get('value', mark)
+    me.polygons.foreach_get('loop_total', total)
+    uv = np.empty(len(me.loops) * 2, np.float32)
+    me.uv_layers['Chart'].data.foreach_get('uv', uv)
+    return np.repeat(mark, total) == 1, uv
+
+
 def join(zid):
     objs = GROUPS[zid]['baked']
     for o in objs:
@@ -67,12 +71,20 @@ def join(zid):
     for o in objs:
         o.select_set(True)
     bpy.context.view_layer.objects.active = objs[0]
-    bpy.ops.object.join()
+    if len(objs) > 1:
+        bpy.ops.object.join()
     o = bpy.context.view_layer.objects.active
     o.name = f'{zid}_baked'
-    if zid in RUG_SPACE:
-        o.data.use_auto_texspace = False
-        o.data.texspace_location, o.data.texspace_size = RUG_SPACE[zid]
+    # Some faces (a cut solid's side walls) come in another order each time Blender runs, and the light map's layout would
+    # follow it, so a saved bake could never be finished again.
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    for i, f in enumerate(sorted(bm.faces, key=lambda f: (sorted(v.index for v in f.verts), f.material_index))):
+        f.index = i
+    bm.faces.sort()
+    bm.to_mesh(o.data)
+    bm.free()
+    own = own_charts(o.data)
     for uvl in list(o.data.uv_layers):
         o.data.uv_layers.remove(uvl)
     if GROUPS[zid].get('lit'):
@@ -82,7 +94,20 @@ def join(zid):
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
     bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.003, area_weight=0.0, scale_to_bounds=False)
-    bpy.ops.uv.pack_islands(margin=0.002, rotate=True)
+    if own:
+        bpy.ops.object.mode_set(mode='OBJECT')
+        uv = np.empty(len(o.data.loops) * 2, np.float32)
+        lm = o.data.uv_layers['Lightmap']
+        lm.data.foreach_get('uv', uv)
+        lm.data.foreach_set('uv', np.where(np.repeat(own[0], 2), own[1], uv))
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_all(action='SELECT')
+        bpy.ops.uv.select_all(action='SELECT')
+        bpy.ops.uv.average_islands_scale()
+    if GROUPS[zid]['gap']:
+        bpy.ops.uv.pack_islands(margin_method='FRACTION', margin=GROUPS[zid]['gap'] / GROUPS[zid]['px'], rotate=True)
+    else:
+        bpy.ops.uv.pack_islands(margin=0.002, rotate=True)
     bpy.ops.object.mode_set(mode='OBJECT')
     GROUPS[zid]['object'] = o
     return o
@@ -214,6 +239,20 @@ def spread(rgb, filled, n=12):
     return rgb
 
 
+def mend_thin(zid, x, filled):
+    me = GROUPS[zid]['object'].data
+    me.calc_loop_triangles()
+    n = len(me.loop_triangles)
+    loops, corner, mat = np.empty(n * 3, np.int32), np.empty(n * 3, np.int32), np.empty(n, np.int32)
+    me.loop_triangles.foreach_get('loops', loops)
+    me.loop_triangles.foreach_get('vertices', corner)
+    me.loop_triangles.foreach_get('material_index', mat)
+    uv = np.empty(len(me.loops) * 2, np.float32)
+    me.uv_layers['Lightmap'].data.foreach_get('uv', uv)
+    missed = mend(x, filled, corner.reshape(-1, 3), uv.reshape(-1, 2)[loops].reshape(-1, 3, 2), mat)
+    print(f'  {zid}: {missed} pieces thinner than a texel took the light of what they touch', flush=True)
+
+
 def finish_lit(zid, web_dir):
     # A lit zone's map is the light alone, for the page to multiply by each surface's colour: denoised, then squeezed
     # as x / (1 + x) so light several times brighter than white still fits in eight bits (the page undoes it), then
@@ -225,7 +264,9 @@ def finish_lit(zid, web_dir):
     px = px.reshape(h, w, 4)
     rgb = px[:, :, :3]
     filled = px[:, :, 3] > 0.5 if px[:, :, 3].min() < 0.5 else np.any(rgb > 0, axis=2)
-    x = spread(edge_aware(rgb, filled, r=max(3, w // 680)), filled)
+    x = edge_aware(rgb, filled, r=max(3, w // 680))
+    mend_thin(zid, x, filled)
+    x = spread(x, filled)
     lum = (x @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32))[filled]
     print(f'{zid} light: mean {float(lum.mean()):.3f}, half under {float(np.percentile(lum, 50)):.3f}, 99% under {float(np.percentile(lum, 99)):.3f}, '
           f'{100 * float(filled.mean()):.0f}% of the map used', flush=True)
@@ -243,6 +284,14 @@ def finish_lit(zid, web_dir):
     GROUPS[zid]['raw'] = None
 
 
+def knee(x, k, a):
+    # Colours whose brightness is over k rise ever slower from there (a: how soon), their hue kept, so a face lit five times
+    # too bright still shows its shape; the rest stay as they are.
+    lum = x @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    bent = np.minimum(lum, k) + a * np.log1p(np.maximum(lum - k, 0) / a)
+    return x * (bent / np.maximum(lum, 1e-6))[:, None]
+
+
 def finish(zid, exposure, out_dir):
     # Light denoise that keeps edges, exposure, a soft filmic shoulder, then sRGB. Pixels move through numpy
     # buffers directly: a Python list of a 4096 pixel map's floats alone needs about 2 GB.
@@ -254,12 +303,19 @@ def finish(zid, exposure, out_dir):
     rgb = px[:, :, :3]
     filled = px[:, :, 3] > 0.5 if px[:, :, 3].min() < 0.5 else np.any(rgb > 0, axis=2)
     x = edge_aware(rgb, filled) * exposure
-    del px, rgb, filled
+    del px, rgb
     for name, k in SHADE.items():
         mask = faces_mask(GROUPS[zid]['object'], name, w, h)
         if mask is not None:
             x[mask] *= np.array(k, np.float32)
             print(f'  {zid}: {name} shown darker over {int(mask.sum())} texels', flush=True)
+    for name, (k, a) in KNEE.items():
+        mask = faces_mask(GROUPS[zid]['object'], name, w, h)
+        if mask is not None:
+            x[mask] = knee(x[mask], k, a)
+            print(f'  {zid}: {name} kept from burning out, brightest now {float(x[mask].max()):.2f}', flush=True)
+    mend_thin(zid, x, filled)
+    del filled
     x = x * (1 + x / 6.0) / (1 + x)
     srgb = np.where(x <= 0.0031308, 12.92 * x, 1.055 * np.power(np.clip(x, 0, None), 1 / 2.4) - 0.055)
     del x
@@ -286,17 +342,21 @@ def finish(zid, exposure, out_dir):
     GROUPS[zid]['raw'] = None
 
 
-def export(zid, out_dir):
+def export(zid, out_dir, raw_dir):
     g = GROUPS[zid]
     bpy.ops.object.select_all(action='DESELECT')
     for o in [g.get('object'), *g['emit'], *g['glass']]:
         if o:
             o.select_set(True)
     path = os.path.join(out_dir, f'{zid}.glb')
+    # At the exporter's own 75 the packing paints pink and green patches on dark floors and wipes out the wood's grain.
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True,
-                              export_draco_mesh_compression_enable=False, export_image_format='WEBP', export_yup=True, export_apply=True)
-    # The page draws the baked mesh with its lightmap alone, so its normals are dead weight.
+                              export_draco_mesh_compression_enable=False, export_image_format='WEBP', export_image_quality=92, export_yup=True, export_apply=True)
+    # The page draws the baked mesh with its light map and works out which way a face looks for itself.
     strip_normals(path)
+    holds = saved(zid, raw_dir, 'holds')
+    if holds:
+        note(path, 'holds', holds)
 
 
 def layout_key(zid):
@@ -312,10 +372,12 @@ def layout_key(zid):
     return h.hexdigest()
 
 
-def saved_layout(zid, raw_dir):
+def saved(zid, raw_dir, key):
+    # What was written down with a zone's saved bake: its layout, its size, and what hung in the house then that is in no
+    # zone but in this one's light (`holds`).
     try:
         with open(os.path.join(raw_dir, f'{zid}_raw.json')) as f:
-            return json.load(f).get('layout')
+            return json.load(f).get(key)
     except (OSError, ValueError):
         return None
 
@@ -377,24 +439,24 @@ def build_all(root, draft, exposure=1.3, reuse=False, only=None, cpu=0, mid=Fals
     keep = []
     for zid in baked:
         if reuse or (only and zid not in only):
-            if os.path.exists(os.path.join(raw_dir, f'{zid}_raw.exr')) and saved_layout(zid, raw_dir) == layout_key(zid):
+            if os.path.exists(os.path.join(raw_dir, f'{zid}_raw.exr')) and saved(zid, raw_dir, 'layout') == layout_key(zid):
                 load_raw(zid, raw_dir)
                 # A saved bake from a `draft` or `mid` run is a trial: say so every time it is used again.
                 if trial(zid, raw_dir):
                     print(f'  WARNING {zid}: its saved bake is a trial ({trial(zid, raw_dir)}); bake it in full (only={zid}) before it ships', flush=True)
                 continue
-            why = 'its saved bake no longer fits its layout' if saved_layout(zid, raw_dir) else 'it has no bake with a layout record'
+            why = 'its saved bake no longer fits its layout' if saved(zid, raw_dir, 'layout') else 'it has no bake with a layout record'
             if reuse and (not only or zid in only):
                 raise RuntimeError(f'{zid}: {why}; bake it (only={zid})')
             print(f'  {zid} left as it is: {why} (only={zid} bakes it)', flush=True)
             keep.append(zid)
             continue
-        px = 1024 if draft else min(2048, GROUPS[zid]['px']) if mid else GROUPS[zid]['px']
+        px = min(1024 if draft else 2048 if mid else 4096, GROUPS[zid]['px'])
         t0 = time.time()
         samples = full_samples(zid) * (40 if draft else 64 if mid else 128) // 128
         bake(zid, px, samples, raw_dir)
         with open(os.path.join(raw_dir, f'{zid}_raw.json'), 'w') as f:
-            json.dump({'layout': layout_key(zid), 'px': px, 'samples': samples}, f)
+            json.dump({'layout': layout_key(zid), 'px': px, 'samples': samples, 'holds': GROUPS[zid].get('holds', [])}, f)
         print(f'  {zid} baked in {time.time() - t0:.0f} s', flush=True)
     for o in [o for o in bpy.data.objects if o.type == 'LIGHT']:
         bpy.data.objects.remove(o)
@@ -409,7 +471,7 @@ def build_all(root, draft, exposure=1.3, reuse=False, only=None, cpu=0, mid=Fals
             finish(zid, exposure, raw_dir)
     for zid in zones:
         if zid not in keep:
-            export(zid, out_dir)
+            export(zid, out_dir, raw_dir)
     with open(os.path.join(root, 'web', 'assets', 'world.json'), 'w') as f:
         json.dump(META, f, indent=1)
     print('world', len(zones), 'zones,', len(META['colliders']), 'colliders,', len(META['floors']), 'floors,', len(META['interact']), 'things to use', flush=True)

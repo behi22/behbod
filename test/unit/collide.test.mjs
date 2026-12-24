@@ -50,6 +50,14 @@ test('a rug or a mat is the ground on it, walked up and down over its edge a lit
   }
 });
 
+test('a corner of a rug that never lay flat is that much higher ground, and rises to it softly', () => {
+  const c = makeCollision({ floors: meta.floors.slice(0, 1), colliders: [], rugs: [{ name: 'curled', min: [0.5, 0.5], max: [2.5, 2.5], z: 0, thick: 0.012, lift: { at: [0.5, 2.5], up: 0.007, reach: 0.26 } }] });
+  assert.equal(c.groundAt(0.5, -2.5, 0), 0.019);
+  assert.equal(c.groundAt(0.5 + 0.27, -2.5, 0), 0.012);
+  assert.equal(c.groundAt(2.5, -0.5, 0), 0.012, 'the corner across from it lies flat');
+  for (let d = 0.01, last = 0.019; d <= 0.3; d += 0.01) { const g = c.groundAt(0.5 + d, -2.5, 0); assert.ok(g <= last && last - g < 0.0005, `${d}: ${g}`); last = g; }
+});
+
 test('a shadow lies on a rug as soon as any of it does, and only on its own floor', () => {
   const c = makeCollision({ ...meta, rugs: [{ name: 'round', min: [0.5, 0.5], max: [1.5, 1.5], z: 0, thick: 0.012, r: 0.5 }] });
   assert.equal(c.groundAt(1.89, -1, 0, 0.4), 0.012);
@@ -58,12 +66,14 @@ test('a shadow lies on a rug as soon as any of it does, and only on its own floo
   assert.equal(c.groundAt(3, -3, 0, 0.4), 0);
 });
 
-test('every rug and the welcome mat of the house has its thickness, and a round one its radius', () => {
+test('every rug and the welcome mat of the house has its thickness, the round one its radius and the others their corners', () => {
   const world = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8')), c = makeCollision(world);
   assert.deepEqual(world.rugs.map(g => g.name).sort(), ['doormat', 'rug_lounge', 'rug_mezz', 'rug_studio']);
   for (const g of world.rugs) {
     const x = (g.min[0] + g.max[0]) / 2, y = (g.min[1] + g.max[1]) / 2;
-    if (g.name !== 'doormat') assert.ok(Math.abs(g.r - (g.max[0] - g.min[0]) / 2) < 1e-6, `${g.name} is round`);
+    assert.equal(!!g.r, g.name === 'rug_studio', `${g.name}: only the studio's is round`);
+    if (g.r) assert.ok(Math.abs(g.r - (g.max[0] - g.min[0]) / 2) < 1e-6, g.name);
+    else assert.equal(c.groundAt(g.max[0] - 0.02, -g.max[1] + 0.02, g.z), g.z + g.thick, `${g.name} has corners`);
     assert.ok(g.thick >= 0.012 && c.groundAt(x + 0.2, -y - 0.2, g.z) === g.z + g.thick, g.name);
   }
 });
@@ -102,7 +112,8 @@ test('cameraRoom shortens the arm in front of furniture', () => {
   assert.ok(Math.abs(room - (1.5 - 0.12)) < 1e-9);
 });
 
-test('cameraRoom looks through tall walls and never goes under 0.9', () => {
+test('cameraRoom looks through tall walls unless they are asked for, and never goes under 0.9', () => {
   assert.equal(col.cameraRoom({ x: 2, y: 1, z: -3.5 }, { x: 0, y: 0, z: -1 }, 3), 3);
+  assert.ok(col.cameraRoom({ x: 3, y: 1, z: -2.5 }, { x: 0, y: 0, z: -1 }, 3, true) < 1.5);
   assert.equal(col.cameraRoom({ x: 1.5, y: 0.5, z: -1.9 }, { x: 0, y: 0, z: -1 }, 3), 0.9);
 });

@@ -38,6 +38,8 @@ const MOSAIC_FS = `uniform vec2 centre, centre2, drift; uniform float radius, ra
     outputColor = vec4(col, inputColor.a);
   }`;
 
+// How dark the picture's corners go.
+const VIGNETTE = 0.55;
 export function makeEngine(canvas, coarse) {
   // Phones skip post effects, so they get cheap hardware antialiasing instead.
   // alpha: the live video plays in a page layer under the canvas, seen through a see-through hole in the picture.
@@ -55,7 +57,7 @@ export function makeEngine(canvas, coarse) {
   const onTier = [], layers = [];
   let composer = null, tier = TIERS.medium, wanted = null, chains = null, bg = null, bgOn = true;
   // A new size wipes the picture; it stays wiped until the next draw.
-  let cleared = false;
+  let cleared = false, sizedAt = 0;
 
   // The world outside the glass is its own scene with its own far-reaching camera, drawn first; the loft goes on top.
   // Layers are scenes of their own drawn with it. One marked `under` (the range's rooms) goes in before the loft and
@@ -105,7 +107,7 @@ export function makeEngine(canvas, coarse) {
     c.addPass(new EffectPass(camera, new Effect('Mosaic', MOSAIC_FS, { attributes: EffectAttribute.CONVOLUTION, uniforms: new Map(Object.entries(mosaicU)) })));
     const fx = [];
     if (t.bloom) fx.push(new BloomEffect({ luminanceThreshold: 0.82, luminanceSmoothing: 0.25, intensity: 1.15, mipmapBlur: true, radius: 0.72 }));
-    fx.push(new VignetteEffect({ offset: 0.32, darkness: 0.55 }));
+    fx.push(c.vignette = new VignetteEffect({ offset: 0.32, darkness: VIGNETTE }));
     if (t.grain) { const n = new NoiseEffect({ blendFunction: BlendFunction.SOFT_LIGHT, premultiply: true }); n.blendMode.opacity.value = 0.35; fx.push(n); }
     if (t.smaa) fx.push(new SMAAEffect());
     c.addPass(new EffectPass(camera, ...fx));
@@ -179,6 +181,7 @@ export function makeEngine(canvas, coarse) {
     const w = innerWidth, h = innerHeight;
     renderer.setSize(w, h, false);
     composer?.setSize(w, h);
+    sizedAt = renderer.getPixelRatio();
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     cleared = true;
@@ -203,6 +206,15 @@ export function makeEngine(canvas, coarse) {
     if (composer) composer.render(dt);
     else if (bg) drawScenes(null);
     else { renderer.render(scene, camera); if (layers.some(l => l.on())) { renderer.autoClear = false; drawLayers(); renderer.autoClear = true; } }
+  }
+  // How much of the dark corners there is (0 to 1): a number in the shader, so nothing is rebuilt.
+  function vignette(much) { if (composer) composer.vignette.darkness = VIGNETTE * much; }
+  // The canvas sharper than the quality has it, while a game is drawn over the room's last picture (null: as it was). The
+  // effects keep their size, so nothing is made anew for them.
+  function sharpen(ratio) {
+    const own = ratioOf(wanted, devicePixelRatio), to = Math.max(own, ratio || 0);
+    if (to !== renderer.getPixelRatio()) { renderer.setPixelRatio(to); cleared = !ratio; }
+    if (!ratio && sizedAt !== own) resize();
   }
   // A scene drawn with the loft each frame while `on()` says so. under: before the loft, sharing its depth;
   // clearDepth: start from a fresh depth (the gun in the hand never pokes through a wall); camera: its own, or the loft's.
@@ -290,7 +302,7 @@ export function makeEngine(canvas, coarse) {
   addEventListener('resize', resize);
   // Sized now, before the loading screen moves: the first resize waits for the graphics card to catch up.
   resize();
-  return { renderer, scene, camera, mosaicU, setTier, resize, render, setBackground, warmUp, addLayer, onTier: f => onTier.push(f),
+  return { renderer, scene, camera, mosaicU, setTier, resize, render, vignette, sharpen, setBackground, warmUp, addLayer, onTier: f => onTier.push(f),
     // The world outside is not drawn while nothing of it can be seen (at the range's firing line).
     showBackground(on) { bgOn = on; }, get tier() { return tier; }, get cleared() { return cleared; } };
 }

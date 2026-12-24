@@ -1,6 +1,6 @@
 // The shell's finishes over its baked light (step 3B): oak boards on the floors, plaster on the walls, brick on the east
-// wall, wood slats on the ceilings, walnut grain on the beams, black trims on the downlights, and the glass wall a clear
-// pane with a soft sheen along it. The maps are made in a worker and switched on together once they are all in; until
+// wall, wood slats on the ceilings, walnut grain on the beams, and the glass wall and the skylight clear panes with a
+// soft sheen along them. The maps are made in a worker and switched on together once they are all in; until
 // then the house looks as it was. Call it after the light switch has adopted the house: the shell keeps the switch's
 // own shader change and adds to it.
 import * as THREE from 'three';
@@ -46,18 +46,6 @@ if (uFinish > 0.5) {
   mat.customProgramCacheKey = () => key + '+finish';
   mat.needsUpdate = true;
 
-  // The downlights' trims: a black ring round each, a thin brass one inside it.
-  const trims = new THREE.Group(); trims.name = 'downlight_trims';
-  const outer = new THREE.RingGeometry(0.088, 0.13, 40).rotateX(Math.PI / 2), inner = new THREE.RingGeometry(0.083, 0.091, 40).rotateX(Math.PI / 2);
-  const black = new THREE.MeshBasicMaterial({ color: 0x1d1c1b, side: THREE.DoubleSide, fog: true }), brass = new THREE.MeshBasicMaterial({ color: 0xb9a27a, side: THREE.DoubleSide, fog: true });
-  const rings = [], brasses = [], under = S.H - 0.023;
-  for (const [x, y] of S.DOWNLIGHTS) { rings.push(outer.clone().translate(x, under, -y)); brasses.push(inner.clone().translate(x, under - 0.001, -y)); }
-  if (rings.length) {
-    const merge = list => { const g = new THREE.BufferGeometry(), pos = [], idx = []; let off = 0; for (const r of list) { const p = r.attributes.position.array; for (const i of r.index.array) idx.push(i + off); pos.push(...p); off += p.length / 3; } g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); return g; };
-    trims.add(new THREE.Mesh(merge(rings), black), new THREE.Mesh(merge(brasses), brass));
-    scene.add(trims);
-  }
-
   // The glass wall: clear panes (the tint is set by the world) with a soft sheen that grows where you look along them.
   const panes = [];
   scene.traverse(o => { if (o.isMesh && /^(window_glass|slider_\w+_glass)/.test(o.name)) panes.push(o); });
@@ -95,5 +83,5 @@ if (uFinish > 0.5) {
     };
     worker.postMessage({ names: NAMES, scale: coarse ? 0.5 : 1 });
   });
-  return { done, trims: rings.length, panes: panes.length, get on() { return U.uFinish.value > 0.5; }, set on(v) { U.uFinish.value = v ? 1 : 0; } };
+  return { done, panes: panes.length, get on() { return U.uFinish.value > 0.5; }, set on(v) { U.uFinish.value = v ? 1 : 0; } };
 }

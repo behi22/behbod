@@ -1,6 +1,7 @@
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { newMatch, stepMatch, startShootout, HALF as PITCH, DT } from '../../web/src/games/pure/football.js';
 import { SPOT } from '../../web/src/games/pure/rules.js';
 import { soundsToMake, levelOf, LOOP, WRAP, isReaction, makeCrowd, crowdView, crowdTick, crowdHears, passesSave, FADE } from '../../web/src/audio/pure/matchsound.js';
@@ -39,7 +40,11 @@ const settle = async () => { for (let i = 0; i < 40; i++) await new Promise(r =>
 const reaches = (from, to) => from === to || from.outs.some(n => reaches(n, to));
 
 test('the TV\'s menu and every other game keep the house\'s sound; a match, in goal or the save of the week has a stadium instead', async () => {
+  // The page finds three through its import map; here a stand-in that does nothing will do.
+  const nothing = "class Any { constructor() { return new Proxy(this, { get: (t, k, me) => () => me }); } } export { Any as Vector3, Any as Quaternion };";
+  const map = registerHooks({ resolve: (name, from, next) => (name === 'three' ? { url: `data:text/javascript,${encodeURIComponent(nothing)}`, shortCircuit: true } : next(name, from)) });
   const { hasOwnSound } = await import('../../web/src/games/index.js');
+  map.deregister();
   assert.equal(hasOwnSound('tv'), false, 'the menu where a mode is picked');
   for (const g of ['match-team', 'match-keeper', 'replay']) assert.equal(hasOwnSound(g), true, g);
   for (const g of ['arcade', 'skills', 'striker', 'holochess', 'backgammon', 'nothing']) assert.equal(hasOwnSound(g), false, g);

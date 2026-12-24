@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { PLACES, SPOTS, FEAST_SPOTS, SAYS, FEASTS, feastAt, addPersia, makeSayer } from '../../web/src/pure/persia.js';
+import { readFileSync, readdirSync } from 'node:fs';
+import { PLACES, WALLS, SPOTS, FEAST_SPOTS, SAYS, FEASTS, feastAt, addPersia, makeSayer, dotSize } from '../../web/src/pure/persia.js';
 import { nowruz, EVENTS } from '../../web/src/pure/calendar.js';
 import { makeInteract } from '../../web/src/pure/interact.js';
 import { makeCollision } from '../../web/src/pure/collide.js';
@@ -107,26 +107,84 @@ test('with the pieces in, the house still passes its layout check and every old 
   }
 });
 
-test('the Simorgh stays on the stair wall: clear of the frames, the chimney, the mezzanine slab and the ceiling', () => {
-  const meta = fresh(), S = PLACES.simorgh;
+// How far a point on the wall is from a rectangle on it, 0 inside.
+const away = ([u, v], [u0, u1], [v0, v1]) => Math.hypot(Math.max(u0 - u, 0, u - u1), Math.max(v0 - v, 0, v - v1));
+
+test('the sun over the stairs hangs clear of the project frames, the kilim, the chimney, the beam and the rail', () => {
+  const meta = fresh(), { center: [, y, z], r } = PLACES.simorgh;
   for (const [name, w] of Object.entries(meta.screens).filter(([k]) => /^proj\d$/.test(k))) {
-    const top = w.center[2] + w.h / 2, u0 = w.center[1] - w.w / 2, u1 = w.center[1] + w.w / 2;
-    // Over each frame's span, the bird's lowest point there is well above it (the tail comes down only north of 7 m).
-    const low = u1 < 6.2 ? 4.95 : 3.85;
-    assert.ok(low - top > 0.4 || u0 > S.u[1] || u1 < S.u[0], `${name}`);
+    const gap = away([y, z], [w.center[1] - w.w / 2, w.center[1] + w.w / 2], [w.center[2] - w.h / 2, w.center[2] + w.h / 2]) - r;
+    assert.ok(gap > 0.08, `${name}: ${gap.toFixed(3)} m`);
   }
-  const chimney = meta.colliders.find(c => c.name === 'chimney');
-  assert.ok(S.u[1] < chimney.min[1], 'south of the chimney');
-  assert.ok(S.u[0] >= 4.5 && S.z[0] > 3.0 + 0.6, 'north of the mezzanine and above its rail');
-  assert.ok(S.z[1] < 6.5 - 0.3, 'below the beams');
+  assert.equal(Object.keys(meta.screens).filter(k => /^proj\d$/.test(k)).length, 5);
+  assert.ok(y - r > 4.5 + 1, 'north of the mezzanine, and of the kilim beside it');
+  assert.ok(y + r < meta.colliders.find(c => c.name === 'chimney').min[1] - 0.3, 'south of the chimney');
+  assert.ok(z + r < 6.18 - 0.1, 'under the beam');
+  assert.ok(z - r > 3.0, 'above the stairs\' own frames');
 });
 
-test('the painting hangs in the gap on the mezzanine wall, between the trophy shelf and the wardrobe', () => {
-  const meta = fresh(), M = PLACES.miniature, half = M.w / 2 + M.frame;
-  const walls = meta.walls.filter(w => w.wall === 's_mezz');
-  for (const w of walls) assert.ok(M.center[0] + half <= w.u[0] || M.center[0] - half >= w.u[1], w.name);
-  assert.ok(M.center[2] - M.h / 2 - M.frame > 3.4 && M.center[2] + M.h / 2 + M.frame + 0.2 < 6.3);
-  assert.ok(Math.abs(M.w / M.h - 3 / 4) < 1e-9, 'the picture is painted at 3 by 4');
+test('the painting hangs in the gap on the mezzanine wall, between the trophy shelf and the wardrobe, its lamp under the ceiling', () => {
+  const meta = fresh(), { center: [x, , z], w, h, lamp } = PLACES.miniature;
+  const walls = meta.walls.filter(q => q.wall === 's_mezz');
+  assert.ok(walls.length);
+  for (const q of walls) assert.ok(x + w / 2 <= q.u[0] || x - w / 2 >= q.u[1], q.name);
+  assert.ok(z - h / 2 > 3.4 && z + lamp < 6.3);
+});
+
+test('the wall behind each piece takes its shadow with room round it, and never runs past the wall\'s own ends', () => {
+  const { center: [, y, z], r } = PLACES.simorgh, S = WALLS.sun;
+  assert.ok(S.u[0] < y - r - 0.6 && S.u[1] > y + r + 0.6 && S.z[0] < z - r - 0.6 && S.z[1] > z + r + 0.08);
+  const chimney = fresh().colliders.find(c => c.name === 'chimney');
+  assert.ok(S.u[1] <= chimney.min[1] && S.z[1] < 6.18, 'up to the chimney and the beam');
+  const { center: [x, , up], w, h, lamp } = PLACES.miniature, F = WALLS.frame;
+  assert.ok(F.u[0] < x - w / 2 - 0.1 && F.u[1] > x + w / 2 + 0.1 && F.z[0] < up - h / 2 - 0.1 && F.z[1] > up + lamp);
+});
+
+// What each file may weigh, in KB, and the most triangles in it.
+const FILES = { 'sun.glb': [2200, 150000], 'sun-phone.glb': [1200, 80000], 'sun-far.glb': [70, 7000], 'frame.glb': [1500, 135000], 'frame-phone.glb': [900, 75000], 'frame-far.glb': [40, 3000], 'sun-room.webp': [60], 'frame-room.webp': [60], 'blossom.webp': [20], 'painting.webp': [1200] };
+const asset = name => new URL(`../../web/assets/persia/${name}`, import.meta.url);
+const model = url => { const b = readFileSync(url); return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8')); };
+// Two pictures of the walls behind them come along only while the house's own walls were baked without the pieces.
+if (!model(new URL('../../web/assets/zones/shell.glb', import.meta.url)).scenes[0].extras?.holds?.includes('wall pieces')) Object.assign(FILES, { 'sun-wall.webp': [400], 'frame-wall.webp': [200] });
+
+test('the wall pieces weigh what they should, on a computer and on a phone', () => {
+  assert.deepEqual(readdirSync(asset('.')).sort(), Object.keys(FILES).sort());
+  const triangles = {};
+  for (const [name, [kb, most]] of Object.entries(FILES)) {
+    const b = readFileSync(asset(name));
+    assert.ok(b.length > 500 && b.length <= kb * 1024, `${name}: ${Math.round(b.length / 1024)} KB`);
+    if (!most) continue;
+    const g = model(asset(name)), n = g.meshes.flatMap(m => m.primitives).reduce((s, p) => s + g.accessors[p.indices].count / 3, 0);
+    triangles[name] = n;
+    assert.ok(n > most / 3 && n <= most, `${name}: ${n} triangles`);
+    // Every corner carries its paint, its light and what it is made of.
+    for (const p of g.meshes.flatMap(m => m.primitives)) for (const k of ['POSITION', 'NORMAL', '_PAINT', '_LIT', '_MADE', '_ON']) assert.ok(k in p.attributes, `${name} ${k}`);
+    assert.equal(g.scenes[0].extras.on.length, 4);
+  }
+  assert.ok(triangles['sun-phone.glb'] < triangles['sun.glb'] * 0.6 && triangles['frame-phone.glb'] < triangles['frame.glb'] * 0.6, 'a phone gets fewer');
+});
+
+test('each piece is where its place says, by the corners in its file', () => {
+  const box = name => {
+    const g = model(asset(name));
+    return part => {
+      const node = g.nodes.find(q => q.name === part), a = g.accessors[g.meshes[node.mesh].primitives[0].attributes.POSITION];
+      const [s, t] = [node.scale || [1, 1, 1], node.translation || [0, 0, 0]], k = a.normalized ? 32767 : 1;
+      return [a.min, a.max].map(m => m.map((v, i) => v / k * s[i] + t[i]));
+    };
+  };
+  for (const name of ['sun.glb', 'sun-phone.glb']) {
+    const { center: [, y, z], r } = PLACES.simorgh, [lo, hi] = box(name)('sun');
+    for (const [got, want] of [[-hi[2], y - r], [-lo[2], y + r], [lo[1], z - r], [hi[1], z + r]]) assert.ok(Math.abs(got - want) < 0.004, `${name}: ${got} for ${want}`);
+    assert.ok(lo[0] > 0.01 && hi[0] < 0.12, `${name}: off the wall ${lo[0]} to ${hi[0]}`);
+    const [a, b] = box(name)('sun_spots');
+    assert.ok(b[1] > 6.17 && b[1] <= 6.1801 && a[1] > 5.95 && -b[2] > 6.4 && -a[2] < 6.6, 'the spots hang under the beam, no wider than it');
+  }
+  for (const name of ['frame.glb', 'frame-phone.glb']) {
+    const { center: [x, , z], w, h, lamp } = PLACES.miniature, [lo, hi] = box(name)('frame');
+    assert.ok(Math.abs(lo[0] - (x - w / 2)) < 0.004 && Math.abs(hi[0] - (x + w / 2)) < 0.004 && Math.abs(lo[1] - (z - h / 2)) < 0.004, `${name}: ${lo} ${hi}`);
+    assert.ok(hi[1] <= z + lamp && hi[1] > z + h / 2 + 0.05 && hi[2] <= 0.005 && lo[2] > -0.25, `${name}: ${lo} ${hi}`);
+  }
 });
 
 test('the words: plain, no dashes, the facts the cards must carry', () => {
@@ -140,7 +198,8 @@ test('the words: plain, no dashes, the facts the cards must carry', () => {
   assert.match(SAYS.persia_shelf[1], /two bulls/);
   for (const w of ['sabzeh', 'samanu', 'senjed', 'sir', 'sib', 'somagh', 'serkeh', 'mirror', 'goldfish']) assert.match(SAYS.haftsin[0], new RegExp(w, 'i'), w);
   for (const w of ['longest night', 'pomegranates', 'watermelon', 'Hafez']) assert.match(SAYS.yalda[0], new RegExp(w), w);
-  assert.match(SAYS.miniature[0], /original painting/);
+  for (const w of ['Simorgh', 'Zal', 'feather', '2,660 glazed tiles', 'mortar', 'Isfahan']) assert.match(SAYS.simorgh[0], new RegExp(w), w);
+  for (const w of ['Rostam', 'White Div', 'Seven Labours', 'Olad', 'Rakhsh']) assert.match(SAYS.miniature[0], new RegExp(w), w);
   for (const s of [...SPOTS, ...Object.values(FEAST_SPOTS)]) assert.ok(SAYS[s.id], `${s.id} has words`);
 });
 
@@ -152,6 +211,30 @@ test('pressing E: the shelf gives its two cards in turn, the others the same lin
   assert.equal(say('simorgh'), SAYS.simorgh[0]);
   assert.equal(say('simorgh'), SAYS.simorgh[0]);
   for (const id of ['tv', 'desk', 'holiday', '__proto__', 'constructor', 'toString', undefined]) assert.equal(say(id), null, String(id));
+});
+
+test('the wall behind each piece is the same stretch in the page and where Blender lights it', () => {
+  const py = readFileSync(new URL('../../blender/build_persia.py', import.meta.url), 'utf8');
+  for (const [name, { u, z }] of Object.entries(WALLS)) {
+    const m = py.match(new RegExp(`'${name}': \\(\\(([\\d.]+), ([\\d.]+)\\), \\(([\\d.]+), ([\\d.]+)\\)`));
+    assert.deepEqual(m.slice(1).map(Number), [...u, ...z], name);
+  }
+});
+
+test('the prompt sits on each wall piece itself', () => {
+  for (const id of ['simorgh', 'miniature']) {
+    const { mark } = SPOTS.find(s => s.id === id), [x, y, z] = PLACES[id].center, reach = PLACES[id].r ?? PLACES[id].w / 2 + 0.2;
+    assert.ok(Math.hypot(mark.x - x, mark.y - z, -mark.z - y) <= reach + 0.01, id);
+  }
+});
+
+test('how much of a wall piece one dot covers: more from further off, less on a finer screen or through a longer lens', () => {
+  const turn = 1 / Math.tan(55 * Math.PI / 360);
+  assert.ok(Math.abs(dotSize(2, turn, 1800) - 0.001157) < 1e-6);
+  assert.equal(dotSize(4, turn, 1800), 2 * dotSize(2, turn, 1800));
+  assert.equal(dotSize(2, turn, 900), 2 * dotSize(2, turn, 1800));
+  assert.equal(dotSize(2, 2 * turn, 1800), dotSize(2, turn, 1800) / 2);
+  assert.equal(dotSize(0, turn, 1800), 0, 'touching it');
 });
 
 test('the Simorgh feather: a charm anyone can hang, which says where it comes from', () => {

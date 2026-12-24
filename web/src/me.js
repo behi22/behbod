@@ -8,6 +8,7 @@ import { whenIdle } from './pure/slices.js';
 import { settle } from './pace.js';
 import { softShadow } from './softshadow.js';
 import { underShoe } from './pure/shade.js';
+import { kneelClips } from './kneel.js';
 
 const HEADS = { hood: ['V3_head_void'], tv: ['V3_head_tv', 'V3_head_tv_neck'], visor: ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], emoji: ['V3_head_emoji'], mosaic: ['V3_head_toy', 'V3_head_toy_neck'] };
 // His picked proportions: 90% height overall and the head at 90%.
@@ -223,10 +224,11 @@ export function makeMe(scene, gltf, opts) {
   // Moves: a blended locomotion layer plus one-shots on top.
   const mixer = new THREE.AnimationMixer(root);
   const acts = {};
-  const clips = [...gltf.animations.filter(c => c.name !== 'SitPoses'), ...sitClips(gltf.animations, opts.sitposes)];
+  const clips = [...gltf.animations.filter(c => c.name !== 'SitPoses'), ...sitClips(gltf.animations, opts.sitposes), ...kneelClips(root, bones, gltf.animations)];
   for (const c of clips) { acts[c.name] = mixer.clipAction(c); acts[c.name].play(); acts[c.name].setEffectiveWeight(0); }
   for (const n of ONCE) if (acts[n]) { acts[n].setLoop(THREE.LoopOnce, 1); acts[n].clampWhenFinished = true; }
   for (const n of Object.keys(acts)) if (/^Sit_\w+_(Enter|Exit)$/.test(n)) { acts[n].setLoop(THREE.LoopOnce, 1); acts[n].clampWhenFinished = true; }
+  for (const a of Object.values(acts)) if (a.getClip().name.startsWith('Kneel_')) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
   for (const [n] of [...LOCO, ...CROUCH]) if (STRIDE[n] && acts[n]) acts[n].timeScale = 0;
   const weight = new Map(Object.values(acts).map(a => [a, 0]));
   let phase = 0, layer = 1, oneShot = null, oneShotEnd = 0, crouchK = 0;
@@ -238,12 +240,23 @@ export function makeMe(scene, gltf, opts) {
     oneShot = a;
     oneShotEnd = hold ? Infinity : performance.now() + (cut > 0 ? cut * 1000 : a.getClip().duration * 1000 / a.timeScale - 120);
   }
+  // Down on my knees (`to`: Floor or Seat, pure/kneel.js) and up again (null); at once if I walk off.
+  let knees = null;
+  function kneel(to, off) {
+    if (knees && oneShot !== knees) knees = null;
+    if (to && !knees) { knees = acts['Kneel_' + to] || null; if (knees) { knees.timeScale = 1; playOnce('Kneel_' + to, true); } } else if (!to && knees) {
+      if (off) oneShotEnd = 0;
+      else { knees.paused = false; knees.timeScale = -1; oneShotEnd = performance.now() + Math.max(0, knees.time * 1000 - 120); }
+      knees = null;
+    }
+  }
   function holdPose(name) { const a = acts[name]; if (!a || oneShot === a) return; a.reset().play(); oneShot = a; oneShotEnd = Infinity; }
+  // `crouching`: true, or how far down (0 to 1).
   function animate(dt, speed, crouching) {
     const now = performance.now();
     if (oneShot && now > oneShotEnd) oneShot = null;
     layer += ((oneShot ? 0 : 1) - layer) * Math.min(1, dt * 9);
-    crouchK += ((crouching ? 1 : 0) - crouchK) * Math.min(1, dt * 8);
+    crouchK += (+crouching - crouchK) * Math.min(1, dt * 8);
     phase += dt * strideRate(speed);
     const stand = blendWeights(LOCO, speed), low = blendWeights(CROUCH, Math.min(speed, 1.2));
     const target = new Map();
@@ -413,10 +426,12 @@ export function makeMe(scene, gltf, opts) {
 
   dress();
   return {
-    root, bones, acts, headNow, nextHead, dress, playOnce, holdPose, animate, placeShadow, lookAround, tickMosaic, drawFace, warm,
+    root, bones, acts, headNow, nextHead, dress, playOnce, holdPose, animate, kneel, placeShadow, lookAround, tickMosaic, drawFace, warm,
     endOneShot() { oneShot = null; },
     get oneShot() { return oneShot; },
     get crouchK() { return crouchK; },
+    // How far down on my knees I am, 0 to 1.
+    get kneltK() { return knees ? knees.time / knees.getClip().duration : 0; },
     get head() { return look.head; },
     get look() { return structuredClone(look); },
     get hoodUp() { return hoodUp(look); },

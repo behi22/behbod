@@ -115,6 +115,42 @@ const sweep = (p, e0, e1, a0, a1, regions, n = 24) => p.evaluate(async ([e0, e1,
   }
   return out;
 }, [e0, e1, a0, a1, regions, n]);
+// Points along a light line, a few millimetres in front of it: straight from `a` to `b`, or round a ring.
+const run = (a, b) => Array.from({ length: 80 }, (_, k) => a.map((v, i) => v + (b[i] - v) * (k + 0.5) / 80));
+const arc = (cx, cy, r, z, a0, a1) => Array.from({ length: 80 }, (_, k) => { const a = (a0 + (a1 - a0) * (k + 0.5) / 80) * Math.PI / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a), z]; });
+// How much of each light line in `list` is lit on the screen, seen from `n` places between e0 and e1: every point along
+// it that nothing stands in front of has a bright pixel on it, or the line is broken there. And how many of the points
+// hidden by the step or platform they belong to have a bright pixel on them or just above: there the line pokes over it.
+const lines = (p, e0, e1, at, list, n = 6) => p.evaluate(async ([e0, e1, at, list, n]) => {
+  const L = __loft, r = L.renderer, THREE = await import('three'), W = 1280, H = 800, gl = r.getContext();
+  const c = L.camera.clone(); c.fov = 60; c.aspect = W / H; c.updateProjectionMatrix();
+  const pr = r.getPixelRatio(), size = r.getSize(new THREE.Vector2()), vis = L.me.root.visible, rgb = new Uint8Array(W * H * 4), rc = new THREE.Raycaster(), v = new THREE.Vector3();
+  const solid = []; L.scene.traverse(o => { if (o.isMesh && !o.isSkinnedMesh && o.visible && ![].concat(o.material).some(m => m.transparent) && /_baked$/.test(o.name)) solid.push(o); });
+  r.setPixelRatio(1); r.setSize(W, H, false); L.me.root.visible = false;
+  const out = list.map(() => []);
+  try {
+    for (let f = 0; f < n; f++) {
+      const e = e0.map((x, i) => x + (e1[i] - x) * f / (n - 1));
+      c.position.set(e[0], e[2], -e[1]); c.lookAt(at[0], at[2], -at[1]); c.updateMatrixWorld();
+      r.setRenderTarget(null); r.render(L.scene, c); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, rgb);
+      list.forEach((line, i) => {
+        let seen = 0, lit = 0, behind = 0, through = 0;
+        for (const [x, y, z] of line) {
+          v.set(x, z, -y);
+          const d = v.distanceTo(c.position);
+          rc.set(c.position, v.clone().sub(c.position).normalize()); rc.far = d - 0.01;
+          v.project(c);
+          const u = Math.floor((v.x + 1) / 2 * W), w = Math.floor((v.y + 1) / 2 * H);
+          if (Math.abs(v.x) > 0.99 || Math.abs(v.y) > 0.98) continue;
+          const hit = rc.intersectObjects(solid, false)[0], bright = up => { for (let q = -1; q <= up; q++) { const m = ((w + q) * W + u) * 4; if (0.2126 * rgb[m] + 0.7152 * rgb[m + 1] + 0.0722 * rgb[m + 2] > 200) return 1; } return 0; };
+          if (!hit) { seen++; lit += bright(1); } else if (hit.point.y < z + 0.2) { behind++; through += bright(4); }
+        }
+        out[i].push([seen, lit, behind, through]);
+      });
+    }
+  } finally { L.me.root.visible = vis; r.setPixelRatio(pr); r.setSize(size.x, size.y, false); }
+  return out;
+}, [e0, e1, at, list, n]);
 // How many pixels of a canvas (or a part of it) are near each of the khatam's materials.
 const MATS = { bone: [236, 226, 200], brass: [201, 162, 78], green: [47, 106, 76] };
 const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
@@ -447,10 +483,26 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       const { p, errs } = await open(b, DESK);
       await standAt(p, [15, 15.65, 0]);
       await p.keyboard.press('KeyE');
-      await p.waitForSelector('.g-bg-board canvas', { timeout: 20000 });
+      await p.waitForSelector('.g-bgx-pick', { timeout: 30000 });
       await p.waitForTimeout(700);
-      const m = await materials(p, '.g-bg-board canvas');
-      check('the game board is inlaid with khatam (bone, brass and green pieces)', m && m.green > 300 && m.brass > 300, JSON.stringify(m));
+      // The game's own 3D board, built as the game builds it: the bands inlaid on its rail tops are khatam.
+      const m = await p.evaluate(async mats => {
+        const { buildBoard } = await import('/src/games/bgboard.js');
+        const it = buildBoard();
+        let r = it.next();
+        while (!r.done) r = it.next();
+        const seen = new Set(), n = { bands: 0, bone: 0, brass: 0, green: 0 };
+        r.value.group.traverse(o => {
+          const t = o.material?.alphaTest && o.material.map;
+          if (!t || seen.has(t)) return;
+          seen.add(t); n.bands++;
+          const c = t.image, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+          for (let i = 0; i < d.length; i += 4) for (const [k, v] of Object.entries(mats)) if (d[i + 3] > 200 && Math.abs(d[i] - v[0]) + Math.abs(d[i + 1] - v[1]) + Math.abs(d[i + 2] - v[2]) < 40) n[k]++;
+        });
+        r.value.dispose();
+        return n;
+      }, MATS);
+      check('the game board is inlaid with khatam round both halves (bone, brass and green pieces)', m.bands >= 2 && m.green > 300 && m.brass > 300 && m.bone > 300, JSON.stringify(m));
       await p.screenshot({ path: path.join(OUT, 'game-desk.png') });
       check('game: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();
@@ -615,10 +667,34 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       const glow = pool[0].mean / pool[1].mean;
       check('the floor round the arc lamp keeps its warm pool', pool.every(f => f.n > 100) && pool[0].mean >= POOL_LIT && glow > POOL,
         `against the floor 2 m west ${glow.toFixed(2)} (${pool.map(f => `${f.mean.toFixed(1)} over ${f.n} points`).join(', ')})`);
+      // Each strip but a millimetre above and below and a centimetre at its ends, whose pixels the screen blends with the step.
       const steps = await sweep(p, [7.0, 9.3, 1.3], [7.0, 11.3, 1.3], [9.6, 9.8, -0.15], [9.6, 10.8, -0.15], [
-        [[9.7855, 9.7985], [8.85, 11.75], [-0.0255, -0.0145]], [[9.4855, 9.4985], [8.85, 11.75], [-0.1755, -0.1645]], [[9.1855, 9.1985], [8.85, 11.75], [-0.3255, -0.3145]]]);
-      check('the top step strip shows whole and lit in every frame, as thick as the one below it', steps.every(([top, mid]) => top.n > 0 && top.lit >= 0.95 * top.n && top.lit >= 0.6 * mid.lit),
+        [[9.7785, 9.7805], [8.87, 11.73], [-0.0225, -0.0165]], [[9.4965, 9.4985], [8.87, 11.73], [-0.1725, -0.1665]], [[9.1965, 9.1985], [8.87, 11.73], [-0.3225, -0.3165]]]);
+      check('the top step strip shows whole and lit in every frame, as thick as the one below it', steps.every(([top, mid]) => top.n > 0 && top.lit >= 0.99 * top.n && top.lit >= 0.6 * mid.lit),
         `top lit px ${Math.min(...steps.map(s => s[0].lit))} to ${Math.max(...steps.map(s => s[0].lit))}, below ${Math.min(...steps.map(s => s[1].lit))} to ${Math.max(...steps.map(s => s[1].lit))}`);
+      const PIT = [[9.775, -0.0195], [9.493, -0.1695], [9.193, -0.3195]].map(([x, z]) => run([x, 8.86, z], [x, 11.74, z]));
+      const STAIRS = [1, 5, 9, 13].map(i => run([0.22, 8.345 - 0.24 * i, 0.1225 + 0.1875 * i], [1.28, 8.345 - 0.24 * i, 0.1225 + 0.1875 * i]));
+      const DAIS = [[2.01, 0.135], [1.61, 0.285]].map(([r, z]) => arc(18.3, 11, r, z, 185, 265));
+      const STUDIO = [[6.016, 0.13], [5.766, 0.28]].map(([y, z]) => run([15.07, y, z], [16.93, y, z]));
+      const SKY = [run([17.33, 11.985, 7.096], [19.27, 11.985, 7.096]), run([19.285, 10.03, 7.096], [19.285, 11.97, 7.096])];
+      for (const [what, name, list, at, e0, e1] of [
+        ["the pit's three light lines", 'the library', PIT, [9.6, 10.3, -0.15], [6.6, 4.4, 1.65], [7.8, 5.4, 1.65]],
+        ["the pit's three light lines", 'the far side of the pit', PIT, [9.6, 10.3, -0.15], [0.9, 9.4, 1.65], [0.9, 11.2, 1.65]],
+        ["the pit's three light lines", 'the mezzanine', PIT, [9.6, 10.3, -0.15], [2.4, 2.8, 4.65], [3.4, 2.8, 4.65]],
+        ["the pit's three light lines", "the mezzanine's east end", PIT, [9.6, 10.3, -0.15], [7.0, 4.15, 4.62], [8.1, 4.15, 4.62]],
+        ["the stairs' light lines", 'the pit', STAIRS, [0.75, 6.4, 1.4], [2.2, 13.6, 1.65], [3.4, 12.2, 1.65]],
+        ["the piano platform's two light lines", 'the lounge', DAIS, [18.0, 10.6, 0.2], [9.6, 6.4, 1.65], [11.2, 8.2, 1.65]],
+        ["the studio steps' two light lines", 'the pit', STUDIO, [16, 6, 0.2], [9.8, 7.4, 1.65], [11.0, 8.2, 1.65]],
+        ["the light line under the mezzanine", 'the glass wall', [run([0.15, 4.477, 2.7385], [11.05, 4.477, 2.7385])], [5.6, 4.5, 2.6], [5.0, 13.6, 1.65], [8.0, 12.6, 1.65]],
+        ["two sides of the skylight's light line", 'the lounge', SKY, [18.3, 11, 6.6], [10.8, 7.2, 1.65], [12.4, 8.4, 1.65]],
+      ]) {
+        const got = await lines(p, e0, e1, at, list);
+        // One point may fall on the very edge of something in front of the line.
+        const least = got.map(fr => Math.min(...fr.filter(([seen]) => seen > 10).map(([seen, lit]) => Math.min(lit + 1, seen) / seen)));
+        check(`${what} ${list.length > 1 ? 'are' : 'is'} whole from ${name}, not a row of dots`, got.some(fr => fr.some(([seen]) => seen > 40)) && least.every(v => v === Infinity || v > 0.97), least.map(v => v.toFixed(2)).join(' '));
+      }
+      const far = (await lines(p, [9.0, 6.2, 1.62], [11.0, 7.8, 1.62], [18.3, 11, 0.15], [[2.01, 0.135], [1.61, 0.285]].map(([r, z]) => arc(18.3, 11, r, z, -40, 80)))).flat();
+      check('the far side of the piano platform hides its light lines, no dots along its edge', far.every(([, , behind, through]) => behind > 40 && through === 0), far.map(([, , behind, through]) => `${through} of ${behind}`).join(' '));
       check('clean: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();
     }

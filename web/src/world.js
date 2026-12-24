@@ -5,6 +5,7 @@ import { b2t } from './engine.js';
 import { onSwitch } from './pure/lamps.js';
 import { BANDS, settle, follow, kicked, fade, pulse, lively, goalStart, goalView, unseen } from './pure/leds.js';
 import { stripViz } from './stripviz.js';
+import { makeLightLines } from './lightlines.js';
 import { fanSpin, pressDepth, FAN_FROM_DEPLOY } from './pure/desk.js';
 
 const EMISSIVE = { E_purple: [0.55, 0.15, 1.0, 3.2], E_teal: [0.1, 0.9, 0.8, 3.0], E_warm: [1.0, 0.62, 0.3, 2.6], E_onair: [1.0, 0.1, 0.07, 3.0],
@@ -101,7 +102,7 @@ function mergeByColour(parent, meshes, place) {
   return { merged: out, rest };
 }
 
-// Turns a set of loose meshes into one group pivoting about a point, so a door or a ship moves as one piece, with
+// Turns a set of loose meshes into one group pivoting about a point, so a door moves as one piece, with
 // the pieces that share a colour merged inside it.
 function gather(scene, meshes, pivot) {
   const g = new THREE.Group();
@@ -111,6 +112,17 @@ function gather(scene, meshes, pivot) {
   for (const m of meshes) { m.updateMatrixWorld(); const w = m.matrixWorld.clone(); g.add(m); m.matrix.copy(w).premultiply(toLocal); m.matrix.decompose(m.position, m.quaternion, m.scale); }
   mergeByColour(g, meshes.filter(m => !m.name.startsWith('screen_')), o => { o.updateMatrix(); return o.matrix; });
   return g;
+}
+
+// A piece that is in the house's file once and stands in many places: drawn at every spot in one go. Each spot is its
+// place and scale, `from` where the one in the file stands (Blender axes).
+function everywhere(o, { from, at }) {
+  const all = new THREE.InstancedMesh(o.geometry, o.material, at.length), off = new THREE.Matrix4().setPosition(b2t(...from).negate());
+  at.forEach(([x, y, z, k], i) => all.setMatrixAt(i, new THREE.Matrix4().makeScale(k, k, k).setPosition(b2t(x, y, z)).multiply(off)));
+  all.name = o.name;
+  o.parent.add(all);
+  o.removeFromParent();
+  return all;
 }
 
 // The zones' baked geometry plus everything lit or moved at runtime.
@@ -136,13 +148,11 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
         mirrorMesh = o;
       } else if (isScreen(name)) {
         const key = screenKey(name);
-        const k = name === 'postit' ? 0.95 : name === 'backdrop' ? 1 : name === 'desk_mat' || name === 'screen_kilim' ? 0.62 : name === 'neon' ? 1.7 : DIM.has(m.name) ? 0.8 : 1.25;
+        const k = name === 'postit' ? 0.95 : name === 'backdrop' ? 1 : name === 'desk_mat' ? 0.62 : name === 'neon' ? 1.7 : DIM.has(m.name) ? 0.8 : 1.25;
         o.material = new THREE.MeshBasicMaterial({ map: screens.textures[key] || null, color: new THREE.Color(k, k, k), fog: name !== 'backdrop' });
         if (!screens.textures[key]) console.warn('[loft] no canvas for screen', key);
         if (name === 'onair') o.material.color.setScalar(2.2);
         if (k > 1) o.material.userData.lamp = 'glow';
-        // The kilim's fringe hangs below its weave: the gaps between the threads show the wall, not black.
-        if (name === 'screen_kilim') o.material.alphaTest = 0.5;
       } else if (m.name?.startsWith('G_')) {
         const water = name === 'aqua_water';
         // One pass: a flat tint looks the same either way round, and two passes re-pick its shader twice a frame.
@@ -163,7 +173,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
         o.material = new THREE.MeshBasicMaterial({ color: 0x0a0a0c });
         clockHands[name] = o;
       } else {
-        // Loose pieces that move (doors, ships, BH-22) aren't baked, so give them a little lift.
+        // Loose pieces that move (doors, BH-22) aren't baked, so give them a little lift.
         o.material = new THREE.MeshBasicMaterial({ color: (m.color || new THREE.Color(0.2, 0.2, 0.2)).clone().multiplyScalar(0.55), fog: true });
       }
       // Each PC light remembers which RGB channel it follows, a (purple), b (teal) or c (the coolant), and how strong it is.
@@ -174,7 +184,9 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
       if (/^(screen_(main|code|top|contrib|loss|pishi|laptop|timer)|kb_|monitor|mini_case|desk_mat|mouse)/.test(name)) deskThings.push(o);
     });
   }
+  for (const o of loose.filter(o => /^downlight_(baked|lens)$/.test(o.name))) loose.splice(loose.indexOf(o), 1, everywhere(o, meta.downlights));
   const named = prefix => loose.filter(o => o.name.startsWith(prefix));
+  makeLightLines(scene, loose);
 
   // Lights only touch the character; the loft's light is baked.
   let rgbLight = null;
@@ -267,9 +279,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
     // Doors start shut and solid, as the collision starts; onDoor fires only when that changes.
     doors[d.id] = { ...d, group: gather(scene, parts, b2t(...pivot)), home: b2t(...pivot), open: false, k: 0, solid: true };
   }
-  // The X-wing and TIE chase each other round the void, the record spins, the gull and BH-22 idle.
-  const F = meta.fighters;
-  let fighters = F ? { x: gather(scene, named('ship_xwing'), b2t(...F.xwing)), t: gather(scene, named('ship_tie'), b2t(...F.tie)), ...F } : null;
+  // The record spins, the gull and BH-22 idle.
   const platter = named('platter').concat(named('record'), named('screen_nowplaying'));
   const spin = platter.length && meta.points.platter ? gather(scene, platter, b2t(...meta.points.platter)) : null;
   const gull = meta.points.gull ? gather(scene, named('gull_'), b2t(...meta.points.gull)) : null;
@@ -317,7 +327,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
   const buckets = new Map();
   for (const o of loose) {
     const m = o.material;
-    if (!o.parent || o.name.endsWith('_baked') || isScreen(o.name) || !m.isMeshBasicMaterial || m.map || m.transparent || pinned(o) || /^unlock_/.test(o.name)) continue;
+    if (!o.parent || o.isInstancedMesh || o.name.endsWith('_baked') || isScreen(o.name) || !m.isMeshBasicMaterial || m.map || m.transparent || pinned(o) || /^unlock_/.test(o.name)) continue;
     const k = m.color.getHexString() + (m.fog ? 'f' : '') + (m.userData.lamp || '');
     if (!buckets.has(k)) buckets.set(k, []);
     buckets.get(k).push(o);
@@ -334,7 +344,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
     ...Object.values(clockHands), deployBtn].filter(Boolean));
   const freeze = o => { if (moving.has(o)) return; o.updateMatrix(); o.matrixAutoUpdate = false; };
   for (const z of zones) z.traverse(freeze);
-  for (const o of scene.children) if (o.name.startsWith('merged_')) freeze(o);
+  for (const o of scene.children) if (/^(merged_|light_lines)/.test(o.name)) freeze(o);
 
   // Small, subtle reflections: the studio floor mirrors only the bright things (screens, LEDs, lamps), softly.
   let floorGloss = null;
@@ -420,18 +430,6 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
     const f = 0.85 + 0.15 * Math.sin(t * 7.3) * Math.sin(t * 3.1 + 1);
     for (const m of fire) m.color.setRGB(1.0 * 3.4 * f, 0.45 * 3.4 * f, 0.12 * 3.4 * f);
     if (spin && spinning) spin.rotation.y -= dt * 3.49;
-    if (fighters) {
-      const c = b2t(...fighters.center), mid = (fighters.z1 + fighters.z0) / 2, amp = (fighters.z1 - fighters.z0) / 2;
-      for (const [g, lag] of [[fighters.x, 0], [fighters.t, 0.9]]) {
-        const a = t * 0.35 - lag;
-        const p = new THREE.Vector3(c.x + Math.cos(a) * fighters.rx, mid + Math.sin(a * 2) * amp * 0.6, c.z + Math.sin(a) * fighters.ry);
-        const ahead = new THREE.Vector3(c.x + Math.cos(a + 0.05) * fighters.rx, mid + Math.sin((a + 0.05) * 2) * amp * 0.6, c.z + Math.sin(a + 0.05) * fighters.ry);
-        g.position.copy(p);
-        g.lookAt(ahead);
-        g.rotateY(-Math.PI / 2);
-        g.rotateX(Math.sin(a) * 0.5);
-      }
-    }
     if (gull) { gull.rotation.y = Math.sin(t * 0.3) * 0.6; gull.position.y = b2t(...meta.points.gull).y + Math.abs(Math.sin(t * 0.8)) * 0.01; }
     wardrobeK += ((wardrobeOpen > t ? 1 : 0) - wardrobeK) * Math.min(1, dt * 3);
     for (const w of wardrobeDoors) w.o.position.x = w.x + w.side * wardrobeK * 0.45;
@@ -497,8 +495,6 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
     fanAt: cage?.position.clone() || null,
     get deploying() { return deployUntil > 0; },
     setRecord(on) { spinning = on; },
-    // The fleet (src/fleet.js) replaces the two baked ships.
-    retireFighters() { if (fighters) { fighters.x.visible = false; fighters.t.visible = false; fighters = null; } },
     // Daylight through the glass lifts the baked light a little and cools it; at night the bake shows as it is.
     daylight(k) {
       if (Math.abs(k - dayK) < 0.02) return;

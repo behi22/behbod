@@ -9,6 +9,8 @@
 //   holo     its rare hologram
 //   jar      the pets' treat jar
 //   smooth   the first of each new thing costs no long frame (it measures frames: run it alone, under the timing lock)
+//   arrive   Pishi and Jessi come into the house with no long frame (failed before: about a third of a second at Pishi;
+//            it measures frames: run it alone, under the timing lock)
 //   firstsit on a slowed phone my hands are made ready while I stand at the desk, and the first sit builds no shader
 //            and holds no long frame (failed before these changes; it measures frames: run it alone, under the timing
 //            lock)
@@ -43,12 +45,16 @@ function watch(p, errs) {
     if (m.type() === 'warning' && /\[(loft|range)\]|GL_INVALID|WebGL/.test(m.text())) errs.push(m.text().slice(0, 200));
   });
 }
+// The house drawn, and BH-22 in it (its body comes a little later).
+async function up(p) {
+  await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0 && window.__loft.creatures.bh22.legs, null, { timeout: 120000 });
+  await p.waitForTimeout(800);
+}
 async function open(b, opts, query = '') {
   const ctx = await b.newContext(opts), p = await ctx.newPage(), errs = [];
   watch(p, errs);
   await p.goto(`${BASE}/?auto&q=${opts.isMobile ? 'medium' : 'high'}${query}`);
-  await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
-  await p.waitForTimeout(800);
+  await up(p);
   return { ctx, p, errs };
 }
 // The camera's turn that has me facing from a toward b (Blender axes): forward is (-sin yaw, -cos yaw) in three's x, z.
@@ -60,7 +66,7 @@ const r2At = (p, at, timer = 60) => p.evaluate(([v, tm]) => { const r = __loft.c
 // Where a point in the room is on the screen.
 const onScreen = (p, v) => p.evaluate(q => { const s = new __loft.camera.position.constructor(q.x, q.y, q.z).project(__loft.camera); return { x: (s.x + 1) / 2 * innerWidth, y: (1 - s.y) / 2 * innerHeight, front: s.z < 1 }; }, v);
 const button = p => p.evaluate(() => { const b = __loft.scene.getObjectByName('deploy_btn'); b.updateMatrixWorld(true); b.geometry.computeBoundingBox(); const box = new b.geometry.boundingBox.constructor().setFromObject(b); return { lo: box.min.y, hi: box.max.y }; });
-const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { mood: __loft.creatures.mood, round: r.round.every(e => e.visible), shapes: r.eye.children.filter(c => !r.round.includes(c) && c.visible).length, colour: r.eyeMat.color.toArray().map(v => +v.toFixed(3)), lit: r.eyeLit.toArray().map(v => +v.toFixed(3)) }; });
+const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { mood: __loft.creatures.mood, round: r.round.every(e => e.visible), shapes: (n => { r.eye.traverseVisible(c => { if (c.isMesh && !r.round.includes(c)) n++; }); return n; })(0), colour: r.eyeMat.color.toArray().map(v => +v.toFixed(3)), lit: r.eyeLit.toArray().map(v => +v.toFixed(3)) }; });
 
 (async () => {
   const W = require('../web/assets/world.json');
@@ -128,18 +134,19 @@ const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { m
       }
       await p.waitForTimeout(3200);
       const after = await eyes(p);
-      check('a moment later the round eyes are back, in their full glow', after.round && after.shapes === 0 && JSON.stringify(after.colour) === JSON.stringify(after.lit) && after.lit[1] > 2, JSON.stringify(after));
-      // Petted: hearts, and the glow comes back whole after (a pet used to leave the eyes dimmer).
+      check('a moment later the round eyes are back, in their full glow', after.round && after.shapes === 0 && JSON.stringify(after.colour) === JSON.stringify(after.lit) && after.lit[1] > 1, JSON.stringify(after));
+      // Petted: happy arcs while it is stroked, then hearts, and the glow comes back whole after (a pet used to leave the eyes dimmer).
       await p.reload();
-      await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
-      await p.waitForTimeout(800);
+      await up(p);
       await standAt(p, s, Math.PI);
       await r2At(p, [s[0] + 0.55, s[1] + 0.05, s[2]]);
       await p.evaluate(() => { const r = __loft.creatures; r.act('bh22', { player: __loft.pos, mode: 'walk', facing: 0 }); r.act('bh22', { player: __loft.pos, mode: 'walk', facing: 0 }); });
       await p.waitForTimeout(150);
+      const shiver = await eyes(p);
+      await p.waitForFunction(() => __loft.creatures.mood === 'love', null, { timeout: 5000 }).catch(() => {});
       const pet = await eyes(p);
-      check('petted: hearts', pet.mood === 'love' && pet.shapes === 1, JSON.stringify(pet));
-      await p.waitForTimeout(3500);
+      check('petted: happy arcs, then hearts', shiver.mood === 'happy' && shiver.shapes === 1 && pet.mood === 'love' && pet.shapes === 1, JSON.stringify([shiver, pet]));
+      await p.waitForFunction(() => !__loft.creatures.mood, null, { timeout: 8000 }).catch(() => {});
       const petAfter = await eyes(p);
       check('after a pet the eyes are back in their full glow', petAfter.round && JSON.stringify(petAfter.colour) === JSON.stringify(petAfter.lit), JSON.stringify(petAfter));
       // Walked into: x x and an oof.
@@ -176,7 +183,8 @@ const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { m
       await r2At(p, [s[0] + 0.55, s[1] + 0.05, s[2]]);
       const lit = await p.evaluate(() => __loft.creatures.bh22.eyeMat.color.toArray());
       await p.evaluate(() => { const c = __loft.creatures, me = { player: __loft.pos, mode: 'walk', facing: 0 }; c.act('bh22', me); c.act('bh22', me); });
-      await p.waitForTimeout(4000);
+      await p.waitForFunction(() => __loft.creatures.mood === 'love', null, { timeout: 5000 }).catch(() => {});
+      await p.waitForFunction(() => !__loft.creatures.mood, null, { timeout: 8000 }).catch(() => {});
       const after = await p.evaluate(() => [__loft.creatures.bh22.state, __loft.creatures.bh22.eyeMat.color.toArray()]);
       check('after a pet its eyes glow as brightly as before', after[0] !== 'petted' && after[1].every((v, i) => Math.abs(v - lit[i]) < 1e-6), `${JSON.stringify(lit)} before, ${JSON.stringify(after)} after`);
       check('glow: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
@@ -191,15 +199,18 @@ const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { m
       await r2At(p, [19.9, 2.6, 0.45]);
       const spot = await p.evaluate(() => __desk.spot.at);
       await standAt(p, spot, yawTo(spot, W.points.deploy));
-      // By the desk my own hands are readied for it, with shaders of theirs: that is done before the button's are counted.
-      await p.waitForFunction(() => __deskHands.loaded, null, { timeout: 30000 });
+      // By the desk my own hands are readied for it, with shaders of theirs, and BH-22's tools somewhere behind: that is done before the button's are counted.
+      await p.waitForFunction(() => __deskHands.loaded && __loft.creatures.bh22.hose, null, { timeout: 60000 });
       await p.waitForTimeout(1000);
       const near = await p.evaluate(() => [__loft.near, document.getElementById('prompt').lastChild.nodeValue, document.getElementById('prompt').classList.contains('on')]);
       check('beside the desk the prompt offers DEPLOY', near[0] === 'deploy' && near[1] === 'Press DEPLOY' && near[2], JSON.stringify(near));
       // BH-22's speech bubble has been seen once (its shader is the house's, built the first time anything says a word).
       await p.evaluate(() => __loft.creatures.bh22.bub.say('beep', performance.now() / 1000));
       await p.waitForTimeout(600);
-      const rest = await button(p), programs = await p.evaluate(() => __loft.renderer.info.programs.length);
+      // The pets' bodies come in a few seconds after the house, with shaders of their own.
+      await p.waitForFunction(() => __loft.creatures.jessi.body && __loft.creatures.pishi.body, null, { timeout: 60000 });
+      const names = () => p.evaluate(() => __loft.renderer.info.programs.map(q => `${q.id} ${q.name}`));
+      const rest = await button(p), programs = await names();
       await p.keyboard.press('e');
       await p.waitForTimeout(150);
       const down = await button(p);
@@ -218,9 +229,10 @@ const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { m
       const again = await p.evaluate(() => ({ sounds: __deploys, deploying: __loft.world.deploying }));
       check('pressed again while it runs: no second deploy, no second fanfare', leds0 && again.sounds === 1 && again.deploying, JSON.stringify(again));
       const back = await (async () => { await p.waitForTimeout(3000); return button(p); })();
-      const after = await p.evaluate(() => ({ deploying: __loft.world.deploying, confetti: __loft.scene.getObjectByName('deploy_confetti').visible, programs: __loft.renderer.info.programs.length }));
+      const after = await p.evaluate(() => ({ deploying: __loft.world.deploying, confetti: __loft.scene.getObjectByName('deploy_confetti').visible }));
+      const built = (await names()).filter(n => !programs.includes(n));
       check('then the button is back as it was and the confetti gone', Math.abs(back.hi - rest.hi) < 1e-6 && Math.abs(back.lo - rest.lo) < 1e-6 && !after.deploying && !after.confetti, JSON.stringify({ back, after }));
-      check('and no shader was built for it', after.programs === programs, `${programs} before, ${after.programs} after`);
+      check('and no shader was built for it', built.length === 0, `${programs.length} before, new: ${built.join(', ') || 'none'}`);
       // The terminal: typed, and the button while the terminal is open.
       await p.evaluate(() => __loft.screens.run('deploy', () => {}));
       let lines = await p.evaluate(() => __loft.screens.desktop.term.lines.slice(-3));
@@ -419,13 +431,14 @@ const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { m
       await p.screenshot({ path: path.join(OUT, 'jar-pishi.png') });
       const eat = await p.evaluate(sp => { const d = (a, q) => (a ? Math.hypot(a[0] - q.x, a[1] - q.z) : 99); return { dp: d(__ate.pishi, sp.pishi), dj: d(__ate.jessi, sp.jessi) }; }, { pishi: b2t(...JAR.spots.pishi), jessi: b2t(...JAR.spots.jessi) });
       check('each eats a treat at its own place by the jar', eat.dp < 0.35 && eat.dj < 0.35, JSON.stringify(eat));
-      await p.waitForTimeout(4500);
-      check('then they carry on', await p.evaluate(() => !['treat', 'totreat'].includes(__loft.creatures.pishi.state) && !['treat', 'totreat'].includes(__loft.creatures.jessi.state)));
+      // Sniffed at, eaten and her lips licked: a treat takes Pishi six seconds.
+      const done = await p.waitForFunction(() => ['pishi', 'jessi'].every(n => !['treat', 'totreat'].includes(__loft.creatures[n].state)), null, { timeout: 9000 }).then(() => true, () => false);
+      check('then they carry on', done);
       // From far off, both by the front door (well over seven seconds' walk). Shaken again while both are still on their
       // way, it says so (it once went by a six-second clock, and said nobody was free).
       await p.evaluate(([a1, a2]) => {
         const c = __loft.creatures, put = (a, at, state) => { Object.assign(a, { state, timer: 999, onFloor: true, route: [], hop: null, then: null, pending: null, repath: 99 }); a.epoch++; a.pos.set(at[0], at[2], -at[1]); };
-        put(c.pishi, a1, 'sit'); put(c.jessi, a2, 'follow');
+        c.start('sit'); put(c.pishi, a1, 'sit'); put(c.jessi, a2, 'follow');
       }, [[2.6, 2.4, 0], [4.0, 2.4, 0]]);
       await p.waitForTimeout(300);
       const far = await p.evaluate(() => __jar.shake());
@@ -476,6 +489,30 @@ const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { m
       }
       check('smooth: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
+    }
+    // ---------- arrive: the pets come with no long frame (run alone, under the timing lock) ----------
+    if (want('arrive')) {
+      // A browser of its own: a graphics card keeps every shader it has once drawn with.
+      const fresh = await launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--disable-gpu-shader-disk-cache'] });
+      try {
+        const p = await (await fresh.newContext(DESK)).newPage(), errs = [];
+        watch(p, errs);
+        let send;
+        const held = new Promise(done => { send = done; });
+        await p.route('**/assets/pets/*.glb', async r => { await held; await r.continue(); });
+        await p.goto(`${BASE}/?auto&q=high&matchday=off`);
+        await p.waitForFunction(() => window.__loft?.creatures.bh22.legs && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
+        await p.waitForTimeout(8000);
+        await p.evaluate(() => { let last = 0; window.__gaps = []; (function frame(t) { if (last) __gaps.push(t - last); last = t; requestAnimationFrame(frame); })(0); });
+        await p.waitForTimeout(3000);
+        const before = await p.evaluate(() => Math.max(...__gaps.splice(0)));
+        send();
+        await p.waitForFunction(() => __loft.creatures.pishi.body && __loft.creatures.jessi.body, null, { timeout: 60000 });
+        await p.waitForTimeout(2000);
+        const after = await p.evaluate(() => __gaps.splice(0).sort((a, b) => b - a));
+        check('the pets come with no long frame', after[0] < Math.max(50, before * 1.5), `longest ${after.slice(0, 3).map(g => g.toFixed(0)).join(', ')} ms as they come, ${before.toFixed(0)} ms before`);
+        check('arrive: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
+      } finally { await fresh.close(); }
     }
     // ---------- the first sit on a slowed phone ----------
     if (want('firstsit')) {

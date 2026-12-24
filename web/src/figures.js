@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { piece, mesh, PAINT, sph, cyl, rbox, torus, glow } from './shapes.js';
 import { SHELF_TOP, PEG_X, PEG_Z, PEG_BOXES, trianglesInside, foldTriangles, newBob, nudgeBob, stepBob, pixelText } from './pure/figures.js';
 
-// A real cat or dog at about a quarter size; the house's sit pose (see animatePet in creatures.js), eased all the way in.
+// A real cat or dog at about a quarter size, in her sit (petbody.js).
 const SCALE = 0.27, KIT = '#111114', TRIM = '#7b2ff7', CREAM = '#e8e3d8', GLOVE = '#f2f2f2', BASE = '#1a1c21', HOOD = '#2a2d35', VOID = '#030304';
 // The figures face the room (west), the two pets turned a little toward the bobblehead between them.
 const FACING = { pishi: -Math.PI / 2 - 0.35, behi: -Math.PI / 2, jessi: -Math.PI / 2 + 0.35 };
@@ -15,19 +15,11 @@ const ROOM = 3, WAIT = 300;
 const PART = 3 * 8192;
 const later = typeof requestIdleCallback === 'function' ? f => requestIdleCallback(f, { timeout: WAIT }) : f => setTimeout(() => f(null), 50);
 
-// A copy of a resident (it shares their shapes, so it costs next to nothing), sat down at figure size and facing +z.
-// Every part the house animates is set outright, so whatever the resident is doing just then does not show.
-function sitting(agent, size, tail) {
-  const root = agent.root.clone(true), from = [], to = [];
-  agent.root.traverse(o => from.push(o));
-  root.traverse(o => to.push(o));
-  const twin = o => to[from.indexOf(o)];
-  root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.scale.setScalar(SCALE);
-  for (const l of agent.legs) { const hip = twin(l.hip); hip.rotation.set(l.front ? 0 : -1.2, 0, 0); hip.scale.set(1, 1, 1); }
-  const body = twin(agent.body), head = twin(agent.head);
-  body.rotation.set(-0.45, 0, 0); body.position.set(0, -size * 0.15, -size * 0.2);
-  head.rotation.set(0.35, 0, 0);
-  twin(agent.tail).rotation.set(tail, 0, 0);
+// A resident sat down at figure size and facing +z: her body's sit as plain painted shapes.
+function sitting(agent) {
+  const root = new THREE.Group();
+  for (const g of agent.body.still('sit')) root.add(new THREE.Mesh(g, PAINT));
+  root.scale.setScalar(SCALE);
   return root;
 }
 
@@ -138,8 +130,8 @@ export function makeFigures(scene, { creatures, settle = 3, coarse = false } = {
   // then everything goes up with the pegs folded away together.
   function* building() {
     const pets = [];
-    for (const [name, size, tail, z] of [['pishi', 0.2, 0.9, PEG_Z[0]], ['jessi', 0.22, 0, PEG_Z[2]]]) {
-      const sat = sitting(creatures[name], size, tail);
+    for (const [name, z] of [['pishi', PEG_Z[0]], ['jessi', PEG_Z[2]]]) {
+      const sat = sitting(creatures[name]);
       yield;
       const pet = {};
       yield* flatten(sat, pet);
@@ -208,9 +200,10 @@ export function makeFigures(scene, { creatures, settle = 3, coarse = false } = {
     get tilt() { return bob.a.slice(); },
     // How long each piece of the build took, in ms.
     get times() { return times.slice(); },
-    // Starts the build once the house has been up `settle` seconds, then only works while the head bobs.
+    // Starts the build once the house has been up `settle` seconds and both pets' bodies are in, then only works while
+    // the head bobs.
     tick(dt) {
-      if (!done) { if (!asked && (since += dt) >= settle) { asked = performance.now(); later(work); } return; }
+      if (!done) { if (!asked && (since += dt) >= settle && creatures.pishi.body && creatures.jessi.body) { asked = performance.now(); later(work); } return; }
       if (!bob.on) return;
       stepBob(bob, dt);
       const tilt = head.userData.tilt;
