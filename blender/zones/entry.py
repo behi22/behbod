@@ -6,8 +6,7 @@ dock) are in entry_props.py."""
 import math
 import random
 import bmesh
-import bpy
-from mathutils import Vector, Matrix
+from mathutils import Vector
 from lib.core import (zone, box, cyl, sphere, plane, tube, collider, point, screen, interact, seat, wallspot, rug, char_light,
                       lamp, link, P, META)
 from zones import entry_props as props

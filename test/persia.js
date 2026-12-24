@@ -63,7 +63,7 @@ async function mirrorBothWays() {
   __persia.table.group.traverse(o => { if (/^feast_(items|small)$/.test(o.material?.name)) solid.push(o); });
   return [[4.5, 0.25, -9.6], [4.54, 0.2, -11.7]].map(e => { const from = new THREE.Vector3(...e), at = new THREE.Vector3(e[0], 0.13, -10.94); return new THREE.Raycaster(from, at.clone().sub(from).normalize()).intersectObjects(solid)[0]?.point.distanceTo(at) ?? null; });
 }
-// What a ray straight down on the coffee table's books, and on its bowl, meets first in the baked lounge.
+// What a ray straight down at two places on the coffee table meets first in the baked lounge.
 async function onTable() {
   const THREE = await import('three'), lounge = __loft.scene.getObjectByName('lounge_baked');
   return [[4.54, 10.26], [4.48, 10.69]].map(([x, y]) => +new THREE.Raycaster(new THREE.Vector3(x, 0.5, -y), new THREE.Vector3(0, -1, 0)).intersectObject(lounge)[0].point.y.toFixed(3));
@@ -457,7 +457,7 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       });
       check(`?holiday=${h}: ${feast || 'an ordinary day\'s table'}`, t?.id === (feast || 'everyday') && got.filter(f => f.startsWith('feasts/')).length === 2, JSON.stringify(t));
       const stood = await p.evaluate(onTable);
-      check(`?holiday=${h}: the baked books and bowl have made room`, stood.every(y => y < -0.028), stood.join(', '));
+      check(`?holiday=${h}: nothing baked stands in the cloth's way`, stood.every(y => y < -0.028), stood.join(', '));
       check(`?holiday=${h}: the table is cheap enough, and so is the low shelf`, t.meshes <= 16 && t.tris < (feast === 'haftsin' ? 165000 : 130000) && t.shelf.meshes <= 2 && t.shelf.tris < 5000, `${t.meshes} things drawn, ${t.tris} triangles; the shelf ${t.shelf.meshes} and ${t.shelf.tris}`);
       const gaps = await p.evaluate(holes, EYES);
       check(`?holiday=${h}: no hole in anything on the table, from ${gaps.views} places`, gaps.views > 75 && gaps.back.mm2 < 6 && gaps.inside.mm2 < 6, JSON.stringify(gaps));

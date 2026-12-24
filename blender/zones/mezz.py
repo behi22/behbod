@@ -3,8 +3,8 @@ shelf, the Shahnameh and the khatam box, bean bags and an arc lamp; the dressing
 mirror and the unlocks on their stands; the collection cabinet and a cushion nook at the east end; hanging plants on
 the glass rail; a kilim on the west wall over the reading nook."""
 import math
-from lib.core import zone, box, cyl, sphere, plane, tube, collider, point, screen, interact, seat, rug, on_rug, hanging, wallspot, char_light, area, lamp, potted, tilt_obj, META
-from zones.layout import MEZZ_Z, MEZZ
+from lib.core import zone, box, cyl, sphere, plane, tube, collider, screen, interact, seat, rug, on_rug, hanging, wallspot, char_light, area, lamp, tilt_obj, META
+from zones.layout import MEZZ_Z
 
 
 def build(M, E, G):

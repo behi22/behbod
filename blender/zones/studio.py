@@ -5,7 +5,7 @@ import bmesh
 from mathutils import Vector, Matrix
 from lib.core import (zone, box, cyl, sphere, plane, tube, bezier, prism, link, collider, point, screen, interact, char_light,
                       area, lamp, potted, principled, seat, rug, on_rug, wallspot, at, P, L, META)
-from zones.layout import STUDIO_Z, W, STUDIO
+from zones.layout import STUDIO_Z, W
 from zones import studio_props as props
 
 Z0 = STUDIO_Z

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { cutOut, FLAMES, TABLETOP } from '../pure/persia.js';
+import { FLAMES } from '../pure/persia.js';
 import { breathe } from '../pure/slices.js';
 import { sendInBands } from '../canvastex.js';
 import { halfPicture } from '../halfpicture.js';
@@ -61,15 +61,7 @@ export async function loadFeast(id, center, { renderer, camera, scene, lamp, sma
 
   return {
     id, group,
-    // The books and the bowl still baked into the lounge make room for a cloth, in the same frame it appears.
-    lay(root) {
-      if (gltf.scene.getObjectByName('feast_cloth')) {
-        const lounge = scene.getObjectByName('lounge_baked'), index = lounge.geometry.index;
-        for (const [from, n] of cutOut(lounge.geometry.attributes.position, index.array, TABLETOP)) { index.array.fill(index.array[from], from, from + n); index.addUpdateRange(from, n); }
-        index.needsUpdate = true;
-      }
-      root.add(group);
-    },
+    lay(root) { root.add(group); },
     // Off the table, and off the graphics card.
     clear() {
       group.removeFromParent();

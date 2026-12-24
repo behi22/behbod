@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PLACES, FLAMES, TABLETOP, cutOut } from '../../web/src/pure/persia.js';
+import { PLACES, FLAMES } from '../../web/src/pure/persia.js';
 
 const json = b => JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString());
 const file = p => readFileSync(new URL(`../../web/assets/${p}`, import.meta.url));
@@ -19,25 +19,15 @@ function lounge() {
   const p = read(prim.attributes.POSITION);
   return { index: read(prim.indices), position: { count: p.length / 3, getX: i => p[3 * i], getY: i => p[3 * i + 1], getZ: i => p[3 * i + 2] } };
 }
-const [w, d] = PLACES.table.size, cz = TABLETOP.y;
+const [w, d] = PLACES.table.size, [tx, ty, cz] = PLACES.table.center;
 
-test('a holiday table takes away exactly the two books and the bowl, and nothing of the coffee table', () => {
-  const { index, position } = lounge(), runs = cutOut(position, index, TABLETOP);
-  const gone = new Set(runs.flatMap(([from, n]) => Array.from({ length: n / 3 }, (_, i) => from + i * 3)));
-  const middle = i => [0, 1, 2].reduce((s, k) => { const v = index[i + k]; return [s[0] + position.getX(v) / 3, s[1] + position.getY(v) / 3, s[2] + position.getZ(v) / 3]; }, [0, 0, 0]);
-  const near = (p, x, z, r) => Math.hypot(p[0] - x, p[2] + z) < r;
-  let books = 0, bowl = 0, top = 0;
-  for (const i of gone) {
-    const p = middle(i);
-    if (near(p, 4.545, 10.255, 0.21)) books++; else if (near(p, 4.48, 10.76, 0.1)) bowl++; else assert.fail(`something else was taken from ${p.map(v => v.toFixed(3))}`);
-  }
-  assert.ok(books > 50 && bowl > 100, `${books} triangles of the books and ${bowl} of the bowl`);
-  // What is left over the table's top is only the top itself.
+test('the coffee table baked into the lounge is bare: what stands on it comes with a set', () => {
+  const { index, position } = lounge();
+  let top = 0;
   for (let i = 0; i < index.length; i += 3) {
-    if (gone.has(i)) continue;
-    const p = middle(i);
-    if (p[0] < TABLETOP.min[0] + 0.02 || p[0] > TABLETOP.max[0] - 0.02 || p[2] < TABLETOP.min[1] + 0.02 || p[2] > TABLETOP.max[1] - 0.02 || p[1] < cz - 0.002 || p[1] > cz + 0.2) continue;
-    assert.ok(p[1] < cz + 0.002, `left standing on the table at ${p.map(v => v.toFixed(3))}`);
+    const p = [0, 1, 2].map(k => index[i + k]).reduce((s, v) => [s[0] + position.getX(v) / 3, s[1] + position.getY(v) / 3, s[2] - position.getZ(v) / 3], [0, 0, 0]);
+    if (Math.abs(p[0] - tx) > w / 2 - 0.02 || Math.abs(p[2] - ty) > d / 2 - 0.02 || p[1] < cz - 0.002 || p[1] > cz + 0.2) continue;
+    assert.ok(p[1] < cz + 0.002, `something stands on the table at ${p.map(v => v.toFixed(3))}`);
     top++;
   }
   assert.ok(top > 0, 'the table keeps its top');

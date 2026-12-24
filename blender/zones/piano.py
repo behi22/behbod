@@ -2,7 +2,6 @@
 crate, the album-art poster wall and the wall screen with weather and the calendar."""
 import math
 import bpy
-from mathutils import Vector
 from lib.core import zone, box, cyl, sphere, plane, tube, prism, collider, point, screen, interact, seat, wallspot, char_light, area, lamp, potted, principled, META
 from zones.layout import DAIS, DAIS_Z, W
 from zones import corner
