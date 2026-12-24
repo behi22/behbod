@@ -1,6 +1,6 @@
 // The backgammon board's measurements and where everything on it sits, in metres. The board lies with its long side
 // toward you: x runs along it (your home on the right), y is up from the table, z comes toward you. It is a full size
-// board, big enough to cover the old board's box on the balcony table from any side.
+// board.
 export const S = {
   L: 0.6871, W: 0.51, TOP: 0.034, FLOOR: 0.0134, RAIL: 0.0242, BAR: 0.0215, TRAY: 0.0456, DIV: 0.0107, PLEN: 0.1879,
   CR: 0.018, CT: 0.0099, DS: 0.03,
@@ -12,6 +12,9 @@ S.FY = S.W / 2 - S.RAIL;
 S.FIELD = S.FLOOR + 0.0002;
 S.TRAY_X = (S.FX1 + S.DIV + S.L / 2 - S.RAIL) / 2;
 export const BAR = 24, OFF = -1;
+// The balcony's table (blender/zones/layout.py NARD), in the house's axes: its top's centre, and the board turned so its long
+// sides face the two chairs (east and west); you sit on the east chair.
+export const TABLE = { at: [15.0, 0.755, -16.6], yaw: Math.PI / 2 };
 
 // Your point index (0 is your 1 point) to its column's x and the edge it hangs from (+1 near you, -1 far).
 export function column(i) {

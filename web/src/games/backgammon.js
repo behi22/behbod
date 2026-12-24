@@ -1,4 +1,4 @@
-// Backgammon on the balcony's bistro table: a walnut and bone board in 3D, the room around it, against a bot at
+// Backgammon on the balcony's own table: a walnut and bone board in 3D, the room around it, against a bot at
 // three levels. You play ivory from the near side, moving round to your home by the tray; you roll from the cup, the
 // bot tosses its dice in. Wins on Normal and Hard count for the achievement, unless a hint was used.
 import * as B from './pure/backgammon.js';
@@ -22,6 +22,8 @@ const rolled = ([a, b]) => (a === b ? `double ${a}` : `${Math.max(a, b)} and ${M
 
 const STYLE = { id: 'backgammon', css: `${CARDS}
 .g-bgx-c { position: fixed; inset: 0; z-index: 0; touch-action: none; }
+/* Edges in the brass of the table's own bands. */
+.g-bgx { --brass: 214,174,104; }
 .g-bgx, .g-bgx-nums { transition: opacity .35s; } .g-bgx.g-wait, .g-bgx-nums.g-wait { opacity: 0; visibility: hidden; } .g-wait .g-card { animation: none; }
 .g-bgx { position: absolute; inset: 0; z-index: 1; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; padding: 12px 16px 14px; }
 .g-bgx-top { display: grid; grid-template-columns: minmax(0, 330px) minmax(max-content, 1fr) minmax(0, 330px); grid-template-areas: "you turn bot"; gap: 12px; align-items: start; }
@@ -39,7 +41,7 @@ const STYLE = { id: 'backgammon', css: `${CARDS}
 .g-bgx-p.g-you { grid-area: you; --c: 62,230,196; } .g-bgx-p.g-them { grid-area: bot; --c: 180,156,255; }
 .g-bgx-pb { width: 100%; display: grid; grid-template-columns: 46px minmax(0, 1fr) auto 12px; grid-template-rows: auto auto; column-gap: 10px; row-gap: 6px;
   align-items: center; padding: 10px 12px; text-align: left; font: inherit; color: inherit; cursor: pointer; border-radius: 12px;
-  border: 1px solid rgba(var(--c),.22); background: rgba(8,12,18,.86); box-shadow: 0 6px 20px rgba(0,0,0,.35); transition: border-color .2s, box-shadow .2s; }
+  border: 1px solid rgba(var(--brass),.34); background: rgba(8,12,18,.86); box-shadow: 0 6px 20px rgba(0,0,0,.35); transition: border-color .2s, box-shadow .2s; }
 .g-bgx-pb::after { content: ''; grid-column: 4; grid-row: 1 / span 2; width: 7px; height: 7px; border-right: 2px solid ${DIM}; border-bottom: 2px solid ${DIM};
   transform: rotate(45deg) translateY(-2px); transition: transform .2s; }
 .g-bgx-pb[aria-expanded="true"]::after { transform: rotate(225deg) translateY(-2px); }
@@ -74,11 +76,11 @@ const STYLE = { id: 'backgammon', css: `${CARDS}
 .g-bgx-chip:empty { visibility: hidden; }
 .g-bgx-chip.g-hint { border-color: rgba(180,156,255,.6); } .g-bgx-chip.g-hint::before { background: ${PURPLE}; box-shadow: 0 0 8px ${PURPLE}; }
 .g-bgx-dock { display: flex; align-items: center; gap: 10px; height: 62px; padding: 0 10px; border-radius: 14px; max-width: 100%;
-  background: rgba(8,12,18,.9); border: 1px solid rgba(255,255,255,.1); box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+  background: rgba(8,12,18,.9); border: 1px solid rgba(var(--brass),.34); box-shadow: 0 10px 30px rgba(0,0,0,.45); }
 .g-bgx-dice { display: flex; align-items: center; gap: 8px; min-width: 196px; }
 .g-bgx-dl { min-width: 0; font-size: 11px; color: ${DIM}; white-space: nowrap; }
 .g-bgx-dl b { display: block; color: ${INK}; font-size: 13px; }
-.g-bgx-sep { width: 1px; align-self: stretch; margin: 12px 0; background: rgba(255,255,255,.1); }
+.g-bgx-sep { width: 1px; align-self: stretch; margin: 12px 0; background: rgba(var(--brass),.3); }
 .g-bgx-dock .g-btn { min-width: 70px; }
 .g-bgx-dock .g-btn kbd { font: inherit; font-size: 10px; opacity: .6; margin-left: 6px; padding: 0 4px; border-radius: 4px; border: 1px solid currentColor; }
 .g-bgx-dock .g-quiet { border-color: transparent; background: transparent; color: ${DIM}; min-width: 0; padding: 8px 8px; }
@@ -92,13 +94,13 @@ const STYLE = { id: 'backgammon', css: `${CARDS}
 .g-bgx-die.g-two { box-shadow: inset 0 -2px 0 rgba(120,95,60,.35), 0 3px 8px rgba(0,0,0,.5), 3px 3px 0 -1px #cfc3a6; }
 ${[[1, [5]], [2, [3, 7]], [3, [3, 5, 7]], [4, [1, 3, 7, 9]], [5, [1, 3, 5, 7, 9]], [6, [1, 3, 4, 6, 7, 9]]].map(([v, ks]) => ks.map(k => `.g-bgx-die[data-v="${v}"] i:nth-child(${k})`).join(', ') + ' { visibility: visible; }').join('\n')}
 .g-bgx-tab { position: absolute; right: 0; top: 50%; transform: translateY(-50%); writing-mode: vertical-rl; padding: 14px 7px; font: inherit; font-size: 10px; letter-spacing: .22em;
-  color: ${DIM}; background: rgba(8,12,18,.88); border: 1px solid rgba(255,255,255,.12); border-right: 0; border-radius: 8px 0 0 8px; cursor: pointer; }
+  color: ${DIM}; background: rgba(8,12,18,.88); border: 1px solid rgba(var(--brass),.34); border-right: 0; border-radius: 8px 0 0 8px; cursor: pointer; }
 .g-bgx-tab[aria-expanded="true"] { color: ${ACCENT}; border-color: rgba(62,230,196,.5); }
 .g-bgx-tab:focus-visible { outline: 2px solid ${ACCENT}; outline-offset: 2px; }
 .g-bgx-drawer { position: absolute; right: 30px; top: 50%; transform: translateY(-50%); width: min(340px, calc(100% - 46px)); max-height: 56%; display: flex; flex-direction: column;
-  border-radius: 12px; background: rgba(8,12,18,.95); border: 1px solid rgba(255,255,255,.12); box-shadow: 0 14px 34px rgba(0,0,0,.6); animation: g-fade .15s ease-out; }
+  border-radius: 12px; background: rgba(8,12,18,.95); border: 1px solid rgba(var(--brass),.34); box-shadow: 0 14px 34px rgba(0,0,0,.6); animation: g-fade .15s ease-out; }
 .g-bgx-drawer[hidden] { display: none; }
-.g-bgx-drawer h3 { margin: 0; padding: 9px 12px; font-size: 10px; letter-spacing: .18em; color: ${DIM}; border-bottom: 1px solid rgba(255,255,255,.06); }
+.g-bgx-drawer h3 { margin: 0; padding: 9px 12px; font-size: 10px; letter-spacing: .18em; color: ${DIM}; border-bottom: 1px solid rgba(var(--brass),.2); }
 .g-bgx-drawer ol { margin: 0; padding: 4px 0; list-style: none; overflow-y: auto; font-size: 12px; }
 .g-bgx-drawer li { padding: 4px 12px; color: ${INK}; }
 .g-bgx-drawer li.g-b { color: ${PURPLE}; } .g-bgx-drawer li.g-o { color: ${DIM}; }
@@ -119,7 +121,7 @@ ${[[1, [5]], [2, [3, 7]], [3, [3, 5, 7]], [4, [1, 3, 7, 9]], [5, [1, 3, 5, 7, 9]
   .g-bgx-top { grid-template: "turn turn" 44px "you bot" 68px / minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: stretch; }
   .g-bgx-turn { justify-self: stretch; min-height: 0; margin-right: 66px; padding: 0 12px 0 28px; }
   .g-bgx-turn small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .g-bgx-tab { right: 8px; top: 8px; transform: none; width: 60px; height: 44px; padding: 0; writing-mode: horizontal-tb; letter-spacing: .1em; border-right: 1px solid rgba(255,255,255,.12); border-radius: 12px; }
+  .g-bgx-tab { right: 8px; top: 8px; transform: none; width: 60px; height: 44px; padding: 0; writing-mode: horizontal-tb; letter-spacing: .1em; border-right: 1px solid rgba(var(--brass),.34); border-radius: 12px; }
   .g-bgx-tab[aria-expanded="true"] { border-color: rgba(62,230,196,.5); }
   .g-bgx-drawer { right: 8px; top: 58px; transform: none; z-index: 3; background: rgb(8,12,18); }
   .g-bgx-p, .g-bgx-pb { height: 100%; }
@@ -144,7 +146,7 @@ ${[[1, [5]], [2, [3, 7]], [3, [3, 5, 7]], [4, [1, 3, 7, 9]], [5, [1, 3, 5, 7, 9]
   .g-bgx-dice, .g-bgx-dock .g-main, .g-bgx-dock .g-quiet { grid-column: 1 / -1; min-width: 0; }
   .g-bgx-sep { display: none; }
   .g-bgx-dock .g-btn { min-width: 0; min-height: 0; padding: 7px 6px; }
-  .g-bgx-tab { left: 8px; right: auto; top: auto; bottom: 8px; transform: none; width: 176px; height: 36px; padding: 0; writing-mode: horizontal-tb; border: 1px solid rgba(255,255,255,.12); border-radius: 12px; }
+  .g-bgx-tab { left: 8px; right: auto; top: auto; bottom: 8px; transform: none; width: 176px; height: 36px; padding: 0; writing-mode: horizontal-tb; border: 1px solid rgba(var(--brass),.34); border-radius: 12px; }
   .g-bgx-drawer { left: 192px; right: auto; top: auto; bottom: 8px; transform: none; max-height: calc(100% - 16px); background: rgb(8,12,18); }
   .g-bgx-dl { font-size: 0; white-space: normal; } .g-bgx-dl b { font-size: 11px; line-height: 1.3; }
 }
@@ -161,8 +163,7 @@ ${[[1, [5]], [2, [3, 7]], [3, [3, 5, 7]], [4, [1, 3, 7, 9]], [5, [1, 3, 5, 7, 9]
 // One board for every game of a visit, made ready before anybody presses and given back (games/index.js). Its pieces are
 // made in the page's spare time, one a frame once somebody waits for it.
 const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
-const keep = makeKeep({ help: makeHelper, make: (room, mine) => makeView({ room, calm: reducedMotion(),
-  phone: matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600, rest: () => (mine.waited ? nextFrame() : spare()), gone: () => mine.gone }) });
+const keep = makeKeep({ help: makeHelper, make: (room, mine) => makeView({ room, calm: reducedMotion(), rest: () => (mine.waited ? nextFrame() : spare()), gone: () => mine.gone }) });
 export const ready = room => keep.ready(room).view;
 export const giveBack = () => keep.giveBack();
 
@@ -271,7 +272,6 @@ export function mount(body, api, cover, way) {
     if (!alive) return;
     if (!v) throw new Error('the board was given back before it was used');
     view = v;
-    view.daylight();
     view.place(st); view.clearDice(1);
     layout();
     readyRoll(1);
@@ -284,7 +284,7 @@ export function mount(body, api, cover, way) {
     card.querySelector('.g-main').focus({ preventScroll: true });
   }).catch(err => {
     console.error(err);
-    if (alive) cover.fail('This game needs 3D graphics, which this browser could not start. Close it and try again.');
+    if (alive) cover.fail(err.away ? 'The board could not be fetched. Check your connection, close this and try again.' : 'This game needs 3D graphics, which this browser could not start. Close it and try again.');
   });
 
   // The camera fits the board into the space the panel leaves free, and the room is drawn behind from there; each
@@ -705,7 +705,7 @@ export function mount(body, api, cover, way) {
     if (i !== null && movable().includes(i)) {
       choose(i);
       refresh();
-      view.hold(i);
+      view.lift(i);
       // A second press on the picked checker lets it go, unless it is the only one that can move.
       drag = { id: e.pointerId, from: i, x0: e.clientX, y0: e.clientY, moved: false, was: was === i && movable().length > 1 };
       canvas.setPointerCapture(e.pointerId);

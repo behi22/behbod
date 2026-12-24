@@ -16,6 +16,8 @@ export function makePrompt({ el, ring, scene, camera }) {
       const o = it.obj || scene.getObjectByName(it.id);
       let p = null;
       if (o) { box.setFromObject(o); if (!box.isEmpty()) { box.getCenter(v); p = { x: v.x, y: box.max.y, z: v.z }; } }
+      // One that is still on its way is looked for again.
+      if (!p) return null;
       found.set(it, p);
     }
     return found.get(it);

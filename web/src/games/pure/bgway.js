@@ -13,11 +13,6 @@ export function wayIn(p0, p1, u) {
   return [x < end + k ? end + k * Math.exp((x - end - k) / k) : x, p0[1] + (p1[1] - p0[1]) * s, Math.cos(a) * far];
 }
 
-// How much of the game's board shows over the house's own, `dt` seconds after it was `was`: from the middle of the way on, or
-// as soon as it is ready after that, it is there in a blink. A frame that came too slowly for a blink shows all of it, so
-// the two boards never stand there one through the other; it never goes back.
-export const shows = (u, dt, was) => (u < 0.5 ? 0 : dt > 0.05 ? 1 : Math.min(1, was + dt / 0.11));
-
 // Whether a table's game should be made ready or given back, told once each: `far` how far off one is, `now` in ms, `open`
 // that it is being played, which makes it ready too. Made ready within `near` metres, given back after `linger` ms
 // beyond `away`.

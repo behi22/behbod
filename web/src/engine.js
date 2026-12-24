@@ -39,7 +39,7 @@ const MOSAIC_FS = `uniform vec2 centre, centre2, drift; uniform float radius, ra
   }`;
 
 // How dark the picture's corners go.
-const VIGNETTE = 0.55;
+const VIGNETTE = 0.55, GRAIN = 0.35;
 export function makeEngine(canvas, coarse) {
   // Phones skip post effects, so they get cheap hardware antialiasing instead.
   // alpha: the live video plays in a page layer under the canvas, seen through a see-through hole in the picture.
@@ -108,7 +108,7 @@ export function makeEngine(canvas, coarse) {
     const fx = [];
     if (t.bloom) fx.push(new BloomEffect({ luminanceThreshold: 0.82, luminanceSmoothing: 0.25, intensity: 1.15, mipmapBlur: true, radius: 0.72 }));
     fx.push(c.vignette = new VignetteEffect({ offset: 0.32, darkness: VIGNETTE }));
-    if (t.grain) { const n = new NoiseEffect({ blendFunction: BlendFunction.SOFT_LIGHT, premultiply: true }); n.blendMode.opacity.value = 0.35; fx.push(n); }
+    if (t.grain) { fx.push(c.grain = new NoiseEffect({ blendFunction: BlendFunction.SOFT_LIGHT, premultiply: true })); c.grain.blendMode.opacity.value = GRAIN; }
     if (t.smaa) fx.push(new SMAAEffect());
     c.addPass(new EffectPass(camera, ...fx));
     return c;
@@ -207,8 +207,8 @@ export function makeEngine(canvas, coarse) {
     else if (bg) drawScenes(null);
     else { renderer.render(scene, camera); if (layers.some(l => l.on())) { renderer.autoClear = false; drawLayers(); renderer.autoClear = true; } }
   }
-  // How much of the dark corners there is (0 to 1): a number in the shader, so nothing is rebuilt.
-  function vignette(much) { if (composer) composer.vignette.darkness = VIGNETTE * much; }
+  // How much of the dark corners and of the grain there is (0 to 1): numbers in the shader, so nothing is rebuilt.
+  function finish(much) { if (composer) { composer.vignette.darkness = VIGNETTE * much; if (composer.grain) composer.grain.blendMode.opacity.value = GRAIN * much; } }
   // The canvas sharper than the quality has it, while a game is drawn over the room's last picture (null: as it was). The
   // effects keep their size, so nothing is made anew for them.
   function sharpen(ratio) {
@@ -308,7 +308,7 @@ export function makeEngine(canvas, coarse) {
   addEventListener('resize', resize);
   // Sized now, before the loading screen moves: the first resize waits for the graphics card to catch up.
   resize();
-  return { renderer, scene, camera, mosaicU, setTier, resize, render, vignette, sharpen, setBackground, warmUp, addLayer, onTier: f => onTier.push(f),
+  return { renderer, scene, camera, mosaicU, setTier, resize, render, finish, sharpen, setBackground, warmUp, addLayer, onTier: f => onTier.push(f),
     // The world outside is not drawn while nothing of it can be seen (at the range's firing line).
     showBackground(on) { bgOn = on; }, get tier() { return tier; }, get cleared() { return cleared; } };
 }

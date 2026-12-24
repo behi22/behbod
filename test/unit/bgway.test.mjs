@@ -1,7 +1,7 @@
 // The camera's way to the backgammon table (web/src/games/pure/bgway.js), followed from everywhere a visitor can stand.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WALL, wayIn, turnTo, shows, nearTable } from '../../web/src/games/pure/bgway.js';
+import { WALL, wayIn, turnTo, nearTable } from '../../web/src/games/pure/bgway.js';
 
 const SEATS = [[0, 0.54, 0.51], [0.35, 1.1, 0]];
 const starts = [];
@@ -24,24 +24,6 @@ test('from anywhere on the balcony the camera ends at the seat, in one go, and n
     });
     assert.ok(turned <= Math.PI + 1e-6, `${at} takes the longer way`);
   }
-});
-
-// `frame`: seconds a frame takes; `ready`: how far along the way the board joins.
-const changeOver = (frame, ready = 0) => { let was = 0; const seen = []; for (let u = ready; u <= 1; u += frame / 1.6) seen.push([u, was = shows(u, frame, was)]); return seen; };
-
-test('the board changes over halfway, in a blink, and at once on a slow machine', () => {
-  const fast = changeOver(1 / 60), slow = changeOver(0.12);
-  for (const [u, k] of fast) assert.ok(u < 0.5 ? k === 0 : u > 0.62 ? k === 1 : k > 0, `u ${u}: ${k}`);
-  for (const [u, k] of slow) assert.equal(k, u < 0.5 ? 0 : 1, `u ${u}`);
-  assert.ok(fast.filter(([, k]) => k > 0 && k < 1).length <= 7, 'both boards show for longer than a blink');
-});
-
-test('a board that is ready late comes in as quickly, and one slow frame never makes it fade back', () => {
-  const late = changeOver(1 / 60, 0.8).findIndex(([, k]) => k === 1);
-  assert.ok(late >= 0 && late <= 7, `in after ${late} frames`);
-  let was = 0;
-  for (let i = 48; i < 60; i++) { const now = shows(i / 100, i === 52 ? 0.2 : 1 / 60, was); assert.ok(now >= was, `u ${i / 100}: ${was}, then ${now}`); was = now; }
-  assert.equal(was, 1);
 });
 
 test('a game is made ready once one comes near its table, and given back only after a while away', () => {

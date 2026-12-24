@@ -17,25 +17,14 @@
 <body>
 <main id="m"></main>
 <script type="module">
-// The lounge's drawn pieces on their own: the khatam board from the balcony, a close crop of its corner, khatam
-// strips at a few sizes, and the game shelf's spines and covers.
-import { nardBoard, strip } from '../src/khatam.js';
+// The lounge's drawn pieces on their own: khatam strips at a few sizes, and the game shelf's spines and covers.
+import { strip } from '../src/khatam.js';
 import { GAMES } from '../src/pure/shelf.js';
 import { paintCover, paintSpine } from '../src/covers.js';
 
 const m = document.getElementById('m');
 const section = (title, ...kids) => { const s = document.createElement('section'), h = document.createElement('h2'); h.textContent = title; const r = document.createElement('div'); r.className = 'row'; r.append(...kids); s.append(h, r); m.append(s); return s; };
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-
-const board = canvas(920, 640);
-const times = [];
-for (let i = 0; i < 4; i++) { const t0 = performance.now(); nardBoard(board.getContext('2d'), 2); times.push(performance.now() - t0); }
-window.__boardMs = times.map(t => t.toFixed(1)).join(', ');
-const crop = canvas(460, 320), cg = crop.getContext('2d');
-cg.imageSmoothingEnabled = false;
-cg.drawImage(board, 380, 0, 230, 160, 0, 0, 460, 320);
-crop.className = 'zoom';
-section(`The balcony board, 2 px to the mm (${window.__boardMs} ms)`, board, crop);
 
 const strips = [];
 for (const h of [12, 20, 32, 56]) { const c = canvas(600, h); strip(c.getContext('2d'), 600, h); strips.push(c); }
