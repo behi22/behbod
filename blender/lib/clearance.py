@@ -13,7 +13,38 @@ from . import sitposes as S
 DESK = {'l': ((0.003, -0.001, 0.001), (-0.2, -1.8, 0.8), -5, 51.6, 11.5),
         'r': ((0.016, 0.001, 0.006), (-1.4, -8.1, -4), -6.6, 54.1, 16.1)}
 STOOD = {'r': ((0.010, 0, 0), (0, 0, 0), 0, 0, 0)}
+# Standing, his right thumb gives way to his hoodie as he breathes; walking, each hand passes just beside it;
+# landing, his left sleeve stays off his thigh.
+SWAY = {'r': ((0.008, 0, -0.001), (1.6, 5.7, 4.9), -0.8, 0, -1.1)}
+PASS_L = {'l': ((0.003, 0, 0), (0.7, 2.7, 3), 0.3, 0.1, 0.3)}
+PASS_R = {'r': ((0.004, 0, -0.001), (0.6, 2.3, 2.7), -0.3, 7.2, 0.9)}
+LANDED = {'l': ((0.007, 0.002, 0.005), (0, -0.2, 0.1), -0.9, 16.8, 3.5)}
 KEYS = {
+    'Idle_Loop': [
+        (0, {}),
+        (15, SWAY),
+        (31, {}),
+        (46, SWAY),
+        (60, {}),
+    ],
+    'Walk_Loop': [
+        (0, PASS_L),
+        (2, PASS_L),
+        (9, {}),
+        (14, PASS_R),
+        (17, PASS_R),
+        (22, {}),
+        (29, PASS_L),
+        (32, PASS_L),
+    ],
+    'Jump_Land': [
+        (0, {}),
+        (5, {}),
+        (9, LANDED),
+        (10, LANDED),
+        (15, {}),
+        (30, {}),
+    ],
     'Crouch_Fwd_Loop': [
         (18, {}),
         (24, {'l': ((0.002, 0.001, 0), (0.2, 1, 7), -4.8, -1.4, -3.3)}),
