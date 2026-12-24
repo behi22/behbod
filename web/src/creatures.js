@@ -1527,6 +1527,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
         if (h.s.visible) { h.s.position.copy(h.base).add(V.set(h.dx * k, 0.1 + 0.45 * k, 0)); h.s.material.opacity = 1 - k; }
       }
     },
+    // Where they are, to be looked at.
+    places: [r2, pishi, jessi].map(a => a.pos),
     // The closest resident in reach (or this one, if it is), shaped like the room's interact spots.
     nearest(p, only = null) {
       let best = null, bd = Infinity;

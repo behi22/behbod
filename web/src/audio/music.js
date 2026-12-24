@@ -131,6 +131,8 @@ export function makeMusic(env) {
   return {
     records: RECORDS.map(({ id, title, mood }) => ({ id, title, mood })),
     get current() { return current ? current.id : null; },
+    // The record's seconds a beat, and how far into one it is.
+    get beat() { if (!current) return null; const secs = current.seq.beatDur, k = (env.eng().ctx.currentTime - current.start) / secs; return { secs, ahead: k - Math.floor(k) }; },
     play(id) {
       const e = env.eng();
       if (!e || !FX[id]) return false;

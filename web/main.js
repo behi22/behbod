@@ -62,6 +62,8 @@ import { sightBoxes, inPocket, TREE } from './src/pure/residents.js';
 import { turnTick } from './src/pure/steps.js';
 import { wrap } from './src/pure/scope.js';
 import { makeLegs } from './src/legs.js';
+import { makeIdle } from './src/idle/index.js';
+import { idlePlaces } from './src/idle/places.js';
 import { makePetHands } from './src/pethands.js';
 import { makeInteract, headingToFacing } from './src/pure/interact.js';
 import { makeNav } from './src/pure/nav.js';
@@ -446,6 +448,8 @@ const deskUse = standAt(meta.points.desk_use), chair = b2t(...meta.points.chair)
 const camLook = new THREE.Vector3();
 const keys = new Set();
 const LOOKS = meta.looks.map(p => b2t(...p));
+// ?idle=<name> plays one of my idle movements over and over, seen from the front; &slow=4 slows it down, &close comes near.
+const idle = window.__idle = makeIdle(me, { pin: params.get('idle') ? { id: params.get('idle'), slow: +params.get('slow') || 1 } : null }), idleHere = idlePlaces({ meta, me, creatures, audio, looks: LOOKS });
 const SPOTS = Object.fromEntries(Object.entries(meta.spots).map(([k, p]) => [k, standAt(p)]));
 let vy = 0, grounded = true, facing = meta.spawn?.facing ?? Math.PI / 2, mode = 'walk', near = null, seat = null, airT = 0, idleT = 0, lean = 0, prevFacing = facing, leap = false;
 let crouchHeld = false, lastCrouchTap = 0, rollT = 0, showStats = params.has('stats');
@@ -1098,9 +1102,6 @@ function walk(dt, now) {
   prevFacing = facing;
   lean += (THREE.MathUtils.clamp(-turnRate * hs * 0.018, -0.2, 0.2) - lean) * Math.min(1, dt * 6);
   idleT = hs < 0.12 && grounded ? idleT + dt : 0;
-  // Idle moments: left alone, I glance around, and now and then do something with my hands.
-  if (idleT > 14 && !me.oneShot) { me.playOnce('Interact'); idleT = 4; }
-  else if (hs > 0.3 && me.oneShot === me.acts.Interact) me.endOneShot();
   me.root.position.copy(pos);
   me.root.rotation.set(0, facing, lean, 'YXZ');
   if (grounded && rollT <= 0 && !me.oneShot && hs > 0.3) audio.feet.tick(hs > 4.5 ? me.acts.Sprint_Loop : hs > 2.6 ? me.acts.Jog_Fwd_Loop : me.acts.Walk_Loop, hs, pos);
@@ -1191,22 +1192,30 @@ function step(stamp) {
   if (mode === 'sit' || mode === 'rising') tickSit(dt);
   // Petting crouches me down for a moment; walking off ends it.
   if (hs > 0.3) petCrouch = 0;
+  idle.before();
   const hers = mode === 'walk' ? creatures.hands : null;
   // Turned to her first, then down on my knees.
   me.kneel(hers && (me.kneltK || Math.cos(hers.way - facing) > 0.99) ? hers.knees : null, hs > 0.3 || mode !== 'walk');
   cctx.down = !hers?.knees || me.kneltK > 0.9;
-  me.animate(dt, hs, mode !== 'walk' ? 0 : crouchHeld || petCrouch > performance.now() / 1000 ? 1 : hers?.low || 0);
+  const low = mode !== 'walk' ? 0 : crouchHeld || petCrouch > performance.now() / 1000 ? 1 : hers?.low || 0;
+  me.animate(dt, hs, low);
   // A turn on the spot cut short by sitting down or the desk does not carry on when I am back on my feet.
   if (mode !== 'walk') spin = 0;
   // A step up the stairs lifts me off the floor for a few frames: the legs stay on through that, but never in a jump or a
   // fall from higher than a stair.
   const onFloor = grounded || (vy <= 0 && airT < 0.35 && pos.y - col.groundAt(pos.x, pos.z, pos.y) < 0.25);
-  legsAsk.on = (mode === 'walk' || mode === 'gaze') && onFloor && rollT <= 0 && me.root.visible; legsAsk.stand = !me.oneShot || me.oneShot === me.acts.Interact;
+  legsAsk.on = (mode === 'walk' || mode === 'gaze') && onFloor && rollT <= 0 && me.root.visible; legsAsk.stand = !me.oneShot;
   legsAsk.vx = vel.x; legsAsk.vz = vel.z; legsAsk.spin = spin;
+  // Left alone: standing on my feet with nothing else to do; not before my hands have come back from her.
+  if (hers) idleT = -0.6;
+  const alone = legsAsk.on && idleT > 0.2 && !low && !hers && !spin && !me.oneShot;
+  idle.under(dt, alone);
   legs.tick(dt, legsAsk);
+  me.lookAround(dt, facing, mode === 'walk' && !alone && !hers, LOOKS);
+  idle.over(dt, idleHere(alone, mode === 'walk' && !wardrobe.open && !panels.open && !route, facing));
   me.placeShadow(col.groundAt);
   petHands.tick(dt, creatures.hands);
-  me.lookAround(dt, idleT, facing, mode === 'walk' && !hers, LOOKS);
+  if (idle.pinned && !dressCam && mode === 'walk' && now - lastLook > 2500) dressCam = { to: { yaw: facing, pitch: 0.08, dist: params.has('close') ? 1.7 : 3 } };
   if (dressCam && mode !== 'walk' && mode !== 'sit' && mode !== 'rising') dressCam = null;
   if (led) gameRoom.look(led);
   else if (!gaze.tick(dt, camLook, mode) && !desk.tick(dt, camLook, () => mode === 'desk')) {
