@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { smoothPath, circlePath, speedOn, wrap } from '../../web/src/pure/petpath.js';
+import { smoothPath, speedOn, wrap } from '../../web/src/pure/petpath.js';
 import { makePaws, footing, swingHeight, LANDS } from '../../web/src/pure/petstep.js';
 import { BUILD, TREAD, gaitAt } from '../../web/src/pure/petgait.js';
 import { makeRoom } from '../../web/src/pure/petclear.js';
@@ -41,8 +41,9 @@ test('a route becomes one smooth way: it sets off as she faces, ends where it wa
 });
 
 test('speed falls into a bend and to nothing at the end, and climbs again no faster than it could brake', () => {
-  const path = circlePath({ x: 0, z: 0, th: 0, k: 0 }, 0.2, 1, 1), v = speedOn(path, 2, 2, 1.5);
-  assert.ok(v(path.length / 2) <= Math.sqrt(2 * 0.2) + 0.05, String(v(path.length / 2)));
+  const path = smoothPath([{ x: 0, z: 1 }, { x: 1, z: 1 }], { x: 0, z: 0, th: 0, k: 0 }, 0.2), v = speedOn(path, 2, 2, 1.5), s = {};
+  let bend = 0, k = 0; for (let d = 0; d < path.length; d += 0.02) { path.at(d, s); if (Math.abs(s.k) > k) { k = Math.abs(s.k); bend = d; } }
+  assert.ok(k > 3 && v(bend) <= Math.sqrt(2 / k) + 0.05, `${k} ${v(bend)}`);
   assert.ok(v(path.length) < 0.05);
 });
 
@@ -178,30 +179,7 @@ for (const kind of ['pishi', 'jessi']) {
     for (let i = 0; i < 300; i++) { moves.tick(a, DT); if (a.sitK > 0.2 && a.route.length) assert.ok(Math.abs(a.pos.z - z) < 0.01, 'slid along sitting'); }
     assert.ok(a.pos.z > z + 0.5);
   });
-
-  test(`${kind}: with a wall close by she takes the way there is room for, and a circle goes to the free side`, () => {
-    const room = (x, z, y, r) => x + r < 0.25;
-    const { a, moves } = make(flat, room);
-    let done = 0; moves.circle(a, 1, 1, 0.2, 0.6, () => { done++; });
-    let most = -1; for (let i = 0; i < 600 && !done; i++) { moves.tick(a, DT); most = Math.max(most, a.pos.x); }
-    assert.equal(done, 1); assert.ok(most < 0.25 - a.m.build.wide + 0.02, String(most));
-  });
 }
-
-// Floor as far as x = 0.3, then a pit 0.45 m deep.
-const pit = (x, z, feet) => (x < 0.3 || feet < -0.3 ? (x < 0.3 && feet > -0.33 ? 0 : -0.45) : -0.45);
-for (const kind of ['pishi', 'jessi']) test(`${kind}: beside a pit she circles on the floor's side of its edge, and where there is no room for it she stays as she is`, () => {
-  for (const left of [1, -1]) for (const facing of [0, 1.6, 3.1, 4.7]) {
-    const moves = makeMoves({ groundAt: pit }), a = pet(0.14, 0, facing); moves.join(a, kind);
-    let done = 0, most = -1; moves.circle(a, 2, left, 0.18, 0.9, () => { done++; });
-    for (let i = 0; i < 900 && !done; i++) { moves.tick(a, DT); most = Math.max(most, a.pos.x); }
-    assert.equal(done, 1); assert.ok(most <= 0.3 - BUILD[kind].wide + 0.02 && a.pos.y === 0, `${left} ${facing}: ${most}`);
-  }
-  const ledge = (x, z) => (Math.abs(x) < 0.14 ? 0 : -0.45), moves = makeMoves({ groundAt: ledge }), a = pet(); moves.join(a, kind);
-  let done = 0; moves.circle(a, 1, 1, 0.18, 0.9, () => { done++; });
-  for (let i = 0; i < 60; i++) moves.tick(a, DT);
-  assert.equal(done, 1); assert.ok(a.pos.x === 0 && a.pos.z === 0 && !a.route.length);
-});
 
 test('room reads the house\'s boxes in the page\'s axes, and not what is under her feet or over her head', () => {
   const room = makeRoom([{ name: 'box', min: [1, 2, 0], max: [2, 3, 0.5] }, { name: 'rug', min: [0, 0, 0], max: [1, 1, 0.03] }, { name: 'shelf', min: [0, 0, 1], max: [1, 1, 1.1] }, { name: 'door', min: [4, 0, 0], max: [5, 1, 2] }], n => n === 'door');

@@ -97,11 +97,11 @@ export function makeBallgame({ begin, end, calm, near, free, pishi, jessi, r2, m
     const lies = ball.position.clone().set(...dog.rest());
     // Up short of it, square to it, and then the last step: turning with her nose over it she would push it.
     const short = dog.spotAt(lies, 0.52);
-    if (!short || !await s.go(short, 1.9)) { end(); return; }
+    if (!short || !await s.at(short, 1.9)) { end(); return; }
     while (!dog.still()) await s.wait(0.05);
     await s.face(toward(jessi, ball.position));
     const spot = dog.spotAt(ball.position, MOUTH.pickup[1]);
-    if (!spot || !await s.go(spot)) { end(); return; }
+    if (!spot || !await s.at(spot)) { end(); return; }
     await s.play('pickup', { marks: { [MOUTH.pickup[0]]: dog.take } });
   }
 
@@ -132,17 +132,17 @@ export function makeBallgame({ begin, end, calm, near, free, pishi, jessi, r2, m
   // Between games it finds its way back beside her bed, while neither place is before my eyes.
   const unseen = (c, x, z) => { const dx = x - c.player.x, dz = z - c.player.z, d = Math.hypot(dx, dz); return d > 12 || (c.mode === 'walk' && d > 1.5 && (dx * Math.sin(c.facing) + dz * Math.cos(c.facing)) / d < -0.2); };
   const home = [BALL.home[0], BALL_R, -BALL.home[1]], isHome = () => ball.visible && Math.hypot(ball.position.x - home[0], ball.position.z - home[2]) < 0.05;
-  // Lying about, it rolls out from under whoever walks into it: a paw, a wheel or my shoe.
-  const bump = (x, z, y, th, long, wide) => {
+  // Lying about, it rolls out from under whoever walks into it (a paw, a wheel or my shoe), quicker than they come (`v`).
+  const bump = (x, z, y, th, long, wide, v = 0) => {
     const dx = ball.position.x - x, dz = ball.position.z - z, on = dx * Math.sin(th) + dz * Math.cos(th), side = dx * Math.cos(th) - dz * Math.sin(th);
     if (Math.abs(ball.position.y - y) > 0.15 || on < -0.1 || on > long || Math.abs(side) > wide) return;
-    const way = th + (side < 0 ? -0.7 : 0.7);
-    dog.roll([Math.sin(way) * 0.9, 0, Math.cos(way) * 0.9]);
+    const way = th + (side < 0 ? -0.7 : 0.7), off = Math.max(0.9, v * 1.6);
+    dog.roll([Math.sin(way) * off, 0, Math.cos(way) * off]);
   };
   function tidy(c, idle) {
-    if (idle && ball.visible && dog.left() && dog.still() && jessi.state !== 'fetch') {
-      for (const [a, long] of [[jessi, 0.28], [pishi, 0.28], [r2, 0.16]]) if (a.moving && !a.hop) bump(a.pos.x, a.pos.z, a.pos.y, a.facing, long, 0.11);
-      if (c.mode === 'walk' && c.going.lengthSq() > 0.01) bump(c.player.x, c.player.z, c.player.y, Math.atan2(c.going.x, c.going.z), 0.24, 0.2);
+    if (idle && ball.visible && dog.left() && jessi.state !== 'fetch') {
+      for (const [a, long, wide, v] of [[jessi, 0.3, 0.145, jessi.m.v], [pishi, 0.3, 0.125, pishi.m.v], [r2, 0.16, 0.155, bot.moves.bot.v]]) if ((a.moving || a.m?.mode === 'turn') && !a.hop) bump(a.pos.x, a.pos.z, a.pos.y, a.facing, long, wide, v);
+      if (dog.still() && c.mode === 'walk' && c.going.lengthSq() > 0.01) bump(c.player.x, c.player.z, c.player.y, Math.atan2(c.going.x, c.going.z), 0.24, 0.2);
     }
     if (!idle || !ball.children.length || isHome() || !dog.left() || !dog.still() || jessi.state === 'fetch' || !unseen(c, home[0], home[2]) || (ball.visible && !unseen(c, ball.position.x, ball.position.z))) return;
     ball.position.set(...home); ball.visible = true;

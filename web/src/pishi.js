@@ -54,6 +54,7 @@ export function makePishi(scene, meta, { pishi, moves, place, goTo, hops, ground
     const s = {
       is: name => { pishi.state = name; },
       go: async (to, speed = WALK, on = []) => { await s.down(); pishi.speed = speed; return step(done => goTo(pishi, to, done, { on })); },
+      at: async (to, speed = WALK) => { await s.down(); pishi.speed = speed; return step(done => goTo(pishi, to, done, { exact: true })); },
       // Straight on, over what the walk grid does not know.
       walk: (to, speed = WALK) => { pishi.speed = speed; return step(done => moves.along(pishi, to, s.paw || null, done)); },
       // From one spot to the next in one flow; `land`: the last of them is on the floor.
