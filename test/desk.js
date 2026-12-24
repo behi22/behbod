@@ -408,6 +408,7 @@ const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { m
       const { ctx, p, errs } = await open(b, DESK);
       check('the jar is in the house', await p.evaluate(() => !!__loft.scene.getObjectByName('treat_jar')));
       // Pishi on her window sill, Jessi napping: both come.
+      await p.waitForFunction(() => __loft.creatures.pishi.here && __loft.creatures.jessi.here, null, { timeout: 60000 });
       await p.evaluate(() => { const c = __loft.creatures; c.pishi.timer = 999; c.jessi.timer = 999; });
       const st0 = await p.evaluate(() => [__loft.creatures.pishi.state, __loft.creatures.jessi.state]);
       await standAt(p, JAR.stand, yawTo(JAR.stand, JAR.at));

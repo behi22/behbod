@@ -5,7 +5,7 @@ import { openStage } from './stage.mjs';
 // Pishi, Jessi and BH-22 in the house's own frames, sixty a second, where something used to go into something else: paws on
 // the lounge's steps, over a rug's edge and as their tag is cut short, the ball as their game is cut short, and her tail as BH-22 comes for her. Millimetres.
 const MOST = 4, stage = await openStage(), skip = stage ? false : 'three.js could not be fetched';
-const eyes = stage && await import('../eyes.mjs'), { makeCollision } = await import('../../web/src/pure/collide.js'), { makeNav } = await import('../../web/src/pure/nav.js'), { MOUTH } = await import('../../web/src/pure/jessi.js'), { BALL, RIDE, course } = await import('../../web/src/pure/together.js');
+const eyes = stage && await import('../eyes.mjs'), { makeCollision } = await import('../../web/src/pure/collide.js'), { makeNav } = await import('../../web/src/pure/nav.js'), { MOUTH } = await import('../../web/src/pure/jessi.js'), { BALL, RIDE, course } = await import('../../web/src/pure/together.js'), { LAP } = await import('../../web/src/pure/pishi.js');
 const { readFileSync } = await import('node:fs'), meta = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url))), { groundAt } = makeCollision(meta), nav = makeNav(meta, { off: n => n === 'slider_slide' });
 
 async function house(me, places, seed = 7, fps = 60) {
@@ -135,4 +135,9 @@ test('pushed by BH-22, both times, the ball has its shadow under it and its seam
 test('on her ride she purrs', { skip }, async () => {
   const S = await house([8, 11, -0.45], { bh22: [[10.6, 5, 0], 'pause'], pishi: [[11.5, 11, 0], 'sit'], jessi: [[3, 13, -0.45], 'sniff'] }, 7, 30); await S.until(1.5); S.said.length = 0;
   assert.ok(S.C.start('ride')); const purrs = await S.until(60, () => S.said.some(s => JSON.stringify(s).includes('prrr'))); S.close(); assert.ok(purrs, JSON.stringify(S.said));
+});
+test('I sit down while the pets are still on their way here: the house goes on', { skip }, async () => {
+  let there = null;
+  const S = await stage.house({ me: [8, 11, -0.45], early: (S, wait) => { Object.assign(S.ctx, { mode: 'sit', free: false, seated: true, seat: LAP.seat }); wait(40); there = S.C.pishi.here; } });
+  S.close(); assert.equal(there, false);
 });

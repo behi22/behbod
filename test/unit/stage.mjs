@@ -49,8 +49,9 @@ export async function openStage() {
   const meta = JSON.parse(readFileSync(new URL('assets/world.json', web))), nav = makeNav(meta, { off: n => n === 'slider_slide' });
   const [{ makeCreatures }, { makeMe }, { makeLegs }, { makePetHands }, { makeIdle }, { b2t }] = await Promise.all(['creatures', 'me', 'legs', 'pethands', 'idle/index', 'engine'].map(f => import(new URL(f + '.js', src))));
 
-  // I and the pets in the house, me at `me` (Blender axes) looking along `facing`. `seed`: the chances they take.
-  async function house({ me: at, facing = 0, seed = 7, look = {}, fps = 60 }) {
+  // I and the pets in the house, me at `me` (Blender axes) looking along `facing`. `seed`: the chances they take. `early`: called
+  // while the pets are still on their way, with a call that lets seconds go by.
+  async function house({ me: at, facing = 0, seed = 7, look = {}, fps = 60, early = null }) {
     const col = makeCollision(meta), quiet = new Proxy({}, { get: () => () => {} }), said = [], random = Math.random, wall = performance.now; let clock = 100;
     Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647; performance.now = () => clock * 1000;
     const scene = new T.Scene(), me = makeMe(scene, await read('assets/behbod_v3.glb'), { saved: look, renderer: any(), sitposes: null }), legs = makeLegs(me, col), pos = b2t(...at);
@@ -81,7 +82,7 @@ export async function openStage() {
     S.close = () => { Math.random = random; performance.now = wall; };
     S.still = 0; S.here = { spots: [] };
     // Their bodies are fetched in the house's quiet moments.
-    C.tick(0, clock, ctx); for (let i = 0; i < 4000 && !(C.pishi.body && C.jessi.body); i++) await new Promise(done => setTimeout(done, 5));
+    C.tick(0, clock, ctx); early?.(S, secs => { for (let i = 0; i < secs * 30; i++) C.tick(1 / 30, clock += 1 / 30, ctx); }); for (let i = 0; i < 4000 && !(C.pishi.body && C.jessi.body); i++) await new Promise(done => setTimeout(done, 5));
     S.hands = makePetHands(me); S.makeIdle = o => { S.idle = makeIdle(me, o); return S.idle; };
     return S;
   }

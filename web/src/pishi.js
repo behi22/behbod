@@ -372,7 +372,7 @@ export function makePishi(scene, meta, { pishi, moves, place, goTo, hops, ground
     zoomies: { states: ['zoomies'], go: zoomies, can: () => free() && flat(ctx.player, at(pishi.pos)) < 10 },
     knock: { states: ['todesk', 'knock'], go: knock, can: () => free() && pen.at === 'home' && (ctx.mode === 'desk' || flat(ctx.player, PEN.home) < 4.5) },
     fish: { states: ['tofish', 'fish'], go: fish, can: () => free() && flat(ctx.player, TANK.lid) < 9 },
-    lap: { states: ['tolap'], go: toLap, can: () => ctx.seat === LAP.seat && !pishi.hop && ['sit', 'wander'].includes(pishi.state) },
+    lap: { states: ['tolap'], go: toLap, can: () => pishi.here && ctx.seat === LAP.seat && !pishi.hop && ['sit', 'wander'].includes(pishi.state) },
   };
   // Every one of her clips by its name (and the climb), for a walkthrough: the thing she does it in.
   const clips = {
