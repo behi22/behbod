@@ -225,8 +225,10 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
     let d = Math.atan2(dx, dz) - a.facing; d = Math.atan2(Math.sin(d), Math.cos(d));
     a.facing += d * Math.min(1, dt * k);
   }
+  // With Pishi on its top, or on her way up or down, and something else on its mind already: it stands still till she is off.
+  const carriesHer = () => !!(pishi.riding || pishi.hop?.mount), waitsForHer = () => carriesHer() && (r2.state !== 'ride' || (!!pishi.hop && !pishi.hop.b.mount));
   function move(a, dt) {
-    if (a === r2) { botMoves.tick(dt, now); if (botMoves.stopped) heldUp(dt); else r2.held = Math.max(0, r2.held - dt); return; }
+    if (a === r2) { botMoves.tick(dt, now, waitsForHer()); if (botMoves.stopped) heldUp(dt); else r2.held = Math.max(0, r2.held - dt); return; }
     if (now < a.hailed && (a === pishi ? pishiFree() : jessiFree())) moves.heed(a, r2.pos);
     moves.tick(a, dt);
   }
@@ -702,9 +704,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
     if (job.at === 'work') {
       if ((r2.humAt -= dt) < 0) { r2.humAt = 0.45; blip(fx.hum, r2, lastPlayer); }
       act.pitch = 0.03;
-      // With someone riding on it, it goes low, level and slow.
-      if (r2.rider) { act.y = -0.02; act.pitch = 0; act.level = true; }
-      const more = workLanes(job.lanes, botMoves.bot, r2.rider ? 0.24 : 0.36, act);
+      const more = workLanes(job.lanes, botMoves.bot, 0.36, act);
       // Someone in its way for long: it calls it done.
       job.held = Math.abs(botMoves.bot.v) < 0.01 && Math.abs(botMoves.bot.w) < 0.05 ? (job.held || 0) + dt : 0;
       if (more && job.held < 6) return;
@@ -1224,7 +1224,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
     };
     return s;
   }, spotAt, take, letGo, bark, ball, roll: v => { flight = { at: fly(ball.position.toArray(), v, under), t: 0 }; }, still: () => !flight || flight.t >= secsOf(flight.at), rest: () => (flight ? flight.at[flight.at.length - 1] : ball.position.toArray()), left: () => !ballGone && !jessi.carry, floor: under };
-  const bot = { fresh: r2Fresh, moves: botMoves, feel, hum: () => blip(fx.hum, r2, lastPlayer), chirp: () => blip(sfx.chirp, r2, lastPlayer), yay: () => blip(p => sfx.word('yay', p), r2, lastPlayer) };
+  const bot = { fresh: r2Fresh, moves: botMoves, roll: lastLeg, met: () => { fondAt = now; }, say: text => r2.bub.say(text, now), feel, hum: () => blip(fx.hum, r2, lastPlayer), chirp: () => blip(sfx.chirp, r2, lastPlayer), yay: () => blip(p => sfx.word('yay', p), r2, lastPlayer) };
   const pals = makeTogether({ pishi, jessi, r2, moves, cat, dog, bot, goTo, groundAt, free: { pishi: () => pishiFree(), jessi: () => jessiFree(), bh22: () => r2Free() } });
   // Each moment: its resident, the states that belong to it, when it can happen and how it starts (and tidies up
   // when cut short).
@@ -1441,10 +1441,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
       r2.route = []; r2.then = null; r2.pending = null; r2.epoch++; r2.speed = r2.base;
       if (r2.state.startsWith('keeper')) { r2.state = 'pause'; r2.timer = 1.5; r2.stops = 2; r2.bub.say('good game', now); }
     },
-    // Its top for a rider: the middle of it in the world, and how it tilts and turns. `rider(pet)` tells it she is on it, null
-    // that she has jumped off.
-    perch(at, turn) { r2.dome.updateWorldMatrix(true, false); r2.dome.localToWorld(at.set(0, 0.148, 0)); r2.dome.getWorldQuaternion(turn); },
-    rider(pet) { r2.rider = pet; },
     // The DEPLOY dance, wherever it is, unless it is out on an errand or playing its message.
     celebrate() {
       if (!r2.here || holoT >= 0 || ![...FREE, 'talk'].includes(r2.state)) return false;
@@ -1490,7 +1486,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
       if (r2.here && ctx.seated && !wasSeated && ctx.stand && !byFire(...ctx.stand) && Math.random() < 0.6) bringTea(ctx.stand);
       lastMode = ctx.mode; wasSeated = ctx.seated;
       // Whoever is not here yet waits where they will first be seen, and does nothing.
-      if (r2.here) { comeAsk(ctx); tickR2(dt, ctx); tickRoom(dt, ctx); tickMood(); tickHolo(dt); }
+      if (r2.here) { comeAsk(ctx); if (!waitsForHer()) tickR2(dt, ctx); if (!carriesHer()) tickRoom(dt, ctx); tickMood(); tickHolo(dt); }
       if (pishi.here) cat.tick(dt, now, ctx);
       if (jessi.here) tickJessi(dt, ctx);
       tickMoments(dt, ctx); pals.tick(now, ctx);
@@ -1501,7 +1497,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
         a.bub.tick(t);
         // Resting on something (her bed, a shelf), her shadow lies on it. It is under the middle of her body, which a roll
         // or sitting up to beg takes some way from where she stands, and wider the lower that is: lying, curled up.
-        const gy = a.onFloor || a.hop ? groundAt(a.pos.x, a.pos.z, a.pos.y + 0.05, a.shadow.geometry.parameters.radius) : a.pos.y, body = a.body?.bone && a.body;
+        const gy = a.onFloor || a.hop || a.riding ? groundAt(a.pos.x, a.pos.z, a.pos.y + 0.05, a.shadow.geometry.parameters.radius) : a.pos.y, body = a.body?.bone && a.body;
         const mid = body ? V.setFromMatrixPosition(body.bone('hips').matrixWorld).lerp(V1.setFromMatrixPosition(body.bone('neck1').matrixWorld), 0.5) : a.pos;
         a.shadow.visible = a.here && a.pos.y - gy < 0.6;
         a.shadow.position.set(mid.x, gy + 0.012, mid.z);
@@ -1515,7 +1511,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
       }
       cat.after(dt);
       botMoves.pose(dt);
-      r2.vacuum?.tick(dt, (x, z) => groundAt(x, z, r2.pos.y) - r2.pos.y); r2.hose?.tick(dt); pals.after();
+      r2.vacuum?.tick(dt, (x, z) => groundAt(x, z, r2.pos.y) - r2.pos.y); r2.hose?.tick(dt); pals.after(dt);
       charge.tick(dt, !!r2.legs && ((r2.state === 'dock' && !r2.moving && r2.dockT > 0.6) || (r2.state === 'greet' && r2.docked)), lowPower(hourNow()));
       animatePet(pishi, dt);
       animatePet(jessi, dt); tickToy();

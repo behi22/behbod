@@ -402,3 +402,31 @@ test('with a wall behind her Pishi swings her tail to the free side; in the open
   for (let i = 0; i < 90; i++) moves.tick(a, 1 / 60);
   assert.ok(Math.abs(a.m.tail) > 0.7, String(a.m.tail)); a.pos.z = 1; for (let i = 0; i < 90; i++) moves.tick(a, 1 / 60); assert.ok(Math.abs(a.m.tail) < 0.05);
 });
+
+test('up on something that carries her each paw comes down on its place there; she rides along, and springs off only once it stands still', () => {
+  const moves = makeMoves({ groundAt: flat }), a = pet(), top = { x: 0, y: 0.3, z: 0.5, still: false };
+  moves.join(a, 'pishi');
+  const at = [[0.03, 0.05], [-0.03, 0.05], [0.03, -0.04], [-0.03, -0.04]], mount = { still: () => top.still, paws(i, h) { h.x = top.x + at[i][0]; h.y = top.y; h.z = top.z + at[i][1]; h.yaw = 0; } };
+  let up = 0, down = 0, step = 0, was = { ...a.pos }, paws = a.m.paws.paws.map(p => ({ ...p }));
+  const go = n => { for (let i = 0; i < n; i++) {
+    moves.tick(a, DT);
+    step = Math.max(step, Math.hypot(a.pos.x - was.x, a.pos.y - was.y, a.pos.z - was.z)); was = { ...a.pos };
+    a.m.paws.paws.forEach((p, k) => { if (p.down && paws[k].down) assert.ok(Math.hypot(p.x - paws[k].x, p.y - paws[k].y, p.z - paws[k].z) < 1e-6, `paw ${k} slid`); });
+    paws = a.m.paws.paws.map(p => ({ ...p }));
+  } };
+  moves.jump(a, Object.assign({ x: 0, y: 0.3, z: 0.5 }, { mount }), () => up++);
+  assert.equal(a.hop.mount, mount);
+  go(120);
+  assert.ok(up === 1 && a.riding === mount && !a.hop && !a.m.jump, 'it has her');
+  a.m.paws.paws.forEach((p, i) => assert.ok(Math.hypot(p.x - at[i][0], p.y - 0.3, p.z - 0.5 - at[i][1]) < 1e-9, `paw ${i} on its place`));
+  // On its way she does nothing of her own, not even when told to jump off.
+  moves.jump(a, { x: 0.4, y: 0, z: 0.9 }, () => down++);
+  assert.equal(a.hop.mount, mount);
+  go(60);
+  assert.ok(a.riding === mount && !a.m.jump && down === 0, 'she waits for it to stop');
+  top.still = true;
+  go(1); assert.ok(a.m.jump && a.riding === mount, 'she gathers herself on it');
+  go(100);
+  assert.ok(down === 1 && a.riding === null && !a.hop, 'she is off');
+  assert.ok(Math.hypot(a.pos.x - 0.4, a.pos.y, a.pos.z - 0.9) < 1e-6 && step < 0.08, `${step}`);
+});
