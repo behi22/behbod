@@ -136,6 +136,16 @@ test('on her ride she purrs', { skip }, async () => {
   const S = await house([8, 11, -0.45], { bh22: [[10.6, 5, 0], 'pause'], pishi: [[11.5, 11, 0], 'sit'], jessi: [[3, 13, -0.45], 'sniff'] }, 7, 30); await S.until(1.5); S.said.length = 0;
   assert.ok(S.C.start('ride')); const purrs = await S.until(60, () => S.said.some(s => JSON.stringify(s).includes('prrr'))); S.close(); assert.ok(purrs, JSON.stringify(S.said));
 });
+const PLACES = [[[10.33, 11.45, 0], [7.57, 5.92, 0]], [[10.2, 11.28, 0], [8.23, 6.34, 0]], [[10.63, 12.17, 0], [8.5, 5.55, 0]]];
+test('she takes her place behind BH-22 for her ride without going into it', { skip }, async () => {
+  const deep = [];
+  for (const [her, it] of PLACES) {
+    const S = await house([17.5, 0, -9], { bh22: [it, 'pause'], pishi: [her, 'sit'], jessi: [[13.6, 13.4, 0], 'sniff'] }), worst = S.watch();
+    S.C.start('ride'); const up = await S.until(45, () => S.C.pishi.riding);
+    S.close(); deep.push(up ? worst['pishi in BH-22']?.mm || 0 : 'never up');
+  }
+  assert.ok(deep.every(mm => mm <= MOST), deep.join());
+});
 test('I sit down while the pets are still on their way here: the house goes on', { skip }, async () => {
   let there = null;
   const S = await stage.house({ me: [8, 11, -0.45], early: (S, wait) => { Object.assign(S.ctx, { mode: 'sit', free: false, seated: true, seat: LAP.seat }); wait(40); there = S.C.pishi.here; } });

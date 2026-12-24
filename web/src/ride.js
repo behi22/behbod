@@ -89,7 +89,11 @@ export function makeRide({ begin, end, calm, near, free, pishi, jessi, r2, cat, 
     await s.wait(1.1);
     pishi.rest = 'stand';
     const [x, y] = behind();
-    if (Math.hypot(pishi.pos.x - x, pishi.pos.z + y) > 0.06 && !await s.at(behind(), 0.5)) { end(); return; }
+    // Turned to her place first: from so near she cannot curve on to it, and would go round it for another try.
+    if (Math.hypot(pishi.pos.x - x, pishi.pos.z + y) > 0.06) {
+      await s.face(heading(pishi.pos, { x, z: -y }));
+      if (!await s.at(behind(), 0.5)) { end(); return; }
+    }
     g.does = 'waits';
     await s.face(r2.facing);
     await s.wait(0.6);
