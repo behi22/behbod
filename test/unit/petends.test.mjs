@@ -23,15 +23,55 @@ const say = w => (w ? `${w.mm} mm at ${w.t} s (${w.what})` : 'none');
 
 const PARKED = { bh22: [[6.6, 1.2, 0], 'dock'], pishi: [[14.5, 4, 0], 'sit'], jessi: [[15.8, 4.5, 0], 'sniff'] };
 // Sent from one place to another at a trot: how long she takes, and what is worst on her way.
-async function trot(S, who, from, to, speed) {
-  const a = S.C[who], way = nav.path(from, to), page = ([x, y, z]) => new S.T.Vector3(x, z, -y); let there = false;
+async function trot(S, who, from, to, speed, way = nav.path(from, to)) {
+  const a = S.C[who], page = ([x, y, z]) => new S.T.Vector3(x, z, -y); let there = false;
   S.put(who, [from[0], from[1], groundAt(from[0], -from[1], from[2] + 0.2)], { state: who === 'pishi' ? 'sit' : 'sniff' }); a.facing = Math.atan2(way[1][0] - from[0], from[1] - way[1][1]); S.C.moves.stand(a);
   S.see = null; await S.until(1.2, () => { S.C.moves.rest(a, 'stand'); return false; });
   const worst = S.watch(), t = S.t; Object.assign(a, { speed, route: way.slice(1).map(page), then: () => { there = true; } });
   await S.until(20, () => { a.timer = 99; return there; });
   assert.ok(there, `${who} never came to ${to}`);
-  return { secs: S.t - t, slide: worst[`${who} slide`], floor: worst[`${who} floor`] };
+  return { secs: S.t - t, slide: worst[`${who} slide`], floor: worst[`${who} floor`], jolt: worst[`${who} jolt`] };
 }
+// No joint's step changes by more than this from one frame to the next; in a run over level floor it is 55.
+const JOLT = 70, WAYS = [['jessi', 0.6, [17.12, 10.2, 0.3], [18.52, 9.57, 0.3]], ['jessi', 1.3, [16.9, 10.98, 0.3], [18.9, 13.07, 0]], ['jessi', 1.3, [19.89, 10.21, 0.15], [17.49, 11.49, 0.3]], ['jessi', 2.6, [19.48, 12.4, 0.15], [15.95, 10.75, 0]], ['pishi', 1.3, [17.12, 10.2, 0.3], [18.52, 9.57, 0.3]], ['pishi', 2.6, [17.12, 10.2, 0.3], [18.52, 9.57, 0.3]]];
+test('round and over the piano\'s round step at any pace: no paw drops off it in a frame, and no spring or edge throws her body up', { skip }, async () => {
+  const S = await house([2, 2, 0], { ...PARKED, jessi: [[2, 13, 0], 'sniff'] });
+  for (const [who, speed, from, to] of WAYS) { S.lay(who === 'jessi' ? 'pishi' : 'jessi', who === 'jessi' ? [14.5, 4, 0.45] : [2, 13, 0], who === 'jessi' ? 'sit' : 'sniff'); const { jolt } = await trot(S, who, from, to, speed); assert.ok(jolt.mm <= JOLT, `${who} at ${speed} from ${from} to ${to}: ${say(jolt)}`); }
+  S.close();
+});
+test('setting off at a walk, a trot and a run, her chest and her head stay up', { skip }, async () => {
+  const S = await house([2, 2, 0], { ...PARKED, jessi: [[2, 13, 0], 'sniff'] }), v = new S.T.Vector3();
+  for (const who of ['jessi', 'pishi']) for (const [speed, most] of [[0.6, 4.5], [1.3, 4.5], [2.6, 6]]) {
+    const a = S.C[who], high = n => a.body.bone(n).getWorldPosition(v).y; S.put(who, [11, 12.4, 0], { state: who === 'pishi' ? 'sit' : 'sniff' }); a.facing = Math.PI / 2; S.C.moves.stand(a);
+    await S.until(1.2, () => { S.C.moves.rest(a, 'stand'); return false; }); const chest = high('chest'); let dive = 0, was = high('mouth'), dash = 0;
+    Object.assign(a, { speed, route: [new S.T.Vector3(15.5, 0, -12.4)], then: null });
+    await S.until(1.2, () => { a.timer = 99; dive = Math.max(dive, chest - high('chest')); const y = high('mouth'); dash = Math.max(dash, Math.abs(y - was) * 60); was = y; return false; });
+    assert.ok(dive * 100 < most, `${who} at ${speed}: ${(dive * 100).toFixed(1)} cm down`); assert.ok(dash < 1.7, `${who} at ${speed}: her head at ${dash.toFixed(2)} m/s`);
+  }
+  S.close();
+});
+test('asked for a clip or to sit astride a step, she first goes on to level floor, and none of her drops', { skip }, async () => {
+  const S = await house([20, 3, 0.45], { ...PARKED, jessi: [[2, 13, 0], 'sniff'] });
+  for (const [who, what, from, x] of [['jessi', 'stretch', [8.6, 10, -0.45], 9.32], ['jessi', 'stretch', [11, 10, 0], 9.74], ['pishi', 'sit', [8.6, 10, -0.45], 9.32], ['pishi', 'stretch', [11, 10, 0], 9.8]]) {
+    const a = S.C[who], to = [x, 10, 0]; S.lay(who === 'jessi' ? 'pishi' : 'jessi', who === 'jessi' ? [14.5, 4, 0.45] : [2, 13, 0], who === 'jessi' ? 'sit' : 'sniff');
+    await trot(S, who, from, to, 0.6, [from, to]); S.see = null; await S.until(0.8, () => { S.C.moves.rest(a, 'stand'); a.timer = 99; return false; });
+    const ys = a.m.paws.paws.map(p => p.y), worst = S.watch(); let over = false; assert.ok(Math.max(...ys) - Math.min(...ys) > 0.1, `${who} does not stand astride: ${ys.map(y => y.toFixed(2))}`);
+    if (what === 'stretch') S.C.moves.play(a, what, { then: () => { over = true; } });
+    await S.until(14, () => { a.timer = 99; S.C.moves.rest(a, what === 'sit' ? 'sit' : 'stand'); return what === 'sit' ? a.sitK === 1 : over; });
+    assert.ok(what === 'sit' ? a.sitK === 1 : over, `${who} never did it`); assert.ok(worst[`${who} jolt`].mm <= JOLT, `${who} ${what} from ${from[0]}: ${say(worst[`${who} jolt`])}`);
+    const end = a.m.paws.paws.map(p => p.y); assert.ok(Math.max(...end) - Math.min(...end) < 0.02, `${who} ends on ${end.map(y => y.toFixed(2))}`);
+  }
+  S.close();
+});
+// Failed while a clip was lost with the way off the step: she stood before me with the ball for good.
+test('back with the ball beside a step, me in her way off it, she still gives it to me', { skip }, async () => {
+  for (const turn of [4, 9]) {
+    const S = await house([11.9, 10.2, 0], { ...PARKED, jessi: [[11, 10, 0], 'sniff'] }), { C } = S, a = C.jessi; await S.until(1);
+    S.ctx.facing = turn * Math.PI / 6; C.force('j_fetch'); assert.ok(await S.until(12, () => a.carry), 'she never had it');
+    await S.until(0.95); S.pos.set(a.pos.x + 1.2, 0, a.pos.z + 0.8); const back = await S.until(25, () => a.state === 'happy'); S.close();
+    assert.ok(back && !a.carry, `thrown to ${turn * 30} degrees: she stands at ${a.pos.x.toFixed(2)}, ${(-a.pos.z).toFixed(2)} with it`);
+  }
+});
 for (const [who, up, down] of [['pishi', 4.95, 5.85], ['jessi', 4.4, 5.3]]) test(`${who} trots up and down the lounge's steps, and every paw stays where it is set down`, { skip }, async () => {
   const S = await house([17, 3, 0], PARKED), low = [8.4, 9.6, -0.45], high = [11, 9.6, 0];
   for (const [from, to, most] of [[low, high, up], [high, low, down]]) { const { secs, slide } = await trot(S, who, from, to, 1.1); assert.ok(slide.mm <= MOST, `slide ${say(slide)}`); assert.ok(secs < most, `${secs.toFixed(2)} s`); }

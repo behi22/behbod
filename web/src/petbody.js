@@ -244,7 +244,7 @@ function* makePetBody(kind, gltf, book) {
   if (hairs) softWhiskers(hairs);
   const gaits = ['walk', 'trot', 'run'].map(n => clips[n]), layers = [];
   const fit = { lift: 0, pitch: 0 }, along = new Float32Array(legs.length), under = new Float32Array(legs.length), fitG = new Float32Array(legs.length);
-  const S = { sinkHips: 0, sinkChest: 0 }, clear = [0, 0];
+  const S = { sinkHips: 0, sinkChest: 0, over: [0, 0], onEdges: 0, going: 0 }, clear = [0, 0];
   // Each paw's way off the clip's own place, across the floor and round: held while the paw is down, let go in the air.
   const off = legs.map(() => ({ x: 0, z: 0, yaw: 0, held: false, hx: 0, hz: 0 }));
 
@@ -432,14 +432,15 @@ function* makePetBody(kind, gltf, book) {
     lean.rotation.x = -fit.pitch;
     lean.position.y = fit.lift + h * (1 - Math.cos(fit.pitch)); lean.position.z = h * Math.sin(fit.pitch);
   }
-  // How far the top of leg l must come down for its paw to be in reach, the leg just short of straight.
+  // How far the top of leg l must come down for its paw to be in reach, the leg just short of straight. As she sets off on
+  // the flat, a paw on its way asks for it only as it comes down: it would pull her chest down with a jerk.
   function sink(l, g) {
     const L = legs[l], p = g.paws.paws[l];
     vA.setFromMatrixPosition(L.upper.matrixWorld); vK.setFromMatrixPosition(L.lower.matrixWorld); vC.setFromMatrixPosition(L.meta.matrixWorld); vT.setFromMatrixPosition(L.toe.matrixWorld);
     const R = (vA.distanceTo(vK) + vK.distanceTo(vC)) * 0.99;
     _v.subVectors(vC, vT).applyAxisAngle(Y, wrap(p.yaw - (L.front ? g.chest : g.hips)));
     const h = Math.hypot(p.x + _v.x - vA.x, p.z + _v.z - vA.z), top = p.y + L.ball + _v.y + Math.sqrt(Math.max(0, R * R - h * h));
-    return Math.max(0, Math.min(g.build.crouch, vA.y - top));
+    return Math.max(0, Math.min(g.build.crouch, vA.y - top)) * (p.down ? 1 : Math.max(g.onStairs, soft(S.going), 0.6 * soft(2 * p.s - 1)));
   }
   // How far her hips and her chest must come up, [hips, chest], for the stairs' edges to stay out of her: whatever part of
   // her trunk is under one lifts the end it is nearer to more.
@@ -473,13 +474,15 @@ function* makePetBody(kind, gltf, book) {
       // She sinks over a paw her leg would not reach, hips and chest each as far as they must, and comes up slower.
       tilt(b.high); lean.rotation.z = g.roll;
       a.root.updateMatrixWorld(true);
+      // Two seconds until she is well on her way.
+      S.going = g.mode === 'walk' ? Math.min(1, S.going + dt / 2) : 0;
       const hips = Math.max(sink(2, g), sink(3, g)), chest = Math.max(sink(0, g), sink(1, g));
       if (flies) S.sinkHips = S.sinkChest = 0;
       S.sinkHips += (hips - S.sinkHips) * (hips > S.sinkHips ? 1 - Math.exp(-dt * 30) : 1 - Math.exp(-dt * 5));
       S.sinkChest += (chest - S.sinkChest) * (chest > S.sinkChest ? 1 - Math.exp(-dt * 30) : 1 - Math.exp(-dt * 5));
       if (!flies) ride(g.hipsY - S.sinkHips, g.chestY - S.sinkChest, b, base);
     } else {
-      S.sinkHips = S.sinkChest = 0;
+      S.sinkHips = S.sinkChest = S.going = 0;
       let n = 0;
       for (let l = 0; l < legs.length; l++) {
         _v.setFromMatrixPosition(legs[l].toe.matrixWorld);
@@ -496,12 +499,15 @@ function* makePetBody(kind, gltf, book) {
     const over = clips[g.clip?.name]?.hang ?? -1;
     held = b => { for (let l = 0; l < legs.length; l++) if (walks ? legBone[b] : P[l] > 0.5 && legs[l].paw(b)) return true; return !walks && over >= 0 && legs[over].chain.has(b); };
     skinning();
-    // On a way with stairs she rides over their edges, and springs from tread to tread.
+    // On a way with stairs she rides over their edges, and springs from tread to tread; setting off or stopping astride one
+    // she comes up to that, and down from it, bit by bit.
     const rim = walks && g.steep && g.mode === 'walk' ? along => g.rimAt(g.s + along) : null;
-    if (rim) {
-      const [hips, chest] = clearOf(rim, root, fx, fz, g.build, clear);
-      ride(g.hipsY - S.sinkHips + hips + g.hop[0], g.chestY - S.sinkChest + chest + g.hop[1], g.build, base);
-      slope = Math.tan(fit.pitch); floor = base + fit.lift;
+    S.onEdges = rim ? S.onEdges + (1 - S.onEdges) * (1 - Math.exp(-dt * 10)) : 0;
+    if (rim) clearOf(rim, root, fx, fz, g.build, clear);
+    for (const k of [0, 1]) S.over[k] = rim ? clear[k] * S.onEdges + g.hop[k] : walks && !flies ? S.over[k] * letGo : 0;
+    if (rim || S.over[0] + S.over[1] > 1e-4) {
+      ride(g.hipsY - S.sinkHips + S.over[0], g.chestY - S.sinkChest + S.over[1], g.build, base);
+      if (rim) { slope = Math.tan(fit.pitch); floor = base + fit.lift; }
       tilt(g.build.high); a.root.updateMatrixWorld(true); skinning();
     }
     // Banked on something soft and sloping (my lap), she sinks into it instead.
