@@ -768,7 +768,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
     stopWater(); r2.state = 'pause'; r2.timer = 2; feel('happy', 1.6); r2.bub.say('all better', now, 1.8);
   }
   function stopWater() { if (r2.hose) Object.assign(r2.hose, { want: 0, pouring: false }); r2.waterT = -1; }
-  // A clear night: out to the telescope on the balcony, looking up a while.
+  // A clear night: out to the telescope on the balcony, looking up a while with hearts in its eyes.
   const SCOPE_LOOK = b2t(...SCOPE.look);
   function stargaze() {
     r2Fresh();
@@ -782,7 +782,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
   }
   function tickScope(dt) {
     if (!r2.atScope) return;
-    faceTo(r2, SCOPE_LOOK, dt);
+    faceTo(r2, SCOPE_LOOK, dt); feel('love', 0.3);
     if ((r2.timer -= dt) > 0) return;
     r2.atScope = false; r2.state = 'pause'; r2.timer = 2; r2.stops = Math.min(r2.stops, 1);
   }

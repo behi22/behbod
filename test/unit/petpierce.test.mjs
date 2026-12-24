@@ -4,6 +4,7 @@ import { openStage } from './stage.mjs';
 import { makeSkin, makeSolid, deepest } from './touch.mjs';
 import { loadFigure } from './figure.mjs';
 import { makePierce, HEADS, CLOTHES } from './pierce.mjs';
+import { SILL } from '../../web/src/pure/pishi.js';
 
 // My hand on Pishi and on Jessi in the house's own frames, looked at 30 times a second: nothing of me in her, in me or in
 // the floor, and my hand on her fur while it strokes. Millimetres.
@@ -54,4 +55,18 @@ for (const [i, [name, [who, begin]]] of Object.entries(WAYS).entries()) test(`${
 test('the check sees me 3 cm too low: my hand in her, my knee and my soles in the floor', { skip }, async () => {
   const { top, gaps } = await watch('pishi', 'hood', WAYS['Pishi stroked'][1], { secs: 7, spoil: S => { S.me.root.position.y -= 0.03; S.me.root.updateMatrixWorld(true); } });
   assert.ok(top.her > 15 && top.floor > 8 && top.sole > 25 && gaps[0] < -10, JSON.stringify([top, gaps[0]]));
+});
+test('on the window sill she sits facing out through the glass, petted too, with nothing of her in the glass or the sill', { skip }, async () => {
+  const S = await stage.house({ me: [6.2, 14.15, 0], seed: 9 }), a = S.C.pishi, skin = makeSkin(S.T, a.body.meshes), top = { off: 0, glass: 0, sill: 0 }; let n = 0, there = 0;
+  S.put('jessi', [12, 6], { state: 'nap' }); S.put('pishi', [10.6, 13.9]); await S.run(1); S.C.start('maow');
+  const watch = (secs, until = '') => S.run(secs, () => {
+    if (a.state === until) return false; if (!['birds', 'window'].includes(a.state)) return;
+    there += 1 / 60; top.off = Math.max(top.off, Math.abs(Math.atan2(Math.sin(a.facing - SILL.out), Math.cos(a.facing - SILL.out))));
+    if (n++ % 6) return;
+    for (const p of skin.now().parts) for (const i of p.pick) { const [, up, z] = p.at.subarray(i * 3, i * 3 + 3); top.glass = Math.max(top.glass, -z - 15); if (-z > 14.5 && -z < 14.9) top.sill = Math.max(top.sill, 0.53 - up); }
+  });
+  await watch(40, 'window'); a.timer = 60; S.C.act('pishi', S.ctx); await watch(8); assert.ok(!a.onFloor, 'she stays up for it');
+  assert.ok(there > 14 && top.off < 0.07 && top.glass <= 0 && top.sill < 0.004, `${there.toFixed(1)} s there, ${JSON.stringify(top)}`);
+  await S.run(30, () => { if (a.state === 'window') a.timer = 0; return !(a.onFloor && !a.hop); }); S.close();
+  assert.ok(a.onFloor && Math.hypot(a.pos.x - SILL.floor[0], a.pos.z + SILL.floor[1]) < 0.3, `down at ${[a.pos.x, -a.pos.z, a.pos.y]}`);
 });
