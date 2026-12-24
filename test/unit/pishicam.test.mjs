@@ -77,7 +77,7 @@ test('what she is doing, from what she is up to, in plain words', () => {
   assert.equal(doingOf('something new'), 'around');
   assert.equal(doingOf('zoomies'), 'racing around');
   assert.equal(doingOf('sunnap'), 'asleep in the sun');
-  for (const s of ['window', 'towindow', 'climb', 'perch', 'treesit', 'flee', 'wander', 'down', 'todesk', 'treat', 'petted', 'sit',
+  for (const s of ['window', 'towindow', 'climb', 'perch', 'treesit', 'flee', 'ride', 'wander', 'down', 'todesk', 'treat', 'petted', 'sit',
     'stretch', 'tosun', 'sunnap', 'topiano', 'keywalk', 'birds', 'toseat', 'seat', 'zoomies', 'knock', 'stalk', 'tolap', 'lap', 'tofish', 'fish'])
     assert.ok(/^[a-z ]+$/.test(doingOf(s)) && doingOf(s) !== 'around', s);
 });

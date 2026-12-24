@@ -263,6 +263,7 @@ function* makePetBody(kind, gltf, book) {
     if (a.sneak && clips.creep) { layer(clips.creep, gp * clips.creep.frames / FPS, g.k * a.sneak); layer(clips.crouch, 0, (1 - g.k) * a.sneak); }
     // How she stays, or the way she is going from one such pose to the next.
     if (g.way) layer(clips[g.way.name], g.way.t, 1); else if (g.pose !== 'stand') layer(clips[g.pose], 0, 1);
+    if (g.perched) layer(clips.sit, 0, g.perched);
     postures(a, kind, layers);
     for (let i = 0; i < layers.length; i += 2) {
       const c = clips[layers[i]];
@@ -378,6 +379,18 @@ function* makePetBody(kind, gltf, book) {
     b.updateMatrixWorld(true);
     for (let n = k; n < tailBones.length; n++) { const { i } = tailBones[n]; _sm.multiplyMatrices(bones[i].matrixWorld, boneInv[i]).toArray(skinM, i * 16); }
   }
+  // Up on something small (`w` of the way) it hangs down behind her instead, its end `aside` to her left. HANG: how far each
+  // bone of it points down.
+  const HANG = [0.15, 0.55, 0.95, 1.25, 1.3, 1.05, 0.5, -0.1];
+  function tailDown(th, aside, w) {
+    for (let k = 0; k < tailBones.length; k++) {
+      const { b } = tailBones[k], next = tailBones[k + 1]?.b, way = th + Math.PI - aside * (k + 1) / tailBones.length, dn = HANG[k];
+      if (next) _y.setFromMatrixPosition(next.matrixWorld).sub(_v.setFromMatrixPosition(b.matrixWorld)); else _y.setFromMatrixColumn(b.matrixWorld, 1);
+      _x.set(Math.sin(way) * Math.cos(dn), -Math.sin(dn), Math.cos(way) * Math.cos(dn));
+      qSwing.setFromUnitVectors(_y.normalize(), _x).slerp(qFull.identity(), 1 - w);
+      swing(k);
+    }
+  }
   // And out of what stands round her (`solid`).
   function tailPast(solid, dt) {
     _v.setFromMatrixPosition(tail0.matrixWorld).toArray(_root);
@@ -446,21 +459,21 @@ function* makePetBody(kind, gltf, book) {
     a.root.updateMatrixWorld(true);
     // Walking, her hips and her chest ride over the floor each at its own height (the stairs smoothed into a slope)
     // and she leans into a bend. Still, the body follows the floor under the paws it stands on.
-    const g = a.m, walks = g.stepping;
+    const g = a.m, walks = g.stepping, flies = g.jump || a.riding;
     let slope = 0, floor = base;
     if (walks) {
       const b = g.build;
-      if (g.jump) { fit.pitch = g.pitch; fit.lift = 0; } else ride(g.hipsY, g.chestY, b, base);
+      if (flies) { fit.pitch = g.pitch; fit.lift = 0; } else ride(g.hipsY, g.chestY, b, base);
       slope = Math.tan(fit.pitch); floor = base + fit.lift;
       for (let l = 0; l < legs.length; l++) under[l] = g.paws.paws[l].y - base;
       // She sinks over a paw her leg would not reach, hips and chest each as far as they must, and comes up slower.
       tilt(b.high); lean.rotation.z = g.roll;
       a.root.updateMatrixWorld(true);
       const hips = Math.max(sink(2, g), sink(3, g)), chest = Math.max(sink(0, g), sink(1, g));
-      if (g.jump) S.sinkHips = S.sinkChest = 0;
+      if (flies) S.sinkHips = S.sinkChest = 0;
       S.sinkHips += (hips - S.sinkHips) * (hips > S.sinkHips ? 1 - Math.exp(-dt * 30) : 1 - Math.exp(-dt * 5));
       S.sinkChest += (chest - S.sinkChest) * (chest > S.sinkChest ? 1 - Math.exp(-dt * 30) : 1 - Math.exp(-dt * 5));
-      if (!g.jump) ride(g.hipsY - S.sinkHips, g.chestY - S.sinkChest, b, base);
+      if (!flies) ride(g.hipsY - S.sinkHips, g.chestY - S.sinkChest, b, base);
     } else {
       S.sinkHips = S.sinkChest = 0;
       let n = 0;
@@ -488,10 +501,11 @@ function* makePetBody(kind, gltf, book) {
       tilt(g.build.high); a.root.updateMatrixWorld(true); skinning();
     }
     // Banked on something soft and sloping (my lap), she sinks into it instead.
-    const banked = a.bank > 0.01, lo = g.jump || banked || rim ? Infinity : lowest(free, root, fx, fz, slope);
+    const banked = a.bank > 0.01, lo = flies || banked || rim ? Infinity : lowest(free, root, fx, fz, slope);
     if (lo < floor) { lean.position.y += floor - lo; a.root.updateMatrixWorld(true); skinning(); }
     // Twice: what one bone's tip leaves in the floor (half over on her side, in the air) the second look finds.
-    if (!banked) for (let n = 2; n--;) tailOn(floor - g.below, root, fx, fz, g.jump ? 0 : slope, rim);
+    if (g.perched) tailDown(g.hips, g.aside, g.perched);
+    if (!banked) for (let n = 2; n--;) tailOn(floor - g.below, root, fx, fz, flies ? 0 : slope, rim);
     if (!banked) tailPast(g.solid, dt);
     // Each planted paw on the floor under it: the leg reaches (two bones), the paw keeps its own turn. A paw half
     // planted (between two clips) comes down only partway, but never stays under the floor.
@@ -508,10 +522,13 @@ function* makePetBody(kind, gltf, book) {
       if (!walks) { p.x = vT.x + o.x; p.z = vT.z + o.z; p.y = base + under[l]; p.down = true; }
       const share = walks ? 1 : P[l];
       if (share < 0.02 && Math.abs(o.x) + Math.abs(o.z) < 0.0005) continue;
-      const gap = base + under[l] - lowest(L.paw, root, 0, 0, 0), d = gap > 0 && share > 0.5 ? gap : gap * share;
+      // On something small, her chest and her hips tipped up as she sits there, her paws lie level all the same.
+      const flat = walks ? g.perched : 0, gap = base + under[l] - (flat ? (vT.y - L.ball) * flat : 0) - (flat < 1 ? lowest(L.paw, root, 0, 0, 0) * (1 - flat) : 0), d = gap > 0 && share > 0.5 ? gap : gap * share;
       vA.setFromMatrixPosition(L.upper.matrixWorld); vK.setFromMatrixPosition(L.lower.matrixWorld); vC.setFromMatrixPosition(L.meta.matrixWorld);
       // The paw turned to lie as it was set down, the wrist going round over it.
-      qTurn.setFromAxisAngle(Y, o.yaw); _v.subVectors(vC, vT).applyQuaternion(qTurn);
+      qTurn.setFromAxisAngle(Y, o.yaw);
+      if (flat) qTurn.multiply(_q.setFromAxisAngle(_v.set(fz, 0, -fx), (g.pitch + (L.front ? -0.5 : 0.5) * g.flex) * flat));
+      _v.subVectors(vC, vT).applyQuaternion(qTurn);
       const rolled = walks && roll(_v, _w.set(vA.x - vT.x - o.x, vA.y - vT.y - d, vA.z - vT.z - o.z), (vA.distanceTo(vK) + vK.distanceTo(vC)) * 0.995);
       if (rolled) qToe.setFromRotationMatrix(L.toe.matrixWorld).premultiply(qTurn);
       vC2.set(vT.x + o.x + _v.x, vT.y + d + _v.y, vT.z + o.z + _v.z);

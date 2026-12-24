@@ -7,11 +7,13 @@
 //   ballcut   I throw it myself as it is fetched, BH-22 is spoken to while she runs, another moment as she lies there
 //   tag       BH-22 after Jessi through the lounge, then she after it, till she has it
 //   tagcut    I step in their way, sit down, or call her
+//   ride      Pishi jumps up on BH-22, rides a round on its top and jumps down again
+//   ridecut   on the way I call her, shake the treat jar, sit down, stand before them or speak to BH-22
 //   LOFT_URL=http://127.0.0.1:8893 node test/together.js [outdir] [only: parts, comma-separated]
 const fs = require('fs'), path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
-const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810', OUT = process.argv[2] || 'test-output/together', ONLY = (process.argv[3] || 'nap,napcut,ball,ballcut,tag,tagcut').split(',');
+const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810', OUT = process.argv[2] || 'test-output/together', ONLY = (process.argv[3] || 'nap,napcut,ball,ballcut,tag,tagcut,ride,ridecut').split(',');
 fs.mkdirSync(OUT, { recursive: true });
 let fails = 0;
 const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name}${detail ? ': ' + detail : ''} ${ok ? 'PASS' : 'FAIL'}`); };
@@ -216,9 +218,69 @@ async function tagcut(p) {
     clean(`tag, ${name}`, r.worst);
   }
 }
+const hall = () => { const T = __t; Object.assign(T.ctx, { mode: 'walk', free: true, visits: null }); T.me(17.5, 9); T.put('bh22', [8, 6, 0], 'pause'); T.put('pishi', [10.6, 11.6, 0], 'sit'); T.put('jessi', [13.6, 13.4, 0], 'sniff'); };
+async function ride(p) {
+  await p.evaluate(hall);
+  const r = await p.evaluate(async () => {
+    const T = __t, { C } = T, P = C.pishi, B = C.bh22, { SEAT } = await import('/src/pure/together.js'), shots = [], V = P.pos.clone(), M = B.dome.matrixWorld.clone(), way = { high: 0, tilt: 0, fast: 0, long: 0, lost: 0 };
+    const look = () => { for (const side of [1.9, -0.7]) { const th = B.facing + side; shots.push(T.shot([B.pos.x + Math.sin(th) * 1.7, -(B.pos.z + Math.cos(th) * 1.7), 0.75], [(B.pos.x + P.pos.x) / 2, -(B.pos.z + P.pos.z) / 2, 0.27])); } };
+    let was = null;
+    // Her paws over its top: the ball of a paw is 12.7 mm thick.
+    const see = () => {
+      if (!P.onFloor && !P.hop && !P.riding) way.lost++;
+      if (!P.riding || P.m.jump) { was = null; return false; }
+      M.copy(B.dome.matrixWorld).invert();
+      for (const n of ['paw.L', 'paw.R', 'foot.L', 'foot.R']) way.high = Math.max(way.high, (V.setFromMatrixPosition(P.body.bone(n).matrixWorld).applyMatrix4(M).y - SEAT.top - 0.0127) * 1000);
+      way.tilt = Math.max(way.tilt, Math.acos(Math.min(1, B.dome.matrixWorld.elements[5]))); way.fast = Math.max(way.fast, B.moving ? B.pos.distanceTo(was || B.pos) * 60 : 0); if (was) way.long += B.pos.distanceTo(was);
+      was = B.pos.clone();
+      return false;
+    };
+    await T.run(3);
+    const worst = T.watch(), started = C.start('ride'), asks = await T.run(40, () => see() || P.hop?.b.mount);
+    look(); await T.run(0.55, see); look();
+    const up = await T.run(3, () => see() || P.riding), y = P.pos.y;
+    look(); await T.run(1.2, see); look();
+    await T.run(9, see); look(); await T.run(18, see); look();
+    const off = await T.run(60, () => see() || (!P.riding && P.hop));
+    look();
+    const down = await T.run(3, () => see() || (P.onFloor && !P.hop)), apart = P.pos.distanceTo(B.pos), over = await T.run(8, () => see() || C.moment !== 'ride');
+    look();
+    const rest = [P.state, B.state];
+    T.eyes = null;
+    return { worst, started, asks, up, y, off, down, apart, over, rest, way, shots };
+  });
+  r.shots.forEach((s, i) => save(`ride-${(i >> 1) + 1}${i % 2 ? 'b' : 'a'}.jpg`, s));
+  check('ride: BH-22 comes by, she jumps up on it and down again at the end', r.started && r.asks && r.up && r.y > 0.25 && r.off && r.down && r.apart < 0.9, `${r.apart.toFixed(2)} m from it`);
+  check('ride: a whole round, slowly, its top level and her paws on it', r.way.long > 20 && r.way.fast < 0.56 && r.way.tilt < 0.03 && r.way.high < 4 && !r.way.lost, `${r.way.long.toFixed(1)} m, ${r.way.fast.toFixed(2)} m/s, ${r.way.tilt.toFixed(3)}, paws ${r.way.high.toFixed(1)} mm over it`);
+  check('ride: it ends by itself', r.over && !r.rest.includes('ride'), r.rest.join(', '));
+  clean('ride', r.worst);
+}
+async function ridecut(p) {
+  for (const [name, when] of [['I call her', 9], ['the treat jar as she jumps up', 0], ['I sit down', 14], ['I stand before them', 20], ['I play with BH-22', 6]]) {
+    await p.evaluate(hall);
+    const r = await p.evaluate(async ([name, when]) => {
+      const T = __t, { C, ctx } = T, P = C.pishi, B = C.bh22, beside = (on, side) => T.me(B.pos.x + Math.sin(B.facing) * on + Math.cos(B.facing) * side, -(B.pos.z + Math.cos(B.facing) * on - Math.sin(B.facing) * side));
+      await T.run(3);
+      const worst = T.watch(); C.start('ride');
+      await T.run(40, () => (when ? P.riding : P.m.jump));
+      await T.run(when || 0.5);
+      const started = C.moment === 'ride';
+      if (name.endsWith('her')) { beside(0, 0.7); C.act('pishi', ctx); } else if (name.includes('jar')) C.treats({ pishi: [13.2, 9.4, 0], jessi: [14.4, 9.4, 0] }); else if (name.endsWith('down')) Object.assign(ctx, { mode: 'sit', free: false }); else if (name.endsWith('them')) beside(0.7, 0); else { beside(0, 0.8); while (B.state !== 'play') C.act('bh22', ctx); }
+      await T.run(0.05);
+      const over = C.moment !== 'ride', at = B.pos.clone();
+      let lost = 0;
+      const down = await T.run(3, () => { if (!P.onFloor && !P.hop && !P.riding) lost++; return P.onFloor && !P.hop; }), rolled = B.pos.distanceTo(at), y = P.pos.y;
+      await T.run(3);
+      T.eyes = null;
+      return { worst, started, over, down, lost, rolled, y, then: [P.state, B.state] };
+    }, [name, when]);
+    check(`ride, ${name}: it stops at once and she jumps down`, r.started && r.over && r.down && !r.lost && r.rolled < 0.12 && Math.abs(r.y) < 0.02 && !r.then.includes('ride'), `${(r.rolled * 100).toFixed(0)} cm on, then ${r.then.join(', ')}`);
+    clean(`ride, ${name}`, r.worst);
+  }
+}
 (async () => {
   const b = await launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] }), { p, errs } = await open(b);
-  for (const [id, part] of Object.entries({ nap, napcut, ball, ballcut, tag, tagcut })) if (ONLY.includes(id)) await part(p);
+  for (const [id, part] of Object.entries({ nap, napcut, ball, ballcut, tag, tagcut, ride, ridecut })) if (ONLY.includes(id)) await part(p);
   check('no error in the page', !errs.length, errs.slice(0, 3).join(' | '));
   await b.close();
   process.exit(fails ? 1 : 0);

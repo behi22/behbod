@@ -42,47 +42,55 @@ export function makePishi(scene, meta, { pishi, moves, place, goTo, hops, ground
   function begin(state, more = {}) {
     const mine = ++turn;
     pishi.route = []; pishi.pending = null; pishi.epoch++; waiting = null;
+    // Told something else before she springs up on BH-22, she stays down.
+    if (pishi.hop?.b.mount && !pishi.m.jump) { pishi.hop = null; pishi.onFloor = true; }
     if (!pishi.hop) leap = null; else if (pishi.hop.next.length) { pishi.hop.next = []; leap.floor = false; }
     if (pishi.m.clip) moves.stop(pishi);
     treat.visible = false; toy.let(); slope = 0; pishi.low = 0; pishi.gaze = petting = null; left = 99; pishi.want.blink = 0; pishi.speed = WALK; pishi.rest = 'stand'; pishi.groomUntil = 0;
     Object.assign(pishi, { state }, more);
-    const next = go => new Promise(done => down(() => { if (mine === turn) go(v => { if (mine === turn) done(v); }); }));
+    const step = go => new Promise(done => down(() => { if (mine === turn) go(v => { if (mine === turn) done(v); }); }));
     // In the air she cannot start anything: she lands first.
     const down = go => { if (pishi.hop) landed.push(go); else go(); };
-    const jump = (list, floor) => next(done => { pishi.onFloor = false; leap = { floor }; hops(pishi, list, () => { settle(); done(); }); });
+    const jump = (list, floor) => step(done => { pishi.onFloor = false; leap = { floor }; hops(pishi, list, () => { settle(); done(); }); });
     const s = {
       is: name => { pishi.state = name; },
-      go: async (to, speed = WALK, on = []) => { await s.down(); pishi.speed = speed; return next(done => goTo(pishi, to, done, { on })); },
+      go: async (to, speed = WALK, on = []) => { await s.down(); pishi.speed = speed; return step(done => goTo(pishi, to, done, { on })); },
       // Straight on, over what the walk grid does not know.
-      walk: (to, speed = WALK) => { pishi.speed = speed; return next(done => moves.along(pishi, to, s.paw || null, done)); },
+      walk: (to, speed = WALK) => { pishi.speed = speed; return step(done => moves.along(pishi, to, s.paw || null, done)); },
       // From one spot to the next in one flow; `land`: the last of them is on the floor.
       hop: (...list) => jump(list, false),
       land: (...list) => jump(list, true),
-      face: way => next(done => moves.face(pishi, way, done)),
-      play: (clip, opts = {}) => next(done => moves.play(pishi, clip, { ...opts, then: done })),
-      wait: secs => next(done => { pishi.timer = secs; waiting = done; }),
+      face: way => step(done => moves.face(pishi, way, done)),
+      play: (clip, opts = {}) => step(done => moves.play(pishi, clip, { ...opts, then: done })),
+      wait: secs => step(done => { pishi.timer = secs; waiting = done; }),
       // Down onto the floor again, the way she came.
       down: async () => {
-        await next(done => done());
+        await step(done => done());
         if (pishi.onFloor) return;
+        if (pishi.riding) return step(getOff);
         const way = DOWN.reduce((a, b) => (b[0].distanceTo(pishi.pos) < a[0].distanceTo(pishi.pos) ? b : a)).slice(1), foot = way.pop();
         while (way.length && Math.abs(way[0].y - pishi.pos.y) < 0.02) await s.walk(way.shift(), 0.3);
         await s.land(...way, floorAt(at(foot)));
       },
       toTree: speed => s.go(TREE.reach, speed, [b2t(...TREE.gap), treeFoot.clone()]),
       stretch: () => s.play('stretch', { marks: { [CLIP.stretch.yawn]: () => say('*yawn*', 1.6, true) } }),
+      // For what the three of them do together (together.js): a nap where she is, a purr, and back to her own day.
+      sleep: async (secs, room) => { if (room) await knead(s, 3); s.stay('sunnap', secs); }, purr: secs => purrs(secs), off: () => next(),
       // Settled: here she stays, `secs` long, and then does what RESTS says.
-      // For what the three of them do together (together.js): a nap where she is, and back to her own day.
-      sleep: async (secs, room) => { if (room) await knead(s, 3); s.stay('sunnap', secs); }, off: () => next(),
       stay: (name, secs) => { pishi.state = name; pishi.timer = secs; pishi.rest = RESTS[name].how; pishi.zz = 4; },
     };
+    if (pishi.riding && !pishi.hop && state !== 'ride') getOff();
     return s;
   }
   // Down from a jump, whoever asked for it.
   function settle() {
     if (leap) { pishi.onFloor = leap.floor; leap = null; }
+    // She has landed on BH-22 and was told something else on the way up.
+    if (pishi.riding && pishi.state !== 'ride') { getOff(); return; }
     for (const go of landed.splice(0)) go();
   }
+  // Down from BH-22 to the floor beside it; whatever she does next waits for that.
+  function getOff(then) { leap = { floor: true }; hops(pishi, [pishi.riding.floor()], () => { settle(); then?.(); }); }
   // The states she stays in, how she holds herself there, and what she does when her time is up.
   const RESTS = {
     sit: { how: 'sit', then: next }, window: { how: 'sit', then: leave }, treesit: { how: 'sit', then: leave },
@@ -240,7 +248,7 @@ export function makePishi(scene, meta, { pishi, moves, place, goTo, hops, ground
   }
   // The treat jar was shaken: down from wherever she is, a trot over to `to`, and a treat there.
   function come(to) {
-    if (pishi.hop || ['flee', 'down', 'totreat', 'treat', 'keywalk', 'knock', 'stretch', 'fish'].includes(pishi.state)) return false;
+    if ((pishi.hop && pishi.state !== 'ride') || ['flee', 'down', 'totreat', 'treat', 'keywalk', 'knock', 'stretch', 'fish'].includes(pishi.state)) return false;
     (async () => {
       const s = begin('totreat');
       say('!');
@@ -465,7 +473,7 @@ export function makePishi(scene, meta, { pishi, moves, place, goTo, hops, ground
     pet() {
       onEvent('pishi');
       if (petting?.plan) return;
-      if (pishi.onFloor && !SLEEPS.includes(pishi.state)) petted(); else if (RESTS[pishi.state] && !pishi.hop) pettedThere(); else say('prrr', 2.5, true);
+      if ((pishi.onFloor || pishi.riding) && !SLEEPS.includes(pishi.state)) petted(); else if (RESTS[pishi.state] && !pishi.hop) pettedThere(); else say('prrr', 2.5, true);
     },
     // Asleep or up on something, she does not come to me: from further than my arm I go to her, to `meet`.
     beyond: p => stays() && flat(p, at(pishi.pos)) > arm() + 0.07,

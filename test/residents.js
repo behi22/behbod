@@ -1119,18 +1119,6 @@ const solid = async (p, how) => {
       const out = await until(p, () => __loft.creatures.bh22.vacuum.k === 1, null, 8000);
       await p.waitForTimeout(2500);
       const vac = await C(() => { const r = __loft.creatures.bh22; return { s: r.state, at: [r.pos.x, r.pos.z] }; });
-      // A pet on its top, as it says where that is: level enough to sit on, and never far from its middle.
-      const ride = await C(() => new Promise(done => {
-        const K = __loft.creatures, r = K.bh22, at = r.pos.clone(), turn = r.root.quaternion.clone(), m = { low: 9, high: 0, off: 0, tilt: 0, n: 0 }, end = performance.now() + 5000;
-        const look = () => {
-          K.perch(at, turn); const up = at.clone().set(0, 1, 0).applyQuaternion(turn).y;
-          m.n++; m.low = Math.min(m.low, at.y - r.pos.y); m.high = Math.max(m.high, at.y - r.pos.y); m.off = Math.max(m.off, Math.hypot(at.x - r.pos.x, at.z - r.pos.z)); m.tilt = Math.max(m.tilt, Math.acos(Math.min(1, up)));
-          if (performance.now() < end) return requestAnimationFrame(look);
-          K.rider(null); done(m);
-        };
-        K.rider(K.pishi); setTimeout(look, 1200);
-      }));
-      check('bh22: with someone riding on it, its top stays level under her', ride.n > 20 && ride.low > 0.27 && ride.high < 0.33 && ride.off < 0.06 && ride.tilt < 0.16, JSON.stringify(ride));
       await shot('bh22-vacuum', 'bh22', 0.8, -2.0, 0);
       const vacEnd = await until(p, () => __loft.creatures.bh22.state === 'pause', null, 60000);
       const away = await C(() => __loft.creatures.bh22.vacuum.k);
