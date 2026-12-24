@@ -18,6 +18,7 @@ test('what he does goes with where he is, the hour and what he wears; the plain 
   for (const [k, id] of [['record', 'nod'], ['outside', 'view']]) assert.deepEqual(whatFits({ ...HERE, [k]: true }).special, [id]);
   for (const h of [23, 0, 4]) assert.deepEqual(whatFits({ ...HERE, hour: h }).special, ['yawn']);
   for (const h of [5, 12, 22]) assert.deepEqual(whatFits({ ...HERE, hour: h }).special, []);
+  assert.deepEqual(whatFits({ ...HERE, pet: true }).special, ['stroke']);
   for (const ids of Object.values(whatFits({ ...HERE, record: true, outside: true, hour: 23 }))) for (const id of ids) assert.ok(MOVES[id], id);
 });
 

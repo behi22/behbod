@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { makeCollision } from '../../web/src/pure/collide.js';
 import { TREE, SEATS, inPocket } from '../../web/src/pure/residents.js';
 import { makeNav } from '../../web/src/pure/nav.js';
-import { BACK, REST, beside, crouchTo, strokes, makeFelt, raised, leanFor, bendTo, shoulderTo, span } from '../../web/src/pure/petted.js';
+import { BACK, PETS, REST, beside, rubs, crouchTo, strokes, makeFelt, raised, leanFor, bendTo, shoulderTo, span } from '../../web/src/pure/petted.js';
 
 const seeded = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} is not ${b}`);
@@ -28,6 +28,20 @@ test('my hand strokes her from her head to her hips, never against her fur, no t
     lengths.add(runs.join());
   }
   assert.equal(lengths.size, 29);
+});
+
+test('on her belly my hand goes to and fro across one place, evenly, and ends where it began', () => {
+  for (let seed = 1; seed < 20; seed++) {
+    const plan = rubs(4, 0.7, seeded(seed * 7919)), dt = 1 / 60; let was = plan.at(-1), most = 0, least = 0;
+    assert.deepEqual(was, { at: 0.7, across: 0, up: 0 }); assert.deepEqual(plan.at(plan.secs + 1), was);
+    for (let t = 0; t < plan.secs; t += dt) { const s = plan.at(t); assert.ok(Math.abs(s.across - was.across) < 0.005 && Math.abs(s.at - was.at) < 0.005 && Math.abs(s.at - 0.7) < 0.02, `it jumps at ${t.toFixed(2)} s`); most = Math.max(most, s.across); least = Math.min(least, s.across); was = s; }
+    assert.ok(most > 0.019 && least < -0.019 && most < 0.033 && least > -0.033, `${least} to ${most}`);
+  }
+});
+
+test('each of them stands as far before me as she is petted at, and only on the side her clip has room for', () => {
+  for (const [who, p] of Object.entries(PETS)) { const { spot } = beside([0, 0, 0], 0, 1, p.ahead); near(spot[1], -p.ahead); assert.ok(BACK[who].length === 6 && p.held > 0.3 && Object.values(p.ways).every(w => w.span[0] < w.span[1] && w.rest >= w.span[0] && w.rest <= w.span[1]), who); }
+  assert.deepEqual(PETS.jessi.ways.belly.sides, [1]);
 });
 
 test('under my hand her head comes up into it, then her back and her hips as it goes along, a little after it', () => {

@@ -17,9 +17,11 @@ const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 // Left alone, he stands easy, looks round, and now and then does something: see moves.js for what, choose.js for when.
 // Each frame, in this order: before() ahead of the animation, under(dt, on) after it, over(dt, now) once the legs stand.
-// `pin`: { id, slow } plays one movement over and over, for looking at it.
-export function makeIdle(me, { pin = null, rand = Math.random } = {}) {
-  if (!pin || !Object.hasOwn(MOVES, pin.id)) pin = null;
+// `pin`: { id, slow, who } plays one movement over and over, for looking at it (`who`: whom he strokes); show() changes it.
+// `deeds`: what he does with more than his own body, by name: called, it is under way until he is no longer left alone.
+export function makeIdle(me, { pin = null, deeds = {}, rand = Math.random } = {}) {
+  const known = p => (p && (Object.hasOwn(MOVES, p.id) || Object.hasOwn(deeds, p.id)) ? p : null);
+  pin = known(pin);
   const list = []; me.root.traverse(o => { if (o.isBone) list.push(o); });
   const at = new Map(list.map((o, i) => [o, i])), clip = me.acts.Idle_Loop.getClip(), first = Object.fromEntries(clip.tracks.map(t => [t.name, t.values.slice(0, t.getValueSize())]));
   let skin = null; me.root.traverse(o => { if (!skin && o.isSkinnedMesh && o.skeleton.bones.includes(me.bones.index_01_l)) skin = o.skeleton; });
@@ -37,9 +39,10 @@ export function makeIdle(me, { pin = null, rand = Math.random } = {}) {
   function under(dt, on) {
     w = clamp(w + (on ? dt : -dt) * SETTLE); if (!w && !body.busy) return;
     for (let i = 0; i < list.length; i++) raw[i].copy(list[i].quaternion); rawP.copy(hips.position); held = true;
-    if (w) { for (const [o, v] of standQ) o.quaternion.slerp(v, w); hips.position.lerp(standP, w); }
+    const k = w * w * (3 - 2 * w); if (w) { for (const [o, v] of standQ) o.quaternion.slerp(v, k); hips.position.lerp(standP, k); }
   }
   function start(id, here) {
+    if (Object.hasOwn(deeds, id)) { deeds[id](); chooser.done(); rest = 1.5; return; }
     const look = me.look, made = MOVES[id]({ face: faceOf(look.head, me.hoodUp), beat: here.beat?.secs, ahead: here.beat?.ahead });
     move = makeMove(made); now = id; t = 0;
   }
@@ -65,7 +68,7 @@ export function makeIdle(me, { pin = null, rand = Math.random } = {}) {
     cloth = move ? move.at(t).cloth || 0 : Math.max(0, cloth - dt / FALL); pocket.show(cloth);
     spent += (performance.now() - from - spent) * 0.05;
   }
-  return { before, under, over, pinned: !!pin, start(id, here = {}) { start(id, here); }, get now() { return now; }, get at() { return move ? t / move.secs : 0; }, get on() { return w > 0; }, get cost() { return spent; }, get strain() { return body.strain; } };
+  return { before, under, over, get pinned() { return pin; }, show(p) { pin = known(p); if (move) stop(); rest = 0.5; }, start(id, here = {}) { start(id, here); }, get now() { return now; }, get at() { return move ? t / move.secs : 0; }, get on() { return w > 0; }, get cost() { return spent; }, get strain() { return body.strain; } };
 }
 
 // His glowing eyes narrow and shut: their few points are drawn to the eye's own middle line.

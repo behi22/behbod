@@ -256,7 +256,8 @@ export function makeMe(scene, gltf, opts) {
     const now = performance.now();
     if (oneShot && now > oneShotEnd) oneShot = null;
     layer += ((oneShot ? 0 : 1) - layer) * Math.min(1, dt * 9);
-    crouchK += (+crouching - crouchK) * Math.min(1, dt * 8);
+    // On my knees I am down already: a crouch on top of that would put my feet in the floor.
+    crouchK += ((knees ? 0 : +crouching) - crouchK) * Math.min(1, dt * 8);
     phase += dt * strideRate(speed);
     const stand = blendWeights(LOCO, speed), low = blendWeights(CROUCH, Math.min(speed, 1.2));
     const target = new Map();

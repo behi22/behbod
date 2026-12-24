@@ -685,6 +685,8 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
     }
   }
   const stop = a => { if (a.m.clip) { a.m.past = a.m.clip; a.m.clip = null; } };
+  // It is over now, wherever in it she is, and she goes on to what comes after.
+  const cut = a => { const c = a.m.clip; stop(a); c?.then?.(); };
   // What she did last lets go of her, in a leap too: held through it, a crouch would come on top of the leap's own.
   const fade = (m, dt) => { if (m.past && (m.past.w -= dt * 4.5) <= 0) m.past = null; };
   function playing(a, dt) {
@@ -721,5 +723,5 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
     }
     then?.(true);
   }
-  return { join, stand, tick, face, heed, ahead: a => (a.m.mode === 'walk' ? ahead(a) : a.route), circle, along, jump, rest, play, finish, stop };
+  return { join, stand, tick, face, heed, ahead: a => (a.m.mode === 'walk' ? ahead(a) : a.route), circle, along, jump, rest, play, finish, cut, stop };
 }

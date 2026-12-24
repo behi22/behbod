@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SILL, TANK, LAP, TOY, CLIP, heading, shortOf, bounce, skid, stalkFrom, batted } from '../../web/src/pure/pishi.js';
 import { PEN } from '../../web/src/pure/residents.js';
+import { PETS } from '../../web/src/pure/petted.js';
 
 const ROOT = new URL('../../', import.meta.url);
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) <= e, `${a} is not ${b}`);
@@ -23,7 +24,7 @@ test('what the page does at a moment of a clip, it does at the moment the model 
 
 test('every clip the page plays by name is in the model, and she starts it in a pose she has', () => {
   const src = readFileSync(new URL('web/src/pishi.js', ROOT), 'utf8');
-  const played = new Set([...src.matchAll(/play\((?:pishi, )?'(\w+)'/g)].map(m => m[1]));
+  const played = new Set([...src.matchAll(/play\((?:pishi, )?'(\w+)'/g)].map(m => m[1]).concat(Object.values(PETS.pishi.ways).map(w => w.clip)));
   assert.ok(played.size >= 12, [...played].join(' '));
   for (const name of [...played, 'creep', 'crouch']) assert.ok(clip[name], `${name} is not in the model`);
   for (const name of played) assert.ok(['stand', 'sit', 'lie', 'curl'].includes(clip[name].at), name);
