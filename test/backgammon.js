@@ -50,7 +50,7 @@ async function open(b, { memory, ...opts }, src, tag, net = null) {
   p.on('pageerror', e => errs.push(`${tag}: ${e.message}`));
   p.on('console', m => { if (m.type() === 'error' && !/favicon/.test(m.text()) && !OUTSIDE.test(m.location()?.url || '')) errs.push(`${tag}: ${m.text().slice(0, 160)}`); });
   p.files = new Set();
-  p.on('request', r => { if (/\/games\/(pure\/)?(backgammon|bg(view|board|cards|lamp|bot|dice|cup|path|net|worker))\.js$/.test(new URL(r.url()).pathname)) p.files.add(r.url()); });
+  p.on('request', r => { if (/\/games\/(backgammon|bg(view|cards|helper|worker)|pure\/bg(bot|path|net|keep))\.js$/.test(new URL(r.url()).pathname)) p.files.add(r.url()); });
   await p.route(u => new URL(u).pathname.endsWith('/games/backgammon.js'), r => r.fulfill({ body: src, contentType: 'text/javascript; charset=utf-8' }));
   // Counts the dice's paths the page works out itself; those belong in the helper.
   await p.route(u => /\/pure\/bg(cup|dice)\.js$/.test(new URL(u).pathname), async r => r.fulfill({ body: shape(await get(r.request().url())).replace(/export function (findPour|findThrow)\(.*\{\n/, '$&  if (globalThis.document) window.__sums = (window.__sums || 0) + 1;\n'), contentType: 'text/javascript; charset=utf-8' }));
@@ -65,7 +65,12 @@ async function open(b, { memory, ...opts }, src, tag, net = null) {
 const ds = p => p.evaluate(() => { const w = document.querySelector('.g-bgx'); return { phase: w.dataset.phase, hinted: w.dataset.hinted, level: w.dataset.level, board: JSON.parse(w.dataset.board || 'null'), spots: JSON.parse(w.dataset.spots || 'null') }; });
 const phaseIs = (p, ...ph) => p.waitForFunction(ph => ph.includes(document.querySelector('.g-bgx')?.dataset.phase), ph, { timeout: 20000 }).then(() => true, () => false);
 const text = (p, q) => p.evaluate(q => document.querySelector(q)?.textContent || '', q);
-const frames = p => p.evaluate(() => __loft.renderer.info.render.frame);
+// How often the house itself has been drawn.
+const frames = p => p.evaluate(() => {
+  const s = __loft.scene;
+  if (window.__drawn === undefined) { window.__drawn = 0; const was = s.onBeforeRender; s.onBeforeRender = function (...a) { __drawn++; return was.apply(this, a); }; }
+  return __drawn;
+});
 // Where a point (your numbering, 0 to 23), the bar (24) or the tray (-1) is on the screen.
 async function spot(p, i) { const { spots } = await ds(p); return i === 24 ? spots.bar : i === -1 ? spots.off : spots.points[i]; }
 async function tapAt(p, [x, y], touch) { if (touch) await p.touchscreen.tap(x, y); else await p.mouse.click(x, y); await p.waitForTimeout(140); }
@@ -160,13 +165,13 @@ async function swatches(p) {
 // Follows every checker from now on: where each is, [x, y, z] in board metres, on every frame drawn; and whether the cup
 // stands in its place.
 const follow = p => p.evaluate(async () => {
-  const { Object3D, Vector3 } = await import('three'), { CUP } = await import('/src/games/pure/bglayout.js'), home = new Vector3(...CUP.rest), was = Object3D.prototype.updateMatrixWorld;
-  window.__paths = []; window.__dice = [];
-  Object3D.prototype.updateMatrixWorld = function (f) {
-    if (this.children.length > 29) { const c = this.children.filter(o => o.userData.side !== undefined); if (c.length === 30) { window.__paths.push(c.map(o => o.position.toArray())); window.__sides = c.map(o => o.userData.side); window.__dice.push(this.children.filter(o => o.userData.mesh && o.visible).map(o => o.position.toArray())); window.__cupHome = this.children.some(o => o.isGroup && o.userData.side === undefined && o.position.distanceTo(home) < 0.001); } }
-    return was.call(this, f);
+  const { Vector3 } = await import('three'), { CUP } = await import('/src/games/pure/bglayout.js'), home = new Vector3(...CUP.rest), r = __loft.renderer, was = r.render, { near, pieces, checkers, dice, cup } = __nard.set;
+  window.__paths = []; window.__dice = []; window.__sides = checkers.map(o => o.userData.side);
+  r.render = function (scene, camera) {
+    if (scene === near) { __paths.push(checkers.map(o => o.position.toArray())); __dice.push(dice.filter(d => d.visible && d.parent === pieces).map(d => d.position.toArray())); window.__cupHome = cup.position.distanceTo(home) < 0.001; }
+    return was.call(this, scene, camera);
   };
-  window.__unfollow = () => { Object3D.prototype.updateMatrixWorld = was; return window.__paths; };
+  window.__unfollow = () => { r.render = was; return __paths; };
 });
 // Every checker that moved meanwhile, one side's alone if given, as the points it came to in order (your numbering, 0 to 23).
 async function travelled(p, side) {
@@ -203,9 +208,9 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     // Every frame from the press of E: the overlay's own colour, how far the camera still has to go, the board, the levels.
     await p.evaluate(() => {
       window.__way = [];
-      // How much of the board is laid over each picture of the house.
+      // The house's own picture (0), then the one held, from sharp (1) to soft (2) with the game over it.
       const r = __loft.renderer, draw = r.render; let board = 0;
-      r.render = function (scene, camera) { const u = scene.children[0]?.material?.uniforms; if (scene === __loft.scene) board = 0; if (u?.top) board = u.k.value; return draw.call(this, scene, camera); };
+      r.render = function (scene, camera) { const u = scene.children[0]?.material?.uniforms; if (scene === __loft.scene) board = 0; if (u?.much && !r.getRenderTarget()) board = 1 + u.much.value; return draw.call(this, scene, camera); };
       const watch = () => { const o = document.querySelector('.g-overlay');
         if (o) __way.push({ t: performance.now(), dark: getComputedStyle(o).backgroundColor !== 'rgba(0, 0, 0, 0)', at: __loft.camera.position.toArray(), board, card: !!document.querySelector('.g-bgx:not(.g-wait) .g-card') });
         if (__way.length < 3000 && !__way.at(-1)?.card) requestAnimationFrame(watch); };
@@ -218,9 +223,9 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     const [back, whence] = off.reduce(([b, w], d, i) => (i && d - off[i - 1] > b ? [d - off[i - 1], i] : [b, w]), [0, 0]);
     check('the camera goes to the table in one move, never back', back < 1e-6 && off[0] > 0.8 && off.filter((d, i) => i && d < off[i - 1]).length > 8, `${off[0].toFixed(2)} m, ${(back * 1000).toFixed(2)} mm back at frame ${whence}, ${off.length - whence} before the end`);
     check('and stays on the balcony, in front of the glass wall', way.every(w => w.at[2] < -15.15), `z ${Math.max(...way.map(w => w.at[2])).toFixed(2)}`);
-    const half = way.filter(w => w.board > 0 && w.board < 1).map(w => w.t);
-    check('the board takes the place of the house\'s own in a blink, never one long seen through the other', !half.length || half.at(-1) - half[0] < 200, `${half.length} frames, ${half.length ? Math.round(half.at(-1) - half[0]) : 0} ms`);
-    check('the board is there before the levels come up', way.every(w => !w.card || w.board === 1) && way.at(-2).board === 1);
+    const half = way.filter(w => w.board > 1 && w.board < 2).map(w => w.t);
+    check('the room behind goes soft in a moment', !half.length || half.at(-1) - half[0] < 600, `${half.length} frames, ${half.length ? Math.round(half.at(-1) - half[0]) : 0} ms`);
+    check('the game is on the table before the levels come up', way.every(w => !w.card || w.board >= 1) && way.at(-2).board >= 1);
     await p.waitForTimeout(700);
     const room = await p.evaluate(() => {
       const c = __loft.camera, o = document.querySelector('.g-overlay');
@@ -230,8 +235,7 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     check('the room shows round the board: the house camera sits over the balcony table, I am out of the picture, the overlay is clear', room.at < 1.6 && room.up > 1 && room.up < 2.6 && room.fov !== before.fov && room.offset && !room.me && room.clear === 'rgba(0, 0, 0, 0)', JSON.stringify(room));
     check('and the house\'s own buttons and prompt are out of the way', room.hud === 'hidden' && room.prompt === 'hidden', JSON.stringify(room));
     const f1 = await frames(p); await p.waitForTimeout(700); const f2 = await frames(p);
-    // The house's renderer draws the board too, once or twice here; a living house draws dozens of times a second.
-    check('the room holds still behind the game', f2 - f1 < 10, `frames ${f1}, ${f2}`);
+    check('the room holds still behind the game', f2 === f1, `drawn ${f1}, then ${f2} times`);
     const start0 = await p.evaluate(() => { const c = document.querySelector('.g-bgx-pick'), [a, z] = [...c.querySelectorAll('.g-btn')].map(e => e.getBoundingClientRect()); return { levels: [...c.querySelectorAll('label')].map(l => l.querySelector('b').textContent + (l.querySelector('input').checked ? '*' : '')).join('|'), words: c.innerText.split(/\s+/).length, says: /achievement|hint/i.test(c.innerText), even: a.width === z.width && a.height === z.height && a.top === z.top }; });
     check('three levels, Normal picked at first, in few words and none about the achievement; Play and How to play one size', start0.levels === 'Easy|Normal*|Hard' && start0.words < 36 && !start0.says && start0.even, JSON.stringify(start0));
     await drawn(p, 3, '.g-bgx-pick');
@@ -394,7 +398,7 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     const { ctx, p, was } = await begin(b, src, 'rules');
     const home = { 1: 2, 2: 2, 3: 2, 4: 2, 5: 2, 6: 2 };
     await p.evaluate(([y, t]) => { window.__bgxDice = [[2, 1]]; __bgx.set([y, t]); }, [side({ 25: 1, 13: 14 }), side({ ...home, 24: 3 })]);
-    d = await ds(p);
+    let d = await ds(p);
     check('with you on the bar and the bot\'s home closed, no roll is asked for and it says why', d.phase === 'pass' && /home is closed, so you cannot come in/.test(await text(p, '.g-bgx-chip')) && await p.evaluate(() => document.querySelector('.g-bgx-dock .g-main').disabled), await text(p, '.g-bgx-chip'));
     check('and the bot plays by itself', await phaseIs(p, 'bot', 'botmove'));
     await setRoll(p, { ...home, 13: 3 }, { 25: 1, 13: 14 }, [2, 1]);
@@ -686,7 +690,7 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     await p.waitForSelector('.g-bgx-pick', { timeout: 30000 });
     const pressed = await has(), held = await p.evaluate(() => Math.round(Math.max(0, ...__long)));
     // Regression: all of it was fetched, built and compiled after the press, and the house stood still meanwhile.
-    check('on the balcony the game is made ready, and the press has nothing left to fetch or build', near.files > 8 && pressed.files === near.files && pressed.shaders === near.shaders && pressed.painted - near.painted <= 5, `${JSON.stringify([near, pressed])}, longest task ${held} ms`);
+    check('on the balcony the game is made ready, and the press has nothing left to fetch or build', near.files > 6 && pressed.files === near.files && pressed.shaders === near.shaders && pressed.painted - near.painted <= 5, `${JSON.stringify([near, pressed])}, longest task ${held} ms`);
 
     // Regression: a closed game had the page work out its next roll, 200 ms of it, after it was gone.
     await p.evaluate(() => { __sums = 0; });

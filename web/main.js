@@ -47,6 +47,7 @@ import { paceWith, settle, endPacing } from './src/pace.js';
 import { breathe } from './src/pure/slices.js';
 import { makeKnight, readyKnight, makeSaber } from './src/saber.js';
 import { makeSpots } from './src/spots.js';
+import { makeNard } from './src/nard/index.js';
 import { makePersia, addPersia, feastAt } from './src/persia/index.js';
 import { makeHello } from './src/hello.js';
 import { makeLights } from './src/lightswitch.js';
@@ -305,6 +306,8 @@ window.__piano = { lamp: pianoLamp, sheet: sheetMusic };
 const panels = makePanels(store);
 const fleet = makeFleet(scene, meta);
 const persia = makePersia(scene, { feast: persiaAt.feast, day: () => out3d?.light.dayK ?? 0, lamps: () => lights.uniforms.room, renderer, camera }); window.__persia = persia;
+const nard = makeNard({ renderer, camera, scene, day: () => out3d?.light.dayK ?? 0, calm: matchMedia('(prefers-reduced-motion: reduce)').matches }); window.__nard = nard;
+const setOutNard = () => nard.load({ small: coarse || tierName === 'low' });
 const printer = makePrinter({ scene, meta, parts: world.printParts, store, b2t, renderer, coarse });
 const rubik = meta.points.rubik ? makeRubik(scene, b2t(...meta.points.rubik)) : null;
 const aria = makeAria(scene, meta);
@@ -660,14 +663,14 @@ const SAY = {
 // The arcade, the mini goal and the console all play the shootout; the boards play their own games.
 const GAME_AT = { arcade: 'arcade', holochess: 'holochess', backgammon: 'backgammon' };
 const GAME_WIN = { striker: 'striker', holochess: 'chess', backgammon: 'backgammon' };
-// A game played on a table in the room (backgammon on the balcony) is drawn by the house itself: the camera goes from
-// where it is (`eye`) to the table, me out of the picture, and the house lives on until it is there; then its last
-// picture is held behind the game, with no darkened corners. The camera goes back where it was when the game closes.
+// A game played on a table in the room (backgammon on the balcony) is played on the house's own table (`set`) and drawn by the
+// house itself: the camera goes from where it is (`eye`) to the table, me out of the picture, and the house lives on until
+// it is there; then its last picture is held behind the game, with no darkened corners. The camera goes back where it was
+// when the game closes.
 const gameRoom = (() => {
   let was = null, visit = null;
   return {
-    renderer, canvas: renderer.domElement, sharpen: engine.sharpen,
-    day: () => out3d?.light.dayK ?? 1,
+    renderer, camera, canvas: renderer.domElement, sharpen: engine.sharpen, set: setOutNard,
     eye: () => ({ position: camera.position.toArray(), quaternion: camera.quaternion.toArray(), fov: camera.fov }),
     // From here on `v` says where the camera is (`pose`: null while the house is to hold still) and draws over the house's
     // picture (`over`), each once a frame.
@@ -683,14 +686,14 @@ const gameRoom = (() => {
       camera.fov = fov; camera.aspect = innerWidth / innerHeight;
       camera.setViewOffset(innerWidth, innerHeight, offset[0], offset[1], innerWidth, innerHeight);
       camera.updateMatrixWorld();
-      engine.vignette(dark);
+      engine.finish(dark);
     },
     free() {
       if (!was) return;
       camera.position.copy(was.p); camera.quaternion.copy(was.q); camera.fov = was.fov;
       camera.clearViewOffset(); camera.updateMatrixWorld();
       me.root.visible = was.seen; was = visit = null;
-      engine.vignette(1); engine.sharpen(null);
+      engine.finish(1); engine.sharpen(null);
     },
   };
 })();
@@ -752,12 +755,13 @@ function act(it, close = false) {
   if (it.id === 'rg_bench') return enterRange(true);
   { const said = lights.poke(it.id); if (said) return toast(said); }
   { const said = hello.poke(it.id); if (said) return toast(said); }
-  { const read = shah.read(it.id); if (read) return it.id === 'plaque_chess' ? readPlaque(it.id, 'holochess') : toast(read); }
+  if (PLAQUE_BY[it.id]) return readPlaque(it.id, PLAQUE_BY[it.id]);
   { const said = range.poke(it.id); if (said) return toast(said); }
   if (spots.act(it.id)) return;
   toast(SAY[it.id] || it.label);
 }
-// The chess plaque read up close on a brass card, its game one press away; the room holds still behind it.
+// A plaque read up close on a brass card, its game one press away; the room holds still behind it.
+const PLAQUE_BY = { plaque_chess: 'holochess', plaque_nard: 'backgammon' };
 let plaqueOpen = false;
 function readPlaque(id, game) {
   if (plaqueOpen) return;
@@ -1249,6 +1253,7 @@ function step(stamp) {
   rubik?.tick(dt, camera.position);
   spots.tick(out3d ? out3d.light.dayK : 0, pos);
   persia.tick(dt, t);
+  nard.tick(t);
   tvMatch?.tick(dt, camera);
   pens?.tick(dt);
   keeper.tick(dt);
@@ -1352,7 +1357,9 @@ endPacing();
 lights.adopt();
 // The coffee table is laid, the wall pieces are up and the rugs lie before anyone comes in; a file that is slow holds the door for 8
 // seconds at most, all of them together.
-await Promise.all([persia.setTable({ small: coarse || tierName === 'low' }), persia.hangWalls(), rugs.wait(4000)]);
+// The backgammon set on the balcony gets 4 of them: after that it comes in later.
+const setOut = setOutNard().catch(e => console.warn('[loft] the backgammon set could not be set out', e));
+await Promise.all([persia.setTable({ small: coarse || tierName === 'low' }), persia.hangWalls(), rugs.wait(4000), Promise.race([setOut, new Promise(r => setTimeout(r, 4000))])]);
 // The room warming up (the checks wait for this mark to lose the graphics context mid-way).
 door.progress(0.95); $('gate').dataset.stage = 'warming';
 await engine.warmUp();

@@ -2,7 +2,8 @@
 
 What the house lights and what the lanterns light bake apart, so that the page can let the lanterns breathe and dim them by
 day. What moves in the game (checkers, dice, cup) gets its colours only: the page lights it with the light measured over the
-board. The deck round it all stays plain; how much the set and the stand darken it is a picture of its own."""
+board. The deck round it all stays plain; how much the set and the stand darken it, and how the lanterns light it, are two
+pictures of their own."""
 import json, math
 import bpy
 import numpy as np
@@ -18,6 +19,7 @@ AT = Vector((*NARD, 0.0))
 DECK = (12.5, 15.16, 17.5, 17.97)
 STRING = (14.5, 17.15, 2.40)                              # the string of lights over the rail
 GLOW = (1.5, 0.62, 0.16)
+BRIGHTER = 8                                              # the deck's lantern light is stored so many times as bright, or its dark end would show steps
 LIGHT = {'DIRECT', 'INDIRECT'}
 PIECES = ('checker0', 'checker1', 'die', 'cup')
 ROLES = ('rest', 'top', 'lantern', 'panel', 'words')      # what a face of the set or the stand belongs to on the page
@@ -294,18 +296,28 @@ def measured(string, samples):
     return [[round(float(v), 4) for v in row] for row in out], round(float(1 - without[up].mean() / light[up].mean()), 3)
 
 
-def shade_on_deck(show, w, samples):
-    """How much the set and the stand darken the deck round them: 1 where nothing changes."""
+def patch(w):
+    """The deck round the set, laid out as one picture: the boards, and the picture's size."""
     deck = next(o for o in GROUPS['balcony']['baked'] if o.name == 'deck')
     x0, y0, x1, y1 = DECK
-    h = round(w * (y1 - y0) / (x1 - x0) / 8) * 8
     lay, mw = deck.data.uv_layers.new(name='patch').data, deck.matrix_world
     for p in deck.data.polygons:
         up = (mw.to_3x3() @ p.normal).z > 0.9
         for i in p.loop_indices:
             q = mw @ deck.data.vertices[deck.data.loops[i].vertex_index].co
             lay[i].uv = ((q.x - x0) / (x1 - x0), (q.y - y0) / (y1 - y0)) if up else (-5, -5)
+    return deck, w, round(w * (y1 - y0) / (x1 - x0) / 8) * 8
 
+
+def eased(w, h):
+    """1 over the picture, going softly to 0 at its rim."""
+    x, y = np.meshgrid((np.arange(w) + 0.5) / w, (np.arange(h) + 0.5) / h)
+    rim = np.clip(np.minimum(x, 1 - x) / 0.12, 0, 1) * np.clip(np.minimum(y, 1 - y) / 0.05, 0, 1)
+    return (rim * rim * (3 - 2 * rim))[:, :, None]
+
+
+def shade_on_deck(show, deck, w, h, samples):
+    """How much the set and the stand darken the deck round them: 1 where nothing changes."""
     def light(*names):
         show(*names)
         return cleaned(bake(deck, 'patch', w, h, LIGHT, samples), 2, whole=True).mean(2)
@@ -315,10 +327,19 @@ def shade_on_deck(show, w, samples):
         k *= np.clip(light(*names) / np.maximum(bare, 1e-4), 0, 1)
     # Under what stands on the deck of itself (a planter's pot) it is dark either way: nothing of the set's.
     hidden = grown(bare < 0.12 * np.median(bare), 8)
-    k = spread(np.where(hidden, 0, k)[:, :, None].astype(np.float32), ~hidden, n=80)[:, :, 0]
-    x, y = np.meshgrid((np.arange(w) + 0.5) / w, (np.arange(h) + 0.5) / h)
-    rim = np.clip(np.minimum(x, 1 - x) / 0.12, 0, 1) * np.clip(np.minimum(y, 1 - y) / 0.05, 0, 1)
-    return np.repeat((1 - (1 - k) * rim * rim * (3 - 2 * rim))[:, :, None], 3, 2)
+    k = spread(np.where(hidden, 0, k)[:, :, None].astype(np.float32), ~hidden, n=80)
+    return np.repeat(1 - (1 - k) * eased(w, h), 3, 2), float(np.median(bare))
+
+
+def glow_on_deck(show, names, deck, w, h, samples):
+    """The boards as the lanterns alone light them."""
+    show(*names)
+    lit_by(lanterns=True)
+    light = cleaned(bake(deck, 'patch', w, h, LIGHT, samples), 2, whole=True)
+    lit_by(lanterns=False)
+    boards = bake(deck, 'patch', w, h, {'COLOR'}, 16)[:, :, :3]
+    print(f'the lanterns on the deck: {light.max():.2f} at most, {np.median(light):.3f} in the middle; its boards {boards.mean(axis=(0, 1)).round(3)}', flush=True)
+    return light * boards * eased(w, h), boards.mean(axis=(0, 1))
 
 
 def room(samples):
@@ -383,7 +404,13 @@ def run(out, draft=False):
     show(*[k for k in whole if 'stand' not in k])
     light, share = measured(string, max(samples * 4, 64))
     about = {'at': [*NARD, 0], 'glow': GLOW, 'light': light, 'string': share, 'deck': DECK}
-    save(f'{out}/shade.png', srgb(shade_on_deck(show, 1024 // half, samples)))
+    deck = patch(1024 // half)
+    shade, bare = shade_on_deck(show, *deck, samples)
+    save(f'{out}/shade.png', srgb(shade))
+    glow, boards = glow_on_deck(show, whole, *deck, samples * 4)
+    save(f'{out}/deck_glow.png', squeezed(glow * BRIGHTER))
+    # How dark the boards lie there without the lanterns.
+    about['brighter'], about['boards'] = BRIGHTER, [round(float(v) * bare, 4) for v in boards]
     show()
     save(f'{out}/room.png', squeezed(room(samples)))
     write(f'{out}/nard', {k: indexed(m) for k, m in meshes.items()}, about)

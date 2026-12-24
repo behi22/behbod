@@ -12,12 +12,13 @@ const sharp = need('sharp');
 
 const ROOT = path.join(__dirname, '..'), IN = path.join(ROOT, 'blender/build/nard'), OUT = path.join(ROOT, 'web/assets/nard');
 // How far a mesh may drift when it is thinned, in metres, and what each number of a corner is worth against that.
-const DRIFT = { set: 0.00012, top: 0.00006, board: 0.00005, stand: 0.0001, words: 0, checker0: 0.00004, checker1: 0.00004, die: 0.00004, cup: 0.00006, lantern: 0.0001, lantern_stand: 0.0001, backs: 0.0001, panes: 0.0001 };
+const DRIFT = { set: 0.00024, top: 0.00012, board: 0.0001, stand: 0.0002, words: 0, checker0: 0.00004, checker1: 0.00004, die: 0.00004, cup: 0.00006, lantern: 0.0002, lantern_stand: 0.0002, backs: 0.0002, panes: 0.0002 };
 const WORTH = { normal: 0.15, uv: 1, words: 1, shine: 0.3, tint: 0.5, far: 1 };
 const byte = a => Uint8Array.from(a, v => Math.round(Math.min(1, Math.max(0, v)) * 255));
 // The pictures each mesh reads: its paint, the house's light on it, the lanterns' light on it.
 const LOOKS = { set: ['set_paint', 'set_light', 'set_lantern'], board: ['board_paint', 'board_light'], stand: ['stand_paint', 'stand_light', 'stand_lantern'], words: ['words', 'stand_light', 'stand_lantern'], pieces: ['pieces_paint'] };
 const LOOK_OF = { top: 'set', lantern: 'set', backs: 'set', panes: 'set', lantern_stand: 'stand', checker0: 'pieces', checker1: 'pieces', die: 'pieces', cup: 'pieces' };
+// A light picture is packed as icons are: smoothed over its blocks as photographs are, its small islands ran into each other.
 const QUALITY = { set_paint: 62, board_paint: 72, stand_paint: 64, pieces_paint: 82, words: 80, far: 84, shade: 84, room: 82 };
 
 async function pack() {
@@ -38,7 +39,7 @@ async function pack() {
   };
   const sizes = {}, made = {};
   const picture = file => made[file] ||= (async () => {
-    const image = await sharp(path.join(IN, `${file}.png`)).removeAlpha().webp({ quality: QUALITY[file] || 92, effort: 6 }).toBuffer();
+    const image = await sharp(path.join(IN, `${file}.png`)).removeAlpha().webp({ effort: 6, ...(QUALITY[file] ? { quality: QUALITY[file] } : { quality: 80, preset: 'icon' }) }).toBuffer();
     sizes[file] = image.length;
     return doc.createTexture(file).setImage(new Uint8Array(image)).setMimeType('image/webp');
   })();
@@ -51,7 +52,7 @@ async function pack() {
   for (const [k, [paint, light, lantern]] of Object.entries(LOOKS)) {
     looks[k] = doc.createMaterial(k).setBaseColorTexture(await picture(paint)).setEmissiveTexture(light ? await picture(light) : null).setOcclusionTexture(lantern ? await picture(lantern) : null);
   }
-  looks.extra = doc.createMaterial('extra').setBaseColorTexture(await picture('shade')).setEmissiveTexture(await picture('room')).setOcclusionTexture(await picture('far'));
+  looks.extra = doc.createMaterial('extra').setBaseColorTexture(await picture('shade')).setEmissiveTexture(await picture('room')).setOcclusionTexture(await picture('far')).setNormalTexture(await picture('deck_glow'));
   let faces = 0;
   for (const part of Object.keys(about.meshes)) {
     const { index, get, has, n } = thinned(part);
@@ -66,14 +67,14 @@ async function pack() {
     faces += index.length / 3;
     console.log(part, index.length / 3);
   }
-  // The deck's shade: a picture laid over the boards, a millimetre up.
+  // What the set takes from the deck's light and what the lanterns give it: two pictures laid over the boards, a millimetre up.
   const [x0, y0, x1, y1] = about.deck.map((v, i) => v - about.at[i % 2]);
   scene.addChild(doc.createNode('nard_deck').setMesh(doc.createMesh('deck').addPrimitive(doc.createPrimitive().setMaterial(looks.extra).setIndices(acc('SCALAR', Uint16Array.of(0, 1, 2, 0, 2, 3)))
     .setAttribute('POSITION', acc('VEC3', up(Float32Array.of(x0, y0, 0.001, x1, y0, 0.001, x1, y1, 0.001, x0, y1, 0.001)))).setAttribute('TEXCOORD_0', acc('VEC2', Float32Array.of(0, 1, 1, 1, 1, 0, 0, 0))))));
   // Where the plate's written face is, as read: top left, top right, bottom left, bottom right, in Blender's axes.
   const face = read('words', 'position'), uv = read('words', 'words');
   says.corners = [[0, 1], [1, 1], [0, 0], [1, 0]].map(([u, v]) => { const i = [...uv.keys()].find(i => i % 2 === 0 && Math.abs(uv[i] - u) + Math.abs(uv[i + 1] - v) < 0.01) / 2; return [0, 1, 2].map(k => Math.round((face[3 * i + k] + about.at[k]) * 1e4) / 1e4); });
-  scene.setExtras({ at: about.at, glow: about.glow, light: about.light, string: about.string, says });
+  scene.setExtras({ at: about.at, glow: about.glow, light: about.light, string: about.string, boards: about.boards, brighter: about.brighter, says });
   await doc.transform(meshopt({ encoder: MeshoptEncoder, level: 'high', quantizePosition: 16, quantizeTexcoord: 16, quantizeGeneric: 16 }));
   fs.mkdirSync(OUT, { recursive: true });
   const file = path.join(OUT, 'nard.glb');

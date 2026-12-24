@@ -1,16 +1,12 @@
 // The backgammon table on the balcony as far as the house has to know it before its game is there: where it stands, how
 // its board is seen, and the camera's way to it, which begins with the press whether the board is ready or not.
 import * as THREE from 'three';
-import { S, CUP, ASIDE, column } from './pure/bglayout.js';
-import { ease, turnTo, wayIn, shows } from './pure/bgway.js';
+import { S, CUP, ASIDE, TABLE, column } from './pure/bglayout.js';
+import { ease, turnTo, wayIn } from './pure/bgway.js';
 
-// The balcony's bistro table, in the house's axes: its top's centre, and the board turned so its long sides face the
-// two chairs (east and west); you sit on the east chair.
-export const TABLE = { at: [15.0, 0.755, -16.6], yaw: Math.PI / 2 };
 // How the board is seen: from your seat, above and behind its near side with the balcony past it; on a tall screen from
-// above its far end, turned a quarter so it runs down the screen. `pitch`: how steeply the camera looks down; `key`:
-// where the light comes from, over your shoulder and never mirrored straight into the eye.
-export const VIEWS = { seat: { pitch: 0.8, fov: 46, key: [-0.5, 1.45, 0.4] }, top: { pitch: 1.25, fov: 30, key: [0.7, 1.3, 0.45] } };
+// above its far end, turned a quarter so it runs down the screen. `pitch`: how steeply the camera looks down.
+export const VIEWS = { seat: { pitch: 0.8, fov: 46 }, top: { pitch: 1.25, fov: 30 } };
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0), MID = V(0, S.TOP / 2, 0);
 
@@ -58,14 +54,15 @@ const inHouse = ({ p, q, fov, x, y }) => ({ position: p.clone().applyQuaternion(
 
 // The way in, from the press on: from where the house was being looked at round to your side of the table in one go
 // (pure/bgway.js), the table in the middle of it all the way. The house lives on meanwhile, its frame loop asking for
-// the camera (`pose`) before its picture and for the board (`over`) after it. The board joins whenever it is ready and
-// takes the place of the house's own from halfway on; once the camera is there and the board is in, the house's last
-// picture is held behind it. It takes its time by the clock, however few pictures the machine manages.
+// the camera (`pose`) before its picture and for the game (`over`) after it. The game is played on the house's own table, so
+// nothing takes anything's place: once the camera is there and the game is ready, the house's picture is held, its next one
+// without the table's top goes soft behind it, and the game draws the top from there on. The way takes its time by the
+// clock, however few pictures the machine manages.
 export function comeTo(room, calm) {
   const eye = room.eye(), back = turned.clone().invert(), facing = new THREE.Matrix4(), started = performance.now();
   const p0 = V(...eye.position).sub(middle).applyQuaternion(back).sub(MID).toArray(), q0 = back.clone().multiply(new THREE.Quaternion(...eye.quaternion));
   let { seat } = seatFor(), was = null, eased = 1;
-  let u = 0, last = started, cam = null, board = null, shown = 0, there = false, stand = false, keep = false, arrived;
+  let u = 0, last = started, cam = null, board = null, there = false, stand = false, hold = false, arrived;
   const mix = (a, b, k) => a + (b - a) * k;
   const goal = () => { const k = ease(eased); return !was || eased >= 1 ? seat : { p: was.p.clone().lerp(seat.p, k), q: was.q.clone().slerp(seat.q, k), fov: mix(was.fov, seat.fov, k), x: mix(was.x, seat.x, k), y: mix(was.y, seat.y, k) }; };
   const seatAt = at => at.p.clone().sub(MID).toArray(), long = calm ? 0.001 : 1.5 + 0.25 * Math.abs(turnTo(p0, seatAt(seat)));
@@ -80,21 +77,21 @@ export function comeTo(room, calm) {
       const dt = Math.min(0.25, Math.max(0, now - last) / 1000), to = goal();
       last = now; eased = Math.min(1, eased + dt / 0.5);
       u = Math.min(1, u + dt / long);
-      if (board) shown = shows(u, dt, shown);
       if (u >= 1) cam = to; else {
         const s = ease(u), p = V(...wayIn(p0, seatAt(to), u)).add(MID), q = q0.clone().slerp(new THREE.Quaternion().setFromRotationMatrix(facing.lookAt(p, MID, UP)), ease(Math.min(1, u * 2))).slerp(to.q, ease(Math.max(0, u * 2 - 1)));
         cam = { p, q, fov: mix(eye.fov, to.fov, s), x: mix(0, to.x, s), y: mix(0, to.y, s) };
       }
-      // The house's picture this frame is the one to be held.
-      keep = !!board && (stand || (u >= 1 && eased >= 1 && shown >= 1));
+      // The house's picture this frame is the one to be held, or, once it is, the one without the game.
+      hold = !!board && !there && u >= 1 && eased >= 1;
+      if (there) board.clear();
       return { ...inHouse(cam), dark: 1 - ease(u) };
     },
-    // The board over the house's picture, or over the room as it is held.
+    // The game over the room as it is held.
     over(now) {
-      if (!board) return;
-      if (!there || stand) board.look(cam);
-      if (keep) { board.keepRoom(!there); stand = keep = false; if (!there) { there = true; arrived(); } }
-      board.draw(now, shown);
+      if (!hold && !there) return;
+      if (hold || stand) board.look(cam);
+      if (hold) { board.hold(); there = stand = true; hold = false; } else if (stand) { board.soften(); stand = false; arrived(); }
+      board.draw(now);
     },
     // Where the camera ends: the space the panel leaves. A new size of the window is drawn once more from there.
     to(free) {
@@ -104,9 +101,9 @@ export function comeTo(room, calm) {
       if (there) cam = seat;
       return next;
     },
-    // The board is ready; settles once it stands in the picture and the camera has come to rest.
+    // The game is ready; settles once the camera has come to rest and the room is held behind it.
     join(view) { board = view; return new Promise(r => { arrived = r; }); },
-    leave() { board = null; room.canvas.removeEventListener('webglcontextrestored', lost); room.free(); },
+    leave() { board = null; there = hold = false; room.canvas.removeEventListener('webglcontextrestored', lost); room.free(); },
   };
   room.lead(visit);
   return visit;

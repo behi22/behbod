@@ -49,20 +49,7 @@ function drawNote(g, w, h) {
 }
 
 // A bronze plaque: its title, a rule, and the story.
-function drawPlaque({ title, text, fa }, short) {
-  if (short) return (g, w, h) => {
-    const m = g.createLinearGradient(0, 0, w, h);
-    m.addColorStop(0, '#8a6530'); m.addColorStop(1, '#5a3d1a');
-    g.fillStyle = m; g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#d9b46a'; g.lineWidth = 12; g.strokeRect(16, 16, w - 32, h - 32);
-    g.fillStyle = '#f3dca0'; g.textBaseline = 'middle'; g.direction = 'ltr'; g.textAlign = 'left';
-    g.font = `700 ${Math.round(h * 0.2)}px ${SERIF}`;
-    g.fillText(title.toUpperCase(), 64, h * 0.38, w - 300);
-    g.font = `400 ${Math.round(h * 0.13)}px ${SERIF}`;
-    g.fillText('Shahnameh, the reign of Khosrow', 64, h * 0.68, w - 300);
-    g.direction = 'rtl'; g.textAlign = 'right'; g.font = `500 ${Math.round(h * 0.26)}px ${FA_FONT}`;
-    g.fillText(fa, w - 64, h * 0.42);
-  };
+function drawPlaque({ title, text, fa }) {
   return (g, w, h) => {
     const m = g.createLinearGradient(0, 0, w, h);
     m.addColorStop(0, '#6a4a22'); m.addColorStop(0.5, '#8a6530'); m.addColorStop(1, '#5a3d1a');
@@ -82,16 +69,19 @@ function drawPlaque({ title, text, fa }, short) {
   };
 }
 
-// Ferdowsi's note on the monitor, and the plaques telling the story of chess and backgammon by their tables.
+// Ferdowsi's note on the monitor, and the plaques telling the story of chess and backgammon by their tables (the backgammon
+// one is drawn by its set, src/nard).
 export function makeShahnameh(scene, meta) {
   const screen = meta.screens?.main;
   const note = screen ? quad(noteCorners(screen), texture(512, 512, drawNote)) : null;
   if (note) { note.name = 'ferdowsi_note'; scene.add(note); }
   const spots = [];
   for (const [id, p] of Object.entries(PLAQUE_AT)) {
-    const mesh = quad(p.corners, texture(...p.size, drawPlaque(PLAQUES[id], p.short)), 0.9);
-    mesh.name = id;
-    scene.add(mesh);
+    if (p.corners) {
+      const mesh = quad(p.corners, texture(...p.size, drawPlaque(PLAQUES[id])), 0.9);
+      mesh.name = id;
+      scene.add(mesh);
+    }
     const [x, y, z] = p.spot;
     spots.push({ id, label: 'Read the plaque', at: p.spot, r: 0.5, x, y: z, z: -y });
   }
@@ -105,7 +95,7 @@ export function makeShahnameh(scene, meta) {
       return !blockers || !(ray.intersectObjects(blockers, true)[0]?.distance < d - 0.05);
     },
     noteSay: NOTE_SAY,
-    // What pressing E at a plaque says, or null for anything else.
+    // A plaque's story as one line, or null for anything else.
     read: id => (Object.hasOwn(PLAQUES, id) ? `${PLAQUES[id].title}. ${PLAQUES[id].text}` : null),
   };
 }

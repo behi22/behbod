@@ -1,16 +1,16 @@
-// The lounge's half of R4 in a real Chrome: the khatam on the backgammon boards, the fire, the game shelf and its covers, the
+// The lounge's half of R4 in a real Chrome: the fire, the game shelf and its covers, the
 // Shahnameh on the mezzanine opening the reader, and the project frames up the stairs, at a desk and on phones; and the
 // couch backs, the video corner's club chair arms, the floor by the arc lamp and the pit's step strips drawn clean, with
 // nothing flickering.
 //   LOFT_URL=http://127.0.0.1:8823 node test/lounge.js [outdir] [parts]
-// Parts: covers, khatam, game, fire, holo, shelf, reader, frames, clean, phone, and inlay and smooth (they time the page: run
-// them alone, under `timing`).
+// Parts: covers, fire, holo, shelf, reader, frames, clean, phone, and smooth (it times the page: run it alone, under
+// `timing`).
 const fs = require('fs'), path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const OUT = process.argv[2] || 'test-output/lounge';
-const ONLY = process.argv[3] || 'covers,khatam,game,fire,holo,shelf,reader,frames,clean,phone';
+const ONLY = process.argv[3] || 'covers,fire,holo,shelf,reader,frames,clean,phone';
 fs.mkdirSync(OUT, { recursive: true });
 const want = part => ONLY === 'all' || ONLY.split(',').includes(part);
 const b2t = (x, y, z) => ({ x, y: z, z: -y });
@@ -151,17 +151,6 @@ const lines = (p, e0, e1, at, list, n = 6) => p.evaluate(async ([e0, e1, at, lis
   } finally { L.me.root.visible = vis; r.setPixelRatio(pr); r.setSize(size.x, size.y, false); }
   return out;
 }, [e0, e1, at, list, n]);
-// How many pixels of a canvas (or a part of it) are near each of the khatam's materials.
-const MATS = { bone: [236, 226, 200], brass: [201, 162, 78], green: [47, 106, 76] };
-const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
-  const c = typeof sel === 'string' ? document.querySelector(sel) : __loft.screens.textures[sel.texture].image;
-  if (!c) return null;
-  const [x, y, w, h] = rect || [0, 0, c.width, c.height];
-  const d = c.getContext('2d').getImageData(x, y, w, h).data, n = {};
-  for (const k of Object.keys(mats)) n[k] = 0;
-  for (let i = 0; i < d.length; i += 4) for (const [k, m] of Object.entries(mats)) if (Math.abs(d[i] - m[0]) + Math.abs(d[i + 1] - m[1]) + Math.abs(d[i + 2] - m[2]) < 40) n[k]++;
-  return { ...n, all: w * h, size: [c.width, c.height] };
-}, [sel, rect, MATS]);
 
 (async () => {
   const b = await launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
@@ -214,114 +203,6 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       check('painting the twenty covers reads nothing back from the graphics card', readbacks === 0, `${readbacks} readbacks`);
       check('covers: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();
-    }
-
-    if (want('khatam')) {
-      const { p, errs } = await open(b, DESK);
-      const fetched = () => p.evaluate(() => performance.getEntriesByType('resource').find(e => /\/src\/khatam\.js/.test(e.name))?.startTime ?? null);
-      check('the khatam board is not drawn while the house loads', (await fetched()) === null);
-      await p.evaluate(() => { window.__boardCanvas = __loft.screens.textures.backgammon.image; });
-      // Painted a step at a time, it goes on the table in one go when whole: wait for green in its frame.
-      await p.waitForFunction(() => { const d = __loft.screens.textures.backgammon.image.getContext('2d').getImageData(0, 0, 920, 26).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 47) + Math.abs(d[i + 1] - 106) + Math.abs(d[i + 2] - 76) < 40) n++; return n > 200; }, null, { timeout: 30000, polling: 100 });
-      const up = await p.evaluate(() => window.__up), at = await fetched();
-      check('the khatam is fetched a few seconds after the house is up, not with it', at - up > 2500, `${Math.round(at - up)} ms after`);
-      const band = await materials(p, { texture: 'backgammon' }, [0, 0, 920, 26]), bar = await materials(p, { texture: 'backgammon' }, [444, 26, 32, 588]);
-      const field = await materials(p, { texture: 'backgammon' }, [60, 300, 300, 40]);
-      check('the balcony board is drawn at 2 px to the mm', band?.size.join('x') === '920x640', band?.size.join('x'));
-      check('its frame is khatam: bone, brass and green pieces in the band', band.bone > band.all * 0.06 && band.brass > band.all * 0.03 && band.green > band.all * 0.02, JSON.stringify(band));
-      check('so is the bar down its middle', bar.bone > bar.all * 0.06 && bar.brass > bar.all * 0.03 && bar.green > bar.all * 0.02, JSON.stringify(bar));
-      check('the fields between the points stay plain walnut', field.bone === 0 && field.green === 0, JSON.stringify(field));
-      // Painted into the table's own canvas, so whatever sends that canvas to the graphics card sends the khatam.
-      check('the khatam is painted into the table\'s own canvas', await p.evaluate(() => __loft.screens.textures.backgammon.image === window.__boardCanvas));
-      const onCard = await p.evaluate(async () => {
-        const THREE = await import('three'), r = __loft.renderer, t = __loft.screens.textures.backgammon;
-        const target = new THREE.WebGLRenderTarget(920, 640), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), scene = new THREE.Scene();
-        target.texture.colorSpace = THREE.SRGBColorSpace;
-        const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: t, toneMapped: false }));
-        scene.add(quad);
-        const was = r.getRenderTarget();
-        r.setRenderTarget(target); r.render(scene, cam); r.setRenderTarget(was);
-        const d = new Uint8Array(920 * 640 * 4);
-        r.readRenderTargetPixels(target, 0, 0, 920, 640, d);
-        target.dispose(); quad.geometry.dispose(); quad.material.dispose();
-        let green = 0;
-        for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 47) + Math.abs(d[i + 1] - 106) + Math.abs(d[i + 2] - 76) < 40) green++;
-        return green;
-      });
-      check('and the graphics card holds it: green pieces in the table\'s picture', onCard > 1500, `${onCard} green`);
-      await standAt(p, [15.7, 16.05, 0], [15, 16.6]);
-      await p.waitForTimeout(1200);
-      await p.screenshot({ path: path.join(OUT, 'board-stand.png') });
-      await shot(p, 'board-close', [15.0, 16.12, 1.25], [15.0, 16.6, 0.8]);
-      await shot(p, 'board-corner', [15.12, 16.44, 0.97], [15.2, 16.72, 0.8], 960, 600, 40);
-      check('khatam: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
-      await p.close();
-    }
-
-    if (want('inlay')) {
-      // The balcony board is inlaid a few steps at a time: in quiet moments on his laptop at ultra, where the graphics
-      // card is busiest, and on a phone 4x slower, and on timers on that phone with no requestIdleCallback and in
-      // WebKit at phone size, as in Safari. Each slice that paints it is timed in the page, and in Chrome a trace times
-      // the page's other tasks from the first slice until 300 ms after the board is on the table, leaving out the
-      // house's frames and its own quiet-moment work. The WebKit
-      // leg runs Safari's engine at all (errors, slices): earlier versions pass it too. WebKit at ultra is left out:
-      // under Playwright it draws the house at about 12 frames a second and its slices wait on those frames, main's
-      // too. Failed before: the strips were filled from tiles on the graphics card and the last step waited for them,
-      // 35 to 66 ms at ultra; then a worker fetched the tiles and its shutting down held the page 12 to 22 ms; then,
-      // with no requestIdleCallback, a slice came only once a second and the board took 13 s against main's 10.
-      const timeInlay = () => {
-        window.__inlay = [];
-        // The slices that paint (not the one that loads the module), whether they come as idle callbacks or as timers.
-        const wrap = cb => (typeof cb !== 'function' || !/steps\.next\(\)\.done/.test(String(cb)) ? cb : function (...a) {
-          const t = performance.now();
-          console.timeStamp?.('inlay step');
-          try { return cb.apply(this, a); } finally { window.__inlay.push({ at: t, ms: +(performance.now() - t).toFixed(1), paint: !/import\(/.test(String(cb)) }); }
-        });
-        const ric = window.requestIdleCallback, st = window.setTimeout;
-        if (ric) window.requestIdleCallback = (cb, o) => ric.call(window, wrap(cb), o);
-        window.setTimeout = (cb, ...a) => st.call(window, wrap(cb), ...a);
-      };
-      // The longest task on the page's main thread while the board is inlaid, other than its own slices (timed in the
-      // page), the house's frames and its other idle callbacks, with what ran in it.
-      const longest = trace => {
-        const ev = JSON.parse(trace.toString()).traceEvents, marks = ev.filter(e => e.name === 'TimeStamp' && e.args?.data?.message === 'inlay step');
-        if (!marks.length) return null;
-        const own = e => e.pid === marks[0].pid && e.tid === marks[0].tid && e.ph === 'X', inside = (t, e) => e.ts >= t.ts && e.ts <= t.ts + t.dur;
-        const tasks = ev.filter(e => own(e) && /RunTask$/.test(e.name)), slices = tasks.filter(t => marks.some(m => inside(t, m)));
-        if (!slices.length) return null;
-        const from = marks[0].ts, to = Math.max(...slices.map(t => t.ts + t.dur)) + 300e3;
-        const near = e => e.ts + (e.dur || 0) >= from && e.ts <= to;
-        const calls = ev.filter(e => own(e) && near(e) && /^(FireAnimationFrame|FireIdleCallback|TimerFire|EventDispatch|FunctionCall|v8\.evaluateModule)$/.test(e.name));
-        const worst = tasks.filter(near).filter(t => !slices.includes(t) && !calls.some(e => /^Fire/.test(e.name) && inside(t, e))).sort((a, b) => b.dur - a.dur)[0];
-        return worst ? { ms: +(worst.dur / 1000).toFixed(1), what: calls.find(e => inside(worst, e))?.name || 'no script' } : { ms: 0, what: 'none' };
-      };
-      const ULTRA = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }, noIdle = () => { delete window.requestIdleCallback; window.requestIdleCallback = undefined; };
-      let wk = null;
-      // Main paints the board on timers in 9.7 s from its first one; the bound for that path is a little over it. With no
-      // idle callbacks the house's own background work runs on timers too, so the trace is read only where they exist.
-      for (const [name, webkit, opts, q, cpu, limit, bound, init] of [['his laptop at ultra', false, ULTRA, 'ultra', 1, 10, 0, null],
-        ['a phone 4x slower', false, UPRIGHT, 'medium', 4, 16.7, 0, null], ['a phone 4x slower with no requestIdleCallback', false, UPRIGHT, 'medium', 4, 0, 11, noIdle],
-        ['WebKit at phone size', true, UPRIGHT, 'medium', 1, 0, 11, null]]) {
-        const p = await (webkit ? (wk ||= await launch(pw.webkit)) : b).newPage(opts), errs = [];
-        watch(p, errs);
-        await p.addInitScript(timeInlay);
-        if (init) await p.addInitScript(init);
-        if (cpu > 1) await (await p.context().newCDPSession(p)).send('Emulation.setCPUThrottlingRate', { rate: cpu });
-        await p.goto(`${BASE}/?auto&matchday=off&q=${q}`);
-        await p.waitForFunction(() => window.__loft && __loft.renderer.info.render.calls > 0, null, { timeout: 300000 });
-        if (limit) await b.startTracing(p, { categories: ['toplevel', 'devtools.timeline'] });
-        const inlaid = await p.waitForFunction(() => { const d = __loft.screens.textures.backgammon.image.getContext('2d').getImageData(0, 0, 920, 26).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 47) + Math.abs(d[i + 1] - 106) + Math.abs(d[i + 2] - 76) < 40) n++; return n > 200; }, null, { timeout: 90000, polling: 200 }).then(() => true, () => false);
-        await p.waitForTimeout(400);
-        const task = limit ? longest(await b.stopTracing()) : null, slices = await p.evaluate(() => window.__inlay.slice());
-        const paints = slices.filter(s => s.paint).length, most = Math.max(...slices.map(s => s.ms));
-        const took = slices.length ? +((slices.at(-1).at + slices.at(-1).ms - slices[0].at) / 1000).toFixed(1) : 0;
-        check(`${name}: the board is inlaid in a few slices, each under a 60 Hz frame (16.7 ms)`, inlaid && paints >= 2 && most < 16.7, `${paints} slices that paint, the longest ${most} ms; on the table ${took} s after the first`);
-        if (bound) check(`${name}: and on the table within ${bound} s of the first slice`, inlaid && took < bound, `${took} s`);
-        if (limit) check(`${name}: no other task it causes holds the page over ${limit} ms`, !!task && task.ms < limit, task ? `the longest task ${task.ms} ms (${task.what})` : 'no slices in the trace');
-        check(`inlay, ${name}: no error`, errs.length === 0, errs.slice(0, 3).join(' | '));
-        await p.close();
-      }
-      await wk?.close();
     }
 
     if (want('fire')) {
@@ -476,35 +357,6 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
         await p.evaluate(() => __lights.set(true));
       }
       check('shelf: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
-      await p.close();
-    }
-
-    if (want('game')) {
-      const { p, errs } = await open(b, DESK);
-      await standAt(p, [15, 15.65, 0]);
-      await p.keyboard.press('KeyE');
-      await p.waitForSelector('.g-bgx-pick', { timeout: 30000 });
-      await p.waitForTimeout(700);
-      // The game's own 3D board, built as the game builds it: the bands inlaid on its rail tops are khatam.
-      const m = await p.evaluate(async mats => {
-        const { buildBoard } = await import('/src/games/bgboard.js');
-        const it = buildBoard();
-        let r = it.next();
-        while (!r.done) r = it.next();
-        const seen = new Set(), n = { bands: 0, bone: 0, brass: 0, green: 0 };
-        r.value.group.traverse(o => {
-          const t = o.material?.alphaTest && o.material.map;
-          if (!t || seen.has(t)) return;
-          seen.add(t); n.bands++;
-          const c = t.image, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-          for (let i = 0; i < d.length; i += 4) for (const [k, v] of Object.entries(mats)) if (d[i + 3] > 200 && Math.abs(d[i] - v[0]) + Math.abs(d[i + 1] - v[1]) + Math.abs(d[i + 2] - v[2]) < 40) n[k]++;
-        });
-        r.value.dispose();
-        return n;
-      }, MATS);
-      check('the game board is inlaid with khatam round both halves (bone, brass and green pieces)', m.bands >= 2 && m.green > 300 && m.brass > 300 && m.bone > 300, JSON.stringify(m));
-      await p.screenshot({ path: path.join(OUT, 'game-desk.png') });
-      check('game: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();
     }
 
@@ -720,7 +572,7 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
     }
 
     if (want('smooth')) {
-      // Frame times while the shelf and the board are built behind the scenes, and while each thing opens. A computer
+      // Frame times while the shelf and the backgammon set are put in behind the scenes, and while each thing opens. A computer
       // fetches the range 12 s after you come in and builds it behind the scenes, with long frames of its own, so the
       // openings are timed once it is built, after the house's own story book has opened twice (a visit's first panel
       // costs extra wherever it is). With a slowed processor (SMOOTH_CPU=4) the house alone has long frames, so the
@@ -729,23 +581,12 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       const cpu = Number(process.env.SMOOTH_CPU || 1), slow = cpu > 1 ? ` (processor ${cpu}x slower)` : '';
       if (cpu > 1) await (await p.context().newCDPSession(p)).send('Emulation.setCPUThrottlingRate', { rate: cpu });
       await p.evaluate(() => { window.__frames = []; let last = performance.now(); const f = t => { window.__frames.push(t - last); last = t; requestAnimationFrame(f); }; requestAnimationFrame(f); });
-      await p.waitForFunction(() => { const d = __loft.screens.textures.backgammon.image.getContext('2d').getImageData(0, 0, 920, 26).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 47) + Math.abs(d[i + 1] - 106) + Math.abs(d[i + 2] - 76) < 40) n++; return n > 200 && !!__loft.scene.getObjectByName('game_shelf'); }, null, { timeout: 60000, polling: 250 });
+      await p.waitForFunction(() => window.__nard?.set, null, { timeout: 60000 });
       await p.waitForTimeout(1500);
       const build = await p.evaluate(() => { const f = window.__frames.slice(5); window.__frames = []; return [Math.max(...f), f.filter(x => x > 33).length, f.length]; });
       const said = `worst ${build[0].toFixed(1)} ms, ${build[1]} of ${build[2]} over 33 ms`;
-      if (cpu > 1) console.log(`building the shelf and the board behind the scenes${slow}: ${said}`);
-      else check('building the shelf and the board behind the scenes: no frame over 50 ms', build[0] < 50, said);
-      // The khatam's own cost in the game: its four strips at the board's sizes, drawn on a scratch canvas.
-      const strips = await p.evaluate(async () => {
-        const K = await import('./src/khatam.js'), c = document.createElement('canvas');
-        c.width = 900; c.height = 660;
-        const g = c.getContext('2d'), t0 = performance.now();
-        for (const x of [0, 400, 820]) K.bar(g, x, 0, 18, 660);
-        K.bar(g, 380, 20, 26, 620);
-        return performance.now() - t0;
-      });
-      if (cpu > 1) console.log(`the game board's khatam strips${slow}: ${strips.toFixed(1)} ms`);
-      else check('the four khatam strips of the game board cost under 8 ms to draw', strips < 8, `${strips.toFixed(1)} ms`);
+      if (cpu > 1) console.log(`putting in the shelf and the backgammon set behind the scenes${slow}: ${said}`);
+      else check('putting in the shelf and the backgammon set behind the scenes: no frame over 50 ms', build[0] < 50, said);
       await p.evaluate(() => __loft.range.load());
       await p.waitForFunction(() => __loft.range.ready, null, { timeout: 90000 });
       await p.waitForTimeout(3000);
@@ -756,8 +597,7 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       for (const [spot, key] of [[SHELF.spot, 'games'], [BOOK.spot, 'reader'], [[0.75, 6.42, 1.5], 'projects'], [[15, 15.65, 0], 'the backgammon game']]) {
         await standAt(p, spot); await p.waitForTimeout(2500);
         const worst = await opening(() => p.keyboard.press('KeyE'));
-        // The game itself costs about 100 ms to open on main too, so only its khatam strips are judged, above.
-        if (cpu > 1 || key === 'the backgammon game') console.log(`opening ${key}${slow}: worst frame ${worst.toFixed(1)} ms`);
+        if (cpu > 1) console.log(`opening ${key}${slow}: worst frame ${worst.toFixed(1)} ms`);
         else check(`opening ${key}: no frame over 50 ms`, worst < 50, `${worst.toFixed(1)} ms`);
       }
       check(`smooth${slow}: no error`, errs.length === 0, errs.slice(0, 3).join(' | '));

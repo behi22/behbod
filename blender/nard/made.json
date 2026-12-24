@@ -1,0 +1,51 @@
+{
+ "own": {
+  "blender/build_nard.py": "6862e5997befd186",
+  "blender/nard/__init__.py": "e3b0c44298fc1c14",
+  "blender/nard/bake.py": "c5512b131d8fc369",
+  "blender/nard/board.py": "17c342ec72c0f776",
+  "blender/nard/far.py": "467d3f7951697eb1",
+  "blender/nard/forms.py": "a701cba292c2ccac",
+  "blender/nard/light.py": "e02ed926edd366ff",
+  "blender/nard/stand.py": "aa80601d5add527b",
+  "blender/nard/table.py": "ef67bc8c2d784e11",
+  "blender/nard_board.mjs": "7382bdce05dbcc56",
+  "blender/nard_pictures.mjs": "8ad13730aa415a0e",
+  "blender/pack_nard.js": "b880b0960b8cf8bf"
+ },
+ "shared": {
+  "blender/feasts/__init__.py": "e3b0c44298fc1c14",
+  "blender/feasts/kit.py": "d00f7eabe67988d3",
+  "blender/lib/__init__.py": "e3b0c44298fc1c14",
+  "blender/lib/bake.py": "aa14c87f25f7a064",
+  "blender/lib/core.py": "3f3eab2ac31da278",
+  "blender/lib/furnish.py": "b215775e0596c137",
+  "blender/lib/glbtrim.py": "8d8ca6b4483ebb9d",
+  "blender/lib/soft.py": "28cd6368281afaa8",
+  "blender/zones/aquarium.py": "0d5de5cb97e65e1e",
+  "blender/zones/balcony.py": "3685d9bf674cd6b0",
+  "blender/zones/desklayout.json": "edcac83046f05ee2",
+  "blender/zones/entry.py": "909e9476f93d24fd",
+  "blender/zones/entry_props.py": "5a04ae30f3671835",
+  "blender/zones/gallery.py": "c127e27081173e08",
+  "blender/zones/layout.py": "94600c9df3b3fb10",
+  "blender/zones/lounge.py": "ba26edcc460fd052",
+  "blender/zones/lounge_props.py": "f47218027a98629a",
+  "blender/zones/mezz.py": "e05961a3edbdad45",
+  "blender/zones/piano.py": "4e1c1b2f6bcb02c5",
+  "blender/zones/range.py": "30d8d01b4cd4c94e",
+  "blender/zones/shell.py": "86f69b503d0ec9cb",
+  "blender/zones/studio.py": "5c652bae11f6c071",
+  "blender/zones/studio_props.py": "1cd89831543a0e68",
+  "blender/zones/teabar.py": "2e97db87a13addc4",
+  "blender/zones/world.py": "55f7aa8b9e491bbb",
+  "web/src/games/pure/bgdice.js": "3db2bddb3686f360",
+  "web/src/games/pure/bglayout.js": "2f80e4a9958d2616",
+  "web/src/khatam.js": "eb402b207774ca9b",
+  "web/src/pure/khatam.js": "0aacd9e29a6d9c38",
+  "web/src/pure/shahnameh.js": "18cb4b5a222d9b8c"
+ },
+ "files": {
+  "web/assets/nard/nard.glb": "851663528f0094e5"
+ }
+}

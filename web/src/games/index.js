@@ -3,7 +3,8 @@ import { injectStyles, h, button, waiting, reducedMotion } from './ui.js';
 import { kitRow } from './kit.js';
 import { tvMenu } from './tvmenu.js';
 import { makeLoader } from './matchscreens.js';
-import { TABLE, comeTo } from './bgtable.js';
+import { comeTo } from './bgtable.js';
+import { TABLE } from './pure/bglayout.js';
 import { aheadOn, nearTable } from './pure/bgway.js';
 import { standStill } from '../pure/slices.js';
 

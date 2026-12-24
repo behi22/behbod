@@ -16,14 +16,15 @@ export const ferdowsiLines = () => {
 // The plaques by the holochess table and the backgammon table.
 export const PLAQUES = {
   plaque_chess: { title: 'The riddle of chess', fa: 'شطرنج', text: "In the Shahnameh, a king of India sends Khosrow Anushirvan a chessboard and its pieces, with no rules, as a riddle: work out how it is played, or pay tribute. The king's wise vizier, Bozorgmehr, studies it for a day and a night and plays it through." },
-  plaque_nard: { title: "Bozorgmehr's answer", fa: 'نرد', text: 'Then Bozorgmehr invents a game of his own, nard, played with two dice, and it goes to India as a riddle in return. Its sages cannot work it out, and India pays the tribute. Nard is the backgammon on this table.' },
+  plaque_nard: { title: "Bozorgmehr's answer", fa: 'نرد', text: 'In the Shahnameh, a king of India sends Persia a chessboard as a riddle: work out how it is played, or pay tribute. The wise vizier Bozorgmehr solves it. Then he invents a game of his own, nard, played with two dice, and sends it to India as a riddle in return. Nobody there can solve it, and India pays. Today we call nard backgammon.' },
 };
 
-// Corners top left, top right, bottom left, bottom right as read; placed from blender/zones/lounge_props.py (the chess
-// plaque on its stand by the pit's steps) and balcony.py.
+// Where each is read from, and for the chess plaque, on its stand by the pit's steps (blender/zones/lounge_props.py), its
+// corners as read: top left, top right, bottom left, bottom right. The nard plaque's words are part of the backgammon set
+// (blender/nard/stand.py).
 export const PLAQUE_AT = {
   plaque_chess: { corners: [[9.2108, 12.2668, 0.427], [9.7106, 12.0141, 0.427], [9.0922, 12.0321, 0.196], [9.5919, 11.7795, 0.196]], size: [1024, 640], spot: [9.08, 11.39, -0.45] },
-  plaque_nard: { corners: [[14.89, 16.316, 0.8235], [15.11, 16.316, 0.8235], [14.89, 16.27, 0.758], [15.11, 16.27, 0.758]], size: [1024, 372], spot: [15.6, 15.75, 0], short: true },
+  plaque_nard: { spot: [13.06, 16.95, 0] },
 };
 
 // Beside the tattoo post-it (blender/zones/studio.py), further in and leaning the other way so the two read apart.

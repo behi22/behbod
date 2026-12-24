@@ -13,11 +13,6 @@ export function wayIn(p0, p1, u) {
   return [x < end + k ? end + k * Math.exp((x - end - k) / k) : x, p0[1] + (p1[1] - p0[1]) * s, Math.cos(a) * far];
 }
 
-// How much of the game's board shows over the house's own, `dt` seconds after it was `was`: from the middle of the way on, or
-// as soon as it is ready after that, it is there in a blink. A frame that came too slowly for a blink shows all of it, so
-// the two boards never stand there one through the other; it never goes back.
-export const shows = (u, dt, was) => (u < 0.5 ? 0 : dt > 0.05 ? 1 : Math.min(1, was + dt / 0.11));
-
 // From how near a table (metres) its game is made ready, how far off and for how long (ms) it is kept, and whether the
 // board is made there too (`make`) or only its files fetched. A phone would rather not fetch and keep what it may never
 // show, so only right beside the table; and one with little memory (`memory` in GB, where the browser says it) makes the

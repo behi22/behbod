@@ -29,8 +29,12 @@ test('the terminal: ferdowsi prints the couplet, its sound and its meaning, each
 test('the plaques: a title, a Persian name, the story, a place to read it from', () => {
   assert.deepEqual(Object.keys(S.PLAQUES), Object.keys(S.PLAQUE_AT));
   for (const [id, p] of Object.entries(S.PLAQUES)) {
-    assert.ok(p.title && /[؀-ۿ]/.test(p.fa) && p.text.length > 100 && p.text.length < 320, id);
+    assert.ok(p.title && /[؀-ۿ]/.test(p.fa) && p.text.length > 100, id);
     const at = S.PLAQUE_AT[id];
+    assert.equal(at.spot.length, 3);
+    // The backgammon one is a part of its set: test/unit/nard.test.mjs.
+    if (id === 'plaque_nard') continue;
+    assert.ok(p.text.length < 320, id);
     assert.equal(at.corners.length, 4);
     // A front face whose normal points at the reader's spot.
     const [tl, , bl, br] = at.corners, e1 = sub(bl, tl), e2 = sub(br, tl);
@@ -40,12 +44,10 @@ test('the plaques: a title, a Persian name, the story, a place to read it from',
     assert.ok(Math.abs(len(sub(at.corners[1], tl)) / len(e1) - at.size[0] / at.size[1]) < 0.05, `${id} picture not stretched`);
   }
   // The chess plaque leans back on its stand by the pit's steps (lounge_props.py: its post at 9.42, 12.06), at reading
-  // height over the pit floor; the nard plate on the table top.
+  // height over the pit floor.
   const chess = S.PLAQUE_AT.plaque_chess.corners;
   assert.ok(chess.every(c => Math.hypot(c[0] - 9.42, c[1] - 12.06) < 0.35 && c[2] > 0.15 && c[2] < 0.45), 'on the stand');
   assert.ok(chess[0][2] > chess[2][2] + 0.2, 'its top higher than its foot');
-  const nard = S.PLAQUE_AT.plaque_nard.corners;
-  assert.ok(nard.every(c => Math.hypot(c[0] - 15, c[1] - 16.6) < 0.45 && c[2] >= 0.755), 'on the bistro table');
 });
 
 test('the second note sits beside the tattoo post-it, apart from it, below the screen and facing the chair', () => {
