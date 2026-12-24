@@ -200,6 +200,14 @@ test('a clip waits for her to stop and settle, runs on its own clock, passes its
   assert.equal(log.length, 2); assert.ok(a.pos.z > before + 0.3 && a.m.clip === null);
 });
 
+test('bent as far round as she goes when her chest has made its turn, her hips still come after it and she is done', () => {
+  for (let k = 0; k < 20; k++) {
+    const moves = makeMoves({ groundAt: flat }), a = pet(0, 0, -24); moves.join(a, 'jessi'); a.m.hips = -24.021 + k * 0.01; a.m.chest = a.m.hips - 0.6; a.facing = a.m.hips - 0.3;
+    let done = false; moves.face(a, a.m.chest, () => { done = true; }); for (let i = 0; i < 180 && !done; i++) moves.tick(a, DT);
+    assert.ok(done, `${k}: she stands at ${a.facing} for good`);
+  }
+});
+
 for (const [kind, speed] of [['pishi', 2.8], ['jessi', 1.4], ['jessi', 2.6]]) for (const tread of [0.3, 9]) test(`${kind} at ${speed} m/s: up ${tread > 1 ? 'one step' : 'three steps'}, no paw is left on the step below once its leg has run out`, () => {
   const steps = (x, z) => (z < 1.5 ? 0 : Math.min(3, 1 + Math.floor((z - 1.5) / tread)) * 0.15), b = BUILD[kind]; let most = 0;
   for (let k = 0; k < 10; k++) {
@@ -238,8 +246,8 @@ for (const kind of ['pishi', 'jessi']) for (const [deep, high, n] of [[0.24, 0.1
     let was = a.m.paws.paws.map(p => p.y);
     for (let i = 0; a.route.length && i < 2400; i++) {
       moves.tick(a, DT);
-      const now = a.m.paws.paws.map(p => p.y), quick = Math.max(...now.map((y, j) => Math.abs(y - was[j]))) / DT; was = now;
-      assert.ok(quick < 6.5, `${at}: a paw goes up or down at ${quick} m/s`);
+      const now = a.m.paws.paws.map(p => p.y), quick = Math.max(...now.map((y, j) => Math.abs(y - was[j]))) / DT, y0 = was; was = now;
+      assert.ok(quick < 6.5 && Math.max(...now.map((y, j) => y0[j] - y)) / DT < 2.81, `${at}: a paw goes up or down at ${quick} m/s`);
       a.m.paws.paws.forEach((p, j) => {
         assert.ok(p.y > steps(0, p.z) - 0.002, `${at}: paw ${j} is ${steps(0, p.z) - p.y} m in a step`);
         const back = (a.pos.z - p.z) * dir + (j < 2 ? b.chest : -b.hips);

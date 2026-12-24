@@ -720,9 +720,9 @@ const solid = async (p, how) => {
       check('pets: a tap finds her, asking only her light copy', own.jessi.hit === 'jessi' && own.pishi.hit === 'pishi' && own.jessi.asked < 12000 && own.pishi.asked < 12000, `${own.jessi.asked} ${own.pishi.asked}`);
       // Up and down the house's stairs by hand, every fifth picture looked at: nothing of her is in a tread and every paw
       // that stands is on one (failed before: her belly 6 cm, her tail 15 cm down in them).
-      const climb = await C(async () => {
+      const { climb, off } = await C(async () => {
         const T = await import('three'), { loadPetBody } = await import('./src/petbody.js'), { makeMoves } = await import('./src/petmoves.js'), { groundAt } = (await import('./src/pure/collide.js')).makeCollision(__loft.meta);
-        const none = { bow: 0, paw: 0, roll: 0, beg: 0, groom: 0, lean: 0, blink: 0, up: 0 }, res = {}, v = new T.Vector3(), top = new T.Vector3(0.75, 3, -4), foot = new T.Vector3(0.75, 0, -9.2);
+        const none = { bow: 0, paw: 0, roll: 0, beg: 0, groom: 0, lean: 0, blink: 0, up: 0 }, res = {}, v = new T.Vector3(), top = new T.Vector3(0.75, 3, -4), foot = new T.Vector3(0.75, 0, -9.2), off = {};
         const treads = __loft.meta.floors.filter(f => f.z > 0.05 && f.min[0] < 0.2 && f.max[0] < 1.4), PAWS = ['paw.L', 'paw.R', 'foot.L', 'foot.R'];
         for (const kind of ['jessi', 'pishi']) {
           const b = await loadPetBody(kind, () => new Promise(r => setTimeout(r))), root = new T.Group(), coat = b.meshes.find(m => /_coat$/.test(m.material.name)), { skinIndex: I, skinWeight: W } = coat.geometry.attributes;
@@ -749,9 +749,21 @@ const solid = async (p, how) => {
             }
             res[`${kind} ${way}`] = { done, sunk: Math.round(sunk * 1000), part, off: Math.round(off * 1000), loose: +(100 * loose / stood).toFixed(1), sec: +(n / 60).toFixed(1) };
           }
+          // Off from a stand on open floor, at a walk, a trot and a run: how far her chest goes down, and how fast her head.
+          for (const speed of [0.6, 1.3, 2.6]) {
+            const a = { root, body: b, pos: new T.Vector3(), facing: 0, moving: true, speed, route: [], then: null, hop: null, onFloor: true, here: true, sitK: 0, sleepK: 0, state: 'sit', pose: { ...none }, want: {} }, moves = makeMoves({ groundAt: () => 0 });
+            moves.join(a, kind);
+            let dive = 0, was = null, dash = 0;
+            const height = n => b.bone(n).getWorldPosition(v).y, frame = n => { moves.tick(a, 1 / 60); root.position.copy(a.pos); root.rotation.y = a.facing; b.pose(a, 1 / 60, n / 60, () => 0); root.updateMatrixWorld(true); };
+            for (let n = 0; n < 60; n++) frame(n);
+            const chest = height('chest'); a.route = [new T.Vector3(0, 0, 4)];
+            for (let n = 60; a.route.length && n < 700; n++) { frame(n); dive = Math.max(dive, chest - height('chest')); const y = height('mouth'); if (was !== null) dash = Math.max(dash, Math.abs(y - was) * 60); was = y; }
+            (off[kind] ??= []).push([+(dive * 100).toFixed(1), +dash.toFixed(2)]);
+          }
         }
-        return res;
+        return { climb: res, off };
       });
+      check('pets: setting off at a walk, a trot and a run, her chest and her head stay up ([cm down, m/s of her mouth] each)', Object.values(off).every(v => v[0][0] < 4.5 && v[1][0] < 4.5 && v[2][0] < 6 && v.every(k => k[1] < 1.7)), JSON.stringify(off));
       check('pets: up and down the stairs nothing of her is in a tread, and every paw that stands is on one but for a picture as it lands or leaves (mm, % of pictures)', Object.values(climb).every(c => c.done && c.sunk < 10 && c.off < 50 && c.loose < 4), JSON.stringify(climb));
       // BH-22's legs end on its wheels however its body stands (failed before: up to 8 cm off them), and its eyes and its
       // bulb sit where they were built (failed before: wherever the dome bobbed as they came in).

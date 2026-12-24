@@ -30,7 +30,9 @@ export function swingHeight(s, e, from, to, edge, lift, lag = 1, since = 0, sent
 // A paw that starts close under a step goes up first and only then ahead, so that it has `CLIMB` of its way to rise in.
 const lagUnder = (edge, lag) => Math.min(2, Math.max(lag, lag * Math.log(when(upBy(edge), lag)) / Math.log(CLIMB)));
 
-const FOLLOW = 3.4;
+// On to another level a paw takes at least AIR seconds and comes down no faster than DROP metres a second: in a quick
+// stride it would be there from one frame to the next.
+const FOLLOW = 3.4, DROP = 2.8, AIR = 0.2;
 
 export function makePaws() {
   const paws = LEGS.map(name => ({ name, x: 0, y: 0, z: 0, yaw: 0, down: true, s: 0, land: 0, dur: 1, skip: true, lift: false, fx: 0, fy: 0, fz: 0, fyaw: 0, tx: 0, ty: 0, tz: 0, tyaw: 0, landed: false, full: 0, late: 0, again: false, edge: 0.5, base: 0, since: 0, sent: 0, mid: 0, first: 0 }));
@@ -74,11 +76,11 @@ export function makePaws() {
   const off = (p, h) => Math.hypot(p.x - h.x, p.z - h.z);
   const H = { x: 0, y: 0, z: 0, yaw: 0 };
 
-  // Where paw p is to land, `ahead` seconds from now. Once it is most of the way there its mark moves no faster than a paw
+  // Where paw p is to land, `ahead` seconds from now. Once it is half way there its mark moves no faster than a paw
   // could follow it, but from one tread to another.
   function aim(p, i, ahead, dt, home) {
     home(i, ahead, H);
-    const k = p.s < 0.8 || Math.abs(H.y - p.ty) > 0.02 ? 1 : Math.min(1, FOLLOW * dt / (off({ x: p.tx, z: p.tz }, H) || 1));
+    const k = p.s < 0.5 || Math.abs(H.y - p.ty) > 0.02 ? 1 : Math.min(1, FOLLOW * dt / (off({ x: p.tx, z: p.tz }, H) || 1));
     p.tx += (H.x - p.tx) * k; p.tz += (H.z - p.tz) * k; p.ty = H.y; p.tyaw = H.yaw;
   }
 
@@ -116,19 +118,21 @@ export function makePaws() {
         // Already where it is going: it sits this one out.
         home(i, (p.dur + g.beta / 2) / rate, H);
         if (off(p, H) < g.eps && Math.abs(wrap(H.yaw - p.yaw)) < 0.2 && Math.abs(H.y - p.y) < 0.01) { p.skip = true; return; }
-        leave(p);
+        leave(p); p.ty = H.y;
       }
       // On its way: aimed again each time, on a stair only until it comes down over the tread.
       busy = true;
-      const s = p.s + on / p.dur, high = p.ty;
-      if (p.s === 0 || s < (Math.abs(p.ty - p.fy) < 0.02 ? 0.95 : 0.75)) { aim(p, i, (p.dur * Math.max(0, 1 - s) + g.beta / 2) / rate, dt, home); p.edge = Math.abs(p.ty - p.fy) < 0.02 ? 0.5 : edgeAt(p, g.floor); }
+      const air = Math.max(p.dur / rate, Math.abs(p.ty - p.fy) > 0.05 ? AIR : 0), s = p.s + dt / air, high = p.ty;
+      if (p.s === 0 || s < (Math.abs(p.ty - p.fy) < 0.02 ? 0.95 : 0.75)) { aim(p, i, air * Math.max(0, 1 - s) + g.beta / 2 / rate, dt, home); p.edge = Math.abs(p.ty - p.fy) < 0.02 ? 0.5 : edgeAt(p, g.floor); }
       const lift = g.lift * Math.min(1, 0.35 + off({ x: p.fx, z: p.fz }, { x: p.tx, z: p.tz }) / 0.12);
       if (p.s > 0 && Math.abs(p.ty - high) > 0.02) { p.base = p.y - lift * 0.5 * humpAt(p.s); p.since = p.s; p.sent = smooth(Math.pow(p.s, g.lag[i >> 1])); }
       if (p.ty < p.fy - 0.02) between(p, g.floor);
       const lag = p.ty > p.fy + 0.02 ? lagUnder(p.edge, g.lag[i >> 1]) : g.lag[i >> 1], e = smooth(Math.pow(s, lag)), gone = smooth(Math.pow(p.s, lag));
       p.s = s;
+      const low = p.y - DROP * dt;
       if (s >= 1) {
-        p.x = p.tx; p.y = p.ty; p.z = p.tz; p.yaw = p.tyaw; p.late = p.late ? p.late + on : (s - 1) * p.dur;
+        p.x = p.tx; p.y = Math.max(p.ty, low); p.z = p.tz; p.yaw = p.tyaw; p.late = p.late ? p.late + on : (s - 1) * air * rate;
+        if (p.y > p.ty) { p.s = 1; return; }
         // Over its place before her leg reaches there, it comes down once her body is near enough. That late that it would
         // be lifted again by now, it goes straight on to its next place, once.
         if (out(p) && p.late < g.beta) { p.s = 1; return; }
@@ -138,7 +142,7 @@ export function makePaws() {
       // Always from where it is, so a new aim never makes it jump.
       const share = (e - gone) / (1 - gone);
       p.x += (p.tx - p.x) * share; p.z += (p.tz - p.z) * share;
-      p.y = swingHeight(s, e, p.base, p.ty, p.edge, lift, lag, p.since, p.sent, p.ty < p.fy - 0.02 ? p.mid : p.base, p.first);
+      p.y = Math.max(low, swingHeight(s, e, p.base, p.ty, p.edge, lift, lag, p.since, p.sent, p.ty < p.fy - 0.02 ? p.mid : p.base, p.first));
       p.yaw = p.fyaw + wrap(p.tyaw - p.fyaw) * e;
     });
     return busy;
