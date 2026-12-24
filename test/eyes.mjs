@@ -4,8 +4,8 @@
 //   const eyes = makeEyes({ C, boxes, groundAt }); each frame: eyes.see(t); then eyes.worst: { 'jessi floor': { mm, t, what } }
 import * as THREE from 'three';
 
-const JOINTS = ['hips', 'spine2', 'chest', 'head', 'arm.L', 'thigh.L', 'paw.L', 'paw.R', 'foot.L', 'foot.R', 'tail3', 'tail5'], PAWS = ['paw.L', 'paw.R', 'foot.L', 'foot.R'];
-const P = new THREE.Vector3(), M = new THREE.Matrix4();
+const JOINTS = ['hips', 'spine2', 'chest', 'head', 'arm.L', 'thigh.L', 'paw.L', 'paw.R', 'foot.L', 'foot.R', 'tail3'], PAWS = ['paw.L', 'paw.R', 'foot.L', 'foot.R'];
+const P = new THREE.Vector3(), M = new THREE.Matrix4(), ROUND = Array.from({ length: 80 }, (_, i) => { const y = 1 - (i + 0.5) / 40, a = i * 2.4, r = Math.sqrt(1 - y * y); return new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r); });
 
 // The posed skins of a pet: { V, idx, n }, each its corners in the house.
 export function skins(body) {
@@ -78,7 +78,7 @@ function botSolids(r2, kept) {
 }
 
 // `boxes`: the furniture as { name, min, max } in Blender axes; `ball`: the ball's place, or null while there is none.
-export function makeEyes({ C, boxes, groundAt, ball = () => null, ballR = 0.033 }) {
+export function makeEyes({ C, boxes, groundAt, ball = () => null, ballR = 0.032 }) {
   const pets = { pishi: C.pishi, jessi: C.jessi }, r2 = C.bh22, last = {}, stood = {}, kept = {}, worst = {};
   const solids = boxes.map(b => ({ name: b.name, lo: [b.min[0], b.min[2], -b.max[1]], hi: [b.max[0], b.max[2], -b.min[1]] }));
   const touch = (a, b) => a.lo.every((l, k) => l < b.hi[k]) && b.lo.every((l, k) => l < a.hi[k]);
@@ -129,6 +129,12 @@ export function makeEyes({ C, boxes, groundAt, ball = () => null, ballR = 0.033 
       if (last.ball) note('ball step', Math.hypot(...moved) * 1000, `${pets.jessi.state}, ${r2.state}`);
       last.ball = { now };
       note('ball floor', Math.max(0, groundAt(b.x, b.z, b.y + 0.05) + ballR - b.y) * 1000, `${pets.jessi.state}, ${r2.state}`);
+      if (b.distanceTo(r2.pos) < 0.4) for (const { name, back, s } of botSolids(r2, kept)) for (const q of ROUND) {
+        P.copy(q).multiplyScalar(ballR).add(b).applyMatrix4(back);
+        note('ball in BH-22', s.depth(P.x, P.y, P.z) * 1000, `${name}, ${r2.state}`);
+      }
+      // As her teeth close on it or let it go, her mouth is round it.
+      if (S.jessi && !/pickup|drop/.test(pets.jessi.m.clip?.name)) for (const { V, n } of S.jessi) for (let i = 0; i < n * 3; i += 3) note('ball in Jessi', (ballR - Math.hypot(V[i] - b.x, V[i + 1] - b.y, V[i + 2] - b.z)) * 1000, `${pets.jessi.state}, ${pets.jessi.m.clip?.name || pets.jessi.m.mode}`);
     } else last.ball = null;
   }
   return { see, worst };

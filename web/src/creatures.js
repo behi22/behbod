@@ -912,7 +912,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
   let flight = null, ballGone = 0;
   const JESSI_GO = [[11.5, 12.6, 0], [14.6, 9.4, 0], [10.4, 7.0, 0], [3.0, 13.0, 0], [16.5, 12.0, 0], meta.spots.lounge].filter(Boolean);
   // Whatever she was doing is over; what starts now is given up if it is still going after 40 seconds.
-  const stopJessi = () => { jessi.route = []; jessi.pending = null; jessi.epoch++; jessi.guard = now + 40; jessi.speed = jessi.base; moves.stop(jessi); };
+  const stopJessi = () => { jessi.route = []; jessi.pending = null; jessi.epoch++; jessi.guard = now + 40; jessi.speed = jessi.base; jessi.calls = (jessi.calls || 0) + 1; moves.stop(jessi); };
   const toward = p => Math.atan2(p.x - jessi.pos.x, p.z - jessi.pos.z);
   // What is to follow, unless she has been given something else to do in the meantime.
   const still = fn => { const e = jessi.epoch; return () => { if (jessi.epoch === e) fn(); }; };
@@ -1222,10 +1222,10 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
   // What they do together (together.js), and Jessi's part in it told as Pishi's stories are.
   const dog = { begin(state) {
     stopJessi(); jessi.state = state;
-    const mine = ++dog.told, ready = new Promise(done => jessiWake(done, state));
-    const next = go => ready.then(() => new Promise(done => { const on = () => dog.told === mine && jessi.state === s.state; if (on()) go(v => { if (on()) done(v); }); }));
+    const ready = new Promise(done => jessiWake(done, state)), mine = jessi.calls, on = () => jessi.calls === mine && jessi.state === s.state;
+    const next = go => ready.then(() => new Promise(done => { if (on()) go(v => { if (on()) done(v); }); }));
     const s = {
-      state,
+      state, on,
       go: (to, speed = jessi.base) => next(done => { jessi.speed = speed; goTo(jessi, to, done); }),
       face: way => next(done => moves.face(jessi, way, done)),
       wait: secs => next(done => wait(jessi, secs, done)),
@@ -1242,8 +1242,9 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
       },
     };
     return s;
-  }, told: 0 };
-  const pals = makeTogether({ pishi, jessi, r2, moves, cat, dog, goTo, groundAt, free: { pishi: () => pishiFree(), jessi: () => jessiFree(), bh22: () => r2Free() } });
+  }, spotAt, take, letGo, bark, ball, roll: v => { flight = { at: fly(ball.position.toArray(), v, under), t: 0 }; }, still: () => !flight || flight.t >= secsOf(flight.at), rest: () => (flight ? flight.at[flight.at.length - 1] : ball.position.toArray()), left: () => !ballGone && !jessi.carry, floor: under };
+  const bot = { fresh: r2Fresh, moves: botMoves, feel, hum: () => blip(fx.hum, r2, lastPlayer), chirp: () => blip(sfx.chirp, r2, lastPlayer), yay: () => blip(p => sfx.word('yay', p), r2, lastPlayer) };
+  const pals = makeTogether({ pishi, jessi, r2, moves, cat, dog, bot, goTo, groundAt, free: { pishi: () => pishiFree(), jessi: () => jessiFree(), bh22: () => r2Free() } });
   // Each moment: its resident, the states that belong to it, when it can happen and how it starts (and tidies up
   // when cut short).
   const SHOW = {
@@ -1534,7 +1535,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
       }
       cat.after(dt);
       botMoves.pose(dt);
-      r2.vacuum?.tick(dt, (x, z) => groundAt(x, z, r2.pos.y) - r2.pos.y); r2.hose?.tick(dt);
+      r2.vacuum?.tick(dt, (x, z) => groundAt(x, z, r2.pos.y) - r2.pos.y); r2.hose?.tick(dt); pals.after();
       charge.tick(dt, !!r2.legs && ((r2.state === 'dock' && !r2.moving && r2.dockT > 0.6) || (r2.state === 'greet' && r2.docked)), lowPower(hourNow()));
       animatePet(pishi, dt);
       animatePet(jessi, dt); tickToy();

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { FIRE, byTheFire, outOfStep } from '../../web/src/pure/together.js';
+import { FIRE, byTheFire, outOfStep, BALL, onField, rollWay } from '../../web/src/pure/together.js';
+import { fly } from '../../web/src/pure/jessi.js';
 import { MOMENTS } from '../../web/src/pure/moments.js';
 
 const flat = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -43,6 +44,25 @@ test('their breaths drift half a breath apart from wherever they begin, and hard
   }
 });
 
+test('the ball rolls past her to where it stays on the open floor', () => {
+  const way = (p, v) => fly(p, v, () => 0);
+  let ways = 0;
+  for (const her of [[14, 0, -11], [11.2, 0, -9.4], [15.8, 0, -13], [12.5, 0, -12.6]]) for (let k = 0; k < 8; k++) {
+    const from = [her[0] + Math.sin(k * 0.785) * 1.05, 0.032, her[2] + Math.cos(k * 0.785) * 1.05];
+    if (!onField([from[0], -from[2]])) continue;
+    const th = rollWay(from, her, way), at = way([from[0] + Math.sin(th) * BALL.nose, 0.032, from[2] + Math.cos(th) * BALL.nose], [Math.sin(th) * BALL.roll, 0, Math.cos(th) * BALL.roll]);
+    assert.notEqual(th, null); ways++;
+    for (const p of at) { assert.ok(onField([p[0], -p[2]])); assert.ok(Math.hypot(p[0] - her[0], p[2] - her[2]) > BALL.past); }
+  }
+  assert.ok(ways > 15);
+  assert.equal(rollWay([14, 0, -11], [14, 0, -11.2], way), null, 'she stands on it: no way');
+});
+
+test('her ball lies on the open floor by her bed, and nothing stands on that floor', () => {
+  assert.ok(onField(BALL.home));
+  for (const c of W.colliders) if (c.max[2] > 0.02 && c.min[2] < 0.3) assert.ok(c.max[0] < BALL.field[0][0] || c.min[0] > BALL.field[1][0] || c.max[1] < BALL.field[0][1] || c.min[1] > BALL.field[1][1], c.name);
+});
+
 test('what they do together is rare', () => {
-  for (const id of ['fireside']) assert.ok(MOMENTS[id].cool >= 900 && MOMENTS[id].weight <= 2, id);
+  for (const id of ['fireside', 'ballgame']) assert.ok(MOMENTS[id].cool >= 900 && MOMENTS[id].weight <= 2, id);
 });

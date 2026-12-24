@@ -19,6 +19,7 @@ export const MOMENTS = {
   fish: { who: 'pishi', cool: 900, weight: 2 },
   lap: { who: 'pishi', cool: 600, chance: 0.5 },
   fireside: { who: 'pishi', cool: 1800, weight: 2 },
+  ballgame: { who: 'bh22', cool: 1200, weight: 2 },
   toy: { who: 'jessi', cool: 600, chance: 0.5 },
   howl: { who: 'jessi', cool: 300, chance: 0.5 },
   beg: { who: 'jessi', cool: 300, chance: 0.6 },

@@ -3,11 +3,13 @@
 // measured (test/eyes.mjs): nothing more than 4 mm in anything else, no planted paw sliding, no leap between two frames.
 //   nap       both asleep by the fire, close by each other, one breathing in as the other breathes out
 //   napcut    petted on her way, called to the treat jar asleep, and one of them woken
+//   ball      BH-22 brings Jessi her ball and rolls it off, she brings it back, and the second time lies down with it
+//   ballcut   I throw it myself as it is fetched, BH-22 is spoken to while she runs, another moment as she lies there
 //   LOFT_URL=http://127.0.0.1:8893 node test/together.js [outdir] [only: parts, comma-separated]
 const fs = require('fs'), path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
-const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810', OUT = process.argv[2] || 'test-output/together', ONLY = (process.argv[3] || 'nap,napcut').split(',');
+const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810', OUT = process.argv[2] || 'test-output/together', ONLY = (process.argv[3] || 'nap,napcut,ball,ballcut').split(',');
 fs.mkdirSync(OUT, { recursive: true });
 let fails = 0;
 const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name}${detail ? ': ' + detail : ''} ${ok ? 'PASS' : 'FAIL'}`); };
@@ -52,7 +54,7 @@ async function open(b) {
         }
         return false;
       },
-      watch() { T.eyes = makeEyes({ C, boxes, groundAt }); return T.eyes.worst; },
+      watch() { T.eyes = makeEyes({ C, boxes, groundAt, ball: () => (T.ball.visible && !C.jessi.carry ? T.ball.position : null) }); return T.eyes.worst; },
       // What the house looks like now from `from` to `to`.
       shot(from, to) {
         const c = L.camera.clone(), r = L.renderer;
@@ -61,6 +63,8 @@ async function open(b) {
         return r.domElement.toDataURL('image/jpeg', 0.85);
       },
     };
+    // Her ball, wherever it lies; in her mouth it is hers.
+    T.ball = L.scene.children.find(o => o.children.some(c => c.geometry?.parameters?.radius === 0.032));
     T.me(8, 11, -0.45); C.nudge.done();
   });
   return { p, errs };
@@ -69,7 +73,7 @@ const save = (name, url) => fs.writeFileSync(path.join(OUT, name), Buffer.from(u
 // What no moment may show, in mm. A leap: a joint's way in one frame against its way in the one before
 // (a trotting paw comes down from more than 3 m/s and stands).
 // The floor: 4, and what setting off at a walk takes her own paws in.
-const MOST = { floor: 5, furniture: 4, 'in BH-22': 4, slide: 4, jolt: 70, 'in each other': 4 };
+const MOST = { floor: 5, furniture: 4, 'in BH-22': 4, 'ball in Jessi': 4, slide: 4, jolt: 70, 'in each other': 4 };
 function clean(name, worst) {
   const over = Object.entries(worst).filter(([k, w]) => Object.entries(MOST).some(([m, most]) => k.endsWith(m) && w.mm > most));
   check(`${name} on every frame`, !over.length, Object.entries(worst).map(([k, w]) => `${k} ${w.mm}`).join(', ') + over.map(([k, w]) => ` | ${k} ${w.mm} at ${w.t} s (${w.what})`).join(''));
@@ -117,9 +121,55 @@ async function napcut(p) {
     clean(`nap, ${name}`, r.worst);
   }
 }
+const field = () => { const T = __t; T.me(8, 11, -0.45); T.put('bh22', [10.6, 9, 0], 'pause'); T.put('pishi', [3, 13, 0], 'sit'); T.put('jessi', [14.6, 10.2, 0], 'sniff'); };
+async function ball(p) {
+  await p.evaluate(field);
+  const r = await p.evaluate(async () => {
+    const T = __t, { C } = T, near = () => T.ball.position.distanceTo(C.jessi.pos), shots = [], look = () => shots.push(T.shot([12.2, 8.6, 1.1], [14, 10.5, 0.1]), T.shot([15.6, 12.4, 1.1], [14, 10.5, 0.1]));
+    await T.run(3);
+    const worst = T.watch(), started = C.start('ballgame'), brought = await T.run(40, () => C.jessi.state === 'fetch');
+    look();
+    const got = await T.run(15, () => C.jessi.carry), back = await T.run(15, () => !C.jessi.carry) && T.ball.position.distanceTo(C.bh22.pos);
+    look();
+    const again = await T.run(30, () => C.jessi.carry), lies = await T.run(12, () => C.jessi.m.pose === 'lie') && near();
+    look();
+    const over = await T.run(30, () => C.moment !== 'ballgame'), rest = [C.bh22.state, C.jessi.state, C.bh22.vacuum.want];
+    await T.run(3);
+    T.eyes = null;
+    return { worst, started, brought, got, back, again, lies, over, rest, shots };
+  });
+  r.shots.forEach((s, i) => save(`ball-${i + 1}.jpg`, s));
+  check('ball: BH-22 brings it and rolls it off, she fetches it', r.started && r.brought && r.got);
+  check('ball: she brings it back to BH-22', r.back > 0 && r.back < 0.6, `${(+r.back).toFixed(2)} m from it`);
+  check('ball: rolled off again, she lies down with it', r.again && r.lies > 0 && r.lies < 0.5, `${(+r.lies).toFixed(2)} m from it`);
+  check('ball: it ends by itself, the tool put away', r.over && r.rest[0] !== 'ball' && r.rest[1] !== 'ball' && !r.rest[2], r.rest.join(', '));
+  clean('ball', r.worst);
+}
+async function ballcut(p) {
+  for (const name of ['I throw it myself', 'BH-22 is spoken to', 'another moment']) {
+    await p.evaluate(field);
+    const r = await p.evaluate(async name => {
+      const T = __t, { C, ctx } = T, beside = a => T.me(a.pos.x - 0.8, -a.pos.z);
+      // Out of her mouth first, if she still has it.
+      await T.run(3);
+      T.ball.position.set(12.2, 0.032, -13.2);
+      const worst = T.watch(); C.start('ballgame');
+      let started = false;
+      const cut = () => { started = C.moment === 'ballgame'; };
+      if (name.startsWith('I throw')) { await T.run(5); cut(); beside(C.jessi); C.start('j_fetch'); } else if (name.startsWith('BH')) { await T.run(40, () => C.jessi.carry); cut(); beside(C.bh22); C.act('bh22', ctx); } else { await T.run(80, () => C.jessi.m.pose === 'lie'); cut(); C.force('dance'); }
+      await T.run(0.05);
+      const over = C.moment !== 'ballgame', want = C.bh22.vacuum.want;
+      await T.run(6);
+      T.eyes = null;
+      return { worst, started, over, want, then: [C.jessi.state, C.bh22.state, !!C.jessi.carry] };
+    }, name);
+    check(`ball, ${name}: it is given up at once`, r.started && r.over && !r.want && r.then[1] !== 'ball', r.then.join(', '));
+    clean(`ball, ${name}`, r.worst);
+  }
+}
 (async () => {
   const b = await launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] }), { p, errs } = await open(b);
-  for (const [id, part] of Object.entries({ nap, napcut })) if (ONLY.includes(id)) await part(p);
+  for (const [id, part] of Object.entries({ nap, napcut, ball, ballcut })) if (ONLY.includes(id)) await part(p);
   check('no error in the page', !errs.length, errs.slice(0, 3).join(' | '));
   await b.close();
   process.exit(fails ? 1 : 0);

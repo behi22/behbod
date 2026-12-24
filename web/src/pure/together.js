@@ -22,3 +22,23 @@ export function outOfStep(a, b, most = 0.12) {
   const d = ((a - b) % 1 + 1) % 1 - 0.5, k = Math.max(-1, Math.min(1, d * 6)) * most;
   return [1 - k, 1 + k];
 }
+
+// Jessi's ball. It lies by her bed; BH-22 brings it to her on the open floor east of the lounge (`field`: south-west and
+// north-east corner), its floor tool against it (`nose`: the ball's middle ahead of BH-22's), stops `stop` short of her and
+// rolls it off at `roll` metres a second.
+export const BALL = { home: [12.2, 13.2, 0], field: [[10.5, 8.7], [16.3, 13.4]], nose: 0.19, stop: 1.05, roll: 2.4, past: 0.55 };
+export const onField = (p, by = 0) => p[0] >= BALL.field[0][0] + by && p[0] <= BALL.field[1][0] - by && p[1] >= BALL.field[0][1] + by && p[1] <= BALL.field[1][1] - by;
+// Which way BH-22 rolls it for her to run after, as a heading: past her on either side, never under her, to where it stays
+// on the field. three.js axes; `way(p, v)`: every place it will be, let go at p with v. Null: no way.
+export function rollWay(from, her, way) {
+  const to = Math.atan2(her[0] - from[0], her[2] - from[2]);
+  let best = null, most = -1;
+  for (const off of [0.5, -0.5, 0.8, -0.8, 1.2, -1.2, 1.7, -1.7, 2.3, -2.3]) {
+    const th = to + off, s = [Math.sin(th), Math.cos(th)], at = way([from[0] + s[0] * BALL.nose, from[1], from[2] + s[1] * BALL.nose], [s[0] * BALL.roll, 0, s[1] * BALL.roll]), end = at[at.length - 1];
+    if (!at.every(p => onField([p[0], -p[2]]) && Math.hypot(p[0] - her[0], p[2] - her[2]) > BALL.past)) continue;
+    // The least of a turn, and room round it where it comes to lie.
+    const room = Math.min(end[0] - BALL.field[0][0], BALL.field[1][0] - end[0], -end[2] - BALL.field[0][1], BALL.field[1][1] + end[2], 0.6) - Math.abs(off) * 0.3;
+    if (best === null || room > most) { best = th; most = room; }
+  }
+  return best;
+}

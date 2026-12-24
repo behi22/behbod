@@ -1,18 +1,20 @@
 import { FIRE, byTheFire, outOfStep } from './pure/together.js';
+import { makeBallgame } from './ballgame.js';
 
 // What Pishi, Jessi and BH-22 do together, one thing at a time and minutes apart (pure/moments.js has the clock): asleep side by
-// side at the fire. Each is told as a story, step after step, and is over for whoever something else
-// takes away in the middle of it (I pet her, the treat jar, an errand): she goes on with that, the others with their day.
-//   cat: Pishi's own stories (pishi.js); dog: what Jessi can be told (creatures.js); free: { pishi, jessi, bh22 }, whether each is.
+// side at the fire, and BH-22 bringing Jessi her ball (ballgame.js). Each is told as a story, step after step, and is over for
+// whoever something else takes away in the middle of it (I pet her, the treat jar, an errand): she goes on with that, the
+// others with their day.
+//   cat: Pishi's own stories (pishi.js); dog, bot: what Jessi and BH-22 can be told (creatures.js); free: { pishi, jessi, bh22 }.
 const at = v => [v.x, -v.z, v.y], rnd = (a, b) => a + Math.random() * (b - a);
 
-export function makeTogether({ pishi, jessi, r2, moves, cat, dog, free, goTo, groundAt }) {
+export function makeTogether({ pishi, jessi, r2, moves, cat, dog, bot, free, goTo, groundAt }) {
   let now = 0, ctx = null, on = null;
   const HERS = { pishi, jessi }, waits = [], sleepy = { pishi: ['tofire', 'sunnap'], jessi: ['tofire', 'nap'] };
 
   // `states`: what each of them is in while it goes on, by name.
   function begin(id, states) {
-    const g = on = { id, in: { ...states }, told: {} };
+    const g = on = { id, in: { ...states }, of: Object.keys(states).length, told: {} };
     // A step that only goes on while the story does.
     g.step = go => new Promise(done => go(v => { if (on === g) done(v); }));
     g.wait = secs => g.step(done => waits.push({ g, at: now + secs, done }));
@@ -24,6 +26,7 @@ export function makeTogether({ pishi, jessi, r2, moves, cat, dog, free, goTo, gr
     // Whoever was only on her way there goes about her day; asleep, she sleeps on.
     for (const [who, s] of Object.entries(g?.told || {})) if (g.in[who] && s.state !== 'nap' && HERS[who].state === 'tofire') s.off();
     waits.length = 0;
+    g?.over?.();
   }
   // The two may lie or play close by each other: she does not hiss and run from her until they are apart again.
   function friends() { pishi.friend = true; }
@@ -68,16 +71,21 @@ export function makeTogether({ pishi, jessi, r2, moves, cat, dog, free, goTo, gr
     now = t; ctx = c;
     for (let i = waits.length - 1; i >= 0; i--) if (now >= waits[i].at) { const w = waits.splice(i, 1)[0]; if (w.g === on) w.done(); }
     if (pishi.friend && !on && pishi.pos.distanceTo(jessi.pos) > 1.1) pishi.friend = false;
+    ball.tidy(ctx, !on);
     if (!on) return;
-    for (const [who, a] of [['pishi', pishi], ['jessi', jessi], ['bh22', r2]]) if (on.in[who] && !on.in[who].includes(a.state)) { delete on.in[who]; if (on.lies) delete on.lies[who]; }
-    if (on.id === 'fireside') { tickFire(); if (!on.in.pishi && !on.in.jessi) end(); }
+    for (const [who, a] of [['pishi', pishi], ['jessi', jessi], ['bh22', r2]]) if (on.in[who] && (!on.in[who].includes(a.state) || on.told[who]?.on?.() === false)) { delete on.in[who]; if (on.lies) delete on.lies[who]; }
+    if (on.id === 'fireside') { tickFire(); if (!on.in.pishi && !on.in.jessi) end(); } else if (Object.keys(on.in).length < on.of) end(); else on.tick(t);
   }
 
   // For the house's list of moments (creatures.js: SHOW): each goes on while `state` is its name.
   const all = { get state() { return on?.id ?? null; } }, calm = c => c.free && !c.visits && !cat.hands;
   const near = (p, c, d) => Math.hypot(p.x - c.player.x, p.z - c.player.z) < d;
+  const ball = makeBallgame({ begin, end, calm, near, free, pishi, jessi, r2, moves, dog, bot, goTo, groundAt, all, on: () => on });
   const show = {
+    ...ball.show,
     fireside: { a: all, states: ['fireside'], go: fireside, stop: end, can: c => calm(c) && free.pishi() && free.jessi() && near({ x: FIRE.x, z: -FIRE.at[0] }, c, 13) && !near({ x: FIRE.x, z: -FIRE.at[0] }, c, 1.3) },
   };
-  return { show, tick, get on() { return on?.id ?? null; } };
+  // Once BH-22 has moved this frame: what it holds goes with it.
+  const after = () => { on?.after?.(); };
+  return { show, tick, after };
 }
