@@ -512,6 +512,15 @@ async function build({ room, calm }, rest, own) {
   // What a lost graphics context took of the room's pictures is made again (bgtable.js); the sharp one is past its use.
   const restored = () => { haze = 1; dirty = shadowsDirty = true; };
 
+  own({ dispose() {
+    renderer.domElement.removeEventListener('webglcontextrestored', restored);
+    tasks.length = 0;
+    pieces.remove(marksGroup);
+    for (const z of zones) z.geometry.dispose();
+    for (const m of labels.values()) { m.map.dispose(); m.dispose(); }
+    for (const x of [ringGeo, haloGeo, lineGeo, discGeo, rimGeo, trayGeo, glow, edge, hinted, zoneMat]) x.dispose();
+  } });
+
   // Every shader built and first used a little at a time, and the marks and a badge (cleared by the first of them) drawn once
   // out of sight, so the game's first picture has nothing left to do.
   await stage.ready(rest);
@@ -524,14 +533,6 @@ async function build({ room, calm }, rest, own) {
   await rest();
   renderer.domElement.addEventListener('webglcontextrestored', restored);
   pieces.add(marksGroup);
-  own({ dispose() {
-    renderer.domElement.removeEventListener('webglcontextrestored', restored);
-    tasks.length = 0;
-    pieces.remove(marksGroup);
-    for (const z of zones) z.geometry.dispose();
-    for (const m of labels.values()) { m.map.dispose(); m.dispose(); }
-    for (const x of [ringGeo, haloGeo, lineGeo, discGeo, rimGeo, trayGeo, glow, edge, hinted, zoneMat]) x.dispose();
-  } });
 
   return {
     place, play, light, pick, lift, follow, letGo, letBack, spots, look, sit, cheer, rollCup, toss, opening, shrug, used, swatch, picture, hold, clear, soften, draw, idle,

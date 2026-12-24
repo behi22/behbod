@@ -54,7 +54,7 @@ async function chrome() {
       gauge: !!document.querySelector('#loading .i-gauge .i-bh svg'), wide: document.documentElement.scrollWidth <= innerWidth }));
     check(`${tag}: the door draws the house, offers the story and shows the loading line`, door.press === (opts.hasTouch ? 'TAP TO START' : 'PRESS ANY KEY') && door.paths === 14 && door.gauge && door.wide, JSON.stringify(door));
     await p.waitForFunction(() => document.querySelector('#film.ready') && document.querySelector('#enter.ready') && document.querySelector('#enter').getAttribute('aria-disabled') === 'false', null, { timeout: 90000 });
-    if (opts.hasTouch) await p.tap('#film'); else await p.keyboard.press('k');
+    if (opts.hasTouch) await p.tap('#film'); else await p.keyboard.press(' ');
     const played = await playing(p);
     let s = await state(p);
     check(`${tag}: ${opts.hasTouch ? 'a tap' : 'any key'} plays the ${cut} cut at the door`, played && s && s.src.endsWith(`home-film-${cut}.mp4`), s && `${s.src.split('/').pop()} at ${s.t.toFixed(1)} s`);
@@ -67,6 +67,8 @@ async function chrome() {
     await p.waitForTimeout(1000);
     const f1 = await p.evaluate(() => __loft.renderer.info.render.frame);
     check(`${tag}: the room stops drawing behind the story`, f1 === f0, `${f1 - f0} frames in a second`);
+    // How high I get from here on: the Space that played the story once made me jump as it ended.
+    await p.evaluate(() => { const L = __loft; window.__rise = [L.pos.y, L.pos.y]; (function look() { __rise = [Math.min(__rise[0], L.pos.y), Math.max(__rise[1], L.pos.y)]; requestAnimationFrame(look); })(); });
     // A short press never skips; a held one does, and you are in with the house's sound back.
     if (opts.hasTouch) {
       await p.tap('.video.film');
@@ -82,6 +84,8 @@ async function chrome() {
     await p.waitForTimeout(1500);
     const inn = await inside(p);
     check(`${tag}: holding skips it and lets you in, sound back on`, !inn.film && inn.gate && inn.gain > 0.8 && inn.mode === 'walk', JSON.stringify(inn));
+    const rise = await p.evaluate(() => __rise[1] - __rise[0]);
+    check(`${tag}: and I stand at the door, no jump`, rise < 0.1, `${rise.toFixed(3)} m`);
     // Regression: the faded door's buttons stayed clickable (and reachable by Tab) in the middle of the screen all visit.
     const doorAfter = await p.evaluate(() => [...document.querySelectorAll('#gate button')].map(b => {
       const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);

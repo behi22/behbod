@@ -903,7 +903,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
   const bed = b2t(...P.jessi_bed), bedFloor = [13.6, 13.5, 0];
   place(jessi, bed); jessi.state = 'nap'; jessi.timer = rnd(25, 50); jessi.onFloor = false;
   moves.join(jessi, 'jessi');
-  moves.join(jessi, 'jessi');
   // It comes with her (tennisball.js); until then nobody can throw it.
   const ball = new THREE.Group(), ballShadow = blob(scene, 0.048);
   ball.visible = ballShadow.visible = false; scene.add(ball);
@@ -1580,16 +1579,15 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
     // about page nudge's clock.
     moments, nudge,
     get moment() { return cur?.id ?? null; },
-    start: id => (BOT_CLIPS[id] ? BOT_CLIPS[id]() !== false : api.force(id)),
     force: id => (SHOW[id] ? startMoment(id, lastCtx, 'force') : QUIET[id] ? (QUIET[id](), true) : false),
     request: id => startMoment(id, lastCtx, MOMENTS[id]?.chance ? 'roll' : 'start'),
     get hour() { return hourNow(); },
     set hour(h) { hourPin = h; },
     get pen() { return cat.pen.at; },
     get hands() { return cat.hands; },
-    beyond: (id, p) => id === 'pishi' && cat.beyond(p), near: (id, p) => id === 'pishi' && cat.near(p), meet: id => (id === 'pishi' ? cat.meet() : api[id].pos.clone()),
-    // Any of Pishi's clips by its name (or a moment by its own), for a walkthrough of them all.
-    start: id => (cat.clips[id] ? (cat.clips[id](), true) : api.force(id)),
+    beyond: (id, p) => id === 'pishi' && cat.beyond(p), near: (id, p) => (id === 'pishi' ? cat.near(p) : id === 'jessi' && Math.hypot(p.x - jessi.pos.x, p.z - jessi.pos.z) < 0.75), meet: id => (id === 'pishi' ? cat.meet() : api[id].pos.clone()),
+    // Any clip of Pishi's or BH-22's by its name (or a moment by its own), for a walkthrough of them all.
+    start: id => (cat.clips[id] ? (cat.clips[id](), true) : BOT_CLIPS[id] ? BOT_CLIPS[id]() !== false : api.force(id)),
     toy: cat.toy,
   };
   return api;

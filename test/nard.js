@@ -139,6 +139,23 @@ const save = (name, url) => fs.writeFileSync(path.join(OUT, name), Buffer.from(u
       await ctx.close();
     }
 
+    if (want('slow')) {
+      // Regression: beside the table with its set still on the way, everything built behind the scenes stood still, the pets too.
+      let send; const held = new Promise(done => { send = done; });
+      const { ctx, p, errs } = await open(b, DESK, '', [], p => p.route(/nard\.glb/, async r => { await held; await r.continue(); }));
+      await standAt(p, [14.4, 17.3]);
+      await p.waitForTimeout(4000);
+      const still = await p.evaluate(async () => ({ set: !!__nard.set, still: !!(await import('./src/pure/slices.js')).paused() }));
+      check('the set still on its way, and nothing in the house waits for it', !still.set && !still.still, JSON.stringify(still));
+      send();
+      await stood(p);
+      const made = await p.waitForFunction(async () => !!(await import('./src/pure/slices.js')).paused(), null, { timeout: 15000 }).then(() => true, () => false);
+      const over = await p.waitForFunction(async () => !(await import('./src/pure/slices.js')).paused(), null, { timeout: 40000 }).then(() => true, () => false);
+      check('once it is there the board is made ready, with the page to itself for that long', made && over, JSON.stringify({ made, over }));
+      check('slow: no error', !errs.length, errs.slice(0, 3).join(' | '));
+      await ctx.close();
+    }
+
     if (want('seam')) {
       const PLACES = { door: [12.9, 15.9], rail: [14.4, 17.3], east: [17.2, 16.2], chair: 'backgammon_east' };
       const CASES = [['day', DESK, '&time=12:30', 'door'], ['day by the rail', DESK, '&time=12:30', 'rail'], ['evening', DESK, '&time=21:30', 'door'], ['evening from the east', DESK, '&time=21:30', 'east'], ['evening from a chair', DESK, '&time=21:30', 'chair'],
