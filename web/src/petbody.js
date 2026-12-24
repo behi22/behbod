@@ -224,7 +224,7 @@ function* makePetBody(kind, gltf, book) {
   function live(a, dt, own) {
     const L = alive, asleep = a.sleepK;
     L.puffed = Math.min(1, Math.max(0, L.puffed + dt * (a.m.v > 1.2 ? 0.25 : -0.06)));
-    L.breath = (L.breath + dt * (0.42 - 0.14 * asleep + 1.1 * L.puffed)) % 1;
+    L.breath = (L.breath + dt * (0.42 - 0.14 * asleep + 1.1 * L.puffed) * (a.calm || 1)) % 1;
     const p = L.breath, full = p < 0.4 ? ease01(p / 0.4) : 1 - ease01((p - 0.4) / 0.42), s = full * (0.04 + 0.09 * asleep + 0.03 * L.puffed);
     for (const r of ribs) r.inv.makeScale(1 + s * r.k, 1, 1 + s * r.k).multiply(r.own);
     L.earT += dt; L.pawT += dt;
@@ -584,5 +584,5 @@ function* makePetBody(kind, gltf, book) {
   const lowestNow = () => { skinning(); return lowest(every, null, 0, 0, 0); };
   // Whether a tap lands on her: asked of the light copy, posed on the same bones and seven times quicker to go through.
   const touched = ray => ray.intersectObjects(small, false).length > 0;
-  return { group: lean, meshes, mouth, pose, lips, still, touched, bones, bone, feel, lowest: lowestNow };
+  return { group: lean, meshes, mouth, pose, lips, still, touched, bones, bone, feel, lowest: lowestNow, get breath() { return alive.breath; } };
 }

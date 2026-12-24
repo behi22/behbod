@@ -17,6 +17,7 @@ import { RIM } from './pure/brink.js';
 import { whenIdle } from './pure/slices.js';
 import { makeMoves } from './petmoves.js';
 import { makePishi } from './pishi.js';
+import { makeTogether } from './together.js';
 import { makeRoom } from './pure/petclear.js';
 import { prepare } from './range/room.js';
 import { drawAhead } from './drawahead.js';
@@ -524,23 +525,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
   }
   // Whether the walk grid reaches a place: there are pockets it would fit into and then find no way out of.
   const onGrid = (x, z, y) => clear([x, -z, y], [x + 0.01, -z, y]);
-  // Its part in a game of tag: after `pet` till it is right behind her, or off to wherever is farthest from her till she has
-  // caught it. `done(true)` at the touch, `done(false)` when `time` runs out first.
-  function tag(pet, chasing, time, done) {
-    r2Fresh();
-    Object.assign(r2, { state: 'tag', pal: pet, chasing, timer: time, repath: 0, tagged: done, speed: 1.35 });
-    r2.bub.say(chasing ? 'got you!' : 'catch me!', now, 1.4);
-  }
-  function tickTag(dt) {
-    const pet = r2.pal, near = pet.onFloor && r2.pos.distanceTo(pet.pos) < 0.5, done = r2.tagged;
-    if (near || !pet.onFloor || (r2.timer -= dt) < 0) { r2Fresh(); r2.state = 'pause'; r2.timer = 1; feel(near && r2.chasing ? 'happy' : 'love', 1.4); done?.(near); return; }
-    if ((r2.repath -= dt) > 0) return;
-    r2.repath = r2.chasing ? 0.5 : 2.2;
-    if (r2.chasing) { goTo(r2, tb(pet.pos), null); return; }
-    // A place she is not between: far from her, and nearer to it than to her.
-    const score = p => { const q = b2t(...p); return pet.pos.distanceTo(q) - 0.6 * r2.pos.distanceTo(q); };
-    goTo(r2, STOPS.filter(p => r2.pos.distanceTo(b2t(...p)) > 1).reduce((a, b) => (score(b) > score(a) ? b : a)), null);
-  }
   // A pet that means to walk right where it stands: it rolls out of her way, and she waits for that.
   function makeWay(pet) {
     const to = moves.ahead(pet)[0];
@@ -848,7 +832,6 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
     else if (r2.state === 'petted' || r2.state === 'play') tickR2Fun(dt, ctx);
     else if (r2.state === 'visit') tickVisit(dt);
     else if (r2.state === 'greet') tickGreet(dt);
-    else if (r2.state === 'tag') tickTag(dt);
     else if (r2.state === 'tea') tickTea(dt);
     else if (r2.state === 'fanOn') tickFanOn(dt, ctx);
     else if (r2.state === 'dance') tickDance(dt);
@@ -910,7 +893,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
   let flight = null, ballGone = 0;
   const JESSI_GO = [[11.5, 12.6, 0], [14.6, 9.4, 0], [10.4, 7.0, 0], [3.0, 13.0, 0], [16.5, 12.0, 0], meta.spots.lounge].filter(Boolean);
   // Whatever she was doing is over; what starts now is given up if it is still going after 40 seconds.
-  const stopJessi = () => { jessi.route = []; jessi.pending = null; jessi.epoch++; jessi.guard = now + 40; jessi.speed = jessi.base; moves.stop(jessi); };
+  const stopJessi = () => { jessi.route = []; jessi.pending = null; jessi.epoch++; jessi.guard = now + 40; jessi.speed = jessi.base; jessi.calls = (jessi.calls || 0) + 1; moves.stop(jessi); };
   const toward = p => Math.atan2(p.x - jessi.pos.x, p.z - jessi.pos.z);
   // What is to follow, unless she has been given something else to do in the meantime.
   const still = fn => { const e = jessi.epoch; return () => { if (jessi.epoch === e) fn(); }; };
@@ -1217,10 +1200,36 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
   const r2Free = () => r2.here && FREE.includes(r2.state) && holoT < 0;
   const within = (a, p, d) => a.pos.distanceTo(p) < d;
   const flatTo = (p, b) => Math.hypot(p.x - b[0], -p.z - b[1]);
+  // What they do together (together.js), and Jessi's part in it told as Pishi's stories are.
+  const dog = { begin(state) {
+    stopJessi(); jessi.state = state;
+    const ready = new Promise(done => jessiWake(done, state)), mine = jessi.calls, on = () => jessi.calls === mine && jessi.state === s.state;
+    const next = go => ready.then(() => new Promise(done => { if (on()) go(v => { if (on()) done(v); }); }));
+    const s = {
+      state, on,
+      go: (to, speed = jessi.base, on = []) => next(done => { jessi.speed = speed; goTo(jessi, to, done, { on }); }),
+      face: way => next(done => moves.face(jessi, way, done)),
+      wait: secs => next(done => wait(jessi, secs, done)),
+      play: (clip, opts) => next(done => perform(clip, null, { ...opts, then: done })),
+      off: () => jessiNext(null),
+      // Asleep on the floor where she is; `room`: enough to go round once first.
+      async sleep(secs, room) {
+        Object.assign(jessi, { state: s.state = 'nap', timer: secs + 60, zz: 9 });
+        if (room) perform('nest');
+        await s.wait(secs);
+        jessi.guard = now + 40; jessi.state = s.state = 'waking';
+        await s.play('stretch');
+        s.off();
+      },
+    };
+    return s;
+  }, spotAt, take, letGo, bark, ball, roll: v => { flight = { at: fly(ball.position.toArray(), v, under), t: 0 }; }, still: () => !flight || flight.t >= secsOf(flight.at), rest: () => (flight ? flight.at[flight.at.length - 1] : ball.position.toArray()), left: () => !ballGone && !jessi.carry, floor: under };
+  const bot = { fresh: r2Fresh, moves: botMoves, feel, hum: () => blip(fx.hum, r2, lastPlayer), chirp: () => blip(sfx.chirp, r2, lastPlayer), yay: () => blip(p => sfx.word('yay', p), r2, lastPlayer) };
+  const pals = makeTogether({ pishi, jessi, r2, moves, cat, dog, bot, goTo, groundAt, free: { pishi: () => pishiFree(), jessi: () => jessiFree(), bh22: () => r2Free() } });
   // Each moment: its resident, the states that belong to it, when it can happen and how it starts (and tidies up
   // when cut short).
   const SHOW = {
-    ...Object.fromEntries(Object.entries(cat.show).map(([id, m]) => [id, { a: pishi, ...m }])),
+    ...Object.fromEntries(Object.entries(cat.show).map(([id, m]) => [id, { a: pishi, ...m }])), ...pals.show,
     toy: { a: jessi, states: ['toy'], go: bringToy, stop: () => { jessi.speed = jessi.base; }, can: ctx => jessiFree() && within(jessi, ctx.player, 12) },
     howl: { a: jessi, states: ['howl'], go: howl, stop: () => { jessi.song?.stop(); jessi.song = null; }, can: () => jessiFree() && within(jessi, PIANO_AT, 14) },
     beg: { a: jessi, states: ['beg'], go: beg, can: ctx => jessiFree() && within(jessi, ctx.player, 14) },
@@ -1432,9 +1441,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
       r2.route = []; r2.then = null; r2.pending = null; r2.epoch++; r2.speed = r2.base;
       if (r2.state.startsWith('keeper')) { r2.state = 'pause'; r2.timer = 1.5; r2.stops = 2; r2.bub.say('good game', now); }
     },
-    // A game of tag with a pet (see tag above), and its top for a rider: the middle of it in the world, and how it tilts and
-    // turns. `rider(pet)` tells it she is on it, null that she has jumped off.
-    tag,
+    // Its top for a rider: the middle of it in the world, and how it tilts and turns. `rider(pet)` tells it she is on it, null
+    // that she has jumped off.
     perch(at, turn) { r2.dome.updateWorldMatrix(true, false); r2.dome.localToWorld(at.set(0, 0.148, 0)); r2.dome.getWorldQuaternion(turn); },
     rider(pet) { r2.rider = pet; },
     // The DEPLOY dance, wherever it is, unless it is out on an errand or playing its message.
@@ -1485,7 +1493,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
       if (r2.here) { comeAsk(ctx); tickR2(dt, ctx); tickRoom(dt, ctx); tickMood(); tickHolo(dt); }
       if (pishi.here) cat.tick(dt, now, ctx);
       if (jessi.here) tickJessi(dt, ctx);
-      tickMoments(dt, ctx);
+      tickMoments(dt, ctx); pals.tick(now, ctx);
       for (const a of agents) {
         move(a, dt);
         a.root.position.copy(a.pos);
@@ -1507,7 +1515,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
       }
       cat.after(dt);
       botMoves.pose(dt);
-      r2.vacuum?.tick(dt, (x, z) => groundAt(x, z, r2.pos.y) - r2.pos.y); r2.hose?.tick(dt);
+      r2.vacuum?.tick(dt, (x, z) => groundAt(x, z, r2.pos.y) - r2.pos.y); r2.hose?.tick(dt); pals.after();
       charge.tick(dt, !!r2.legs && ((r2.state === 'dock' && !r2.moving && r2.dockT > 0.6) || (r2.state === 'greet' && r2.docked)), lowPower(hourNow()));
       animatePet(pishi, dt);
       animatePet(jessi, dt); tickToy();

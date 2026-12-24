@@ -137,11 +137,11 @@ function stager(p) {
       const { ctx, p, errs } = await open(b);
       const { C, moment, none, byPishi, byJessi } = stager(p);
       await moment('Pishi petted: her purr, from where she is', byPishi, () => __act('pishi'), null, [['purr', 'pishi']]);
-      const purr = await until(p, () => __plays[0].ended !== null, null, 12000), ran = await C(() => __plays[0].ended - __plays[0].at);
-      check('the purr ends by itself', purr && ran > 2.5 && ran < 5, `${ran.toFixed(1)} s`);
+      const purr = await until(p, () => __plays[0].ended !== null, null, 18000), ran = await C(() => __plays[0].ended - __plays[0].at);
+      check('the purr ends by itself, a moment after my hand has gone', purr && ran > 2.5 && ran < 15, `${ran.toFixed(1)} s`);
       await moment('Pishi finishes a treat', byPishi, () => __act('pishi'), null, [['maow', 'pishi']]);
-      await moment('Pishi gives up the bench as I come to sit', S => { __put('pishi', S.seat, 'seat', { seat: 'bench', onFloor: false, zz: 9 }); __me([S.seat[0], S.seat[1] - 0.5, 0.3]); }, none, SEATS.bench, [['mrrp', 'pishi']]);
-      await moment('Pishi sees birds at the window', () => { __put('pishi', __loft.meta.points.cat_window, 'window', { onFloor: false, timer: 30 }); __me([5.4, 11.8, 0]); }, () => __loft.creatures.force('chatter'), null, [['maow-birds', 'pishi']]);
+      await moment('Pishi gives up the bench as I come to sit', S => { __put('pishi', S.seat, 'seat', { seat: 'bench', onFloor: false, zz: 9 }); __me([S.seat[0], S.seat[1] - 0.35, 0.3]); }, none, SEATS.bench, [['mrrp', 'pishi']]);
+      await moment('Pishi sees birds at the window', () => { __put('pishi', __loft.meta.points.cat_window, 'window', { onFloor: false, timer: 30 }); __me([5.4, 11.8, 0]); }, () => __loft.creatures.force('birds'), null, [['maow-birds', 'pishi']]);
       await moment('Jessi comes too close: Pishi hisses', () => { __put('pishi', [6, 10, 0], 'sit'); __put('jessi', [6.6, 10, 0], 'sniff'); __me([7, 8.5, 0]); }, none, null, [['hiss', 'pishi']]);
       await moment('Pishi knocks the pen off, the pen lands, she says so, and BH-22 puts it back', () => { __put('pishi', [20.3, 1.9, 0.45], 'sit'); __put('bh22', [18.6, 3.6, 0.45], 'pause', { timer: 120 }); __me([19.3, 1.6, 0.45]); }, () => __loft.creatures.force('knock'), null, [['pen-floor', 'pen'], ['meh', 'pishi'], ['pen-desk', 'pen']], 60000);
       const pens = await C(() => __plays.filter(q => q.name.startsWith('pen')).map(q => q.pan));

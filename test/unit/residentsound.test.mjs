@@ -12,7 +12,7 @@ const PICKS = [
   ['pishi', 'treat', 'maow'], ['pishi', 'seat', 'mrrp'], ['pishi', 'pen', 'meh'], ['pishi', 'birds', 'maow-birds'], ['pishi', 'hiss', 'hiss'],
   ['jessi', 'hello', 'woof-soft'], ['jessi', 'throw', 'woof-sharp'], ['jessi', 'drop', 'woof'], ['jessi', 'trick', 'woof'], ['jessi', 'done', 'woof-twice'],
   ['jessi', 'jar', 'woof-twice'], ['jessi', 'biscuit', 'woof'], ['jessi', 'toy', 'woof-twice'], ['jessi', 'tail', 'woof'], ['jessi', 'welcome', 'woof-twice'],
-  ['jessi', 'beg', 'whine'], ['jessi', 'door', 'woof-twice', 'soon'], ['jessi', 'tag', 'woof-soft', 'soon'], ['jessi', 'ball', 'woof', 'soon'],
+  ['jessi', 'beg', 'whine'], ['jessi', 'door', 'woof-twice', 'soon'], ['jessi', 'tag', 'woof-soft'], ['jessi', 'ball', 'woof'],
   ['pen', 'floor', 'pen-floor'], ['pen', 'desk', 'pen-desk'], ['pen', 'glass', 'paw-glass'],
 ];
 // The ones with a function of their own (the purr is petted, on my lap and kneading).
@@ -26,7 +26,7 @@ test('every moment plays the recording he picked for it, and nothing else has on
 });
 
 test('each moment in the house asks for a sound by a name that exists, and every name but those for moments to come is asked for', () => {
-  const src = read('src/creatures.js'), asked = fn => [...src.matchAll(new RegExp(`\\b${fn}\\('(\\w+)'`, 'g'))].map(m => m[1]).sort();
+  const src = read('src/creatures.js') + read('src/ballgame.js') + read('src/tag.js'), asked = fn => [...src.matchAll(new RegExp(`\\b${fn}\\('(\\w+)'`, 'g'))].map(m => m[1]).sort();
   assert.deepEqual([...read('src/pishi.js').matchAll(/\bvoice\('(\w+)'/g)].map(m => m[1]).sort(), Object.keys(PISHI).sort());
   assert.deepEqual([...asked('bark'), ...asked('speak')].sort(), PICKS.filter(p => p[0] === 'jessi' && !p[3]).map(p => p[1]).sort());
   // A call left over from the made-up voices would throw in the frame loop and stop the picture for good.

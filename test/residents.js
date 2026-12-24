@@ -1106,11 +1106,6 @@ const solid = async (p, how) => {
       }));
       const y1 = await C(() => __loft.creatures.bh22.pos.y);
       check('bh22: it dances, bobbing, swaying and driving, then stands back down where it was', moved.frames > 20 && moved.low < -0.015 && moved.sway > 0.06 && moved.far > 0.08 && moved.off < 0.15 && Math.abs(y1 - y0) < 0.005, JSON.stringify({ ...moved, y0, y1 }));
-      // Tag with Jessi: it goes after her, then keeps away till she stands right by it.
-      const tag = (at, chasing) => C(([at, chasing]) => new Promise(done => { __put('bh22', [13.0, 9.5, 0], 'pause', { timer: 60 }); __put('jessi', at, 'sniff', { timer: 60 }); const K = __loft.creatures; K.tag(K.jessi, chasing, chasing ? 12 : 4, touched => done([touched, +K.bh22.pos.distanceTo(K.jessi.pos).toFixed(1)])); }), [at, chasing]);
-      const [caught, gap] = await tag([15.5, 9.2, 0], true), [reached, far] = await tag([14.0, 9.2, 0], false);
-      await C(() => __calm());
-      check('bh22: in a game of tag it catches her, and gets well away from her when it is her turn', caught && gap <= 0.5 && !reached && far > 2, JSON.stringify([caught, gap, reached, far]));
       // Its tools come in a file of their own once the house is up, ready to draw: taking them for the first time builds nothing.
       const tools = await until(p, () => !!__loft.creatures.bh22.vacuum && !!__loft.creatures.bh22.hose, null, 30000);
       const kinds = () => C(() => {
