@@ -1,6 +1,6 @@
 """Turns the light from blender/build_persia.py into what the page reads: python blender/persia/pack.py, then
-blender/pack_persia.js. Each corner's light is calmed and written down with its paint; the wall behind each piece becomes a
-picture of its shade and of the light its own lamps throw there, until the house's own bake holds both (persia.held)."""
+blender/pack_persia.js. Each corner's light is calmed and written down with its paint; the glow of the strip behind the sun
+becomes a picture for the wall."""
 import json, os, sys
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 from scipy import sparse
 from scipy.spatial import cKDTree
-from persia import HALO_POWER, LAMP_POWER, PAINTING, SPOT_POWER, held
+from persia import HALO_POWER, LAMP_POWER, PAINTING, SPOT_POWER
 from persia.frame import GLASS, PAPER, h0, w0
 from persia.inlay import blossom
 from persia.kit import KIND, smooth
@@ -82,18 +82,14 @@ def lit(name):
     return {k: v * now(k) if f'w_{k}' in z and k != 'room' else v for k, v in z.items() if k[:2] not in ('n_', 'w_') and k != 'stamp'}
 
 
-def wall(side, B, bare):
-    """Red: how much of the room's light is left behind the piece. Green: the strip's light. Blue: the spots' or the lamp's."""
-    blur = lambda a, s: cv2.GaussianBlur((a @ EYE).astype(np.float32), (0, 0), s, borderType=cv2.BORDER_REPLICATE)
-    had, h, w = blur(bare, 1.6), *bare.shape[:2]
-    shade = np.where(had < 0.02, 1, np.clip(blur(B['wall'], 1.6) / np.maximum(had, 1e-3), 0, 1))
+def glow(L):
+    """The strip's light on the wall round the sun, its root in one grey picture."""
+    a = cv2.GaussianBlur((L @ EYE).astype(np.float32), (0, 0), 1.4, borderType=cv2.BORDER_REPLICATE)
     # Nothing at the picture's own edge, so no line shows where it ends.
     far = lambda n: np.minimum(np.arange(n), np.arange(n)[::-1])
-    fade = smooth(0, 26, np.minimum.outer(far(h), far(w)))
-    own = [np.sqrt(np.clip(ease(blur(B[k], 1.4) * 0.40 * 1.3, *soft), 0, 1)) * fade if k in B else np.zeros((h, w))
-           for k, soft in (('halo_wall', (.45, .35)), ('spots_wall' if side == 'sun' else 'lamp_wall', (.18, .22)))]
-    print('  on the wall: shade down to', round(float(shade.min()), 2), 'own light up to', [round(float(a.max()) ** 2, 2) for a in own])
-    Image.fromarray(np.dstack([u8(1 - (1 - np.clip(shade + 0.012, 0, 1)) * fade), *map(u8, own)])[::-1]).save(f'{OUT}/{side}-wall.png')
+    a = np.sqrt(np.clip(ease(a * 0.40 * 1.3, .45, .35), 0, 1)) * smooth(0, 26, np.minimum.outer(*map(far, a.shape)))
+    print('  the glow round the sun, at most', round(float(a.max()) ** 2, 2))
+    Image.fromarray(u8(a)[::-1]).save(f'{OUT}/sun-glow.png')
 
 
 def lit_corners(side):
@@ -170,10 +166,7 @@ if __name__ == '__main__':
         light = lit_corners(side)
         for name in (side, f'{side}-phone', f'{side}-far'):
             pack(name, light)
-        bare, picture = lit(f'bare_{side}'), f'{OUT}/{side}-wall.png'
-        if not held(os.path.dirname(HERE)):
-            wall(side, lit(side), bare['bare'])
-        elif os.path.exists(picture):
-            os.remove(picture)
-        Image.fromarray(u8(squeezed(bare['room'][::-1]))).save(f'{OUT}/{side}-room.png')
+        if side == 'sun':
+            glow(lit(side)['halo'])
+        Image.fromarray(u8(squeezed(lit(f'room_{side}')['room'][::-1]))).save(f'{OUT}/{side}-room.png')
     Image.fromarray(blossom()).save(f'{OUT}/blossom.png')

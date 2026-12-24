@@ -363,7 +363,6 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
           const w = out.walls[id] = { meshes: 0, tris: 0 };
           __persia.group.getObjectByName(id)?.traverse(o => { if (o.isMesh) { w.meshes++; w.tris += tris(o); } });
         }
-        out.held = __loft.scene.children.some(z => z.userData.holds?.includes('wall pieces'));
         // The coffee table's sets have their own checks below.
         await __persia.tableReady; out.sets = __persia.group.children.filter(c => c.name.startsWith('feast_')).map(s => s.name.slice(6));
         out.colliders = __loft.meta.colliders.filter(c => c.name === 'persia_shelf').length;
@@ -371,8 +370,7 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       });
       console.log(`cost: the shelf ${cost.shelf} meshes, ${Math.round(cost.shelfTris)} triangles; ${JSON.stringify(cost.walls)}; files ${got.join(' ')}`);
       check('the shelf is in the house, cheaply', cost.shelf >= 1 && cost.shelf <= 6 && cost.shelfTris < 30000, `${cost.shelf} meshes, ${Math.round(cost.shelfTris)} triangles`);
-      const sheets = cost.held ? 3 : 5;
-      check('the sun and the painting hang in full, each in a few meshes', cost.walls.persia_sun.meshes === sheets && cost.walls.persia_sun.tris > 100000 && cost.walls.persia_frame.meshes === sheets && cost.walls.persia_frame.tris > 90000, JSON.stringify(cost.walls));
+      check('the sun and the painting hang in full, each in a few meshes', cost.walls.persia_sun.meshes === 4 && cost.walls.persia_sun.tris > 100000 && cost.walls.persia_frame.meshes === 3 && cost.walls.persia_frame.tris > 90000, JSON.stringify(cost.walls));
       check('the shelf stands in the walls and the walk grid', cost.colliders === 1);
       const files = got.filter(f => f.startsWith('feasts/')).sort().join(' ');
       check(`the coffee table is laid for ${today || 'an ordinary day'}, and nothing else is fetched for it`, cost.feast === today && cost.sets.sort().join(' ') === [today || 'everyday', 'shelf'].sort().join(' ') && files === `feasts/${today || 'everyday'}.glb feasts/shelf.glb`, `${cost.sets.join(', ')}; fetched: ${files}`);

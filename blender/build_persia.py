@@ -4,7 +4,7 @@ then blender/persia/pack.py and blender/pack_persia.js.
 blender -b --factory-startup -P blender/build_persia.py -- [cpu=12] [minutes=8] [rounds=1] [only=sun]
 Works in short passes that add up, kept in blender/build/persia/<name>.part.npz, and stops when its minutes are up; run it
 again until it says "all done". `rounds=1` stops after one pass of each kind, for a first look. Touches nothing of the house.
-The wall behind each piece is lit here only while the house's own bake is from before they hung there (persia.held)."""
+Of the wall behind them only the light of the strip behind the sun is made here (lib/wallpieces.py says why)."""
 import bpy, hashlib, math, os, random, sys, time
 import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace(os.sep, '/')
@@ -22,7 +22,7 @@ random.seed(7)
 from lib import wallpieces
 from lib.bake import edge_aware, shut_lights, use_gpu
 from lib.core import GROUPS, make_materials
-from persia import HALO_POWER, LAMP_POWER, PAINTING, SPOT_POWER, held
+from persia import HALO_POWER, LAMP_POWER, PAINTING, SPOT_POWER
 from zones import shell, studio, lounge, piano, teabar, entry, mezz, balcony, gallery, range as holo_range, world
 M, E, G = make_materials()
 for z in (shell, studio, lounge, piano, teabar, entry, mezz, balcony, gallery, holo_range):
@@ -41,8 +41,8 @@ for o in shut_lights([o for o in scn.objects if o.type == 'LIGHT'], 'shell'):
     o.hide_render = True
 WATTS = {'spots': SPOT_POWER, 'halo': HALO_POWER, 'lamp': LAMP_POWER}
 OWN = {'spots': wallpieces.spots(), 'halo': wallpieces.halo(), 'lamp': wallpieces.picture_lamp()}
-# The stretch of wall behind each piece: along it, up it, its picture's width.
-WALLS = {'sun': ((2.6, 9.15), (1.95, 6.16), 640), 'frame': ((4.30, 5.79), (3.50, 5.75), 384)}
+# The stretch of wall round the sun: along it, up it, its picture's width.
+ROUND_SUN = ((2.6, 9.15), (1.95, 6.16), 640)
 SEEN_FROM = {'sun': (0.75, 6.2, 4.95), 'frame': (5.1, 0.75, 4.6)}
 
 
@@ -104,11 +104,10 @@ def points(o):
     return out.reshape(-1, 4)[:, :3]
 
 
-def patch(side):
-    (a, b), (c, d), px = WALLS[side]
+def patch():
+    (a, b), (c, d), px = ROUND_SUN
     e = 0.0006
-    V = np.array([(e, a, c), (e, b, c), (e, b, d), (e, a, d)]) if side == 'sun' else np.array([(b, e, c), (a, e, c), (a, e, d), (b, e, d)])
-    o = mesh(f'patch_{side}', V, np.array([[0, 1, 2], [0, 2, 3]]), matt(f'patch_{side}', (0.42, 0.40, 0.37)))
+    o = mesh('patch', np.array([(e, a, c), (e, b, c), (e, b, d), (e, a, d)]), np.array([[0, 1, 2], [0, 2, 3]]), matt('patch', (0.42, 0.40, 0.37)))
     uv = o.data.uv_layers.new(name='uv')
     uv.data.foreach_set('uv', np.array([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1], np.float32))
     o['size'] = (px, int(round(px * (d - c) / (b - a))))
@@ -176,7 +175,7 @@ def dark():
 
 
 # What is lit: (samples in a pass, passes).
-PASSES = {'light': (64, 4), 'wall': (48, 3), 'bare': (48, 3), 'spots': (64, 2), 'spots_wall': (64, 1), 'halo_wall': (64, 2), 'lamp': (64, 3), 'lamp_wall': (64, 2)}
+PASSES = {'light': (64, 4), 'spots': (64, 2), 'halo': (64, 4), 'lamp': (64, 3)}
 
 
 class Kept:
@@ -203,7 +202,7 @@ class Kept:
         os.replace(self.file + '.tmp.npz', self.file)
 
 
-paint, things, kept, patches = matt('piece'), {}, {}, {}
+paint, things, kept, behind = matt('piece'), {}, {}, patch() if 'sun' in PIECES else None
 for name in PIECES:
     A = np.load(f'{OUT}/{name}.npz')
     V, F, N, C = house(A['V'], name), A['F'], house(A['N'], name) - house(np.zeros((1, 3)), name), A['C'].copy()
@@ -214,8 +213,7 @@ for name in PIECES:
     a.data.foreach_set('color', np.column_stack([np.clip(C, 0, 0.9), np.ones(len(C))]).astype(np.float32).ravel())
     things[name] = o
     kept[name] = Kept(name, hashlib.md5(V.tobytes() + F.tobytes() + C.tobytes() + repr(PASSES).encode()).hexdigest())
-    patches[name] = patch(name)
-    kept[f'bare_{name}'] = Kept(f'bare_{name}', repr((WALLS[name], PASSES['bare'])))
+    kept[f'room_{name}'] = Kept(f'room_{name}', repr(SEEN_FROM[name]))
     say(name, len(V), 'corners')
 
 
@@ -225,7 +223,7 @@ def lit(target, key, on, light, there=()):
     scn.cycles.samples, scn.cycles.seed = PASSES[key][0], 11 + 97 * kept[on].done(key)
     for o in (target, *there):
         o.hide_render = False
-    kept[on].add(key, (wall if target in patches.values() else points)(target), WATTS.get(light, 1.0))
+    kept[on].add(key, (wall if target is behind else points)(target), WATTS.get(light, 1.0))
     for o in (target, *there):
         o.hide_render = True
 
@@ -233,9 +231,9 @@ def lit(target, key, on, light, there=()):
 is_dark = False
 work = []
 own()
-for side in patches:
-    if 'room' not in kept[f'bare_{side}'].a:
-        work.append((f'the room before the {side}', False, lambda side=side: kept[f'bare_{side}'].add('room', room(side))))
+for side in things:
+    if 'room' not in kept[f'room_{side}'].a:
+        work.append((f'the room before the {side}', False, lambda side=side: kept[f'room_{side}'].add('room', room(side))))
 
 
 def plan(key, target, on, light=None, there=()):
@@ -243,23 +241,16 @@ def plan(key, target, on, light=None, there=()):
         work.append((f'{on}: {key}', light is not None, lambda: lit(target, key, on, light, there)))
 
 
-on_wall = not held(ROOT)
-for side, p in patches.items() if on_wall else ():
-    plan('bare', p, f'bare_{side}')
 for n, o in things.items():
     plan('light', o, n)
-    if on_wall:
-        plan('wall', patches[n], n, None, (o,))
 # The dark house comes last, since the lamps do not go on again.
 for n, o in things.items():
-    for light in ('spots', 'halo') if n == 'sun' else ('lamp',):
-        if light != 'halo':
-            plan(light, o, n, light)
-        if on_wall:
-            plan(f'{light}_wall', patches[n], n, light, (o,))
+    plan('spots' if n == 'sun' else 'lamp', o, n, 'spots' if n == 'sun' else 'lamp')
+if behind:
+    plan('halo', behind, 'sun', 'halo', (things['sun'],))
 took, left = {}, len(work)                     # the longest pass so far, for the kinds of pass there are
 for what, in_dark, run in work:
-    kind = 'wall' if 'wall' in what or 'bare' in what else 'piece'
+    kind = 'wall' if 'halo' in what else 'piece'
     if time.time() - t0 + took.get(kind, max(took.values(), default=0)) > MINUTES * 60:
         break
     if in_dark and not is_dark:

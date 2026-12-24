@@ -1,8 +1,5 @@
 """Where the two Persian wall pieces hang and the lights made for them, in the house's metres (x east, y north, z up)."""
 import math
-from lib.glbtrim import noted
-
-GUESTS = 'wall pieces'                                    # by this name the shell's model says that its light holds the two
 
 SUN = dict(at=(7.06, 4.80), off=0.022, r=1.247)          # the tile sun on the west wall: its middle (y, z), its back off the wall, its rim
 PAINTING = (5.1, 0.0, 4.55)                               # the painting's middle on the mezzanine's wall
@@ -30,8 +27,3 @@ HALO = dict(r=1.150, off=0.011, wide=0.010)
 LAMP = dict(at=(0.0, 0.63835, 0.19), size=(0.424, 0.017), lean=24, spread=150)
 # Watts, found with blender/build_persia.py for the brightness that pack.py names as right.
 SPOT_POWER, HALO_POWER, LAMP_POWER = 50.0, 38.0, 11.9
-
-
-def held(root):
-    """Whether the house's walls, as they are baked now, hold the pieces' shade and their lamps' light already."""
-    return GUESTS in (noted(f'{root}/web/assets/zones/shell.glb', 'holds') or [])

@@ -19,17 +19,6 @@ def _write(path, j, binc):
     return len(blob)
 
 
-def note(path, key, value):
-    # A word the model carries for the page and for later scripts, where the page's loader finds it (scene.userData).
-    j, binc = _chunks(open(path, 'rb').read())
-    j['scenes'][0].setdefault('extras', {})[key] = value
-    _write(path, j, binc)
-
-
-def noted(path, key):
-    return _chunks(open(path, 'rb').read())[0]['scenes'][0].get('extras', {}).get(key)
-
-
 def strip_normals(path):
     b = open(path, 'rb').read()
     j, binc = _chunks(b)

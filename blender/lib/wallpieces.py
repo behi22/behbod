@@ -2,8 +2,7 @@
 them is baked or exported, and the real lights made for them. The pieces themselves are lit by blender/build_persia.py."""
 import bpy, bmesh, math
 from mathutils import Matrix, Vector
-from .core import GROUPS
-from persia import FRAME, GUESTS, HALO, HALO_POWER, LAMP, LAMP_POWER, LAMP_WARM, PAINTING, SPOT_POWER, SPOT_WHITE, SPOTS, SUN
+from persia import FRAME, HALO, HALO_POWER, LAMP, LAMP_POWER, LAMP_WARM, PAINTING, SPOT_POWER, SPOT_WHITE, SPOTS, SUN
 
 
 def _body(name, bm, colour):
@@ -48,7 +47,6 @@ def halo(n=48):
         at = Vector((HALO['off'], y, z)) + d * HALO['r']
         m = Matrix((Vector((0, d.z, -d.y)), Vector((1, 0, 0)), -d)).transposed().to_4x4()      # looks outward, its length round the rim
         out.append(_light(f'L_sun_halo{i}', 'AREA', HALO_POWER / n, LAMP_WARM, Matrix.Translation(at) @ m, shape='RECTANGLE', size=2 * math.pi * HALO['r'] / n, size_y=HALO['wide']))
-        out[-1]['zone'] = 'shell'                          # it reaches nothing but the wall
     return out
 
 
@@ -77,6 +75,6 @@ def bodies():
 
 def hang():
     """Everything of the two pieces that lights or shades the house. The walls they hang on are the shell's, so its light
-    holds their shade and their glow from then on, and its model says so."""
-    bodies(), spots(), halo(), picture_lamp()
-    GROUPS['shell']['holds'] = [GUESTS]
+    holds their shade and their lamps' light. Not the strip of light behind the sun: it runs out within a hand's width, too
+    fine for the wall's light map, so the page draws it (blender/build_persia.py)."""
+    bodies(), spots(), picture_lamp()
