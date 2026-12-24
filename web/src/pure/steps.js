@@ -19,6 +19,7 @@ export function turnTick(facing, spin, want, hs, dt, o = TURN, out = {}) {
   const off = want === null ? 0 : wrap(want - facing), room = Math.sqrt(2 * o.brake * Math.abs(off));
   spin += ((want === null ? 0 : Math.sign(off) * Math.min(o.max, room)) - spin) * Math.min(1, dt * o.ease);
   if (want !== null && Math.sign(spin) === Math.sign(off) && Math.abs(spin) > room) spin = Math.sign(off) * room;
+  if (want === null && Math.abs(spin) < 0.01) spin = 0;
   let turn = spin * dt;
   if (want !== null && Math.sign(turn) !== -Math.sign(off) && Math.abs(turn) >= Math.abs(off)) { turn = off; spin = dt > 0 ? off / dt : 0; }
   const left = Math.abs(off - turn);
