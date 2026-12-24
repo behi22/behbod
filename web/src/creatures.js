@@ -1247,7 +1247,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
       },
     };
     return s;
-  }, spotAt, take, letGo, bark, ball, roll: v => { flight = { at: fly(ball.position.toArray(), v, under), t: 0 }; }, still: () => !flight || flight.t >= secsOf(flight.at), rest: () => (flight ? flight.at[flight.at.length - 1] : ball.position.toArray()), left: () => !ballGone && !jessi.carry, floor: under };
+  }, spotAt, take, letGo, hold: () => { flight = null; }, bark, ball, roll: v => { flight = { at: fly(ball.position.toArray(), v, under), t: 0 }; }, still: () => !flight || flight.t >= secsOf(flight.at), rest: () => (flight ? flight.at[flight.at.length - 1] : ball.position.toArray()), left: () => !ballGone && !jessi.carry, floor: under };
   const bot = { fresh: r2Fresh, moves: botMoves, roll: lastLeg, met: () => { fondAt = now; }, say: text => r2.bub.say(text, now), feel, hum: () => blip(fx.hum, r2, lastPlayer), chirp: () => blip(sfx.chirp, r2, lastPlayer), yay: () => blip(p => sfx.word('yay', p), r2, lastPlayer) };
   const pals = makeTogether({ pishi, jessi, r2, moves, petting: () => !!api.hands, cat, dog, bot, goTo, groundAt, free: { pishi: () => pishiFree(), jessi: () => jessiFree(), bh22: () => r2Free() } });
   // Each moment: its resident, the states that belong to it, when it can happen and how it starts (and tidies up

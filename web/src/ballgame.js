@@ -4,7 +4,7 @@ import { BALL_R, MOUTH, fly } from './pure/jessi.js';
 
 // BH-22 brings Jessi her ball: it comes round behind it, its floor tool out, pushes it over to her and rolls it off. She runs
 // after it and brings it back; rolled off once more, she lies down with it.
-const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), at = v => [v.x, -v.z, v.y], b3 = (x, z, y = 0) => [x, -z, y], rnd = (a, b) => a + Math.random() * (b - a);
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), at = v => [v.x, -v.z, v.y], b3 = (x, z, y = 0) => [x, -z, y], rnd = (a, b) => a + Math.random() * (b - a), PATIENCE = 6;
 
 export function makeBallgame({ begin, end, calm, near, free, pishi, jessi, r2, moves, dog, bot, goTo, groundAt, all, on }) {
   const { ball } = dog, act = bot.moves.act, V = new THREE.Vector3();
@@ -28,7 +28,7 @@ export function makeBallgame({ begin, end, calm, near, free, pishi, jessi, r2, m
     (async () => { while (g.eyes) { const th = toward(jessi, r2.pos); if (Math.abs(wrap(th - jessi.facing)) > 0.5) await s.face(th); await s.wait(0.5); } })();
     const round = Math.atan2(jessi.pos.x - ball.position.x, jessi.pos.z - ball.position.z);
     if (!await drive(g, b3(ball.position.x - Math.sin(round) * 0.5, ball.position.z - Math.cos(round) * 0.5))) { end(); return; }
-    await fetch(g);
+    if (!await fetch(g)) return;
     bot.chirp();
     r2.speed = 0.55;
     if (!await drive(g, at(jessi.pos), BALL.stop)) { end(); return; }
@@ -46,8 +46,7 @@ export function makeBallgame({ begin, end, calm, near, free, pishi, jessi, r2, m
     await s.face(toward(jessi, r2.pos));
     dog.bark('ball');
     await s.play('invite');
-    await fetch(g);
-    if (!await rollOff(g, s)) return;
+    if (!await fetch(g) || !await rollOff(g, s)) return;
     await catchIt(s);
     // This time she keeps it.
     await s.play('drop', { marks: { [MOUTH.drop[0]]: dog.letGo } });
@@ -61,16 +60,20 @@ export function makeBallgame({ begin, end, calm, near, free, pishi, jessi, r2, m
     end();
   }
   const as = (s, state) => { s.state = jessi.state = state; };
-  // Its tool comes out facing the ball, and up to it, until it has it.
+  // Its tool comes out facing the ball, and up to it, until it has it. Kept from it (I stand there), it soon gives up.
   async function fetch(g) {
     await square(g, () => toward(r2, ball.position));
     await until(g, () => { r2.vacuum.want = 1; act.v = 0; act.pitch = -0.07; act.y = -0.006; return r2.vacuum.k >= 1; });
+    let best = Infinity, since = g.t;
     await until(g, () => {
       const far = flat(r2.pos, ball.position) - BALL.nose;
       act.v = Math.max(-0.12, Math.min(0.22, far * 2)); act.w = Math.max(-1, Math.min(1, wrap(toward(r2, ball.position) - r2.facing) * 3)); act.headPitch = 0.12;
-      return Math.abs(far) < 0.006;
+      if (Math.abs(far) < best - 0.005) { best = Math.abs(far); since = g.t; }
+      return Math.abs(far) < 0.006 || g.t - since > PATIENCE;
     });
-    g.held = true;
+    if (g.t - since > PATIENCE) { end(); return false; }
+    dog.hold(); g.held = true;
+    return true;
   }
   // Turned to where there is room for it to roll, a short run at it, and off it goes, she after it.
   async function rollOff(g, s) {
@@ -106,6 +109,7 @@ export function makeBallgame({ begin, end, calm, near, free, pishi, jessi, r2, m
   }
 
   function tick(g, t) {
+    g.t = t;
     if (g.held && t > g.hum) { g.hum = t + 0.45; bot.hum(); }
     if (g.do) g.do();
     else if (g.aim !== null) bot.moves.head(g.aim);

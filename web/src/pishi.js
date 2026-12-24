@@ -75,7 +75,7 @@ export function makePishi(scene, meta, { pishi, moves, place, goTo, hops, ground
       toTree: speed => s.go(TREE.reach, speed, [b2t(...TREE.gap), treeFoot.clone()]),
       stretch: () => s.play('stretch', { marks: { [CLIP.stretch.yawn]: () => say('*yawn*', 1.6, true) } }),
       // For what the three of them do together (together.js): a nap where she is, a purr, and back to her own day.
-      sleep: async (secs, room) => { if (room) await knead(s, 3); s.stay('sunnap', secs); }, purr: secs => purrs(secs), off: () => next(),
+      sleep: async (secs, room) => { if (room) await knead(s, 3); s.stay('sunnap', secs); }, purr: purrs(false), off: () => next(),
       // Settled: here she stays, `secs` long, and then does what RESTS says.
       stay: (name, secs) => { pishi.state = name; pishi.timer = secs; pishi.rest = RESTS[name].how; pishi.zz = 4; },
     };

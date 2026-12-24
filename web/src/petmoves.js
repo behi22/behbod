@@ -36,7 +36,7 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
       // What is left of the last pose where one way of moving hands over to the next, fading out.
       left: { x: 0, z: 0, hips: 0, chest: 0, hipsY: 0, chestY: 0 },
       goal: null, turnV: 0, pivot: [0, 0], onPaw: null, jump: null, pitch: 0, flex: 0, nod: 0, toNod: 0, clips: null, clip: null, past: null, overs: [], look: null, lookAt: 0, looked: null, want: 'stand', pose: 'stand', way: null, down: 0, below: 0, t: 0,
-      px: a.pos.x, py: a.pos.y, pz: a.pos.z, at: [a.pos.x, a.pos.z], was: null, toRoll: 0, toAhead: 0, steep: false, offTo: false, low: [0, 0], hop: [0, 0], edges: [], onStairs: 0, turned: null, pts: [], cap: Infinity, mindIn: 0, wait: null, dash: null, hurry: 0, roundAt: -9, first: 0, tail: 0, tailTo: 0, tailIn: 0, solid: [], perched: 0, aside: 0, asideAt: -9,
+      px: a.pos.x, py: a.pos.y, pz: a.pos.z, at: [a.pos.x, a.pos.z], was: null, toRoll: 0, toAhead: 0, steep: false, offTo: false, low: [0, 0], hop: [0, 0], edges: [], onStairs: 0, turned: null, pts: [], cap: Infinity, mindIn: 0, wait: null, dash: null, givesWay: null, hurry: 0, roundAt: -9, first: 0, tail: 0, tailTo: 0, tailIn: 0, solid: [], perched: 0, aside: 0, asideAt: -9,
     };
     // On stairs a paw is let go once its leg has run out: her body has climbed away from it, or gone on down ahead of it.
     gait.short = (i, p) => {
@@ -83,7 +83,9 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
   function begin(a) {
     const m = a.m, pts = a.route.map(p => ({ x: p.x, z: p.z })), end = pts[pts.length - 1];
     if (m.route !== a.route) m.first = 0;
-    m.route = a.route; m.stopping = false; m.look = null; m.pts = pts; m.wait = null;
+    m.route = a.route; m.stopping = false; m.pts = pts; m.wait = null;
+    // Out of somebody's way she only goes for a moment: what she was asked for, a turn or a clip, waits until she is there.
+    if (a.route !== m.givesWay) m.look = null;
     const dist = Math.hypot(end.x - a.pos.x, end.z - a.pos.z);
     if (pts.length === 1 && dist < 0.05) { arrive(a); return; }
     // The way it starts: a quarter of a metre along. Turning to it moves her a little, which must not bring a point back
@@ -481,7 +483,7 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
       if (!to) return;
       // On from there, or first back to where she stood if something is in between.
       const rest = m.wait ? a.route : [], back = rest.length && !straight(to, rest[0], q => fits(q.x, q.z, a.pos.y, m.build.wide)) ? [{ x: a.pos.x, z: a.pos.z }] : [];
-      a.route = m.dash = [to, ...back, ...rest]; m.hurry = 1.8; m.wait = null;
+      a.route = m.dash = m.givesWay = [to, ...back, ...rest]; m.hurry = 1.8; m.wait = null;
       return;
     }
   }
@@ -700,7 +702,7 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
     const m = a.m, c = m.clip;
     fade(m, dt);
     if (!c) return;
-    if (a.route.length || a.hop) { stop(a); return; }
+    if (a.route.length || a.hop) { if (c.t > 0 || a.route !== m.givesWay || a.hop) stop(a); return; }
     const info = m.clips?.[c.name], at = info?.at || 'stand';
     if (c.t === 0 && (m.mode !== 'rest' || (at === 'stand' && m.busy) || m.way || m.pose !== at)) return;
     c.t += dt * c.speed; c.w = Math.min(1, c.w + dt * 5);

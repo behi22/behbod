@@ -5,11 +5,11 @@ import { openStage } from './stage.mjs';
 // Pishi, Jessi and BH-22 in the house's own frames, sixty a second, where something used to go into something else: paws on
 // the lounge's steps, over a rug's edge and as their tag is cut short, the ball as their game is cut short, and her tail as BH-22 comes for her. Millimetres.
 const MOST = 4, stage = await openStage(), skip = stage ? false : 'three.js could not be fetched';
-const eyes = stage && await import('../eyes.mjs'), { makeCollision } = await import('../../web/src/pure/collide.js'), { makeNav } = await import('../../web/src/pure/nav.js'), { MOUTH } = await import('../../web/src/pure/jessi.js'), { RIDE, course } = await import('../../web/src/pure/together.js');
+const eyes = stage && await import('../eyes.mjs'), { makeCollision } = await import('../../web/src/pure/collide.js'), { makeNav } = await import('../../web/src/pure/nav.js'), { MOUTH } = await import('../../web/src/pure/jessi.js'), { BALL, RIDE, course } = await import('../../web/src/pure/together.js');
 const { readFileSync } = await import('node:fs'), meta = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url))), { groundAt } = makeCollision(meta), nav = makeNav(meta, { off: n => n === 'slider_slide' });
 
-async function house(me, places, seed = 7) {
-  const S = await stage.house({ me, seed }), { C } = S;
+async function house(me, places, seed = 7, fps = 60) {
+  const S = await stage.house({ me, seed, fps }), { C } = S;
   for (let i = 0; i < 2000 && !(C.bh22.legs && C.bh22.vacuum); i++) await new Promise(done => setTimeout(done, 5));
   C.moments.due = () => false;
   S.lay = (id, [x, y, z], state) => { if (C[id].m) { S.put(id, [x, y, z], { state }); return; } C[id].epoch++; Object.assign(C[id], { route: [], pending: null, state, timer: 99 }); C[id].pos.set(x, z, -y); };
@@ -52,7 +52,7 @@ test('their tag cut short as I sit down: she pulls up, and no paw of hers slides
 });
 
 const FIELD = { bh22: [[10.6, 9, 0], 'pause'], pishi: [[3, 13, 0], 'sit'], jessi: [[14.6, 10.2, 0], 'sniff'] };
-const game = async () => { const S = await house([8, 11, -0.45], FIELD); await S.until(3); S.ball.visible = true; S.ball.position.set(12.2, 0.032, -13.2); return S; };
+const game = async (seed = 7, fps = 60) => { const S = await house([8, 11, -0.45], FIELD, seed, fps); await S.until(3); S.ball.visible = true; S.ball.position.set(12.2, 0.032, -13.2); return S; };
 test('their ball game cut short with the ball in her mouth: it falls out ahead of her, and nobody walks into it', { skip }, async () => {
   for (const later of [0, 0.7, 1.4]) {
     const S = await game(), { C, ctx } = S, worst = S.watch(), of = C.jessi;
@@ -81,4 +81,58 @@ test('BH-22 comes for her where she sits with her back to it: her tail goes roun
     assert.ok(C.start('ride')); const up = await S.until(20, () => C.pishi.hop); S.close();
     assert.ok(up, 'she never sprang up'); assert.ok(!(worst['pishi in BH-22']?.mm > MOST), `at ${along}: ${say(worst['pishi in BH-22'])}`);
   }
+});
+// I walk at her for `secs`, from where there is floor 1.6 m off.
+async function walkAt(S, a, secs) {
+  for (const th of [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, 3.1]) {
+    const x = a.pos.x + Math.sin(a.facing + th) * 1.6, z = a.pos.z + Math.cos(a.facing + th) * 1.6, l = 1.6;
+    if (Math.hypot(S.C.bh22.pos.x - x, S.C.bh22.pos.z - z) < 0.6 || Math.abs(groundAt(x, z, 0.3)) > 0.05) continue;
+    S.pos.set(x, a.pos.y, z); S.walk = [(a.pos.x - x) / l, (z - a.pos.z) / l]; await S.until(secs); S.walk = null; return;
+  }
+  assert.fail('nowhere to walk from');
+}
+test('out of my way she still does what she was asked for: a clip, and a turn', { skip }, async () => {
+  for (const who of ['jessi', 'pishi']) for (const what of ['clip', 'turn']) {
+    const S = await house([17, 3, 0], { ...PARKED, [who]: [[11, 10.5, 0], 'told'] }), a = S.C[who]; let done = false;
+    await S.until(1.5, () => { a.timer = 99; S.C.moves.rest(a, 'stand'); return false; });
+    const ask = () => (what === 'clip' ? S.C.moves.play(a, 'stretch', { then: () => { done = true; } }) : S.C.moves.face(a, a.facing + 0.5, () => { done = true; }));
+    S.pos.set(a.pos.x + Math.sin(a.facing) * 1.6, 0, a.pos.z + Math.cos(a.facing) * 1.6); S.walk = [-Math.sin(a.facing), Math.cos(a.facing)];
+    // The clip as she goes, the turn just before she does.
+    let near = 0; const goes = () => a.route.length || a.m.mode === 'walk', soon = () => (near = Math.hypot(S.pos.x - a.pos.x, S.pos.z - a.pos.z)) < 1.0;
+    assert.ok(await S.until(3, what === 'clip' ? goes : soon), `${who} never made way (${near})`); ask();
+    if (what === 'turn') assert.ok(await S.until(1, goes), `${who} never made way`);
+    S.walk = null; const over = await S.until(14, () => { a.timer = 99; return done; }); S.close();
+    assert.ok(over, `${who} never did her ${what}`);
+  }
+});
+test('walked up to in the middle of their ball game, it still comes to its end', { skip }, async () => {
+  for (const [seed, later] of [[7, 11], [3, 19], [5, 27]]) {
+    const S = await game(seed, 30), { C } = S; assert.ok(C.start('ballgame')); await S.until(later); assert.equal(C.moment, 'ballgame');
+    await walkAt(S, C.jessi, 0.5); const over = await S.until(110, () => C.moment !== 'ballgame'); S.close();
+    assert.ok(over, `${later} s on: Jessi ${C.jessi.state}, BH-22 ${C.bh22.state}`);
+  }
+});
+test('kept from the ball, BH-22 gives up, and the game is over', { skip }, async () => {
+  const S = await game(7, 30), { C } = S, r2 = C.bh22; assert.ok(C.start('ballgame'));
+  assert.ok(await S.until(25, () => r2.vacuum.want === 1), 'it never came to the ball');
+  S.pos.set((r2.pos.x + S.ball.position.x) / 2, 0, (r2.pos.z + S.ball.position.z) / 2);
+  const over = await S.until(20, () => C.moment !== 'ballgame'); S.close(); assert.ok(over, 'it stands there for good');
+});
+test('pushed by BH-22, both times, the ball has its shadow under it and its seam goes round as it rolls', { skip }, async () => {
+  const S = await game(7, 30), { C } = S, r2 = C.bh22, all = S.scene.children, shade = all[all.indexOf(S.ball) - 1], was = S.ball.quaternion.clone(), pushes = []; let on = 0;
+  C.start('ballgame');
+  await S.until(80, () => {
+    const turn = 2 * Math.acos(Math.min(1, Math.abs(was.dot(S.ball.quaternion)))); was.copy(S.ball.quaternion);
+    if (r2.vacuum.want === 1 && Math.abs(Math.hypot(S.ball.position.x - r2.pos.x, S.ball.position.z - r2.pos.z) - BALL.nose) < 1e-4) {
+      if (!on) pushes.push({ off: 0, turn: 0 }); const p = pushes.at(-1);
+      if (++on > 2) { p.off = Math.max(p.off, Math.hypot(shade.position.x - S.ball.position.x, shade.position.z - S.ball.position.z)); p.turn = Math.max(p.turn, turn); }
+    } else on = 0;
+    return C.moment !== 'ballgame';
+  });
+  S.close(); assert.equal(pushes.length, 2);
+  for (const p of pushes) assert.ok(p.off < 0.03 && p.turn < 0.7, `shadow ${(p.off * 100).toFixed(1)} cm off, ${(p.turn * 57.3).toFixed(0)} degrees in a frame`);
+});
+test('on her ride she purrs', { skip }, async () => {
+  const S = await house([8, 11, -0.45], { bh22: [[10.6, 5, 0], 'pause'], pishi: [[11.5, 11, 0], 'sit'], jessi: [[3, 13, -0.45], 'sniff'] }, 7, 30); await S.until(1.5); S.said.length = 0;
+  assert.ok(S.C.start('ride')); const purrs = await S.until(60, () => S.said.some(s => JSON.stringify(s).includes('prrr'))); S.close(); assert.ok(purrs, JSON.stringify(S.said));
 });
