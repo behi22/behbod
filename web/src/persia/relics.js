@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeKit, paint } from './kit.js';
+import { penOf } from '../pure/pen.js';
 
 // Walnut, to match the bookcase beside it.
 const WALNUT = '#8f6748', DARK = '#4e3524', BLACK = '#1d1c1f', STONE = '#8a8278', CLAY = '#a98d6c', BRASS = '#c89b4a';
@@ -86,7 +87,7 @@ function plainUV(geo) {
 function canvasTex(draw, w, h) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
-  draw(c.getContext('2d'), w, h);
+  draw(penOf(c), w, h);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;

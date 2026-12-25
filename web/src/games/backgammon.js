@@ -12,6 +12,7 @@ import { makeKeep } from './pure/bgkeep.js';
 import { startCard, helpCard, CARDS } from './bgcards.js';
 import { h, button, injectStyles, ACCENT, DIM, INK, PURPLE, BAD, reducedMotion } from './ui.js';
 import { spare } from '../pure/slices.js';
+import { still } from '../pure/pen.js';
 
 const COUNT = ['No moves left', 'One move left', 'Two moves left', 'Three moves left', 'Four moves left'];
 const KIND = { 1: 'SINGLE GAME, 1 POINT', 2: 'GAMMON, 2 POINTS', 3: 'BACKGAMMON, 3 POINTS' };
@@ -46,7 +47,8 @@ const STYLE = { id: 'backgammon', css: `${CARDS}
   transform: rotate(45deg) translateY(-2px); transition: transform .2s; }
 .g-bgx-pb[aria-expanded="true"]::after { transform: rotate(225deg) translateY(-2px); }
 .g-bgx-pb:focus-visible { outline: 2px solid rgb(var(--c)); outline-offset: 2px; }
-.g-bgx-p.g-on .g-bgx-pb { border-color: rgba(var(--c),.8); box-shadow: 0 0 0 1px rgba(var(--c),.35) inset, 0 0 22px rgba(var(--c),.2); }
+.g-bgx-p.g-on .g-bgx-pb { border-color: rgba(var(--c),.8); box-shadow: 0 0 22px rgba(var(--c),.2); }
+.g-bgx-p.g-on .g-bgx-pb:not(:focus-visible) { outline: 1px solid rgba(var(--c),.35); outline-offset: -2px; }
 .g-bgx-ck { grid-row: 1 / span 2; width: 46px; height: 46px; }
 .g-bgx-who { grid-column: 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
 .g-bgx-who b { color: rgb(var(--c)); font-size: 14px; letter-spacing: .06em; }
@@ -85,13 +87,13 @@ const STYLE = { id: 'backgammon', css: `${CARDS}
 .g-bgx-dock .g-btn kbd { font: inherit; font-size: 10px; opacity: .6; margin-left: 6px; padding: 0 4px; border-radius: 4px; border: 1px solid currentColor; }
 .g-bgx-dock .g-quiet { border-color: transparent; background: transparent; color: ${DIM}; min-width: 0; padding: 8px 8px; }
 .g-bgx-dock .g-btn.g-sure { border-color: ${BAD}; color: ${BAD}; }
-.g-bgx-die { flex: none; width: 34px; height: 34px; border-radius: 7px; background: linear-gradient(160deg, #fbf6ea, #e3d8bf); box-shadow: inset 0 -2px 0 rgba(120,95,60,.35), 0 3px 8px rgba(0,0,0,.5);
+.g-bgx-die { flex: none; width: 34px; height: 34px; border-radius: 7px; background: #efe7d5 var(--face) 0 0 / 100% 100%; box-shadow: 0 3px 8px rgba(0,0,0,.5);
   display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); padding: 6px; position: relative; transition: opacity .2s; }
-.g-bgx-die.g-blank { background: rgba(255,255,255,.05); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+.g-bgx-die.g-blank { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.12); padding: 5px; box-shadow: none; }
 .g-bgx-die i { width: 6px; height: 6px; border-radius: 50%; background: #17110d; place-self: center; visibility: hidden; }
 .g-bgx-die.g-used { opacity: .3; }
 .g-bgx-die.g-used::after { content: ''; position: absolute; left: -3px; right: -3px; top: 50%; height: 2px; background: ${DIM}; transform: rotate(-35deg); }
-.g-bgx-die.g-two { box-shadow: inset 0 -2px 0 rgba(120,95,60,.35), 0 3px 8px rgba(0,0,0,.5), 3px 3px 0 -1px #cfc3a6; }
+.g-bgx-die.g-two { box-shadow: 0 3px 8px rgba(0,0,0,.5), 3px 3px 0 -1px #cfc3a6; }
 ${[[1, [5]], [2, [3, 7]], [3, [3, 5, 7]], [4, [1, 3, 7, 9]], [5, [1, 3, 5, 7, 9]], [6, [1, 3, 4, 6, 7, 9]]].map(([v, ks]) => ks.map(k => `.g-bgx-die[data-v="${v}"] i:nth-child(${k})`).join(', ') + ' { visibility: visible; }').join('\n')}
 .g-bgx-tab { position: absolute; right: 0; top: 50%; transform: translateY(-50%); writing-mode: vertical-rl; padding: 14px 7px; font: inherit; font-size: 10px; letter-spacing: .22em;
   color: ${DIM}; background: rgba(8,12,18,.88); border: 1px solid rgba(var(--brass),.34); border-right: 0; border-radius: 8px 0 0 8px; cursor: pointer; }
@@ -165,6 +167,20 @@ ${[[1, [5]], [2, [3, 7]], [3, [3, 5, 7]], [4, [1, 3, 7, 9]], [5, [1, 3, 5, 7, 9]
 const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
 const keep = makeKeep({ help: makeHelper, make: (room, mine) => makeView({ room, calm: reducedMotion(),
   rest: () => (mine.waited ? nextFrame() : spare()), gone: () => mine.gone, waited: () => mine.waited }) });
+
+// A die's face with its foot, as a picture: a gradient under round corners is slow to its first showing (test/opens.js).
+function dieFace() {
+  const k = Math.ceil(devicePixelRatio || 1), n = 34, [dx, dy] = [0.342, 0.94], r = n * (dx + dy) / 2, m = n / 2;
+  return still(n * k, n * k, g => {
+    g.scale(k, k);
+    const body = g.createLinearGradient(m - dx * r, m - dy * r, m + dx * r, m + dy * r);
+    body.addColorStop(0, '#fbf6ea'); body.addColorStop(1, '#e3d8bf');
+    g.fillStyle = body; g.fillRect(0, 0, n, n);
+    g.beginPath(); g.rect(0, 0, n, n); g.roundRect(0, -2, n, n, 7);
+    g.fillStyle = 'rgba(120,95,60,.35)'; g.fill('evenodd');
+  }).toDataURL();
+}
+
 export const ready = room => keep.ready(room).view;
 export const giveBack = () => keep.giveBack();
 
@@ -197,7 +213,7 @@ export function mount(body, api, cover, way) {
   const outside = e => { if ((you.open || them.open) && !e.target.closest?.('.g-bgx-p')) expand(null, false); };
   document.addEventListener('pointerdown', outside, true);
 
-  const die = () => h('span', { class: 'g-bgx-die g-blank' }, Array.from({ length: 9 }, () => h('i')));
+  const face = dieFace(), die = () => h('span', { class: 'g-bgx-die g-blank', style: `--face: url(${face})` }, Array.from({ length: 9 }, () => h('i')));
   const dieA = die(), dieB = die(), diceText = h('span', { class: 'g-bgx-dl' });
   const label = (text, k) => [text, coarse ? '' : h('kbd', { text: k })];
   const undoBtn = h('button', { class: 'g-btn', type: 'button', onclick: () => undo() }, label('Undo', 'U'));

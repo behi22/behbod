@@ -5,6 +5,7 @@
 import { HALF, WIDE } from './pure/football.js';
 import { GOAL_W, GOAL_H, NET_D } from './pure/ball.js';
 import { officialKit } from './pure/kits.js';
+import { penOf, still } from '../pure/pen.js';
 
 const MONO = "'JetBrains Mono', ui-monospace, Consolas, monospace", VIEW = 24;
 const ACCENT = '#3ee6c4', PURPLE = '#b49cff';
@@ -35,7 +36,7 @@ function ground(w, h, kits) {
   if (grounds.has(key)) return grounds.get(key);
   // A plain canvas: Safari before 16.4 has no OffscreenCanvas.
   const W = w * 2.2, c = document.createElement('canvas'); c.width = Math.ceil(W); c.height = Math.ceil(h * 0.42);
-  const g = c.getContext('2d'), r = rng(9), H = c.height;
+  const g = penOf(c), r = rng(9), H = c.height;
   const sky = g.createLinearGradient(0, 0, 0, H);
   sky.addColorStop(0, '#04060d'); sky.addColorStop(0.55, '#0b1024'); sky.addColorStop(1, '#26163d');
   g.fillStyle = sky; g.fillRect(0, 0, W, H);
@@ -77,6 +78,29 @@ function ground(w, h, kits) {
   grounds.set(key, out);
   return out;
 }
+
+// What never changes over the ground and the pitch, painted once per picture size: a mast's beam, and the glow where the
+// floodlights meet, the grass darker toward the camera.
+const lights = new Map();
+function light(w, h) {
+  const key = `${w}x${h}`;
+  if (!lights.has(key)) lights.set(key, {
+    beam: still(w * 0.6, h, (g, bw) => {
+      const mid = bw / 2, beam = g.createLinearGradient(0, h * 0.05, 0, h);
+      beam.addColorStop(0, 'rgba(190,210,255,.10)'); beam.addColorStop(1, 'rgba(190,210,255,0)');
+      g.fillStyle = beam; g.beginPath(); g.moveTo(mid - 8, h * 0.04); g.lineTo(mid + 8, h * 0.04); g.lineTo(mid + w * 0.3, h); g.lineTo(mid - w * 0.3, h); g.fill();
+    }),
+    glow: still(w, h, g => {
+      const glow = g.createRadialGradient(w / 2, h * 0.62, 0, w / 2, h * 0.62, w * 0.6);
+      glow.addColorStop(0, 'rgba(255,255,240,.08)'); glow.addColorStop(1, 'rgba(0,0,0,.18)');
+      g.fillStyle = glow; g.fillRect(0, h * 0.36, w, h);
+    }),
+  });
+  return lights.get(key);
+}
+// The ball's trail and the clock's bar, each a strip from one end's colour to the other's.
+let strips = null;
+const strip = (from, to) => still(256, 1, g => { const c = g.createLinearGradient(0, 0, 256, 0); c.addColorStop(0, from); c.addColorStop(1, to); g.fillStyle = c; g.fillRect(0, 0, 256, 1); });
 
 // A player or an official: a shadow per floodlight, boots, socks, legs, shorts, shirt with its trim, arms, the head
 // they wear, and an assistant's flag or the referee's card in the hand.
@@ -185,16 +209,13 @@ function drawHead(g, x, y, s, head, kit, back = false) {
 // One picture of the match. `kits` the two sides' kits as worn ({ home, away } with shirt, trim, shorts, socks, boots,
 // ink, keeper, keeperTrim), `heads` per player index, `minute`, `banner` for a goal, `bad` when the bots scored it.
 export function drawTvMatch(g, w, h, m, cam, { kits, heads = [], minute = 0, banner = '', bad = false, t = performance.now() / 1000, you = null }) {
-  const P = projector(w, h, cam), gr = ground(w, h, kits), pan = ((cam.x + HALF) / (2 * HALF)) * (gr.W - w);
+  strips ||= { trail: strip('rgba(255,255,255,.35)', 'rgba(255,255,255,0)'), bar: strip(ACCENT, PURPLE) };
+  const P = projector(w, h, cam), { beam, glow } = light(w, h), gr = ground(w, h, kits), pan = ((cam.x + HALF) / (2 * HALF)) * (gr.W - w);
   g.fillStyle = '#0c1410'; g.fillRect(0, 0, w, h);
   g.drawImage(gr.c, -pan, 0);
   // The beams of light falling on the pitch from the masts.
   g.save(); g.globalCompositeOperation = 'lighter';
-  for (const fx of [0.08, 0.5, 0.92]) {
-    const bx = fx * gr.W - pan, beam = g.createLinearGradient(bx, h * 0.05, bx, h);
-    beam.addColorStop(0, 'rgba(190,210,255,.10)'); beam.addColorStop(1, 'rgba(190,210,255,0)');
-    g.fillStyle = beam; g.beginPath(); g.moveTo(bx - 8, h * 0.04); g.lineTo(bx + 8, h * 0.04); g.lineTo(bx + w * 0.3, h); g.lineTo(bx - w * 0.3, h); g.fill();
-  }
+  for (const fx of [0.08, 0.5, 0.92]) g.drawImage(beam, fx * gr.W - pan - beam.width / 2, 0);
   g.restore();
   // The pitch: the run-off, then the mown stripes, each a band of grass in perspective.
   const corner = (x, y) => P(x, y);
@@ -205,9 +226,7 @@ export function drawTvMatch(g, w, h, m, cam, { kits, heads = [], minute = 0, ban
     poly([corner(x, WIDE), corner(x + 4, WIDE), corner(x + 4, -WIDE), corner(x, -WIDE)]); g.fill();
   }
   // A glow where the floodlights meet, and the grass darker toward the camera.
-  const glow = g.createRadialGradient(w / 2, h * 0.62, 0, w / 2, h * 0.62, w * 0.6);
-  glow.addColorStop(0, 'rgba(255,255,240,.08)'); glow.addColorStop(1, 'rgba(0,0,0,.18)');
-  g.fillStyle = glow; g.fillRect(0, h * 0.36, w, h);
+  g.drawImage(glow, 0, 0);
   // The boards along the far touchline, their words sliding.
   const b0 = P(-HALF - 4, WIDE + 1.4), b1 = P(HALF + 4, WIDE + 1.4), bh = 0.9 * b0.s;
   g.fillStyle = '#070a10'; g.fillRect(b0.x, b0.y - bh, b1.x - b0.x, bh);
@@ -254,7 +273,14 @@ export function drawTvMatch(g, w, h, m, cam, { kits, heads = [], minute = 0, ban
     const sh = P(b.x, b.y, 0), at = P(b.x, b.y, b.z), r = Math.max(2, 0.13 * at.s);
     g.fillStyle = `rgba(0,0,0,${0.35 / (1 + b.z)})`; g.beginPath(); g.ellipse(sh.x, sh.y, r * 1.3, r * 0.45, 0, 0, Math.PI * 2); g.fill();
     const sp = Math.hypot(b.vx, b.vy);
-    if (sp > 8) { const tr = g.createLinearGradient(at.x, at.y, at.x - b.vx * 0.6, at.y + b.vy * 0.3); tr.addColorStop(0, 'rgba(255,255,255,.35)'); tr.addColorStop(1, 'rgba(255,255,255,0)'); g.strokeStyle = tr; g.lineWidth = r * 1.4; g.beginPath(); g.moveTo(at.x, at.y); g.lineTo(at.x - b.vx * 0.6 * at.s / 20, at.y + b.vy * 0.25 * at.s / 20); g.stroke(); }
+    if (sp > 8) {
+      // It fades out over (-0.6 vx, 0.3 vy); the line itself is (lx, ly), so it may end before that.
+      const lx = -b.vx * 0.6 * at.s / 20, ly = b.vy * 0.25 * at.s / 20, len = Math.hypot(lx, ly);
+      const k = (lx * -b.vx * 0.6 + ly * b.vy * 0.3) / ((b.vx * 0.6) ** 2 + (b.vy * 0.3) ** 2), seen = Math.min(1, k);
+      g.save(); g.translate(at.x, at.y); g.rotate(Math.atan2(ly, lx));
+      g.drawImage(strips.trail, 0, 0, 256 * seen, 1, 0, -r * 0.7, len * seen / k, r * 1.4);
+      g.restore();
+    }
     g.fillStyle = '#f4f5f8'; g.beginPath(); g.arc(at.x, at.y, r, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#6b45d8'; g.beginPath(); g.arc(at.x - r * 0.3, at.y - r * 0.2, r * 0.38, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#1fb79a'; g.beginPath(); g.arc(at.x + r * 0.35, at.y + r * 0.25, r * 0.3, 0, Math.PI * 2); g.fill();
@@ -279,9 +305,9 @@ export function drawTvMatch(g, w, h, m, cam, { kits, heads = [], minute = 0, ban
     else { g.fillStyle = '#e8edf5'; g.textAlign = 'center'; g.fillText(k, cx + wd / 2, mid + 1); }
     cx += wd;
   });
-  const bar = g.createLinearGradient(x0, 0, x0 + total, 0); bar.addColorStop(0, ACCENT); bar.addColorStop(1, PURPLE);
   g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(x0 + fs, y0 + bh2 + fs * 0.3, total - fs * 2, fs * 0.16);
-  g.fillStyle = bar; g.fillRect(x0 + fs, y0 + bh2 + fs * 0.3, (total - fs * 2) * Math.min(1, minute / 90), fs * 0.16);
+  const gone = (total - fs * 2) * Math.min(1, minute / 90);
+  if (gone > 0) g.drawImage(strips.bar, 256 * fs / total, 0, 256 * gone / total, 1, x0 + fs, y0 + bh2 + fs * 0.3, gone, fs * 0.16);
   g.textAlign = 'right'; g.font = `700 ${Math.round(fs * 0.8)}px ${MONO}`;
   const lw = g.measureText('LIVE').width + fs * 1.6;
   g.fillStyle = 'rgba(10,13,20,.86)'; g.beginPath(); g.roundRect(w - pad - lw, y0, lw, bh2 * 0.8, bh2 * 0.4); g.fill();

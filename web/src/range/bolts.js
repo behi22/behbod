@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { boltAt, BOLT } from '../pure/bolts.js';
+import { penOf } from '../pure/pen.js';
 
 // A missed bolt flies on past you and fades, so a dodge is seen to be a dodge.
 const POOL = 8, TAIL = 5, PAST = 0.8;
@@ -7,7 +8,7 @@ const POOL = 8, TAIL = 5, PAST = 0.8;
 function glowTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
-  const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  const g = penOf(c), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.25, 'rgba(255,255,255,0.6)'); r.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = r; g.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);

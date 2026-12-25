@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { penOf } from '../pure/pen.js';
 
 // A knit's surface for the sleeve and ribs for the cuff, drawn here: a little picture whose slopes are the normals.
 function knitNormal(rib) {
   const N = 64, c = document.createElement('canvas');
   c.width = c.height = N;
-  const g = c.getContext('2d'), img = g.createImageData(N, N);
+  const g = penOf(c), img = g.createImageData(N, N);
   const h = (x, y) => rib ? Math.sin(x / N * Math.PI * 2 * 8) : Math.sin(x / N * Math.PI * 2 * 12) * 0.5 + Math.abs(Math.sin((y / N + 0.5 * Math.abs(Math.sin(x / N * Math.PI * 12))) * Math.PI * 16)) * 0.7;
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const dx = h(x + 1, y) - h(x - 1, y), dy = h(x, y + 1) - h(x, y - 1), k = rib ? 0.9 : 0.6, l = Math.hypot(dx * k, dy * k, 1), i = (y * N + x) * 4;

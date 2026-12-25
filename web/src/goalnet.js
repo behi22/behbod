@@ -2,10 +2,11 @@
 // and says where its stays run, META.goal_net): the back from stay to stay with a little sag, and a side panel under
 // each stay. One texture, two materials' worth of draws.
 import * as THREE from 'three';
+import { penOf } from './pure/pen.js';
 
 function netTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 256;
-  const g = c.getContext('2d');
+  const g = penOf(c);
   g.strokeStyle = g.fillStyle = 'rgba(245,245,240,0.95)'; g.lineWidth = 8; g.lineCap = 'round';
   for (let i = 0; i <= 256; i += 64) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 256); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(256, i); g.stroke(); }
   for (let x = 0; x <= 256; x += 64) for (let y = 0; y <= 256; y += 64) { g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill(); }

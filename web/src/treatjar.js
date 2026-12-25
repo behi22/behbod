@@ -4,6 +4,7 @@ import { piece, mesh, box, PAINT } from './shapes.js';
 import { b2t } from './engine.js';
 import { JAR, GLASS, INNER_R, INNER_FLOOR, LID, TOP, CORE, pile } from './pure/jar.js';
 import { rng } from './pure/outside.js';
+import { penOf } from './pure/pen.js';
 
 const lathe = (pts, seg, dy = 0) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y - dy)), seg);
 const ico = (r, d = 1) => new THREE.IcosahedronGeometry(r, d);
@@ -20,7 +21,7 @@ function treatShapes() {
 // What clear glass adds to what is seen through it, by which way it faces: nothing head on, a cool light along its
 // edges, and a soft streak each from the windows and the lamps.
 function glassShine() {
-  const c = document.createElement('canvas'), n = c.width = c.height = 128, g = c.getContext('2d');
+  const c = document.createElement('canvas'), n = c.width = c.height = 128, g = penOf(c);
   g.fillRect(0, 0, n, n);
   const rim = g.createRadialGradient(n / 2, n / 2, n * 0.36, n / 2, n / 2, n / 2);
   for (const [at, v] of [[0, 0], [0.5, 10], [0.86, 34], [1, 78]]) rim.addColorStop(at, `rgb(${v * 0.9 | 0},${v * 0.97 | 0},${v})`);

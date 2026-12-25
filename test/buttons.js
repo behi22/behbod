@@ -14,7 +14,8 @@ const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
   await p.waitForFunction(() => window.__loft?.__q && window.__persia && __loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
   const took = (Date.now() - from) / 1000, slow = took > 90;
   console.log(`open without a graphics card after ${took.toFixed(0)} s ${slow ? 'FAIL' : 'PASS'}`);
-  await p.waitForTimeout(4000);
+  // The backgammon set brings its plaque's place with it, a while after the first picture without a graphics card.
+  await p.waitForFunction(() => { const { things, prompt } = __loft.__q; return things.items.every(it => prompt.pointOf(it)); }, null, { timeout: 60000 }).catch(() => {});
   const rows = await p.evaluate(() => {
     const { things, prompt, followPose } = __loft.__q, c = __loft.camera, q = document.getElementById('prompt'), g = document.getElementById('pring'), at = __loft.pos.clone(), v = at.clone();
     q.classList.add('on'); c.fov = 55; c.updateProjectionMatrix();

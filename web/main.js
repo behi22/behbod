@@ -10,6 +10,7 @@ import { fontsListed } from './src/fonts.js';
 import { makeMe, readyGold } from './src/me.js';
 import { makeFollowCam, makePetLook } from './src/camera.js';
 import { makePetView } from './src/pure/petview.js';
+import { kneesFor, crouchFor } from './src/pure/kneel.js';
 import { makeDesk } from './src/desk.js';
 import { makeGaze } from './src/gaze.js';
 import { makeDeskHands } from './src/deskhands.js';
@@ -43,8 +44,10 @@ import { makeDeskBits, FAN_SPOT } from './src/deskbits.js';
 import { makeTreatJar } from './src/treatjar.js';
 import { makeFilm } from './src/film.js';
 import { makeDoor } from './src/intro.js';
-import { paceWith, settle, endPacing } from './src/pace.js';
 import { breathe } from './src/pure/slices.js';
+import { LOOKS as LIGHTS } from './src/pure/looks.js';
+import { paintAhead } from './src/matcap.js';
+import { paceWith, settle, soon, pause, patience, allDone, endPacing } from './src/pace.js';
 import { makeKnight, readyKnight, makeSaber } from './src/saber.js';
 import { makeSpots } from './src/spots.js';
 import { makeNard } from './src/nard/index.js';
@@ -112,17 +115,23 @@ engine.onTier(name => { world?.setGloss(name === 'high' || name === 'ultra'); wo
 // (browsers allow sound only after a key or a tap) and stays silent until I go in.
 const sound = new Sound(store, soundShown);
 const film = makeFilm();
-const door = makeDoor({ gate: $('gate'), loading: $('loading'), film, coarse, muted: () => !sound.wanted, startSound: () => { sound.start(); hush(true); } });
+const door = makeDoor({ gate: $('gate'), loading: $('loading'), film, coarse, muted: () => !sound.wanted, startSound: () => { sound.start(); sound.hush(true); } });
 $('film').classList.add('ready');
 // While it plays, the house waits for it to come on screen, then hands its graphics work over a piece at a time.
 paceWith(renderer, () => door.story);
-const load = makeLoader(f => door.progress(f * 0.9));
+// The bar by what each part takes: the files, the building of the house, what is set out in it last, then the warming up.
+const load = makeLoader(f => door.progress(f * 0.4)), built = k => door.progress(0.4 + 0.2 * k);
+let laid = 0;
+const setDown = job => job.finally(() => door.progress(0.6 + 0.03 * ++laid));
 const meta = await load.json('assets/world.json');
 const persiaAt = addPersia(meta, feastAt(new Date(), params.get('holiday')));
 // Where each sitting style puts the hips, and which poses build its motions.
 const sitInfo = await load.json('assets/sitposes.json').catch(() => null);
 // The house's zones come first; a lit zone (the range) is fetched once the house is up.
-const [zoneGltfs, meGltf] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb, z.id))), load.glb('assets/behbod_v3.glb', 'me'), fontsListed()]);
+const [zoneGltfs, meGltf] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb))), load.glb('assets/behbod_v3.glb'), fontsListed()]);
+// The backgammon set's file comes in while the house is built; it is set out last.
+const nard = makeNard({ renderer, camera, scene, day: () => out3d?.light.dayK ?? 0, calm: matchMedia('(prefers-reduced-motion: reduce)').matches }); window.__nard = nard;
+nard.ask({ small: coarse || tierName === 'low' });
 
 await settle();
 const screens = makeCanvases(meta, { awake: key => awakeFor(key), holiday: params.get('holiday') });
@@ -165,7 +174,7 @@ function findPath(from, to, opts) {
   return new Promise(res => { const id = ++pathId; pathJobs.set(id, { res, which, from, to, opts }); navWorker.postMessage({ type: 'path', id, which, from, to, opts }); });
 }
 // Building the house is cut in a few pieces with a breath between, so the loading screen and my story keep moving.
-await breathe(); await settle();
+built(0.45); await pause();
 // The real 3D world outside the glass; if it cannot start, the painted backdrop stays.
 let out3d = null;
 try {
@@ -274,7 +283,7 @@ function tellUnlocks() {
   unlockQueue = [];
 }
 
-await breathe(); await settle();
+built(0.75); await pause();
 // ---------- the range, the telescope and the piano ----------
 const UNLOCK_NAMES = { kit: 'the keeper kit', gold: 'the gold colorway', visor: 'the red visor', vault: 'the secret room' };
 const range = makeRange({
@@ -308,7 +317,6 @@ window.__piano = { lamp: pianoLamp, sheet: sheetMusic };
 const panels = makePanels(store);
 const fleet = makeFleet(scene, meta);
 const persia = makePersia(scene, { feast: persiaAt.feast, day: () => out3d?.light.dayK ?? 0, lamps: () => lights.uniforms.room, renderer, camera }); window.__persia = persia;
-const nard = makeNard({ renderer, camera, scene, day: () => out3d?.light.dayK ?? 0, calm: matchMedia('(prefers-reduced-motion: reduce)').matches }); window.__nard = nard;
 const setOutNard = () => nard.load({ small: coarse || tierName === 'low' });
 const printer = makePrinter({ scene, meta, parts: world.printParts, store, b2t, renderer, coarse });
 const rubik = meta.points.rubik ? makeRubik(scene, b2t(...meta.points.rubik)) : null;
@@ -347,12 +355,12 @@ function enterPens() {
   me.root.visible = false; $('prompt').classList.remove('on');
   pens.enter();
 }
-await breathe(); await settle();
+built(0.8); await pause();
 const knightReady = await readyKnight(renderer);
 // The knight in the glass case, and his saber in my hand.
 const knight = makeKnight(scene, meta, [scene], { renderer });
 knightReady();
-await breathe(); await settle();
+built(0.9); await pause();
 // The light switch by the front door; the knight's glass case keeps its own light.
 const lights = makeLights(scene, world, { sfx: audio.sfx, skip: [knight?.root] }); window.__lights = lights;
 widenLightLines(scene, o => lights.adopt(o));
@@ -714,7 +722,7 @@ function playGame(name) {
     },
   });
 }
-let petCrouch = 0;
+let petCrouch = 0, knelt = null;
 function act(it, close = false) {
   if (!it) return;
   if (it.id === 'desk') return useDesk();
@@ -782,7 +790,7 @@ function readPlaque(id, game) {
 // open, the wall's loops stop, and the house goes quiet while a film plays (a film starts muted if the house is).
 const screening = makeScreening({ store, muted: () => !sound.on,
   onOpen: () => { wall.pause(); restJudge(); }, onClose: () => { wall.resume(); restJudge(); },
-  onPlay: () => hush(true), onStop: () => hush(false) });
+  onPlay: () => sound.hush(true), onStop: () => sound.hush(false) });
 function watch() {
   if (film.playing || screening.isOpen) return;
   wardrobe.hide();
@@ -795,14 +803,8 @@ function playFilm(muted = !sound.on) {
   if (film.playing) return Promise.resolve();
   wardrobe.hide();
   keys.clear(); route = null;
-  wall.pause(); hush(true);
-  return film.open({ muted }).then(() => { hush(false); wall.resume(); });
-}
-function hush(quiet) {
-  if (!sound.ctx) return;
-  const g = sound.master.gain, t = sound.ctx.currentTime;
-  g.cancelScheduledValues(t);
-  if (quiet) g.setValueAtTime(0, t); else g.setTargetAtTime(sound.on ? 0.9 : 0, t, 0.3);
+  wall.pause(); sound.hush(true);
+  return film.open({ muted }).then(() => { sound.hush(false); wall.resume(); });
 }
 
 // ---------- input ----------
@@ -1197,10 +1199,11 @@ function step(stamp) {
   idle.before();
   const hers = mode === 'walk' ? creatures.hands : null;
   if (hers) petted = hers.pet;
-  // Turned to her first, then down on my knees.
-  me.kneel(hers && (me.kneltK || Math.cos(hers.way - facing) > 0.99) ? hers.knees : null, hs > 0.3 || mode !== 'walk');
+  const off = hs > 0.3 || mode !== 'walk';
+  if (hers) knelt = hers.knees;
+  me.kneel(kneesFor(hers, { knelt: me.kneltK, facing, off, out: petHands.out, last: knelt }), off);
   cctx.down = !hers?.knees || me.kneltK > 0.9;
-  const low = mode !== 'walk' ? 0 : crouchHeld || petCrouch > performance.now() / 1000 ? 1 : hers?.low || 0;
+  const low = mode !== 'walk' ? 0 : crouchHeld || petCrouch > performance.now() / 1000 ? 1 : crouchFor(hers);
   me.animate(dt, hs, low);
   // A turn on the spot cut short by sitting down or the desk does not carry on when I am back on my feet.
   if (mode !== 'walk') spin = 0;
@@ -1360,27 +1363,36 @@ engine.setTier(tierName);
 engine.resize();
 const start = follow();
 camera.position.copy(start.p); camLook.copy(start.l);
-door.progress(0.92);
-await breathe();
-// The heavy graphics work stalls the page, so it waits while my story plays, until its closing card (a still
-// picture) or until it is skipped or ends, and while the screening corner is open.
-await door.quiet();
-endPacing();
+// What is left is heavy on the graphics card, so while my story plays it is done a piece at a time (pace.js), and home is
+// ready behind it.
 lights.adopt();
+built(1);
+if (tvMatch) soon('match', () => tvMatch.first());
+const asked = setDown(engine.askShaders()), looks = paintAhead(Object.keys(LIGHTS), pause);
 // The coffee table is laid, the wall pieces are up and the rugs lie before anyone comes in; a file that is slow holds the door for 8
 // seconds at most, all of them together.
 // The backgammon set on the balcony gets 4 of them: after that it comes in later.
-const setOut = setOutNard().catch(e => console.warn('[loft] the backgammon set could not be set out', e));
-await Promise.all([persia.setTable({ small: coarse || tierName === 'low' }), persia.hangWalls(), rugs.wait(4000), Promise.race([setOut, new Promise(r => setTimeout(r, 4000))])]);
+const setOut = setOutNard().catch(e => { if (!e.late) console.warn('[loft] the backgammon set could not be set out', e); });
+await Promise.all([persia.setTable({ small: coarse || tierName === 'low' }), persia.hangWalls(), rugs.wait(4000), Promise.race([setOut, patience(4000)])].map(setDown));
+await Promise.all([asked, looks, Promise.race([screens.painted, patience(4000)])]);
+await allDone();
 // The room warming up (the checks wait for this mark to lose the graphics context mid-way).
-door.progress(0.95); $('gate').dataset.stage = 'warming';
-await engine.warmUp();
+$('gate').dataset.stage = 'warming';
+await engine.warmUp(k => door.progress(0.75 + 0.25 * k));
+endPacing();
+// What else is fetched once the house is open comes in behind my story, if that still plays and has enough of its own by now.
+(async () => {
+  const shut = () => !$('gate').classList.contains('gone');
+  while (!(door.story && film.fed)) { if (!shut()) return; await breathe(); }
+  await creatures.ahead();
+  if (!coarse && shut()) askRange();
+})();
 screens.contrib.start(() => !film.playing && !screening.isOpen);
 function goIn() { $('gate').classList.add('gone'); qualityNotice.opened(); sound.start(); earn('welcome'); controls.start(); rangeLater(); }
 $('enter').classList.add('ready');
 const matchday = makeMatchday({ world, store, clock: () => (out3d ? out3d.clock() : new Date()) }); matchday.start(); window.__matchday = matchday;
 // In through the door: straight from Enter, or from my story's end; the sound comes up as I step in.
-door.ready(() => { hush(false); goIn(); });
+door.ready(() => { sound.hush(false); goIn(); });
 if (params.has('auto')) { door.skip(); $('gate').classList.add('gone'); qualityNotice.opened(); sound.startOnInput(); controls.start(); rangeLater(); }
 window.__loft = { pos, keys, gaze, useDesk, leaveDesk, nextHead: () => me.nextHead(), renderer, camera, scene, meta, world, me, progress, creatures, range, scope, audio, out3d, pianoMode, wall, screening, printer, rubik, act: id => act(things.items.find(i => i.id === id)), stand,
   walkTo: (x, y, z) => walkTo(b2t(x, y, z)), goTo, chair, get route() { return route ? route.points.length : 0; }, wardrobe,

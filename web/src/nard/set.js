@@ -17,13 +17,20 @@ const STRING = [V(12.7, 2.4, -17.15), V(16.3, 2.4, -17.15)];
 // How much more light the lanterns throw on what is round them than their dim glass would, and less red.
 const THROW = [3, 3.8, 6];
 
+// Its file, asked for ahead of time while the house is built, or by loadSet itself.
+let file = null;
+export function askFor(small) {
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  if (small) loader.register(halfPictures);
+  return file ||= loader.loadAsync('assets/nard/nard.glb');
+}
 // The backgammon table on the balcony, its chairs, the board with all that lies on it, and the plaque on its stand, made and
 // lit in Blender (blender/build_nard.py). The game is played on this very set: it moves these pieces, and draws `near` (the
 // table's top and what is on it) over a soft picture of the rest. `small`: the pictures come in at half their size.
 export async function loadSet({ renderer, camera, scene, small, calm, rest }) {
-  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  if (small) loader.register(halfPictures);
-  const gltf = await loader.loadAsync('assets/nard/nard.glb'), about = gltf.scene.userData, part = {}, pictures = new Set();
+  const coming = askFor(small);
+  file = null;
+  const gltf = await coming, about = gltf.scene.userData, part = {}, pictures = new Set();
   gltf.scene.traverse(o => { if (o.isMesh) part[o.name.replace('nard_', '')] = o; });
   const group = new THREE.Group(), near = new THREE.Group(), pieces = new THREE.Group();
   group.name = 'nard'; near.name = 'nard_near'; pieces.name = 'nard_pieces';

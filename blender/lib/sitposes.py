@@ -9,6 +9,7 @@ room measurements are divided by SCALE.
 """
 import bpy, math
 from mathutils import Vector, Matrix, Quaternion
+from .rests import RESTS
 
 SCALE = 0.9
 CONTACT = 0.065   # the hip joint sits this far above the seat surface, in the room
@@ -49,6 +50,11 @@ FAMILIES = {
 }
 
 
+for _fam in FAMILIES:
+    FAMILIES[_fam]['rest'] = RESTS[_fam]
+DIGITS = ('thumb', 'index', 'middle', 'ring', 'pinky')
+
+
 def _update():
     bpy.context.view_layer.update()
 
@@ -57,11 +63,11 @@ def _pb(arm, name):
     return arm.pose.bones[name]
 
 
-def aim(arm, name, d):
-    """Turn a pose bone so its length (local Y) points along `d` (armature space), keeping its head where it is."""
+def aim(arm, name, d, was=None):
+    """Turn a pose bone so its length (local Y), or `was`, points along `d` (armature space), keeping its head where it is."""
     pb = _pb(arm, name)
     M = pb.matrix.copy()
-    y = (M.to_3x3() @ Vector((0, 1, 0))).normalized()
+    y = (was or M.to_3x3() @ Vector((0, 1, 0))).normalized()
     q = y.rotation_difference(d.normalized())
     R = (q.to_matrix() @ M.to_3x3()).to_4x4()
     R.translation = M.translation
@@ -119,15 +125,65 @@ def _palm(arm, side):
     return Vector((0, 1, 0)).cross(across.normalized()) * (1 if side == 'r' else -1)
 
 
-def bend(arm, bone, side, rad, on_top=False):
-    """A finger bone bent toward the palm by `rad` from how it is made, or `on_top` of how it is."""
+def bend(arm, bone, side, rad, on_top=False, aside=0.0):
+    """A finger bone bent toward the palm by `rad` and turned `aside`, from how it is made or `on_top` of how it is."""
     bones = arm.data.bones
     M = bones[bone].matrix_local.to_3x3()
     y, palm = M @ Vector((0, 1, 0)), bones[f'hand_{side}'].matrix_local.to_3x3() @ _palm(arm, side)
     pb = _pb(arm, bone)
     pb.rotation_mode = 'QUATERNION'
-    q = Quaternion(M.inverted() @ y.cross(palm - y * palm.dot(y)).normalized(), rad)
+    flat = (palm - y * palm.dot(y)).normalized()
+    q = Quaternion(M.inverted() @ flat, aside) @ Quaternion(M.inverted() @ y.cross(flat), rad)
     pb.rotation_quaternion = pb.rotation_quaternion @ q if on_top else q
+
+
+def lay_arm(arm, side, wrist, palm, elbow=(0.9, -0.5, -0.4), fore=0.0, under=0.0, fingers=(), on_top=False):
+    """An arm laid by a row of rests.py."""
+    sx = 1 if side == 'l' else -1
+    if fore:
+        joint = head(arm, f'clavicle_{side}')
+        aim(arm, f'clavicle_{side}', head(arm, f'upperarm_{side}') + room(0, 0, m(fore)) - joint, head(arm, f'upperarm_{side}') - joint)
+    two_bone(arm, f'upperarm_{side}', f'lowerarm_{side}', room(sx * m(wrist[0]), m(wrist[1]), m(wrist[2])), room(sx * elbow[0], elbow[1], elbow[2]))
+    up, turn, roll = (math.radians(v) for v in palm)
+    y = room(-sx * math.sin(turn) * math.cos(up), math.sin(up), math.cos(turn) * math.cos(up))
+    down = Vector((0, 0, -1))
+    faces, own = Quaternion(y, sx * roll) @ (down - y * down.dot(y)).normalized(), _palm(arm, side).normalized()
+    to = Matrix((faces, y, faces.cross(y))).transposed()
+    pb = _pb(arm, f'hand_{side}')
+    R = (to @ Matrix((own, Vector((0, 1, 0)), own.cross(Vector((0, 1, 0)))))).to_4x4()
+    R.translation = head(arm, f'hand_{side}')
+    pb.matrix = R
+    _update()
+    if under:
+        turn_forearm(arm, side, sx * math.radians(under))
+    for digit, (*bends, aside) in zip(DIGITS, fingers):
+        for k, rad in enumerate(bends, 1):
+            bend(arm, f'{digit}_0{k}_{side}', side, rad, on_top, math.radians(sx * aside) if k == 1 else 0.0)
+    _update()
+
+
+def mixed(a, b, k):
+    return {n: (a[n][0].slerp(b[n][0], k), a[n][1].lerp(b[n][1], k)) for n in a}
+
+
+def ease(u):
+    """How the page eases from one pose to the next (me.js)."""
+    return 4 * u ** 3 if u < 0.5 else 1 - (2 - 2 * u) ** 3 / 2
+
+
+def way_over(arm, rest, body):
+    """The poses that bring the hands there and not through anything, as (part of the way, pose), each on the body as it is at
+    that moment: `body`, its poses on the way down as (pose, part of the way)."""
+    out = []
+    for t, rows in rest['over']:
+        k = max(i for i in range(len(body) - 1) if body[i][1] <= t)
+        (a, ta), (b, tb) = body[k], body[k + 1]
+        pose, sat = mixed(a, b, ease((t - ta) / (tb - ta))), body[-1][0]
+        apply(arm, {n: sat[n] if is_arm(n) else pose[n] for n in pose})
+        for side in 'lr':
+            lay_arm(arm, side, **rows[side])
+        out.append((t, capture(arm)))
+    return out
 
 
 def turn_forearm(arm, side, rad):
@@ -238,6 +294,8 @@ def build_pose(arm, base, spec, breathe=0.0, look=0.0):
             target, pole = hd + Vector((sx * m(0.09), m(0.10), -m(0.06))), Vector((sx * 1.0, 0.0, 0.5))
         two_bone(arm, f'upperarm_{side}', f'lowerarm_{side}', target, pole)
         aim(arm, f'hand_{side}', tail(arm, f'lowerarm_{side}') - head(arm, f'lowerarm_{side}'))
+    for side in 'lr':
+        lay_arm(arm, side, **spec['rest'][side])
     return capture(arm)
 
 
@@ -315,6 +373,13 @@ def add_sitting(arm, out_json=None):
         keys += [(f, sat), (f + 1, a), (f + 2, b)]
         frames[fam] = {'sat': f, 'a': f + 1, 'b': f + 2, 'mid': {'chair': 2, 'crouch': 3}.get(spec['mid'])}
         f += 3
+    for fam, spec in FAMILIES.items():
+        mid = [({'chair': chair, 'crouch': crouch}[spec['mid']], 0.45)] if spec['mid'] else []
+        frames[fam]['over'] = []
+        for t, pose in way_over(arm, spec['rest'], [(stand, 0), *mid, (dict(keys)[frames[fam]['sat']], 1)]):
+            keys.append((f, pose))
+            frames[fam]['over'].append([f, t])
+            f += 1
     make_action(arm, 'SitPoses', keys)
     apply(arm, stand)
     scn = bpy.context.scene

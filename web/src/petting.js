@@ -31,7 +31,9 @@ export function makePetting(pet, kind, { moves, room, groundAt }) {
     const [x, y] = o.spot, here = at(pet.pos), me = at(ctx.player), off = Math.min(0.26, flat(pet.pos, me)), n = Math.ceil(flat(pet.pos, o.spot) / 0.08) + 1, floor = floorAt(o.spot);
     if (Math.abs(floor.y - pet.pos.y) > 0.02 || (takes && !room(floor.x + Math.cos(o.face) * takes[0], floor.z - Math.sin(o.face) * takes[0], pet.pos.y, takes[1]))) return false;
     const way = Array.from({ length: n }, (_, i) => [here[0] + (x - here[0]) * i / n, here[1] + (y - here[1]) * i / n]);
-    return way.every((p, i) => i === 0 || Math.hypot(p[0] - me[0], p[1] - me[1]) > off) && [...way.slice(1), ...[-0.2, 0, 0.13, 0.25].map(d => ahead(o.spot, o.face, d))].every(p => room(p[0], -p[1], pet.pos.y, HER.wide));
+    // Nor over an edge: straight across the pit's corner she would walk on air.
+    const level = p => Math.abs(groundAt(p[0], -p[1], pet.pos.y + 0.02) - pet.pos.y) < 0.06;
+    return way.every((p, i) => i === 0 || (Math.hypot(p[0] - me[0], p[1] - me[1]) > off && level(p))) && [...way.slice(1), ...[-0.2, 0, 0.13, 0.25].map(d => ahead(o.spot, o.face, d))].every(p => room(p[0], -p[1], pet.pos.y, HER.wide));
   }
   // Whichever side she need turn less for, if there is room.
   function place({ sides, takes, out = 0 }) {

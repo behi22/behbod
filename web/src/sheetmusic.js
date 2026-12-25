@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { score, spreadAt, spreadOfBar, barAt, onDesk, TURN } from './pure/sheet.js';
 import { drawSide, sheetState, PAGE } from './sheetdraw.js';
 import { SONGS } from './audio/pure/songs.js';
+import { penOf } from './pure/pen.js';
 
 const COLS = 14;
 const FACING = { '-Y': [0, 0, 1], '+Y': [0, 0, -1], '-X': [-1, 0, 0], '+X': [1, 0, 0] };
@@ -65,7 +66,7 @@ export function makeSheetMusic({ scene, meta, sheet, texture, leaf: leafTex }) {
     let c = ready.get(k);
     if (!c) {
       c = pool.pop() || Object.assign(document.createElement('canvas'), { width: PAGE.w, height: PAGE.h });
-      drawSide(c.getContext('2d'), score(id), n, n === null || n % 2 ? 'right' : 'left', 0);
+      drawSide(penOf(c), score(id), n, n === null || n % 2 ? 'right' : 'left', 0);
       ready.set(k, c);
       drawn++;
     }

@@ -294,6 +294,8 @@ const exact = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
       });
       // The first goal ever earns its achievement, which screen readers then hear; earned already, so the goal's own word stays.
       await p.evaluate(() => __loft.progress.earn('goal'));
+      // BH-22 keeps the goal: he comes a few seconds after the house.
+      await p.waitForFunction(() => __loft.creatures.bh22.here, null, { timeout: 60000 });
       await p.evaluate(() => __loft.act('penalties'));
       await p.waitForSelector('.pen-hud .pip.cur', { timeout: 30000 });
       await p.waitForTimeout(1500);

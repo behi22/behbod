@@ -1,7 +1,7 @@
 // Pishi's own places and the small sums in what she does. Places are Blender axes (x east, y north, z up), in metres.
 
-// The window sill beside my own seat there, and where she jumps up from.
-export const SILL = { floor: [5.66, 13.9, 0], seat: [5.66, 14.7, 0.534] };
+// The window sill beside my own seat there, where she jumps up from, and the way she faces on it: out through the glass.
+export const SILL = { floor: [5.66, 13.9, 0], seat: [5.66, 14.7, 0.534], out: Math.PI };
 // The fish tank: from the hall's end up onto its lid, where she lies along the edge with one paw hanging over the glass.
 export const TANK = { from: [1.75, 4.4, 0], lid: [2.95, 4.376, 1.54], off: [2.95, 3.7, 0] };
 // My lap on the couch: the cushion beside me first. She lies across my thighs, facing `face`, banked the way they fall

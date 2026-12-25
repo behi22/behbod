@@ -6,6 +6,7 @@ import { handMaterials, buildHandHilt, makeBlade, HAND_BLADE } from './handsaber
 import { hatchWay, wayTime, wayAt } from './pure/hatch.js';
 import { prepare } from './range/room.js';
 import { whenIdle } from './pure/slices.js';
+import { penOf } from './pure/pen.js';
 import { BLADE, guard, bladeEnds, meets, hum, newTraining, stepTraining, blocked, stung, returned, rest, levelOf, COLOURS, colourOf, nextColour, coreOf, sparkOf, reachOf,
   GRADES, gradeOf, bestKey, POINTS, COMBO, alongBlade, PERFECT, isPerfect, SLOW, slowStep, pointerAt } from './pure/saber.js';
 export { makeKnight, readyKnight } from './knight.js';
@@ -157,7 +158,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
   sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
   const dot = document.createElement('canvas');
   dot.width = dot.height = 32;
-  const dg = dot.getContext('2d'), grad = dg.createRadialGradient(16, 16, 0, 16, 16, 16);
+  const dg = penOf(dot), grad = dg.createRadialGradient(16, 16, 0, 16, 16, 16);
   grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.35, 'rgba(255,220,170,0.7)'); grad.addColorStop(1, 'rgba(255,140,60,0)');
   dg.fillStyle = grad; dg.fillRect(0, 0, 32, 32);
   const sparks = new THREE.Points(sparkGeo, new THREE.PointsMaterial({ size: 0.028, map: new THREE.CanvasTexture(dot), color: new THREE.Color(2.4, 1.4, 0.7), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));

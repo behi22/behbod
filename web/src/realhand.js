@@ -3,6 +3,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { BONES, localsFor, rest } from './pure/realhand.js';
 import { JOINTS } from './pure/handrig.js';
+import { penOf } from './pure/pen.js';
+import { floatJoints } from './joints.js';
 
 // The realistic hand (blender/build_hand.py): loaded once when first asked for, a right hand
 // and its mirror image for the left, each a skinned mesh on its own bones, posed from pure/realhand.js.
@@ -13,7 +15,7 @@ let geometry = null;
 export function loadHand(url = new URL('../assets/hand/hand.glb', import.meta.url).href) {
   geometry ||= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url).then(gltf => {
     let mesh = null;
-    gltf.scene.traverse(o => { if (o.isMesh) mesh = o; });
+    floatJoints(gltf.scene).traverse(o => { if (o.isMesh) mesh = o; });
     mesh.updateMatrixWorld(true);
     const g = mesh.geometry, p = g.attributes.position, out = new Float32Array(p.count * 3), v = new THREE.Vector3();
     for (let i = 0; i < p.count; i++) v.fromBufferAttribute(p, i).applyMatrix4(mesh.matrixWorld).toArray(out, i * 3);
@@ -59,7 +61,7 @@ function softLight() {
   if (soft) return soft;
   const N = 128, c = document.createElement('canvas');
   c.width = c.height = N;
-  const g = c.getContext('2d'), img = g.createImageData(N, N);
+  const g = penOf(c), img = g.createImageData(N, N);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const nx = (x + 0.5) / N * 2 - 1, ny = 1 - (y + 0.5) / N * 2, r2 = nx * nx + ny * ny, i = (y * N + x) * 4;
     const nz = Math.sqrt(Math.max(0, 1 - r2)), key = Math.max(0, -0.45 * nx + 0.6 * ny + 0.66 * nz), v = Math.min(1, 0.62 + 0.3 * key + 0.08 * nz);

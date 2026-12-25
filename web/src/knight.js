@@ -4,6 +4,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { b2t } from './engine.js';
 import { readyBlur } from './range/room.js';
 import { settle } from './pace.js';
+import { penOf } from './pure/pen.js';
 
 const S = 0.27, BASE_H = 0.022;
 const PLINTH = 1.0, CASE = [0.66, 0.7, 0.66], LID = 0.2;
@@ -385,7 +386,7 @@ function plinthBand(inner, out, y0, h) {
 function plateTexture() {
   const c = document.createElement('canvas');
   c.width = 1024; c.height = 256;
-  const g = c.getContext('2d'), grad = g.createLinearGradient(0, 0, 0, 256);
+  const g = penOf(c), grad = g.createLinearGradient(0, 0, 0, 256);
   grad.addColorStop(0, '#c9c6bf'); grad.addColorStop(0.5, '#e3e0d8'); grad.addColorStop(1, '#b4b1aa');
   g.fillStyle = grad; g.fillRect(0, 0, 1024, 256);
   // Brushed: fine streaks along its length, the same every visit.

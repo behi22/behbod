@@ -121,7 +121,7 @@ def armchair(i, front_y, sy, M):
 
 # ---------------------------------------------------------------- bean bag, coffee table
 def beanbag(BX, M):
-    """The classic round bag: six sewn gores, a seam round the top panel, the seat pressed in toward the front (west),
+    """The classic round bag: six sewn gores, a seam round the top panel, the seat pressed in toward the front (south),
     a carry handle at the back."""
     c = Vector((BX, GY, Z + on_rug(BX, GY, Z, 0.4)))
     R, H = 0.45, 0.44
@@ -139,7 +139,7 @@ def beanbag(BX, M):
         dx = x + 0.08
         z -= 0.17 * math.exp(-(dx * dx + y * y) / (2 * 0.15 ** 2)) * (s > 0.5) * min(1, (s - 0.5) / 0.15)
         z += 0.004 * math.sin(7 * th + 9 * s) * (0.2 < s < 0.6)
-        return c + Vector((x, y, max(0.0, z)))
+        return c + Vector((-y, x, max(0.0, z)))
     bag('beanbag', f, 48, 20, M['beanbag'])
 
     def on(p, out=0.0045, up=0.0):
@@ -152,7 +152,7 @@ def beanbag(BX, M):
         cord(f'beanbag_seam{k}', [on(f(th, 0.08 + 0.735 * i / 23)) for i in range(24)], 0.005, M['beanbag'], seg=8, closed=False)
     cord('beanbag_seam_top', [on(f(2 * math.pi * i / 48, 0.83), 0.004, 0.003) for i in range(48)], 0.0055, M['beanbag'], seg=8)
     b0 = f(0.0, 0.62)
-    cord('beanbag_handle', [b0 + Vector(v) for v in ((0.004, -0.045, 0), (0.03, -0.03, 0.01), (0.04, 0, 0.012), (0.03, 0.03, 0.01), (0.004, 0.045, 0))], 0.008, M['beanbag'], seg=5, closed=False)
+    cord('beanbag_handle', [b0 + Vector(v) for v in ((0.045, 0.004, 0), (0.03, 0.03, 0.01), (0, 0.04, 0.012), (-0.03, 0.03, 0.01), (-0.045, 0.004, 0))], 0.008, M['beanbag'], seg=5, closed=False)
     collider('beanbag', (BX - 0.46, GY - 0.48, Z - 1), (BX + 0.47, GY + 0.48, Z + 0.4))
 
 

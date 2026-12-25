@@ -26,11 +26,11 @@ module.exports = () => {
   const ways = [new V(0.13, 0.97, 0.21).normalize(), new V(0.93, 0.31, -0.19).normalize(), new V(-0.27, 0.35, 0.9).normalize()], near = (p, t) => {
     a.set(t[0], t[1], t[2]); b.set(t[3], t[4], t[5]); c.set(t[6], t[7], t[8]); const T = near.T || (near.T = new L.camera.position.constructor()); let best = Infinity; const n = b.clone().sub(a).cross(c.clone().sub(a)); if (n.lengthSq() > 1e-16) { n.normalize(); const d = n.dot(p.clone().sub(a)), q = T.copy(p).addScaledVector(n, -d); const ok = [[a, b], [b, c], [c, a]].every(([s, e]) => e.clone().sub(s).cross(q.clone().sub(s)).dot(n) >= -1e-9); if (ok) best = Math.abs(d); }
     for (const [s, e] of [[a, b], [b, c], [c, a]]) { const g = e.clone().sub(s), k = Math.max(0, Math.min(1, p.clone().sub(s).dot(g) / Math.max(1e-12, g.lengthSq()))); best = Math.min(best, p.distanceTo(s.clone().addScaledVector(g, k))); } return best; };
-  const out = {}; const p = new V();
+  const out = { tested: { body: 0, legs: 0, hands: 0 } }; const p = new V();
   L.me.root.traverse(o => {
     if (!o.isSkinnedMesh || !shown(o)) return; const part = /hoodie|coat|jacket|shirt|top/i.test(o.name) ? 'body' : /trouser|pant|jean|leg/i.test(o.name) ? 'legs' : /V3_body/.test(o.name) ? 'hands' : null; if (!part) return;
     const P = o.geometry.attributes.position, step = Math.max(1, Math.floor(P.count / 900));
-    for (let i = 0; i < P.count; i += step) { o.getVertexPosition(i, p); p.applyMatrix4(o.matrixWorld); if (p.distanceTo(hip) > R - 0.15) continue;
+    for (let i = 0; i < P.count; i += step) { o.getVertexPosition(i, p); p.applyMatrix4(o.matrixWorld); if (p.distanceTo(hip) > R - 0.15) continue; out.tested[part]++;
       if (ways.filter(d => hits(p, d) > 0).length < 2) continue; let d = Infinity, w = ''; for (const t of tris) { const e = near(p, t); if (e < d) { d = e; w = t[9]; } }
       const at = out[part] || (out[part] = { mm: 0, points: 0, of: '' }); at.points++; if (d * 1000 > at.mm) { at.mm = +(d * 1000).toFixed(1); at.of = w; at.at = p.toArray().map(v => +v.toFixed(2)); } }
   });

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { FLAMES } from '../pure/persia.js';
-import { breathe } from '../pure/slices.js';
+import { pause } from '../pace.js';
 import { sendInBands } from '../canvastex.js';
 import { halfPicture } from '../halfpicture.js';
 import { useAhead } from '../useahead.js';
@@ -82,17 +82,17 @@ function halfPictures(parser) {
 // Everything its first frame needs is on the graphics card before the table is shown: its pictures a band at a time, and
 // its shaders built both ways the house may draw them (into the effects' picture, and straight to the screen).
 async function readyAhead(group, pictures, { renderer, camera, scene }) {
-  for (const t of pictures) await sendInBands(renderer, t, breathe);
+  for (const t of pictures) await sendInBands(renderer, t, pause);
   const picture = new THREE.WebGLRenderTarget(1, 1), jobs = [], mats = new Set();
   group.traverse(o => { if (o.material) mats.add(o.material); });
   try {
     for (const target of [picture, null]) {
       const was = renderer.getRenderTarget();
       try { renderer.setRenderTarget(target); jobs.push(renderer.compileAsync(group, camera, scene)); } finally { renderer.setRenderTarget(was); }
-      await breathe();
+      await pause();
     }
     await Promise.all(jobs);
-    await useAhead(renderer, mats, { rest: breathe });
+    await useAhead(renderer, mats, { rest: pause });
   } finally { picture.dispose(); }
 }
 

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 
 // panels.js reads the page's address through room2.js as it loads.
 globalThis.location ??= { search: '' };
+// The pieces that never change are painted on a canvas of their own.
+globalThis.document ??= { createElement: () => { const c = {}; c.getContext = () => fakeSurface(c.width, c.height).g; return c; } };
 const { makePanels } = await import('../../web/panels.js');
 
 // A canvas that keeps the words drawn on it since it was last cleared.
