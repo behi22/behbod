@@ -6,11 +6,13 @@ import { moonPhase, sunElev } from './pure/calendar.js';
 
 // The balcony telescope; somewhere up there is a moon that is not a moon, seen only through it.
 const CSS = `
+/* Four colours to a gradient at most, its two ends counted: more are slow to their first showing (test/opens.js). */
 .ts-veil { position: fixed; inset: 0; pointer-events: none; z-index: 30;
   background:
     radial-gradient(circle at calc(var(--cx) - var(--r) * .38) calc(var(--cy) - var(--r) * .42), rgba(255,255,255,.035), transparent calc(var(--r) * .55)),
-    radial-gradient(circle at var(--cx) var(--cy), transparent 0, transparent calc(var(--r) * .74), rgba(0,0,0,.32) calc(var(--r) - 1px), transparent var(--r)),
-    radial-gradient(circle at var(--cx) var(--cy), transparent 0, transparent calc(var(--r) - 1.5px), rgba(150,176,200,.55) var(--r), rgba(3,5,8,.97) calc(var(--r) + 3px), #000 calc(var(--r) + 30vmin)); }
+    radial-gradient(circle var(--r) at var(--cx) var(--cy), transparent 74%, rgba(0,0,0,.32) calc(100% - 1px), transparent),
+    radial-gradient(circle calc(var(--r) + 30vmin) at var(--cx) var(--cy), transparent var(--r), rgba(0,0,1,.933) calc(var(--r) + 3px), #000),
+    radial-gradient(circle at var(--cx) var(--cy), transparent calc(var(--r) - 1.5px), rgba(150,176,200,.55) var(--r)); }
 .ts-dark { position: fixed; inset: 0; z-index: 32; background: #000; pointer-events: none; transition: opacity .45s ease-out; }
 .ts-hud { position: fixed; inset: 0; z-index: 31; pointer-events: none; font: 500 12px/1.3 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; color: #cfd8e6; }
 .ts-read { position: absolute; left: var(--cx); top: calc(var(--cy) - var(--r) + 14px); transform: translateX(-50%); display: flex; gap: 14px; font-size: 11px; letter-spacing: .06em; color: rgba(214,224,238,.78); text-shadow: 0 1px 2px #000; white-space: nowrap; }
