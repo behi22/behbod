@@ -16,7 +16,7 @@ export const REST = 0.4;
 // fro across one place, not from her head to her hips; `rest`: where on her my hand waits; `span`: from where to where on her it
 // goes (0 the crown of her head, 1 her hips), clear of Pishi's tail and of Jessi's bow; `numb`: her back does not answer.
 export const PETS = {
-  pishi: { ahead: 0.43, held: 0.4, wide: 0.07, leans: 0, ways: { strokes: { clip: 'petted', sides: [1, -1], rest: REST, span: [0.11, 0.88] } } },
+  pishi: { ahead: 0.43, held: 0.4, wide: 0.07, leans: 0, ways: { strokes: { clip: 'petted', sides: [1, -1], rest: REST, span: [0.16, 0.88] } } },
   jessi: { ahead: 0.46, held: 0.52, wide: 0.1, leans: 0.1, ways: { strokes: { sides: [1, -1], rest: REST, span: [0.14, 0.86] }, belly: { clip: 'belly', lies: 2.15, out: 0.118, takes: [0.12, 0.3], sides: [1], rubs: true, rest: 0.71, span: [0, 1], numb: true } } },
 };
 
@@ -111,10 +111,12 @@ export const raised = (f, x) => 0.018 * f.back * bell(x, f.peak, 0.45) + 0.022 *
 // and how far I turn my right shoulder to her, or my arm would be too short up there.
 export const bendTo = over => 0.95 - 0.65 * smooth((over - 0.6) / 0.5), shoulderTo = over => 0.6 * smooth((over - 0.6) / 0.5);
 // The part of her back my hand goes over, from here to there: the longest my arm gets to, `shorts` being how much too short
-// it is (metres) for places evenly along her back; the nearest of them if it gets to none.
+// it is (metres) for places evenly along her back; the nearest of them if it gets to none. Up to `NEAR` short is still near
+// enough: the last of its reach my arm only nears (`eased`).
+const NEAR = 0.03;
 export function span(shorts) {
   let from = 0, best = [0, -1];
-  shorts.forEach((s, i) => { if (s > 0.01) from = i + 1; else if (i - from > best[1] - best[0]) best = [from, i]; });
+  shorts.forEach((s, i) => { if (s > NEAR) from = i + 1; else if (i - from > best[1] - best[0]) best = [from, i]; });
   if (best[1] < 0) { const i = shorts.indexOf(Math.min(...shorts)); best = [i, i]; }
   return best.map(i => i / (shorts.length - 1));
 }
