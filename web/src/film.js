@@ -7,6 +7,8 @@ import { HOUSE, makeBH } from './intro.js';
 // 'closed'.
 const CUTS = { wide: 'assets/film/home-film-wide.mp4', tall: 'assets/film/home-film-tall.mp4' };
 const HOLD = 1;
+// Seconds of the picture ahead of what is on screen that make room for other files (Chrome keeps about 18 and then rests).
+const FED = 12;
 
 export function makeFilm() {
   let current = null;
@@ -135,5 +137,7 @@ export function makeFilm() {
   }
   // left: the seconds of the story still to play.
   return { open, get playing() { return !!current; }, get scene() { return current?.scene ?? null; },
+    // Enough of its picture is here, all that is left or `FED` seconds of it: nothing else that is fetched can hold it up.
+    get fed() { const v = current?.video, b = v?.buffered; return !!b?.length && b.end(b.length - 1) >= Math.min(v.duration - 0.5, v.currentTime + FED); },
     get left() { const v = current?.video; return v?.duration ? v.duration - v.currentTime : Infinity; } };
 }

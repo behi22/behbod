@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HIDES, hidesPicture, SHADED, LEVELS } from '../pure/nard.js';
 import { stepsInSlices } from '../pure/slices.js';
+import { readyFor } from '../useahead.js';
 
 // The soft shade the checkers, the dice and the cup throw on the board and on each other, as one small picture seen from
 // straight above, drawn anew only when something has moved. Each thing counts as an upright round block (pure/nard.js)
@@ -49,6 +50,7 @@ export async function makeShade(renderer, { most, string, from, to, small, rest 
   });
   const mesh = new THREE.Mesh(geo, mat), scene = new THREE.Scene(), eye = new THREE.Camera(), white = new THREE.Color(1, 1, 1), was = new THREE.Color();
   mesh.frustumCulled = false; scene.add(mesh);
+  await readyFor(renderer, scene, eye, target);
   return {
     texture: target.texture, scene, eye, target,
     // `list`: the blocks, [x, z, foot, top, radius].

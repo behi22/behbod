@@ -158,7 +158,7 @@ async function heads(b) {
       const [{ TALES }, { TALE_PICS }] = await Promise.all([import('/src/pure/tales.js'), import('/src/pure/talepics.js')]);
       const root = document.querySelector('.sbk'), out = { seen: new Set(), under: [], cut: [], grown: [], lines: [] }, wait = ms => new Promise(r => setTimeout(r, ms)), click = s => document.querySelector(s).click();
       const look = async id => {
-        const pic = TALE_PICS.find(q => q.id === id), mine = () => { const i = [...root.querySelectorAll('.sbk-pic')].pop(); return i?.querySelector('img')?.src.includes(`/${id}-t.`) && i.querySelector('.sbk-pan').getAnimations()[0]; };
+        const pic = TALE_PICS.find(q => q.id === id), mine = () => { const i = [...root.querySelectorAll('.sbk-pic')].pop(); return i?.querySelector('.sbk-pan > *')?.dataset.src?.includes(`/${id}-t.`) && i.querySelector('.sbk-pan').getAnimations()[0]; };
         for (let i = 0; i < 200 && !mine(); i++) await wait(20);
         const pan = [...root.querySelectorAll('.sbk-pic')].pop().querySelector('.sbk-pan'), w = parseFloat(pan.style.width), h = parseFloat(pan.style.height);
         const [a, z] = pan.getAnimations()[0].effect.getKeyframes().map(k => k.transform.match(/-?[\d.]+(?=px, |px\)|\))/g).map(Number)).map(m => [m[0], m[1], m[m.length - 1]]);
@@ -169,7 +169,7 @@ async function heads(b) {
         }
         const wide = !root.classList.contains('tall'), floor = wide ? root.querySelector('.sbk-bar').getBoundingClientRect().top : parseFloat(root.style.getPropertyValue('--pic'));
         for (const [x, y, k] of [a, z]) pic.faces.forEach(([fx, fy, fw, fh]) => { const l = x + fx * w * k, r = l + fw * w * k, u = y + fy * h * k; if (l < innerWidth - 1 && r > (wide ? innerWidth / 2 : 1) && u < floor && (u < -1 || r > innerWidth + 1)) out.cut.push(id); });
-        const css = getComputedStyle(pan), melts = css.maskImage.split('gradient').length - 1, short = ['Top', 'Right', 'Bottom', 'Left'].filter(e => parseFloat(css[`border${e}Width`]) >= 1).length;
+        const css = getComputedStyle(pan), melts = css.maskImage.split('url(').length - 1, bare = e => parseFloat(css[`border${e}Width`]) >= 1, short = (bare('Left') || bare('Right')) + (bare('Top') || bare('Bottom'));
         if (melts !== short || (melts && css.maskRepeat.split(', ').some(v => v !== 'no-repeat'))) out.lines.push(id);
         if (Math.max(pic.w, pic.h) < 1400 && w / pic.w > Math.max(1, innerHeight * 0.88 / pic.h)) out.grown.push(`${id} ${(w / pic.w).toFixed(2)}`);
         out.seen.add(id);
@@ -290,7 +290,7 @@ async function rush(b) {
       out.soon = [...document.querySelectorAll('.sbk-main h2')].filter(e => { let o = 1; for (let q = e; q; q = q.parentElement) o *= getComputedStyle(q).opacity; return o > 0.05; }).map(e => e.textContent).join(' + ');
       await wait(1600); on = false;
       const { TALES } = await import('/src/pure/tales.js'), t = TALES.find(t => t.id === book.at.id);
-      return { ...out, part: book.at.part, want: t.parts[book.at.part].h, says: document.querySelector('.sbk-words').innerText.slice(0, 60), at: document.querySelector('.sbk-row .mid').innerText.trim(), left: n('.sbk .gone'), pics: [...document.querySelectorAll('.sbk-pic')].map(e => e.querySelector('img').src.match(/labours-\d/)?.[0]).join() };
+      return { ...out, part: book.at.part, want: t.parts[book.at.part].h, says: document.querySelector('.sbk-words').innerText.slice(0, 60), at: document.querySelector('.sbk-row .mid').innerText.trim(), left: n('.sbk .gone'), pics: [...document.querySelectorAll('.sbk-pic')].map(e => e.querySelector('.sbk-pan > *').dataset.src?.match(/labours-\d/)?.[0]).join() };
     }, gap);
     check(`${size}: ten turns ${gap} ms apart end on the right part`, got.part === 6 && got.at === '7 of 10' && got.says.toUpperCase().startsWith(got.want.toUpperCase()) && got.pics === 'labours-6', JSON.stringify(got));
     check(`${size}: with only that one to read soon after, and nothing left over or piled up`, got.soon === got.want && got.left === 0 && got.pages <= 5 && got.paintings <= 5, JSON.stringify(got));
@@ -341,7 +341,7 @@ async function keys(b) {
   check('the hint says where Esc goes from a story', /ESC all stories/.test(await hints(p)), await hints(p));
   await p.keyboard.down('Escape');
   // The ring fades in.
-  const ring = () => getComputedStyle(document.activeElement.querySelector('.sbk-pic4') || document.activeElement).boxShadow.includes('62, 230, 196');
+  const ring = () => { const e = document.activeElement, s = getComputedStyle(e.querySelector('.sbk-pic4') || e); return s.outlineStyle === 'solid' && s.outlineColor === 'rgb(62, 230, 196)'; };
   const menu = async () => ({ ...await p.evaluate(() => ({ on: book.isOpen && book.still, id: document.activeElement.dataset.id ?? null })), ring: await until(p, ring) });
   const first = await menu();
   check('then it goes back to the stories, on the one I came from', await at(p) === '["shelf","zal",""]' && first.on && first.id === 'zal' && first.ring, JSON.stringify(first));
@@ -488,7 +488,7 @@ async function touch(b) {
 // The painting moves, and stands still for someone who asked for less motion.
 async function calm(b) {
   const { ctx, p } = await alone(b, SIZES['1280x720'], 'fire', { at: { id: 'zal', part: 0 }, done: [] });
-  const colours = () => { const i = document.querySelector('.sbk-pic.on .sbk-pan .sharp.on'); if (!i?.naturalWidth) return 0; const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 24; g.drawImage(i, 0, 0, 24, 24); return new Set(Array.from({ length: 576 }, (_, k) => g.getImageData(k % 24, k / 24 | 0, 1, 1).data.join())).size; };
+  const colours = () => { const i = document.querySelector('.sbk-pic.on .sbk-pan .sharp.on'); if (!i?.width) return 0; const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 24; g.drawImage(i, 0, 0, 24, 24); return new Set(Array.from({ length: 576 }, (_, k) => g.getImageData(k % 24, k / 24 | 0, 1, 1).data.join())).size; };
   check('the painting shows, sharp, in this browser', await until(p, `(${colours})() > 100`), String(await p.evaluate(colours)));
   await ctx.close();
   for (const reducedMotion of ['no-preference', 'reduce']) {
@@ -518,16 +518,16 @@ async function late(b) {
     p.on('request', q => asked.push(q.url().match(/tales\/(zal-\d)(-t)?\./)?.slice(1).filter(Boolean).join('')));
     await p.route(/zal-1(-t|-m)?\./, async r => { await held; await r.continue().catch(() => {}); });
   });
-  const seen = () => [...document.querySelectorAll('.sbk-pic')].filter(e => +getComputedStyle(e).opacity > 0.02).map(e => e.querySelector('img').src.match(/zal-\d/)?.[0]).join(), there = () => p.evaluate(seen);
+  const seen = () => [...document.querySelectorAll('.sbk-pic')].filter(e => +getComputedStyle(e).opacity > 0.02).map(e => e.querySelector('.sbk-pan > *').dataset.src?.match(/zal-\d/)?.[0]).join(), there = () => p.evaluate(seen);
   check('its painting stands there in full', await until(p, () => { const e = document.querySelector('.sbk-pic.on'); return e?.querySelector('.sharp.on') && +getComputedStyle(e).opacity === 1; }) && await there() === 'zal-0', await there());
   check('the small paintings of the whole story are fetched ahead', ['zal-1-t', 'zal-2-t', 'zal-3-t', 'zal-4-t', 'zal-5-t'].every(n => asked.includes(n)), asked.filter(Boolean).join(' '));
   await p.keyboard.press('ArrowRight');
   check('a painting that is late: the old one goes from beside the new words', await until(p, `!(${seen})()`, null, 8000) && await at(p) === '["page","zal",1]', await there());
   send();
-  check('and it comes up when it is here', await until(p, () => document.querySelector('.sbk-pic.on img')?.src.includes('zal-1')), await there());
-  await p.evaluate(() => { HTMLImageElement.prototype.decode = () => new Promise(() => {}); });
+  check('and it comes up when it is here', await until(p, () => document.querySelector('.sbk-pic.on .sbk-pan > *')?.dataset.src.includes('zal-1')), await there());
+  await p.evaluate(() => { HTMLImageElement.prototype.decode = window.createImageBitmap = () => new Promise(() => {}); });
   await p.keyboard.press('ArrowRight');
-  check('nor does one wait for a decode, which on a busy machine takes its time', await until(p, () => document.querySelector('.sbk-pic.on img')?.src.includes('zal-2') && document.querySelectorAll('.sbk-pic').length === 1, null, 5000), await there());
+  check('nor does one wait for a decode, which on a busy machine takes its time', await until(p, () => document.querySelector('.sbk-pic.on .sbk-pan > *')?.dataset.src.includes('zal-2') && document.querySelectorAll('.sbk-pic').length === 1, null, 5000), await there());
   await p.keyboard.press('Escape'); await p.keyboard.press('ArrowRight');
   check('the first painting of a story is fetched while its card is chosen', await until(p, () => performance.getEntriesByType('resource').some(e => e.name.includes('/rudabeh-0-t.'))));
   noErrors('late', errs);
@@ -537,7 +537,7 @@ async function late(b) {
     const { ctx, p } = await alone(b, SIZES['1920x1080'], 'chair'), sharp = () => p.evaluate(() => [...new Set(performance.getEntriesByType('resource').map(e => e.name.match(/tales\/(.+)\.webp/)?.[1]).filter(n => n && !n.endsWith('-t')))].map(n => n.replace('-m', '')));
     await until(p, () => document.querySelector('.sbk-pic .sharp.on')); await p.waitForTimeout(1500);
     for (let i = 0; i < 9; i++) { await p.keyboard.press('ArrowRight'); await p.waitForTimeout(60); }
-    const there = await until(p, () => document.querySelector('.sbk-pic.on .sharp.on')?.src.includes('akvan-cover')); await p.waitForTimeout(1500);
+    const there = await until(p, () => document.querySelector('.sbk-pic.on .sharp.on')?.dataset.src.includes('akvan-cover')); await p.waitForTimeout(1500);
     const got = await sharp();
     const mine = ['jamshid-cover', 'jamshid-0', 'zahhak-cover', 'akvan-cover', 'akvan-0', 'bizhan-cover'];
     check('nine stories passed quickly: nothing sharp is fetched but where I start, where I stop, and what may come next there', there && got.every(n => mine.includes(n)) && got.includes('akvan-cover'), got.join(' '));
@@ -561,8 +561,8 @@ async function late(b) {
     let go; const wait = new Promise(ok => { go = ok; });
     const { ctx, p } = await alone(b, SIZES[size], 'fire', { at: { id: 'zal', part }, done: [] }, p => p.route(new RegExp(`${want}(-t|-m)?\\.`), async r => { await wait; await r.continue().catch(() => {}); }));
     await p.waitForTimeout(500); await act(p); await p.waitForTimeout(500); go();
-    const there = await until(p, want => { const all = [...document.querySelectorAll('.sbk-pic')]; return all.length === 1 && all[0].querySelector('img').src.includes(want) && +getComputedStyle(all[0]).opacity === 1; }, want, 8000);
-    check(`${name}: the painting still comes`, there, await p.evaluate(() => [...document.querySelectorAll('.sbk-pic')].map(e => `${e.querySelector('img').src.match(/zal-\w+/)?.[0]} ${e.className}`).join() || 'none'));
+    const there = await until(p, want => { const all = [...document.querySelectorAll('.sbk-pic')]; return all.length === 1 && all[0].querySelector('.sbk-pan > *').dataset.src.includes(want) && +getComputedStyle(all[0]).opacity === 1; }, want, 8000);
+    check(`${name}: the painting still comes`, there, await p.evaluate(() => [...document.querySelectorAll('.sbk-pic')].map(e => `${e.querySelector('.sbk-pan > *').dataset.src?.match(/zal-\w+/)?.[0]} ${e.className}`).join() || 'none'));
     await ctx.close();
   }
 }

@@ -92,7 +92,8 @@ export function helpCard({ coarse, close, view }) {
 }
 
 export const CARDS = `
-.g-bgx-fig { position: relative; display: block; width: 100%; aspect-ratio: var(--a); border-radius: 8px; overflow: hidden; background: #2c1d14; box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+.g-bgx-fig { position: relative; display: block; width: 100%; aspect-ratio: var(--a); border-radius: 8px; overflow: hidden; background: #2c1d14; outline: 1px solid rgba(255,255,255,.06); outline-offset: -1px; transition: outline-color .25s; }
+.g-bgx-fig.g-in { outline-color: transparent; }
 .g-bgx-fig canvas, .g-bgx-fig svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .25s; }
 .g-bgx-fig.g-in canvas, .g-bgx-fig.g-in svg { opacity: 1; }
 .g-bgx-fig text { font-family: inherit; }

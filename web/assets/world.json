@@ -3794,11 +3794,11 @@
    ],
    "r": 0.75,
    "seat": [
-    3.11,
-    10.5,
+    3.05,
+    10.56,
     -0.065
    ],
-   "face": 180,
+   "face": 270,
    "kind": "low"
   },
   {
@@ -4237,7 +4237,7 @@
   },
   {
    "id": "deck_chair0",
-   "label": "Sit and watch the bay",
+   "label": "Sit",
    "at": [
     4.6,
     17.1,
@@ -4254,7 +4254,7 @@
   },
   {
    "id": "deck_chair1",
-   "label": "Sit and watch the bay",
+   "label": "Sit",
    "at": [
     5.8,
     17.1,

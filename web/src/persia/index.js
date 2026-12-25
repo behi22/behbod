@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { PLACES, makeSayer } from '../pure/persia.js';
-import { breathe } from '../pure/slices.js';
+import { pause, patience } from '../pace.js';
 import { makeShelf } from './relics.js';
 import { loadWallPieces } from './wallpieces.js';
 import { makeLaying } from '../pure/laying.js';
@@ -34,7 +34,7 @@ export function makePersia(scene, { feast = null, day = () => 0, lamps, renderer
     lay: s => { s.day(day()); s.lay(group); },
     clear: s => s.clear(),
     seen: () => view.setFromProjectionMatrix(both.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)).intersectsSphere(round),
-    say: (what, e) => console.warn(`[loft] ${what}`, e),
+    say: (what, e) => console.warn(`[loft] ${what}`, e), wait: patience,
   });
   const say = makeSayer();
   return {
@@ -44,7 +44,7 @@ export function makePersia(scene, { feast = null, day = () => 0, lamps, renderer
     // the same under all of them. `small`: with pictures of half the size.
     setTable(how = {}) { small = !!how.small; return laying.behindTheBar(); },
     // Up on their walls before the house's shaders are prepared.
-    hangWalls: () => walls.hang(group, renderer, scene, breathe),
+    hangWalls: () => walls.hang(group, renderer, scene, pause),
     poke: id => say(id),
     tick(dt, t) {
       U.uTime.value = t % 3600;

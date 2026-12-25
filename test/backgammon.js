@@ -764,10 +764,10 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     await p.waitForTimeout(300);
     await ctx.close();
 
-    // Regression: lost while the board was being made, its reflections done, it was dark for the rest of the visit.
+    // Regression: lost while the board was being made, it was dark for the rest of the visit.
     const walkUp = async costs => {
       const { ctx, p } = await open(b, DESK, src, 'lost');
-      await p.route(u => /\/games\/bg(lamp|view)\.js$/.test(new URL(u).pathname), async r => r.fulfill({ body: shape(await get(r.request().url())).replace('scene.environment = mirrored.texture;', '$& window.__lit = (window.__lit || 0) + 1; window.__costs?.();').replace('await stage.ready(rest);', '$& window.__asked = true;'), contentType: 'text/javascript; charset=utf-8' }));
+      await p.route(u => /\/games\/bg(lamp|view)\.js$/.test(new URL(u).pathname), async r => r.fulfill({ body: shape(await get(r.request().url())).replace('await stage.ready(rest);', 'window.__making = (window.__making || 0) + 1; window.__costs?.(); $& window.__built = true;'), contentType: 'text/javascript; charset=utf-8' }));
       await p.evaluate(costs => {
         const ext = __loft.renderer.getContext().getExtension('WEBGL_lose_context');
         if (costs) window.__costs = () => { ext.loseContext(); setTimeout(() => ext.restoreContext(), 300); };
@@ -775,24 +775,24 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
       }, costs);
       return { ctx, p };
     };
-    for (const [when, there] of [['its reflections done', () => window.__lit], ['its shaders being built', () => window.__asked]]) {
+    for (const [when, there] of [['its shaders being built', () => window.__making], ['its first pictures being drawn', () => window.__built]]) {
       const { ctx, p } = await walkUp(false);
       await p.waitForFunction(there, null, { timeout: 60000, polling: 5 });
-      const made = await p.evaluate(() => __lit), gone = await lose(p);
+      const made = await p.evaluate(() => __making), gone = await lose(p);
       await p.waitForTimeout(6000);
       await p.evaluate(() => __loft.act('backgammon'));
       await start(p, 'normal');
       const [right, apart] = await asLit(p);
       await p.screenshot({ path: `${OUT}/lost-making.png` });
-      check(`a graphics context lost while the board is made, ${when}: it is made again and looks as ever`, gone && right, `lost ${gone}, ${apart} of 255, its light made ${made}, then ${await p.evaluate(() => __lit)} times`);
+      check(`a graphics context lost while the board is made, ${when}: it is made again and looks as ever`, gone && right, `lost ${gone}, ${apart} of 255, made ${made}, then ${await p.evaluate(() => __making)} times`);
       await ctx.close();
     }
     // Regression: where the making itself costs the context it was begun again without end, the house black each time.
     {
       const { ctx, p } = await walkUp(true);
-      await p.waitForFunction(() => window.__lit > 1, null, { timeout: 60000 }).catch(() => {});
+      await p.waitForFunction(() => window.__making > 1, null, { timeout: 60000 }).catch(() => {});
       await p.waitForTimeout(8000);
-      const tries = await p.evaluate(() => { __costs = null; const n = __lit; __loft.act('backgammon'); return n; });
+      const tries = await p.evaluate(() => { __costs = null; const n = __making; __loft.act('backgammon'); return n; });
       await start(p, 'normal');
       const [right, apart] = await asLit(p);
       check('a graphics context lost at every making: tried twice, then left to the press, which gets the board', tries === 2 && right, `made ${tries} times before the press, ${apart} of 255`);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { glow, mesh } from './shapes.js';
 import { charging, SEGMENTS } from './pure/bh22charge.js';
+import { penOf } from './pure/pen.js';
 
 // BH-22 on its dock: the charge runs round the ring under it, bands of light climb its body, its light line breathes and a
 // row of lights under its eyes fills up (pure/bh22charge.js says when and how much). `at`: the middle of the dock's plate.
@@ -9,7 +10,7 @@ const light = (r, g, b) => { const m = glow(r, g, b); m.userData.lamp = 'glow'; 
 function strip(stops, up = false) {
   const c = document.createElement('canvas'), n = 256;
   c.width = up ? 1 : n; c.height = up ? n : 1;
-  const g = c.getContext('2d'), gr = up ? g.createLinearGradient(0, 0, 0, n) : g.createLinearGradient(0, 0, n, 0);
+  const g = penOf(c), gr = up ? g.createLinearGradient(0, 0, 0, n) : g.createLinearGradient(0, 0, n, 0);
   for (const [k, a] of stops) gr.addColorStop(k, `rgba(96,255,228,${a})`);
   g.fillStyle = gr; g.fillRect(0, 0, c.width, c.height);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;

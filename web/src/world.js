@@ -7,6 +7,7 @@ import { BANDS, settle, follow, kicked, fade, pulse, lively, goalStart, goalView
 import { stripViz } from './stripviz.js';
 import { makeLightLines } from './lightlines.js';
 import { fanSpin, pressDepth, FAN_FROM_DEPLOY } from './pure/desk.js';
+import { penOf } from './pure/pen.js';
 
 const EMISSIVE = { E_purple: [0.55, 0.15, 1.0, 3.2], E_teal: [0.1, 0.9, 0.8, 3.0], E_warm: [1.0, 0.62, 0.3, 2.6], E_onair: [1.0, 0.1, 0.07, 3.0],
   E_led_green: [0.25, 1.0, 0.45, 3.5], E_led_blue: [0.25, 0.55, 1.0, 3.5], E_aria_eye: [0.25, 1.0, 0.85, 3.2], E_warm_soft: [1.0, 0.75, 0.45, 2.4], E_bias: [0.35, 0.45, 1.0, 2.6],
@@ -62,7 +63,7 @@ function lavaMaterial(o) {
 function perforated() {
   const c = document.createElement('canvas');
   c.width = c.height = 32;
-  const g = c.getContext('2d');
+  const g = penOf(c);
   g.fillStyle = '#fff';
   g.fillRect(0, 0, 32, 32);
   g.globalCompositeOperation = 'destination-out';
@@ -125,6 +126,16 @@ function everywhere(o, { from, at }) {
   return all;
 }
 
+// A mirror. Where everything stands is already worked out when it is drawn; three works all of it out again for each reflection.
+function reflector(shape, how) {
+  const o = new Reflector(shape, how), look = o.onBeforeRender;
+  o.onBeforeRender = (renderer, scene, camera) => {
+    const { matrixWorldAutoUpdate } = scene;
+    scene.matrixWorldAutoUpdate = false;
+    try { look(renderer, scene, camera); } finally { scene.matrixWorldAutoUpdate = matrixWorldAutoUpdate; }
+  };
+  return o;
+}
 // The zones' baked geometry plus everything lit or moved at runtime.
 export function makeWorld(scene, zones, meta, screens, onDoor) {
   const emits = {}, leds = [], clockHands = {}, aria = {}, pcGlow = [], pcParts = { a: [], b: [], c: [] }, deskThings = [], lavas = [], loose = [], baked = [];
@@ -260,7 +271,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
   let mirror = null;
   if (mirrorMesh && meta.screens.mirror) {
     const s = meta.screens.mirror;
-    mirror = new Reflector(new THREE.PlaneGeometry(s.w, s.h), { textureWidth: 512, textureHeight: 1024, clipBias: 0.003, color: 0x8a919c });
+    mirror = reflector(new THREE.PlaneGeometry(s.w, s.h), { textureWidth: 512, textureHeight: 1024, clipBias: 0.003, color: 0x8a919c });
     // Face the way the mirror's wall faces: -X (west) or +Y (north, three's -z).
     const facesNorth = s.normal === '+Y';
     mirror.position.copy(b2t(...s.center)).add(facesNorth ? new THREE.Vector3(0, 0, -0.004) : new THREE.Vector3(-0.004, 0, 0));
@@ -351,7 +362,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
     if (!on) { if (floorGloss) { scene.remove(floorGloss); floorGloss.dispose(); floorGloss = null; } return; }
     if (floorGloss || !meta.gloss) return;
     const gl = meta.gloss;
-    floorGloss = new Reflector(new THREE.PlaneGeometry(gl.w, gl.d), {
+    floorGloss = reflector(new THREE.PlaneGeometry(gl.w, gl.d), {
       textureWidth: Math.round(innerWidth * 0.35), textureHeight: Math.round(innerHeight * 0.35), clipBias: 0.003, color: 0xffffff,
       shader: {
         name: 'FloorGloss', uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null } },

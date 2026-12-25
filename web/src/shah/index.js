@@ -3,12 +3,13 @@ import { b2t } from '../engine.js';
 import { COUPLET, NOTE_SAY, PLAQUES, noteCorners, PLAQUE_AT } from '../pure/shahnameh.js';
 import { wrap } from '../pure/desktop.js';
 import { FA_FONT } from './art.js';
+import { penOf } from '../pure/pen.js';
 
 const SERIF = "Georgia, 'Times New Roman', serif";
 function texture(w, h, draw) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
-  const g = c.getContext('2d'), t = new THREE.CanvasTexture(c);
+  const g = penOf(c), t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   const paint = () => { draw(g, w, h); t.needsUpdate = true; };
   paint();

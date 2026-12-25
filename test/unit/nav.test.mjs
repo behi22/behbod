@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { makeNav } from '../../web/src/pure/nav.js';
+import { makeRoom } from '../../web/src/pure/petclear.js';
 
 // A 10 by 6 room split by a wall with a 1.2 m gap at its north end.
 const room = { floors: [{ min: [0, 0], max: [10, 6], z: 0 }], colliders: [{ name: 'wall', min: [4.9, 0, 0], max: [5.1, 4.4, 3], kind: 'structure' }] };
@@ -111,4 +112,15 @@ test('in the loft you can walk from the front door to the desk, the mezzanine, t
     const p = nav.path(start, to);
     assert.ok(p, `no path to the ${name}`);
   }
+});
+
+test('from anywhere on the floor of the lounge pit, close under its wall too, a way sets out down there and leaves by the steps', () => {
+  const meta = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url))), nav = makeNav(meta, { off: n => n === 'slider_slide' }), free = makeRoom(meta.colliders), over = [];
+  let n = 0;
+  for (let x = 2.55; x < 9.8; x += 0.15) for (let y = 7.15; y < 13.6; y += 0.15) {
+    if (!free(x, -y, -0.45, 0.1) || (x > 9.15 && y > 8.75 && y < 11.85)) continue;
+    const p = nav.path([x, y, -0.45], [11.5, 11, 0]); n++;
+    if (!p || p[0][2] !== -0.45 || !p.every((q, i) => !i || nav.clear(p[i - 1], q) || (i === 1 && q[2] === -0.45))) over.push([x.toFixed(2), y.toFixed(2)]);
+  }
+  assert.ok(n > 500, `${n} places`); assert.deepEqual(over, []);
 });

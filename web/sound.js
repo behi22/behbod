@@ -50,6 +50,16 @@ export class Sound {
     this.bus?.gain.setTargetAtTime(this.on ? 1 : 0, this.ctx.currentTime, 0.05);
     return this.on;
   }
+  // The house quiet at once under my story (`quiet`), or coming back up from nothing after it.
+  hush(quiet) {
+    if (!this.ctx) return;
+    const g = this.master.gain, t = this.ctx.currentTime;
+    g.cancelScheduledValues(t);
+    // Said again as it comes back: straight in from my story its quiet was set this very moment, and has just been cancelled.
+    if (quiet || this.hushed) g.setValueAtTime(0, t);
+    if (!quiet) g.setTargetAtTime(this.on ? 0.9 : 0, t, 0.3);
+    this.hushed = quiet;
+  }
   // The house's sound faded out under a game's own (`on`) or back to just as it was, over about `secs` * 4.
   hold(on, secs) {
     this.holding = on;

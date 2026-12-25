@@ -29,7 +29,7 @@ const FRAG = `#include <color_fragment>
 export function softWhiskers(mesh) {
   const old = mesh.geometry, P = old.attributes.position, I = old.attributes.skinIndex, W = old.attributes.skinWeight;
   const hairs = P.count / (RINGS * SIDES), n = hairs * RINGS;
-  const at = new Float32Array(n * 6), dir = new Float32Array(n * 6), hair = new Float32Array(n * 4), bone = new Uint16Array(n * 8), weight = new Float32Array(n * 8), index = [];
+  const at = new Float32Array(n * 6), dir = new Float32Array(n * 6), hair = new Float32Array(n * 4), bone = new Float32Array(n * 8), weight = new Float32Array(n * 8), index = [];
   const v = new THREE.Vector3(), d = new THREE.Vector3();
   for (let h = 0; h < hairs; h++) {
     let line = Array.from({ length: RINGS }, (_, k) => {
@@ -56,7 +56,7 @@ export function softWhiskers(mesh) {
   g.setAttribute('position', new THREE.BufferAttribute(at, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(dir, 3));
   g.setAttribute('aHair', new THREE.BufferAttribute(hair, 2));
-  g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(bone, 4));
+  g.setAttribute('skinIndex', new THREE.Float32BufferAttribute(bone, 4));
   g.setAttribute('skinWeight', new THREE.BufferAttribute(weight, 4));
   g.setIndex(index);
   mesh.geometry = g;

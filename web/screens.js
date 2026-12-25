@@ -18,20 +18,21 @@ import { LINKS, opening, blocked } from './src/pure/links.js';
 import { openTab } from './src/opentab.js';
 import { makeContrib } from './src/contrib.js';
 import { livePicture } from './src/canvastex.js';
-import { soon } from './src/pace.js';
+import { settle, soon } from './src/pace.js';
+import { penOf, still, stepsOf } from './src/pure/pen.js';
 
 const MONO = "'JetBrains Mono', ui-monospace, Consolas, monospace";
 const TATTOO = ['بنگر و بشنو،', 'بگذر و به شو'];
 
-// `atCard`: for a picture painted at my story's closing card (pace.js), so it is sent then too, not first blank.
-function surface(w, h, { atCard = false } = {}) {
+// `live`: painted many times a second, so on the graphics card.
+function surface(w, h, { live = false } = {}) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
-  const t = livePicture(c, { atCard });
+  const t = livePicture(c);
   t.anisotropy = 4;
   // glTF UVs run top-down, so canvases on exported meshes must not be flipped.
   t.flipY = false;
-  return { c, g: c.getContext('2d'), t };
+  return { c, g: live ? c.getContext('2d') : penOf(c), t };
 }
 
 const NOTES_KEY = 'home.notes', NOTES = 'fix the telescope.\nwater the succulent.\nship.';
@@ -71,7 +72,7 @@ export function makeCanvases(meta, opts = {}) {
 
   // Main ultrawide: the computer's desktop, with a terminal you can type into. The seated view (src/desktop.js) lays
   // the same desktop out in HTML over this screen, from the same model.
-  S.main = surface(DW, DH);
+  S.main = surface(DW, DH, { live: true });
   // `links`: lines that open a page when clicked in the seated view, by their text.
   const term = { lines: [], input: '', focus: false, blink: 0, links: new Map() };
   const hist = newHistory();
@@ -237,21 +238,27 @@ export function makeCanvases(meta, opts = {}) {
     g.strokeStyle = focused ? 'rgba(62,230,196,.55)' : STYLE.edge; g.lineWidth = focused ? 1.5 : 1;
     g.beginPath(); rrect(g, w.x + 0.5, w.y + 0.5, w.w - 1, w.h - 1, 10); g.stroke();
   }
-  function drawDesktop() {
-    const { g, c, t } = S.main;
+  const tints = {};
+  function drawDesktop(g = S.main.g) {
+    const { c, t } = S.main;
     g.textAlign = 'left'; g.textBaseline = 'alphabetic';
     const wall = wallOf(desk.ctx.wallpaper, c.width, c.height);
     if (wall) {
-      const { pic, at } = wall, im = picture(picFile(pic, Math.max(at.w, at.h))), s = g.createLinearGradient(0, 0, 0, c.height);
+      const { pic, at } = wall, im = picture(picFile(pic, Math.max(at.w, at.h)));
       g.fillStyle = pic.tone; g.fillRect(0, 0, c.width, c.height);
       if (im) g.drawImage(im, at.x, at.y, at.w, at.h);
-      for (const [k, v] of WALL_SHADE) s.addColorStop(k, v);
-      g.fillStyle = s; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(tints.wall ||= still(c.width, c.height, (g, w, h) => {
+        const s = g.createLinearGradient(0, 0, 0, h);
+        for (const [k, v] of WALL_SHADE) s.addColorStop(k, v);
+        g.fillStyle = s; g.fillRect(0, 0, w, h);
+      }), 0, 0);
     } else {
       g.fillStyle = '#070b11'; g.fillRect(0, 0, c.width, c.height);
-      const grd = g.createLinearGradient(0, 0, c.width, c.height);
-      grd.addColorStop(0, 'rgba(62,230,196,.09)'); grd.addColorStop(0.55, 'rgba(40,60,120,.05)'); grd.addColorStop(1, 'rgba(120,80,255,.10)');
-      g.fillStyle = grd; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(tints.plain ||= still(c.width, c.height, (g, w, h) => {
+        const grd = g.createLinearGradient(0, 0, w, h);
+        grd.addColorStop(0, 'rgba(62,230,196,.09)'); grd.addColorStop(0.55, 'rgba(40,60,120,.05)'); grd.addColorStop(1, 'rgba(120,80,255,.10)');
+        g.fillStyle = grd; g.fillRect(0, 0, w, h);
+      }), 0, 0);
       g.fillStyle = 'rgba(255,255,255,.035)';
       for (let x = 24; x < c.width; x += 48) for (let y = BAR + 24; y < c.height - DOCK; y += 48) g.fillRect(x, y, 2, 2);
     }
@@ -273,8 +280,15 @@ export function makeCanvases(meta, opts = {}) {
       drawIcon(g, appById(d.app), d.x, d.y, d.size, d.app === desk.st.focus);
       if (isOpen) { g.fillStyle = d.app === desk.st.focus ? STYLE.accent : STYLE.dim; g.beginPath(); g.arc(d.x + d.size / 2, d.y + d.size + 4, 2.2, 0, 7); g.fill(); }
     }
-    t.needsUpdate = true;
+    if (g === S.main.g) t.needsUpdate = true;
     desk.dirty = false;
+  }
+  // The first time a few strokes a sitting, the first of each kind alone: whole, it held my story at the door for two of its pictures.
+  async function firstDesktop() {
+    const steps = stepsOf(S.main.g, drawDesktop);
+    let n = 0;
+    for (const { run, first } of steps) { if (first || n >= 60) { await settle(); n = 0; } run(); n = first ? 60 : n + 1; }
+    S.main.t.needsUpdate = true;
   }
   say('Welcome home.', "type 'help' to look around.");
 
@@ -322,19 +336,19 @@ export function makeCanvases(meta, opts = {}) {
   S.pishi = surface(320, 190);
 
   // Outside the window: Vancouver by the real sun and weather, North Shore mountains, Grouse runs, Lions Gate lights.
-  S.backdrop = surface(2048, 750, { atCard: true });
+  S.backdrop = surface(2048, 750);
   const outside = new Outside(S.backdrop);
   // Painted in turn while my story plays over the loading, the biggest screens at its closing card (pace.js).
-  soon(S.backdrop.c, () => outside.draw(new Date()), { atCard: true });
+  soon(S.backdrop.c, () => outside.draw(new Date()));
 
   // The world map desk mat, the pomodoro cube and the neon sign over the about board.
-  S.mat = surface(...MAT, { atCard: true });
+  S.mat = surface(...MAT);
   S.timer = surface(220, 150);
-  S.neon = surface(1300, 320, { atCard: true });
+  S.neon = surface(1300, 320);
   const holiday = holidayAt(new Date(), opts.holiday || null);
   // The neon always says hello; the day's holiday has its own screen by the door.
-  const neon = () => soon(S.neon.c, () => drawNeon(S.neon, 'hello, friend.', '#ff6a5c'), { atCard: true });
-  const mat = () => soon(S.mat.c, () => drawWorldMat(S.mat), { atCard: true });
+  const neon = () => soon(S.neon.c, () => drawNeon(S.neon, 'hello, friend.', '#ff6a5c'));
+  const mat = () => soon(S.mat.c, () => drawWorldMat(S.mat));
   mat();
   soon(S.timer.c, () => drawTimer(S.timer, performance.now()));
   neon();
@@ -342,7 +356,7 @@ export function makeCanvases(meta, opts = {}) {
   document.fonts.ready.then(() => { mat(); neon(); panels?.redrawAll(); });
 
   // The post-it: his tattoo in Nastaliq, bottom right of the main screen.
-  S.postit = surface(512, 512, { atCard: true });
+  S.postit = surface(512, 512);
   function drawPostit() {
     const { g, c, t } = S.postit;
     const p = g.createLinearGradient(0, 0, 0, c.height);
@@ -363,10 +377,10 @@ export function makeCanvases(meta, opts = {}) {
     }
     t.needsUpdate = true;
   }
-  const postit = () => soon(S.postit.c, drawPostit, { atCard: true });
+  const postit = () => soon(S.postit.c, drawPostit);
   postit();
   document.fonts.load(`500 130px 'Noto Nastaliq Urdu'`, TATTOO.join(' ')).then(postit).catch(() => {});
-  document.fonts.ready.then(() => { postit(); soon(S.main.c, drawDesktop); });
+  const painted = document.fonts.ready.then(() => { postit(); return firstDesktop(); }).catch(e => console.warn('[loft] the desktop could not be painted', e));
 
   S.onair = surface(256, 70);
   soon(S.onair.c, () => {
@@ -385,6 +399,8 @@ export function makeCanvases(meta, opts = {}) {
     textures: T,
     outside,
     holiday,
+    // The desktop painted for the first time.
+    painted,
     // The 3D outside replaces the painted backdrop, so its half-minute repaint (a big upload, a stall) stops.
     stopBackdrop() { backdrop = false; },
     showUnlocks: ids => panels.showUnlocks(ids),

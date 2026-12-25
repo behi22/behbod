@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { PLACES, ROUND_SUN, dotSize } from '../pure/persia.js';
+import { patience } from '../pace.js';
 import { solid, glow, pane, untaken } from './walllook.js';
 import { makeFlatPicture } from './flatpicture.js';
 
@@ -73,9 +74,12 @@ async function piece(name, U, phone) {
     if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float')) return;
     const [x, y, z] = PLACES[name === 'sun' ? 'simorgh' : 'miniature'].center;
     const make = makeFlatPicture(renderer, near, away, own, { middle: [x, z, -y], front: name === 'sun' ? [1, 0, 0] : [0, 0, -1], half: f.half, deep: 0.1, size: phone ? 1024 : 2048, passes: phone ? 24 : 36, from: f.from.map(d => d * rough), even: swap.size * 0.95, fog });
+    // Lost while it is being made, it is made again after.
+    let made = false, owed = false;
+    renderer.domElement.addEventListener('webglcontextrestored', () => { if (made) make(); else owed = true; });
     if (!await make(rest)) return;
-    swap.renderer = renderer;
-    renderer.domElement.addEventListener('webglcontextrestored', () => make());
+    made = true; swap.renderer = renderer;
+    if (owed) make();
   };
   return { group, finish, pictures: [room, shine, bloom, painting].filter(Boolean) };
 }
@@ -120,7 +124,7 @@ export function loadWallPieces(U, { phone = false } = {}) {
         if (opened) await readyFor(p.group, renderer, scene);
         into.add(p.group);
       };
-      await Promise.race([Promise.all(coming.map(([name, p]) => p.then(put).catch(missed(name)))), new Promise(done => setTimeout(done, PATIENCE))]);
+      await Promise.race([Promise.all(coming.map(([name, p]) => p.then(put).catch(missed(name)))), patience(PATIENCE)]);
       opened = true;
     },
   };

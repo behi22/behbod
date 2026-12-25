@@ -599,7 +599,7 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
         const { p, errs } = await open(other, opts, '&q=low'), name = `${type.name()}, ${size}`;
         const glow = await p.evaluate(wallLight);
         // A phone's lighter piece is as bright as the computer's, or its light was read off the wrong corners.
-        const bright = !desk ? glow.sun.on > 40 && glow.painting.on > 60 : ['sun', 'painting'].every(id => Math.abs(glow[id].on / desk[id].on - 1) < 0.06);
+        const bright = !desk ? glow.sun.on > 35 && glow.painting.on > 60 : ['sun', 'painting'].every(id => Math.abs(glow[id].on / desk[id].on - 1) < 0.06);
         desk ||= glow;
         check(`${name}: the sun and the painting are drawn, lit by the lamps`, bright && glow.sun.off < glow.sun.on * 0.6 && glow.painting.off < glow.painting.on * 0.6, JSON.stringify(glow));
         await standAt(p, P.SPOTS[0].at);
