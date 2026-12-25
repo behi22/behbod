@@ -87,7 +87,7 @@ body[data-piano] .corner { z-index: 33; top: calc(16px + env(safe-area-inset-top
 }
 @media (max-height: 520px) and (orientation: landscape) {
   .ps-top { flex-wrap: nowrap; padding: 6px 64px 4px 8px; gap: 8px; } .ps-song { height: 48px; flex: 0 1 230px; } .ps-pick { display: none; } .ps-cover { width: 26px; height: 36px; } .ps-modes { order: 0; flex: none; margin: 0 auto; padding: 2px; } .ps-modes button { padding: 0 12px; }
-  .ps-foot { padding: 5px 8px 6px; gap: 4px; } .ps-foot .ps-time { flex: 1 1 200px; } .ps-foot { flex-flow: row wrap; align-items: center; } .ps-map { height: 30px; } .ps-map canvas { top: 5px; height: 20px; } .ps-keys, .ps[data-way="pages"] .ps-keys { height: 92px; }
+  .ps-foot { padding: 5px 8px 6px; gap: 4px; } .ps-foot .ps-time { flex: 1 1 200px; } .ps-foot { flex-flow: row wrap; align-items: center; } .ps[data-mode="learn"] .ps-row { display: contents; } .ps-row > .ps-seg { order: 1; } .ps-map { height: 30px; } .ps-map canvas { top: 5px; height: 20px; } .ps-keys, .ps[data-way="pages"] .ps-keys { height: 92px; }
   .ps-seg { flex: none; } .ps-step output { min-width: 52px; } .ps-step .w { display: none; } .ps-b kbd { display: none; }
   body[data-piano] .corner { top: calc(8px + env(safe-area-inset-top, 0px)); right: 8px; } body[data-piano] .lane { top: calc(58px + env(safe-area-inset-top, 0px)); }
 }
@@ -192,7 +192,8 @@ export function makePianoScreen({ look, stage, on, coarse, midi, host = null }) 
   // On a narrow screen the top has no room for the second way out: it stands with the buttons below.
   const narrow = matchMedia('(max-width: 900px)');
   function seat() { const to = narrow.matches ? row : out; if (leave.parentNode !== to) to.insertBefore(leave, narrow.matches ? more : up); }
-  const fits = new ResizeObserver(() => { seat(); build(); stage?.fit(); waveOf = ''; if (state.mode) show({}); }); fits.observe(root); fits.observe(place);
+  let floor = 1;
+  const fits = new ResizeObserver(() => { seat(); build(); stage?.fit(); waveOf = ''; if (state.mode) show({}); floor = Math.max(0.1, (place.getBoundingClientRect().bottom - 12) / (root.clientHeight || 1)); }); fits.observe(root); fits.observe(place);
   (host || document.body).append(root); if (!host) document.body.dataset.piano = look.way;
 
   function drawWave(data, loop) {
@@ -231,7 +232,7 @@ export function makePianoScreen({ look, stage, on, coarse, midi, host = null }) 
     if (was.mode !== s.mode) stage?.fit();
   }
   return {
-    root, show, clockTo, midiButton: plug, get board() { return board; }, get small() { return small; }, get state() { return state; },
+    root, show, clockTo, midiButton: plug, get board() { return board; }, get small() { return small; }, get floor() { return floor; }, get state() { return state; },
     // Brings keys into the part in view, and says which of them are.
     reach(midis) { if (!small) return midis; const w = windowFor(midis, board.whites, from); if (w !== from) { from = w; build(); } return midis.filter(m => m >= board.lo && m <= board.hi); },
     // `now`: Map of key to colour, `asked`: the keys wanted next, `given`: those the house takes.

@@ -314,7 +314,7 @@ const scope = makeTelescope(scene, camera, meta, {
 // The piano lamp that warms while it plays and the sheet music that turns its pages.
 const pianoLamp = makePianoLamp({ scene, bulb: world.pianoParts.lamp });
 const sheetMusic = makeSheetMusic({ scene, meta, sheet: world.pianoParts.sheet, texture: screens.textures.sheet, leaf: screens.textures.sheet_leaf });
-const pianoLights = makePianoLights({ scene, meta }), pianoView = makePianoView({ meta, camera });
+const pianoLights = makePianoLights({ scene, meta }), pianoView = makePianoView({ meta, camera, front: pianoLights.front });
 const pianoMode = makePianoMode(audio.piano, { onExit: ({ keep }) => stand(keep), onPlay: () => earn('piano'), onSilent: () => toast('Turn the sound on (top right) to hear a song.'), onLearned: title => toast(`You played ${title} all the way through.`), toast, store,
   panels: () => panels, lights: pianoLights, coarse, soundOn: () => sound.on, host: document.querySelector('.hud'), params });
 window.__piano = { lamp: pianoLamp, sheet: sheetMusic, lights: pianoLights, mode: pianoMode };
@@ -1243,7 +1243,7 @@ function step(stamp) {
         if (dressCam.closing && Math.abs(dy) < 0.005 && Math.abs(g.dist - dist) < 0.005) dressCam = null;
       } else [yaw, pitch, dist] = petView.tick(dt, hers?.quiet ? null : hers, pos, [yaw, pitch, dist], lastLook, performance.now());
       const over = mode === 'sit' && pianoMode.active && pianoMode.look.view;
-      const tp = over && over !== 'front' ? pianoView(over, dt, pianoMode.middle) : follow();
+      const tp = over && over !== 'front' ? pianoView(over, dt, pianoMode.middle, pianoMode.floor) : follow();
       // Over the keys one looks through his eyes: his own head would stand in front of them.
       if (over) me.root.visible = over !== 'over' || camera.position.distanceTo(tp.p) > 0.75;
       // Both our heads in the picture; a phone's is so narrow that it looks right between them.

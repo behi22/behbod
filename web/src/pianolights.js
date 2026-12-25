@@ -111,7 +111,7 @@ export function makePianoLights({ scene, meta }) {
   }
   const ray = new THREE.Raycaster(), at2 = new THREE.Vector2(), hit = new THREE.Vector3(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(back.y + 0.004));
   return {
-    root, light, cleared, middle: back.clone().add(new THREE.Vector3(0, 0, DEEP / 2)),
+    root, light, cleared, middle: back.clone().add(new THREE.Vector3(0, 0, DEEP / 2)), front: back.clone().add(new THREE.Vector3(0, BED - TOP, DEEP)),
     // The key under a pointer at (x, y) on the page, and how hard it is struck there: { m, y }, or null.
     keyUnder(x, y, camera) {
       at2.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2); ray.setFromCamera(at2, camera);
@@ -142,7 +142,7 @@ export function makePianoLights({ scene, meta }) {
       for (const key of COLS.keys) {
         const x = (key.x + key.w / 2) * strip.width, letter = letters?.get(key.m);
         if (names) { g.font = `700 ${key.black ? 16 : 24}px 'JetBrains Mono', ui-monospace, monospace`; g.fillStyle = key.black ? '#b9c6d4' : '#4b5563'; g.fillText(noteName(key.m), x, key.black ? 24 : 128); }
-        if (letter) { g.font = `700 ${key.black ? 25 : 38}px 'JetBrains Mono', ui-monospace, monospace`; g.fillStyle = key.black ? '#eafffa' : '#0b3b3a'; g.fillText(letter, x, key.black ? 62 : 184); }
+        if (letter) { g.font = `700 ${key.black ? 34 : 52}px 'JetBrains Mono', ui-monospace, monospace`; g.fillStyle = key.black ? '#eafffa' : '#0b3b3a'; g.fillText(letter, x, key.black ? 62 : 184); }
       }
       tex.needsUpdate = true;
     },

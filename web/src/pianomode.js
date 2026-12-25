@@ -249,6 +249,8 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, toas
     get sheet() { const d = lesson?.data || piano.song?.data || (mode === 'free' ? null : data()); if (!d || d.from === mine) return null; return lesson ? { id: d.id, run: lesson.run, at: lesson.at, live: false } : piano.song ? { ...piano.song, live: true } : null; },
     // Where on the keyboard the playing is, in metres from its middle.
     get middle() { const on = lit.size ? [...lit.keys()] : [...next.keys()]; if (on.length) middle += ((Math.min(...on) + Math.max(...on)) / 2 - middle) * 0.02; return ((middle - 64.5) / 88) * 1.36; },
+    // How far down the screen the real keys may come, 1 its foot; under the other two ways they are only the background.
+    get floor() { return look.way === 'keys' && screen ? screen.floor : 1; },
     // When you last struck a key yourself (performance.now()).
     get struck() { return struck; },
     get state() { return { mode, song, at: at(), playing: playing(), lit: [...lit.keys()], next: [...next.keys()], given: [...given.keys()], need: lesson?.need || [], hits: lesson?.hits ?? 0, step: lesson?.index ?? 0, steps: lesson?.count ?? 0, ended: !!lesson?.ended, rate, loop, part, waits, recording: !!recording, mine: mine?.notes.length || 0, foot, by, octaves: letterKeys.octaves }; },

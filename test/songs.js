@@ -2,14 +2,14 @@
 // the songs are books, opened from there and back; a song played for you shows both hands, and can be moved in, slowed and
 // repeated; a lesson waits or keeps time, with the letters in one row or two; standing up fades the song out, or leaves it
 // on with a way to stop it anywhere; the three screens and the records (?songs=vinyl); everything whole at every size.
-//   LOFT_URL=http://127.0.0.1:8957 node test/songs.js [free|books|listen|learn|stand|ways|fit|vinyl|phone|all] [picture folder]
+//   LOFT_URL=http://127.0.0.1:8957 node test/songs.js [free|books|listen|learn|stand|ways|over|fit|vinyl|phone|all] [picture folder]
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810', ONLY = process.argv[2] || 'all', SHOTS = process.argv[3] || null;
 const want = k => ONLY === 'all' || ONLY === k;
 const DESK = { viewport: { width: 1280, height: 800 } };
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
-const SIZES = [[1440, 900], [1212, 645], [1920, 1080], [1024, 600], [820, 1180]], PHONES = [[390, 844], [360, 640], [320, 568], [844, 390], [667, 375]];
+const SIZES = [[1440, 900], [1212, 645], [1920, 1080], [1024, 600], [820, 1180]], PHONES = [[390, 844], [360, 640], [320, 568], [844, 390], [667, 375]], OVER = [[1536, 730], [1280, 620], [1920, 950], [1440, 900], [1366, 650], [1024, 600]];
 let fails = 0;
 const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name}${!ok && detail ? ' ' + detail : ''} ${ok ? 'PASS' : 'FAIL'}`); };
 const until = (p, f, arg, ms = 15000) => p.waitForFunction(f, arg, { timeout: ms }).then(() => true, () => false);
@@ -46,6 +46,17 @@ const fits = (p, finger) => p.evaluate(touch => {
   if (document.documentElement.scrollWidth > innerWidth) bad.push('the page scrolls sideways');
   return [...new Set(bad)];
 }, finger);
+
+// The real keys as they lie on the screen: their far edge, the front of the whites down to the wood, both ends, and how tall
+// the letters stand; and what is free for them, from the last thing above to the first below.
+const lie = p => p.evaluate(() => {
+  const { camera } = __loft, root = __piano.lights.root, V = camera.position.constructor, at = (x, y, z) => { const v = root.localToWorld(new V(x, y, z)).project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; };
+  const strip = root.getObjectByName('piano_words'), pic = strip.material.map.image, ink = strip.visible ? pic.getContext('2d').getImageData(0, 92, pic.width, 128).data : [], rows = []; for (let i = 3; i < ink.length; i += 4) if (ink[i] > 128) rows.push(((i >> 2) / pic.width) | 0);
+  const down = r => at(0, 0, 0.1002 + (r / 128) * 0.0598)[1];
+  const ends = [-0.68, 0.68].flatMap(x => [at(x, 0, 0), at(x, -0.0225, 0.16)]), seen = [...document.querySelectorAll('.ps-top > *, .ps-map, .ps-keys, .ps-foot')].filter(e => e.getClientRects().length).map(e => [e, e.getBoundingClientRect()]);
+  const above = seen.filter(([e]) => e.parentNode.matches('.ps-top')), below = seen.filter(([e]) => !e.parentNode.matches('.ps-top'));
+  return { far: Math.min(...ends.map(e => e[1])), near: Math.max(...ends.map(e => e[1])), left: Math.min(...ends.map(e => e[0])), right: Math.max(...ends.map(e => e[0])), letter: rows.length ? down(rows.at(-1) + 1) - down(rows[0]) : null, from: Math.max(...above.map(([, r]) => r.bottom)), to: Math.min(...below.map(([, r]) => r.top)), wide: innerWidth };
+});
 
 const RUN = {
   async free(b) {
@@ -168,6 +179,30 @@ const RUN = {
       if (way === 'keys') { const still = await until(p, () => document.querySelector('.ps').classList.contains('quiet'), null, 9000); await p.mouse.move(400, 300); await p.mouse.move(420, 310); check('ways, keys: listening, the buttons step aside, and come back when the mouse moves', still && await until(p, () => !document.querySelector('.ps').classList.contains('quiet'), null, 1500)); }
       await shot(p, `way-${way}`);
       check(`ways, ${way}: no page errors`, !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
+    }
+  },
+  async over(b) {
+    const whole = at => at.far >= at.from && at.near <= at.to - 4 && at.left >= 0 && at.right <= at.wide, say = at => JSON.stringify(at, (k, v) => (typeof v === 'number' ? Math.round(v) : v));
+    for (const [kind, opts, sizes] of [['desk', { viewport: { width: 1536, height: 730 } }, OVER], ['phone', { ...PHONE, viewport: { width: 844, height: 390 } }, PHONES.filter(([w, h]) => w > h)]]) {
+      const { ctx, p, errs } = await sit(b, opts, 'way=keys');
+      for (const [w, h] of sizes) {
+        await p.setViewportSize({ width: w, height: h }); const bad = [];
+        for (const to of ['free', 'listen', 'learn']) {
+          if (to === 'free') await p.locator('[data-do="free"]').click(); else await take(p, 'golden-dreams', to);
+          await p.waitForTimeout(1500); const at = await lie(p); if (!whole(at) || (kind === 'desk' && to !== 'listen' && !(at.letter >= 9))) bad.push(`${to} ${say(at)}`);
+          if (w === 1536 || w === 1280 || w === 844) await shot(p, `over-${w}-${to}`);
+          // With every button out as well.
+          if (kind === 'desk' && await p.locator('.ps-more').isVisible()) { await p.locator('.ps-more').click(); await p.waitForTimeout(1500); const all = await lie(p); if (!whole(all)) bad.push(`${to}, all buttons ${say(all)}`); await p.locator('.ps-more').click(); }
+        }
+        check(`over, ${kind} ${w} by ${h}: the real keys and their letters are whole above the buttons`, !bad.length, bad.join('; '));
+      }
+      if (kind === 'desk') {
+        await p.setViewportSize({ width: 1536, height: 730 }); await p.locator('[data-do="free"]').click(); await p.waitForTimeout(1500);
+        const steps = await p.evaluate(async () => { const { camera } = __loft, V = camera.position.constructor, y = () => (1 - __piano.lights.root.localToWorld(new V(0, 0, 0.16)).project(camera).y) / 2 * innerHeight, ys = [y()]; __loft.pianoMode.take('golden-dreams', 'learn'); const t = performance.now(); while (performance.now() - t < 1600) { await new Promise(requestAnimationFrame); ys.push(y()); } return ys; });
+        const all = Math.abs(steps.at(-1) - steps[0]), most = Math.max(...steps.slice(1).map((y, i) => Math.abs(y - steps[i])));
+        check('over: from free play to a lesson the picture glides up, it does not jump', all > 10 && most < all * 0.35, JSON.stringify([all, most, steps.length]));
+      }
+      check(`over, ${kind}: no page errors`, !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
     }
   },
   async fit(b) {
