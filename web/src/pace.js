@@ -67,9 +67,11 @@ async function pump() {
   } finally { pumping = false; }
 }
 
-// Resolves after `ms` of somebody waiting at the door: the time my story plays does not count.
+// Resolves after `ms` of somebody waiting at the door: the time my story plays does not count, and a moment the page stood
+// still for its own work counts for no more than a slow frame, or that work would use up the wait for what it is doing.
+const STILL = 100;
 export async function patience(ms) {
-  for (let left = ms, was = performance.now(); left > 0;) { await frame(); const now = performance.now(); if (!story()) left -= now - was; was = now; }
+  for (let left = ms, was = performance.now(); left > 0;) { await frame(); const now = performance.now(); if (!story()) left -= Math.min(now - was, STILL); was = now; }
 }
 
 // Once nothing waits its turn any more.

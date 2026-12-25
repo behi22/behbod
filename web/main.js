@@ -115,7 +115,7 @@ engine.onTier(name => { world?.setGloss(name === 'high' || name === 'ultra'); wo
 // (browsers allow sound only after a key or a tap) and stays silent until I go in.
 const sound = new Sound(store, soundShown);
 const film = makeFilm();
-const door = makeDoor({ gate: $('gate'), loading: $('loading'), film, coarse, muted: () => !sound.wanted, startSound: () => { sound.start(); hush(true); } });
+const door = makeDoor({ gate: $('gate'), loading: $('loading'), film, coarse, muted: () => !sound.wanted, startSound: () => { sound.start(); sound.hush(true); } });
 $('film').classList.add('ready');
 // While it plays, the house waits for it to come on screen, then hands its graphics work over a piece at a time.
 paceWith(renderer, () => door.story);
@@ -790,7 +790,7 @@ function readPlaque(id, game) {
 // open, the wall's loops stop, and the house goes quiet while a film plays (a film starts muted if the house is).
 const screening = makeScreening({ store, muted: () => !sound.on,
   onOpen: () => { wall.pause(); restJudge(); }, onClose: () => { wall.resume(); restJudge(); },
-  onPlay: () => hush(true), onStop: () => hush(false) });
+  onPlay: () => sound.hush(true), onStop: () => sound.hush(false) });
 function watch() {
   if (film.playing || screening.isOpen) return;
   wardrobe.hide();
@@ -803,14 +803,8 @@ function playFilm(muted = !sound.on) {
   if (film.playing) return Promise.resolve();
   wardrobe.hide();
   keys.clear(); route = null;
-  wall.pause(); hush(true);
-  return film.open({ muted }).then(() => { hush(false); wall.resume(); });
-}
-function hush(quiet) {
-  if (!sound.ctx) return;
-  const g = sound.master.gain, t = sound.ctx.currentTime;
-  g.cancelScheduledValues(t);
-  if (quiet) g.setValueAtTime(0, t); else g.setTargetAtTime(sound.on ? 0.9 : 0, t, 0.3);
+  wall.pause(); sound.hush(true);
+  return film.open({ muted }).then(() => { sound.hush(false); wall.resume(); });
 }
 
 // ---------- input ----------
@@ -1386,10 +1380,10 @@ await allDone();
 $('gate').dataset.stage = 'warming';
 await engine.warmUp(k => door.progress(0.75 + 0.25 * k));
 endPacing();
-// What else is fetched once the house is open comes in behind my story, if that still plays and has all of its own by now.
+// What else is fetched once the house is open comes in behind my story, if that still plays and has enough of its own by now.
 (async () => {
   const shut = () => !$('gate').classList.contains('gone');
-  while (!(door.story && film.whole)) { if (!shut()) return; await breathe(); }
+  while (!(door.story && film.fed)) { if (!shut()) return; await breathe(); }
   await creatures.ahead();
   if (!coarse && shut()) askRange();
 })();
@@ -1398,7 +1392,7 @@ function goIn() { $('gate').classList.add('gone'); qualityNotice.opened(); sound
 $('enter').classList.add('ready');
 const matchday = makeMatchday({ world, store, clock: () => (out3d ? out3d.clock() : new Date()) }); matchday.start(); window.__matchday = matchday;
 // In through the door: straight from Enter, or from my story's end; the sound comes up as I step in.
-door.ready(() => { hush(false); goIn(); });
+door.ready(() => { sound.hush(false); goIn(); });
 if (params.has('auto')) { door.skip(); $('gate').classList.add('gone'); qualityNotice.opened(); sound.startOnInput(); controls.start(); rangeLater(); }
 window.__loft = { pos, keys, gaze, useDesk, leaveDesk, nextHead: () => me.nextHead(), renderer, camera, scene, meta, world, me, progress, creatures, range, scope, audio, out3d, pianoMode, wall, screening, printer, rubik, act: id => act(things.items.find(i => i.id === id)), stand,
   walkTo: (x, y, z) => walkTo(b2t(x, y, z)), goTo, chair, get route() { return route ? route.points.length : 0; }, wardrobe,

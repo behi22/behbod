@@ -19,23 +19,26 @@ export async function drawAhead(renderer, group, scene, { screen = false, rest }
   for (const l of lamps) l.layers.enable(LAYER);
   eye.layers.set(LAYER);
   group.traverse(o => { if (o.isMesh && o.visible) pieces.push(o); });
-  for (const o of pieces) {
-    const shaders = [...(renderer.properties.get(o.material).programs?.values() || [])].map(p => p.id).join();
-    if (drawn.has(shaders)) continue;
-    drawn.add(shaders);
-    await rest();
-    const target = renderer.getRenderTarget(), { visible } = group, { mask } = o.layers, { frustumCulled } = o;
-    try {
-      group.visible = true; o.layers.set(LAYER); o.frustumCulled = false;
-      renderer.setRenderTarget(into);
-      renderer.render(stage, eye);
-    } finally {
-      group.visible = visible; o.layers.mask = mask; o.frustumCulled = frustumCulled;
-      renderer.setRenderTarget(target);
+  try {
+    for (const o of pieces) {
+      const shaders = [...(renderer.properties.get(o.material).programs?.values() || [])].map(p => p.id).join();
+      if (drawn.has(shaders)) continue;
+      drawn.add(shaders);
+      await rest();
+      const target = renderer.getRenderTarget(), { visible } = group, { mask } = o.layers, { frustumCulled } = o;
+      try {
+        group.visible = true; o.layers.set(LAYER); o.frustumCulled = false;
+        renderer.setRenderTarget(into);
+        renderer.render(stage, eye);
+      } finally {
+        group.visible = visible; o.layers.mask = mask; o.frustumCulled = frustumCulled;
+        renderer.setRenderTarget(target);
+      }
     }
+  } finally {
+    for (const l of lamps) l.layers.disable(LAYER);
+    into.dispose();
   }
-  for (const l of lamps) l.layers.disable(LAYER);
-  into.dispose();
 }
 
 // What three and the graphics card still leave for the first look at a piece (its shape sent over, the card's own last build of

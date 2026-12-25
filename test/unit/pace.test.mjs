@@ -10,6 +10,7 @@ globalThis.setTimeout = () => 0;
 const tick = async () => { for (const f of frames.splice(0)) f(); await new Promise(r => setImmediate(r)); };
 const { paceWith, settle, pause, soon, patience, allDone, endPacing } = await import('../../web/src/pace.js');
 const { whenIdle } = await import('../../web/src/pure/slices.js');
+const { makeLaying } = await import('../../web/src/pure/laying.js');
 function rig({ lag = 2, lost = false } = {}) {
   const log = [];
   const gl = {
@@ -216,4 +217,22 @@ test('small pictures share a turn, a big one has its own', async () => {
   await drain();
   assert.deepEqual(log, ['fence', 'a', 'b', 'fence', 'big', 'fence', 'c', 'fence', 'd']);
   endPacing();
+});
+
+// Regression: the coffee table's 8 seconds ran out while the page stood still for the very pictures it waited for, and it was bare
+// as the door opened: every time in Firefox, and behind my story on a busy laptop.
+test('a page that stands still for its own work does not use up the wait, and my story uses none of the table\'s', async () => {
+  const { renderer } = rig(), real = performance.now;
+  let story = 'on', now = 0, over = false, laid = null, come;
+  performance.now = () => now;
+  try {
+    paceWith(renderer, () => story);
+    const set = () => { over = false; makeLaying({ feast: null, bring: id => (id === 'shelf' ? Promise.resolve({ id }) : new Promise(done => { come = () => done({ id }); })), lay: x => { if (x.id !== 'shelf') laid = x.id; }, clear() {}, seen: () => true, say() {}, wait: patience }).behindTheBar().then(() => { over = true; }); };
+    set();
+    const pass = async (n, ms) => { for (let i = 0; i < n; i++) { now += ms; await tick(); } };
+    await pass(1200, 10); assert.equal(over, false, 'twelve seconds of my story');
+    story = null; await pass(5, 3000); assert.equal(over, false, 'five turns of three seconds');
+    come(); await drain(); assert.deepEqual([laid, over], ['everyday', true]);
+    set(); await pass(790, 10); assert.equal(over, false); await pass(20, 10); assert.equal(over, true, 'a table that never comes holds the door for eight seconds of a page that runs');
+  } finally { performance.now = real; endPacing(); }
 });
