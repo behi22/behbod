@@ -109,3 +109,43 @@ test('with no way anywhere her zoomies end by themselves, and do not hold the pa
   assert.ok(wild && asked > 3 && asked < 60, `${asked} ways asked for`);
   assert.equal(state, 'sit');
 });
+
+// The lounge pit lies 0.45 m lower: set down about it on the floor there is, how long each of the three has none under it.
+async function overAir(places, begin, { secs = 12, me = [11.5, 11, 0], seed = 7 } = {}) {
+  const air = { pishi: 0, jessi: 0, bh22: 0 }, been = new Set(); let on = false;
+  await life(60, seed, me, (C, t, col, ctx) => {
+    if (!on) {
+      on = true;
+      for (const [id, [x, y, z]] of Object.entries(places)) { const a = C[id]; a.epoch++; Object.assign(a, { hop: null, onFloor: true, route: [], pending: null, then: null, facing: 0, state: { pishi: 'sit', jessi: 'sniff', bh22: 'pause' }[id], timer: 3 }); a.pos.set(x, z, -y); if (id !== 'bh22') C.moves.stand(a); }
+      begin(C, ctx);
+    }
+    been.add(C.pishi.state);
+    // BH-22 springs from step to step, a hand high.
+    for (const id of Object.keys(air)) { const a = C[id], { x, y, z } = a.pos; if (a.onFloor && !a.hop && [[0, 0], [0.08, 0], [-0.08, 0], [0, 0.08], [0, -0.08]].every(([u, v]) => Math.abs(col.groundAt(x + u, z + v, y + 0.05) - y) > (id === 'bh22' ? 0.25 : 0.11))) air[id] += 1 / 60; }
+  }, secs / 60);
+  return { air, been };
+}
+test('she hisses and runs from the pit, its steps and its edge, and none of the three ever stands on air', async () => {
+  for (const [where, pishi, jessi, bh22] of [['in the pit', [2.75, 12.6, -0.45], [3.4, 12.6, -0.45], [7.8, 12.6, -0.45]], ['on its steps', [9.65, 9.5, -0.15], [9.35, 10.1, -0.3], [8.8, 11, -0.45]], ['at its edge', [5, 13.75, 0], [5.6, 13.75, 0], [10.6, 11.6, 0]]]) {
+    const { air, been } = await overAir({ pishi, jessi, bh22 }, C => { C.start('hiss'); C.start('visit'); }, { secs: 20 });
+    assert.ok(been.has('flee') && been.has('treesit'), `${where}: ${[...been]}`);
+    assert.ok(Object.values(air).every(s => s < 0.1), `${where}: ${JSON.stringify(air)}`);
+  }
+});
+test('petted round the corner of the pit they come to me by the floor or stay, never straight over the edge', async () => {
+  for (const id of ['pishi', 'jessi']) for (const [me, her] of [[[10.02, 12.95, 0], [9.3, 13.75, 0]], [[9.2, 13.8, 0], [9.95, 13.0, 0]], [[10.02, 7.6, 0], [9.3, 6.85, 0]], [[2.2, 7.6, 0], [2.95, 6.85, 0]]]) {
+    const { air } = await overAir({ [id]: her }, (C, ctx) => C.act(id, ctx), { me, secs: 8 });
+    assert.ok(air[id] < 0.1, `${id} from ${her} to me at ${me}: ${air[id].toFixed(2)} s on air`);
+  }
+});
+test('from close under the wall of the pit they go their way by the steps, never on through it under the floor', async () => {
+  for (const id of ['pishi', 'jessi']) for (const at of [[7.7, 13.3, -0.45], [3.2, 7.25, -0.45]]) {
+    const { air } = await overAir({ [id]: at }, () => {}, { secs: 14 });
+    assert.ok(air[id] < 0.1, `${id} from ${at}: ${air[id].toFixed(2)} s off the floor`);
+  }
+});
+
+test('a speech bubble stands nearer to the eye than my hand: the engine still has the line that is changed for it', () => {
+  const [, line] = readFileSync('web/src/creatures.js', 'utf8').match(/vertexShader\.replace\('([^']+)'/), engine = readFileSync('web/vendor/three/three.module.js', 'utf8'), at = engine.indexOf('uniform float rotation;\\nuniform vec2 center;');
+  assert.ok(at > 0 && engine.slice(at, at + 1500).includes(line), line);
+});

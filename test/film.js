@@ -1,11 +1,15 @@
 // My story: offered at the door on any key, replayed from the TV and the computer. In Chrome on a desktop and a phone
 // it plays the right cut filling the window with no player, keeps the house quiet, skips on a held Space or finger,
 // keeps the loading line off the picture, ends at the door on the drawing (in, or watch again) and lets you in.
+// Skipped after 9 s while the house still loads at high quality, it has lost next to no picture, its sound never waited, and
+// the wait at the door is short (run it with the machine otherwise quiet).
 // Firefox and WebKit under Playwright may lack the video's codec, so there it must either play or say it cannot.
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const VIEWS = [['desktop', { viewport: { width: 1280, height: 800 } }, 'wide'], ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, 'tall']];
+
+const CHROME = { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--mute-audio'] };
 
 const rows = [];
 const check = (name, ok, detail = '') => rows.push(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' (' + detail + ')' : ''}`);
@@ -44,7 +48,7 @@ const holdFinger = async p => {
 const inside = p => p.evaluate(() => ({ film: !!document.querySelector('.video.film'), gate: document.querySelector('#gate').classList.contains('gone'), gain: __loft.houseGain, mode: __loft.mode }));
 
 async function chrome() {
-  const b = await launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
+  const b = await launch(pw.chromium, CHROME);
   for (const [view, opts, cut] of VIEWS) {
     const { ctx, p, errs } = await page(b, opts);
     const tag = `chrome ${view}`;
@@ -59,12 +63,12 @@ async function chrome() {
     let s = await state(p);
     check(`${tag}: ${opts.hasTouch ? 'a tap' : 'any key'} plays the ${cut} cut at the door`, played && s && s.src.endsWith(`home-film-${cut}.mp4`), s && `${s.src.split('/').pop()} at ${s.t.toFixed(1)} s`);
     check(`${tag}: it fills the window, its shape kept, with no player`, s && s.fits && s.fill > 0.97 && Math.abs(s.ratio - (cut === 'wide' ? 16 / 9 : 9 / 16)) < 0.02 && !s.controls, s && `fill ${s.fill.toFixed(3)}, ratio ${s.ratio.toFixed(3)}`);
-    check(`${tag}: the house is silent while it plays`, s && s.gain === 0, s && `gain ${s.gain}`);
+    check(`${tag}: the house is silent while it plays`, s && !s.gain, s && `gain ${s.gain}`);
     check(`${tag}: it says how to skip it`, s && s.label === (opts.hasTouch ? 'Hold to skip' : 'Hold SPACE to skip'), s && s.label);
     check(`${tag}: the loading line, BH-22 and the skip ring stay off the picture`, s && s.over && s.clear, JSON.stringify(s && { over: s.over, clear: s.clear }));
-    // The room stops drawing while it plays; things that come late are made ready behind it, a frame each.
+    // The room stops drawing while it plays; what else the house fetches is made ready behind it, a piece at a time.
     let f0, f1;
-    for (let i = 0; i < 12 && (f0 === undefined || f1 !== f0); i++) {
+    for (let i = 0; i < 45 && (f0 === undefined || f1 !== f0); i++) {
       f0 = await p.evaluate(() => __loft.renderer.info.render.frame);
       await p.waitForTimeout(1000);
       f1 = await p.evaluate(() => __loft.renderer.info.render.frame);
@@ -153,7 +157,7 @@ async function chrome() {
 
 // The story's end at the door, and the story started before the house is ready.
 async function ending() {
-  const b = await launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
+  const b = await launch(pw.chromium, CHROME);
   const { ctx, p, errs } = await page(b, { viewport: { width: 1280, height: 800 } });
   // The house's canvases sent to the graphics card in each frame, and when the story's first frame and the house's
   // sound came.
@@ -197,9 +201,9 @@ async function ending() {
   const notYet = await p.evaluate(() => document.querySelector('#enter').getAttribute('aria-disabled') === 'true' && !window.__loft);
   check('ending: any key plays the story before the house is ready', early && notYet, JSON.stringify({ early, notYet }));
   // Regression: the house's sound, half a second or more to start, started from the key and the story
-  // waited for it.
+  // waited for it. It starts once the story is over.
   const order = await p.evaluate(() => ({ frame: window.__frameAt, sound: window.__soundAt }));
-  check("ending: the story's first frame comes before the house's sound starts", order.frame > 0 && order.sound > order.frame, JSON.stringify(order));
+  check("ending: the house's sound does not start while the story plays", order.frame > 0 && order.sound === undefined, JSON.stringify(order));
   // Regression: behind the story the house sent all its canvases to the graphics card at once (107 in under a second)
   // and built the gold's shaders on the spot, and the story's first frame came 4 s after the key. Three seconds in, the
   // house's screens are part way up, a few at a time.
@@ -219,19 +223,25 @@ async function ending() {
   await p.waitForTimeout(1500);
   const afterSkip = await inside(p);
   check('ending: skipped before home is ready, back to the door with no ending, then in by itself, sound on', !back.film && !back.end && back.going && back.prompt === 'hidden' && by && afterSkip.gain > 0.8 && afterSkip.mode === 'walk', JSON.stringify({ back, afterSkip }));
-  // Regression: the house's biggest pictures, painted behind the story even one at a time, still cost it frames. They
-  // wait out the story, and with it skipped are all painted before the house is shown, so its first look has them.
+  // The house's biggest pictures are all painted before it is shown, so its first look has them.
   const big = await p.evaluate(() => {
     const T = __loft.screens.textures, map = n => __loft.scene.getObjectByName(n)?.material?.map?.image;
     const pics = { view: T.backdrop.image, neon: T.neon.image, mat: T.mat.image, postit: T.postit.image, kit: T.jersey.image, stickers: map('laptop_stickers') };
     return Object.fromEntries(Object.entries(pics).map(([k, c]) => [k, c ? { w: c.width, when: [...(window.__painted.get(c) || [])], sent: window.__sent.get(c) || [] } : null]));
   });
-  check('ending: the biggest pictures wait out the story, and skipped, are all painted before the house is shown',
-    Object.values(big).every(x => x && x.w >= 256 && x.when.includes('door') && !x.when.includes('story')), JSON.stringify(big));
-  // Regression: five of them still went to the graphics card blank while the story played, the cost held back, and
-  // again once painted. None goes while it plays; each goes once, painted, before the house is shown.
-  check('ending: the biggest pictures go to the graphics card once, painted, at the door, none while the story plays',
-    Object.values(big).every(x => x && x.sent.filter(s => !s.startsWith('in')).join() === 'door'), JSON.stringify(Object.fromEntries(Object.entries(big).map(([k, x]) => [k, x?.sent]))));
+  check('ending: the biggest pictures are all painted before the house is shown', Object.values(big).every(x => x && x.w >= 256 && x.when.some(w => w !== 'in')), JSON.stringify(big));
+  // Regression: five of them went to the graphics card blank, and again once painted. Each goes painted, and once (the view may
+  // be painted again as the weather comes).
+  check('ending: and go to the graphics card once each, painted',
+    Object.entries(big).every(([k, x]) => x && (k === 'view' ? /^(story|door)(,(story|door))?$/ : /^(story|door)$/).test(x.sent.filter(s => !s.startsWith('in')).join())), JSON.stringify(Object.fromEntries(Object.entries(big).map(([k, x]) => [k, x?.sent]))));
+  // Regression: painted by the graphics card, which shows the story too, the house's pictures cost the story 23 of its own. Only
+  // the few screens that move are painted there.
+  const onCard = await p.evaluate(() => {
+    const T = __loft.screens.textures, live = new Set([T.tv, T.about, T.main].map(t => t.image));
+    return [...window.__painted].filter(([c, when]) => when.has('story') && !live.has(c) && !c.getContext('2d').getContextAttributes().willReadFrequently).map(([c]) => `${c.width}x${c.height}`);
+    // 800 by 450: the loops on the screening wall; 384 by 154: the desk map's land, whose very edges the card draws.
+  });
+  check('ending: behind the story the processor paints them, all but the few screens that move', onCard.every(s => /^(800x450|384x154)$/.test(s)), onCard.join(' '));
   // Watched to its end (on a fresh visit, home ready): the ending, Watch again plays it from the start.
   await p.goto(BASE + '/?q=low');
   await p.waitForFunction(() => document.querySelector('#enter.ready') && document.querySelector('#enter').getAttribute('aria-disabled') === 'false', null, { timeout: 90000 });
@@ -266,6 +276,45 @@ async function ending() {
   await b.close();
 }
 
+// The story over the busiest of the loading: the pictures it loses, whether its sound ever waits, and the wait once it is skipped.
+async function smooth() {
+  const b = await launch(pw.chromium, CHROME);
+  const { ctx, p, errs } = await page(b, { viewport: { width: 1440, height: 900 } });
+  await p.addInitScript(() => {
+    if (window.top !== window) return;
+    window.__film = { lost: 0, all: 0, waits: [], jump: 0, sound: 0 };
+    const AC = window.AudioContext, v = () => document.querySelector('.video.film video');
+    window.AudioContext = class extends AC { constructor(...a) { super(...a); if (v()) __film.sound++; this.addEventListener('statechange', () => { if (v()) __film.sound++; }); } };
+    let seen = null, off = null;
+    const look = () => {
+      const f = v();
+      if (f && f !== seen) { seen = f; for (const e of ['waiting', 'stalled']) f.addEventListener(e, () => { if (f.currentTime > 0.1) __film.waits.push(`${e} at ${f.currentTime.toFixed(1)} s`); }); }
+      if (f) { const q = f.getVideoPlaybackQuality(); __film.lost = q.droppedVideoFrames; __film.all = q.totalVideoFrames; }
+      if (f && !f.paused && f.currentTime > 0.5) { const d = f.currentTime * 1000 - performance.now(); if (off !== null) __film.jump = Math.max(__film.jump, Math.abs(d - off)); off = d; }
+      if (!window.__inAt && document.getElementById('gate')?.classList.contains('gone')) window.__inAt = performance.now();
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await p.goto(BASE + '/?q=high');
+  await p.waitForSelector('#film');
+  await p.waitForTimeout(700);
+  await p.keyboard.press('k');
+  await playing(p);
+  await p.waitForFunction(() => document.querySelector('.video.film video')?.currentTime > 9, null, { timeout: 30000 });
+  const at = await p.evaluate(() => performance.now()), film = await p.evaluate(() => ({ ...__film }));
+  await p.keyboard.press('Escape');
+  await p.waitForFunction(() => window.__inAt, null, { timeout: 60000 });
+  const wait = (await p.evaluate(() => __inAt) - at) / 1000;
+  // It lost 20 of 228 before the house's pictures were painted by the processor.
+  check('behind the story: it loses next to none of its pictures while the house loads', film.all > 180 && film.lost <= 4, `${film.lost} of ${film.all}`);
+  check('behind the story: its sound never waits, its clock never jumps, and no other sound starts', !film.waits.length && film.jump < 60 && !film.sound, JSON.stringify(film));
+  check('behind the story: skipped after 9 s, home is open within 4 s', wait < 4, `${wait.toFixed(1)} s`);
+  check('behind the story: no page errors', !errs.length, errs.join(' | '));
+  await ctx.close();
+  await b.close();
+}
+
 async function other(name, type) {
   const b = await launch(type);
   const { ctx, p, errs } = await page(b, { viewport: { width: 1280, height: 800 } });
@@ -286,6 +335,7 @@ async function other(name, type) {
 }
 
 (async () => {
+  await smooth();
   await chrome();
   await ending();
   await other('firefox', pw.firefox);

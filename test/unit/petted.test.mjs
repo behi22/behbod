@@ -99,7 +99,7 @@ test('my back bends just far enough for my hand to get to her, and no further th
   const spine = [[[0, 0.8, 0], 0.4], [[0, 0.95, 0], 0.35], [[0, 1.1, 0], 0.25]], shoulder = [-0.14, 1.28, 0], axis = [1, 0, 0];
   const bend = (at, most) => leanFor(shoulder, at, 0.45, spine, axis, most);
   assert.deepEqual(bend([-0.14, 1, 0.3]), { lean: 0, short: 0 });
-  const low = bend([-0.14, 0.75, 0.35]), lower = bend([-0.14, 0.62, 0.4]);
+  const low = bend([-0.14, 0.84, 0.34]), lower = bend([-0.14, 0.62, 0.4]);
   assert.ok(low.lean > 0.2 && lower.lean > low.lean && lower.lean <= 0.95 && !low.short && lower.short > 0.05, `${low.lean} ${lower.lean}`);
   const far = bend([-0.14, 0, 2]);
   assert.ok(far.lean <= 0.95 && far.short > 1, `${far.lean} ${far.short}`);

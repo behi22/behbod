@@ -16,6 +16,12 @@ const rolled = (foot, ball, k) => unit(mix(unit(minus(foot.ankle, foot.ball)), u
 // Where my knees, shins and feet are on the floor then, [to my left, ahead]: what must be free.
 export const LEGS = { Bend: [], Floor: [[0.2, 0.26], [0.2, 0.1], [-0.2, 0.18], [-0.23, 0], [-0.24, -0.28]], Seat: [-0.23, 0.23].flatMap(x => [0.18, 0, -0.15, -0.3].map(z => [x, z])) };
 
+// The knees asked of me by a pet (`hers`, creatures.hands): turned to her first, then down on them; and up again only once
+// my hand is off her (`out`: it is not yet; `last`: the knees I am on), unless I walk off. How far I crouch for her: not
+// at all where I kneel, or I would duck, rise and then go down.
+export const kneesFor = (hers, { knelt, facing, off, out, last }) => (hers ? (knelt || Math.cos(hers.way - facing) > 0.99 ? hers.knees : null) : !off && knelt && out ? last : null);
+export const crouchFor = hers => (hers?.knees ? 0 : hers?.low || 0);
+
 export function kneelAt(k, family) {
   const F = FAMILIES[family], both = family === 'Seat', down = smooth(both ? k / 0.62 : k), roll = family === 'Bend' ? 0 : smooth(both ? k / 0.45 : k / 0.8);
   const right = { ball: RIGHT.ball, ankle: rolled(RIGHT, RIGHT.ball, roll), knee: [-0.1, -0.3, 1], toes: roll };

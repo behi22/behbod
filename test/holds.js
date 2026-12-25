@@ -29,9 +29,9 @@ function spy() {
 // The house's frames (its camera) and its draw calls over a second.
 const drawn = p => p.evaluate(() => new Promise(r => {
   const R = __loft.renderer, draw = R.render, d0 = __draws;
-  let n = 0;
-  R.render = function (s, c) { if (c === __loft.camera) n++; return draw.apply(this, arguments); };
-  setTimeout(() => { R.render = draw; r({ frames: n, calls: __draws - d0 }); }, 1000);
+  let n = 0, board = 0;
+  R.render = function (s, c) { if (c === __loft.camera) { if (s === __loft.scene) n++; else board++; } return draw.apply(this, arguments); };
+  setTimeout(() => { R.render = draw; r({ frames: n, calls: __draws - d0, ...(board && { board }) }); }, 1000);
 }));
 // As when E is pressed beside it: the prompt is up as it opens, in the same moment.
 const act = (p, id) => p.evaluate(id => { document.getElementById('prompt').classList.add('on'); __loft.act(id); }, id);
@@ -112,7 +112,7 @@ const HELD = [
   ['the chess plaque card', p => panel('.plq-back')(p, 'plaque_chess')],
   ['holochess', p => panel('.g-overlay')(p, 'holochess')],
   // The house's own renderer draws the board: held once it stands, the levels' three small pictures are drawn and the room
-  // behind has gone soft, which takes a moment.
+  // behind has gone soft, which takes a moment. After that only the board is drawn, a few pieces of it, as its lamps' flames stir.
   ['backgammon', async p => { await act(p, 'backgammon'); const up = await until(p, () => document.querySelectorAll('.g-bgx:not(.g-wait) .g-bgx-fig.g-in').length === 3, null, 60000); await p.waitForTimeout(1000); return up; }],
   ['the arcade menu', p => panel('.g-overlay .g-menu')(p, 'arcade')],
   ['Striker 22, the shootout', p => arcade(p, 1, 'STRIKER 22')],
@@ -175,7 +175,7 @@ const HELD = [
       await until(p, () => !document.querySelector('.pn, .g-overlay, .plq-back') && !__loft.screening.isOpen, null, 5000);
       await p.waitForTimeout(400);
       const back = await drawn(p);
-      check(`${name}: the room holds still behind it, and draws again once it closes`, opened && held.frames === 0 && held.calls === 0 && back.frames > 5, `opened ${opened}, behind ${JSON.stringify(held)}, after ${JSON.stringify(back)}`);
+      check(`${name}: the room holds still behind it, and draws again once it closes`, opened && held.frames === 0 && (name === 'backgammon' ? held.calls <= 10 * (held.board || 0) && !((held.board || 0) > 30) : held.calls === 0) && back.frames > 5, `opened ${opened}, behind ${JSON.stringify(held)}, after ${JSON.stringify(back)}`);
     }
     // The two films are black: a new window size under them draws nothing, and back at the films' picker the room is there.
     // Not awaited: its promise ends with the film.

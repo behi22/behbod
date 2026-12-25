@@ -10,8 +10,10 @@ import { STALE } from './pure/rebuild.js';
 // Asking whether a program linked waits until the card has built it, and three waits only for the program each
 // material was last asked for (a material drawn meanwhile, like my hoodie, moves that on to another): in the background
 // each program is waited for between frames until it is built, then used.
-export async function useAhead(renderer, materials, { logs = false, rest = null, stale = () => false } = {}) {
+const moment = () => new Promise(done => setTimeout(done, 10));
+export async function useAhead(renderer, materials, { logs = false, rest = null, stale = () => false, told = () => {} } = {}) {
   const programs = new Set();
+  let done = 0;
   for (const m of materials) for (const p of renderer.properties.get(m)?.programs?.values() || []) programs.add(p);
   const gl = renderer.getContext(), checks = renderer.debug.checkShaderErrors;
   const built = renderer.extensions?.has('KHR_parallel_shader_compile') ? renderer.extensions.get('KHR_parallel_shader_compile').COMPLETION_STATUS_KHR : null;
@@ -24,9 +26,19 @@ export async function useAhead(renderer, materials, { logs = false, rest = null,
     try { p.getUniforms(); } finally { renderer.debug.checkShaderErrors = checks; }
   };
   const whenBuilt = async p => {
-    while (built && !gl.isContextLost() && !gl.getProgramParameter(p.program, built)) { await rest(); if (stale()) throw STALE; }
+    while (built && !gl.isContextLost() && !gl.getProgramParameter(p.program, built)) { await moment(); await rest(); if (stale()) throw STALE; }
     use(p);
+    told(++done / programs.size);
   };
   if (rest) await inSlices([...programs], whenBuilt, { rest });
   else for (const p of programs) use(p);
+}
+// A scene's shaders built in the background for drawing into `target`. A first draw that comes sooner holds the graphics card
+// until they are, and the film at the door with it.
+export async function readyFor(renderer, scene, camera, target) {
+  if (!renderer.compileAsync) return;
+  const was = renderer.getRenderTarget();
+  let job;
+  try { renderer.setRenderTarget(target); job = renderer.compileAsync(scene, camera); } finally { renderer.setRenderTarget(was); }
+  await job;
 }

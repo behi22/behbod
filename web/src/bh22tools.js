@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { VAC, vacAt, slides, hose } from './pure/bh22tools.js';
 import { NOSE, bar } from './pure/bh22lines.js';
 import { asLight, thinShape } from './bh22lights.js';
+import { penOf } from './pure/pen.js';
 
 // The tools BH-22 carries inside (their shapes are built with its body, blender/build_bh22.py; their arithmetic is
 // pure/bh22tools.js). `part(name)`: one of its loose parts, its origin at its pivot.
@@ -9,7 +10,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 // A soft pool of light, brightest in its middle.
 function pool(w, d) {
   const c = document.createElement('canvas'); c.width = c.height = 64;
-  const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  const g = penOf(c), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   for (const [k, a] of [[0, 0.55], [0.35, 0.3], [0.7, 0.07], [1, 0]]) gr.addColorStop(k, `rgba(120,255,238,${a})`);
   g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;

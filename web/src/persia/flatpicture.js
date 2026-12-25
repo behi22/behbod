@@ -41,8 +41,8 @@ export function makeFlatPicture(renderer, mesh, plain, U, { middle, front, half,
     let took = 0;
     try {
       stage.children = [mesh]; renderer.setRenderTarget(trial);
-      // The first is the warm-up.
-      for (let i = 0; i < 2; i++) { const from = performance.now(); renderer.render(stage, cam); drawn(); took = performance.now() - from; }
+      // The first is the warm-up, and one that is slow may only have come while the card was busy with the rest of the house.
+      for (let i = 0; i < 2 || (i < 4 && took >= SLOW); i++) { const from = performance.now(); renderer.render(stage, cam); drawn(); took = performance.now() - from; }
     } finally { stage.children = []; renderer.setRenderTarget(was); trial.dispose(); }
     return took < SLOW;
   }
@@ -71,7 +71,7 @@ export function makeFlatPicture(renderer, mesh, plain, U, { middle, front, half,
     const draw = (thing, into) => { stage.children = [thing]; renderer.setRenderTarget(into); renderer.render(stage, cam); };
     try {
       renderer.setRenderTarget(one);
-      stage.children = [mesh, screen];
+      stage.children = [mesh, screen, shape];
       if (rest) { const built = renderer.compileAsync(stage, cam); put(); await built; }
       if (!quick()) return false;
       for (let i = 0; i < passes; i++) {

@@ -22,9 +22,12 @@ const CSS = `
 .dt-bar b { position: absolute; left: 18px; color: ${STYLE.ink}; }
 .dt-bar .ttl { position: absolute; left: 84px; color: ${STYLE.dim}; }
 .dt-bar .clk { position: absolute; right: 18px; color: ${STYLE.ink}; }
-.dt-win { position: absolute; background: ${STYLE.window}; border-radius: 10px; box-shadow: 0 8px 26px rgba(0,0,0,.55), inset 0 0 0 1px ${STYLE.edge}; overflow: hidden; }
-.dt-win.focus { box-shadow: 0 8px 26px rgba(0,0,0,.55), inset 0 0 0 1.5px rgba(62,230,196,.55); }
-.dt-title { position: absolute; left: 0; right: 0; top: 0; height: ${TITLE}px; background: ${STYLE.title}; cursor: grab; font-size: ${STYLE.small}px; line-height: ${TITLE}px; }
+.dt-win { position: absolute; background: ${STYLE.window}; border-radius: 10px; box-shadow: 0 8px 26px rgba(0,0,0,.55); }
+/* A border at twice the size, for a line of a dot and a half: an inner shadow, or round corners that cut, are slow to their first showing (test/opens.js). */
+.dt-win::before { content: ''; position: absolute; left: 0; top: 0; width: 200%; height: 200%; box-sizing: border-box; border: 2px solid ${STYLE.edge}; border-radius: 20px; transform: scale(.5); transform-origin: 0 0; pointer-events: none; }
+.dt-win.focus::before { border: 3px solid rgba(62,230,196,.55); }
+.dt-win[data-app="shahnameh"] { overflow: hidden; }
+.dt-title { position: absolute; left: 0; right: 0; top: 0; height: ${TITLE}px; border-radius: 10px 10px 0 0; background: ${STYLE.title}; cursor: grab; font-size: ${STYLE.small}px; line-height: ${TITLE}px; }
 .dt-title span { position: absolute; left: 92px; color: ${STYLE.dim}; }
 .dt-win.focus .dt-title span { color: ${STYLE.ink}; }
 .dt-dot { position: absolute; top: ${TITLE / 2 - 6.5}px; width: 13px; height: 13px; border-radius: 50%; padding: 0; border: 0; cursor: pointer; }
@@ -54,7 +57,7 @@ const CSS = `
 .dt-key.op { font-weight: 700; color: ${STYLE.accent}; background: rgba(62,230,196,.12); } .dt-key.op:hover { background: rgba(62,230,196,.2); }
 .dt-key.go { font-weight: 700; color: #05110f; background: ${STYLE.accent}; } .dt-key.go:hover { background: #6ff0d6; }
 .dt-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.dt-dockbg { position: absolute; border-radius: 18px; background: rgba(12,18,28,.82); box-shadow: inset 0 0 0 1px rgba(127,138,160,.18); }
+.dt-dockbg { position: absolute; border-radius: 18px; background: rgba(12,18,28,.82); box-sizing: border-box; border: 1px solid rgba(127,138,160,.18); }
 .dt-icon { position: absolute; box-sizing: border-box; border-radius: 12px; padding: 0; background: #121a26; border: 1px solid rgba(127,138,160,.35); cursor: pointer; display: grid; place-items: center; }
 .dt-icon.on { background: #16302f; border-color: ${STYLE.accent}; }
 .dt-icon svg { width: 56%; height: 56%; fill: none; stroke: ${STYLE.ink}; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -71,7 +74,9 @@ const CSS = `
 .dt-pic { position: absolute; border-radius: 8px; background: #05080d; }
 .dt-game { position: absolute; touch-action: none; cursor: crosshair; }
 .dt.narrow .dt-title { cursor: default; position: sticky; z-index: 1; }
-.dt.narrow .dt-win { overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.dt.narrow .dt-win { box-shadow: 0 8px 26px rgba(0,0,0,.55), inset 0 0 0 1px ${STYLE.edge}; overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y; }
+.dt.narrow .dt-win.focus { box-shadow: 0 8px 26px rgba(0,0,0,.55), inset 0 0 0 1.5px rgba(62,230,196,.55); }
+.dt.narrow .dt-win::before { display: none; }
 .dt.narrow .dt-win[data-app="shahnameh"] { overflow: hidden; }
 .dt.narrow .dt-term { white-space: pre-wrap; word-break: break-word; display: flex; flex-direction: column; justify-content: flex-end; }
 .dt.narrow .dt-term div { height: auto; }

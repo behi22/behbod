@@ -4,7 +4,8 @@ How he sits, at the desk too, is as he chose it: no clip of that here.
 
 KEYS: for a clip, [frame, {side: row}], eased from one to the next; no row is the clip as it came. A row: the wrist moved
 (out, up, ahead; room metres), the hand turned (about his left, up, ahead; degrees), the fingers bent further, the elbow
-swung out, the shoulder brought ahead, and last, where it has one, the forearm turned under his watch (degrees).
+swung out, the shoulder brought ahead, and, where it has them, the forearm turned under his watch and the little finger
+bent on its own (degrees).
 """
 import bpy, math
 from mathutils import Vector, Quaternion
@@ -55,7 +56,7 @@ KEYS = {
         (10, {}),
         (16, {'r': ((0.039, -0.001, 0.017), (6.2, 4.8, 1.1), -43.1, 3.4, -4.2, 25.2)}),
         (18, {'r': ((0.078, 0.007, -0.025), (-3.8, 12.8, -11.2), 4.1, 20.5, -1.7, 34.4)}),
-        (20, {'r': ((0.104, 0.023, -0.008), (-12.2, 30, -8.6), -18.9, 10.1, 6, 34.4)}),
+        (20, {'r': ((0.104, 0.023, -0.008), (-12.2, 30, -8.6), -18.9, 10.1, 6, 34.4, -20)}),
         (23, {'r': ((0.032, 0.024, 0.033), (-4.6, 13.8, -14.4), 29.4, 54.7, 2.8, 25.2),
               'l': ((0.011, 0.011, -0.011), (12.7, -6.1, 2.5), -10.9, 18, -9.2)}),
         (25, {'r': ((0.019, 0.014, 0.020), (-2.8, 8.3, -8.7), 17.6, 32.8, 1.7, 14.9),
@@ -71,8 +72,8 @@ def _row(keys, side, frame):
     (a, ka), (b, kb) = before[-1], after[0]
     u = max(0.0, min(1.0, (frame - a) / (b - a))) if b > a else 0
     u = u * u * (3 - 2 * u)
-    p, q = (k.get(side) or ((0,) * 3, (0,) * 3, 0, 0, 0, 0) for k in (ka or {}, kb or {}))
-    flat = [([*r[0], *r[1], *r[2:]] + [0])[:10] for r in (p, q)]
+    p, q = (k.get(side) or ((0,) * 3, (0,) * 3, 0, 0, 0) for k in (ka or {}, kb or {}))
+    flat = [([*r[0], *r[1], *r[2:]] + [0, 0])[:11] for r in (p, q)]
     return [x + (y - x) * u for x, y in zip(*flat)]
 
 
@@ -87,7 +88,7 @@ def _turn(arm, name, axis, rad):
 
 def nudge(arm, side, row):
     sx = 1 if side == 'l' else -1
-    out, up, ahead, rx, ry, rz, more, swing, reach, under = [*row[:3], *(math.radians(v) for v in row[3:])]
+    out, up, ahead, rx, ry, rz, more, swing, reach, under, little = [*row[:3], *(math.radians(v) for v in row[3:])]
     upper, lower, hand = f'upperarm_{side}', f'lowerarm_{side}', f'hand_{side}'
     held = arm.pose.bones[hand].matrix.to_quaternion()
     wrist = S.head(arm, hand)
@@ -106,9 +107,9 @@ def nudge(arm, side, row):
     S._update()
     if under:
         S.turn_forearm(arm, side, under)
-    for finger in ('index', 'middle', 'ring'):
+    for finger in ('index', 'middle', 'ring', 'pinky'):
         for k in (1, 2, 3):
-            S.bend(arm, f'{finger}_0{k}_{side}', side, more, on_top=True)
+            S.bend(arm, f'{finger}_0{k}_{side}', side, more + (little if finger == 'pinky' else 0), on_top=True)
     S._update()
 
 

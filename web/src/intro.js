@@ -1,3 +1,5 @@
+import { stepBar } from './pure/loadbar.js';
+
 // The door in blueprint ink: the house drawn line by line as the site loads, BH-22 riding the loading line and saying
 // what it is doing, my story offered on any key (on a phone, a tap), and a way straight in once home is ready.
 export const HOUSE = ['M22 220 H378', 'M60 220 V126', 'M340 220 V126', 'M46 136 L130 62 L214 136', 'M186 136 L270 62 L354 136', 'M130 62 H270',
@@ -53,7 +55,7 @@ export function makeDoor({ gate, loading, film, coarse, muted, startSound }) {
   const fill = loading.querySelector('.done'), say = loading.querySelector('.say'), pct = loading.querySelector('.pct'), bhEl = loading.querySelector('.i-bh'), rider = loading.querySelector('.i-rider');
   const bh = makeBH(bhEl), press = gate.querySelector('#film'), enter = gate.querySelector('#enter');
   press.textContent = coarse ? 'TAP TO START' : 'PRESS ANY KEY';
-  let f = 0, shown = 0, isReady = false, onIn = null, inside = false, lineAt = 0, lineIdx = 0, hopped = false, going = false, last = performance.now(), speed = 0.1, sent = 0, lead = 0;
+  let f = 0, bar = { shown: 0, speed: 0.1, soon: 0 }, isReady = false, onIn = null, inside = false, lineAt = 0, lineIdx = 0, hopped = false, going = false, last = performance.now(), sent = 0, lead = 0;
   // The lines in a new order every visit, none said twice before all have been.
   const order = [...LINES];
   for (let i = order.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [order[i], order[j]] = [order[j], order[i]]; }
@@ -64,19 +66,15 @@ export function makeDoor({ gate, loading, film, coarse, muted, startSound }) {
 
   function draw(now) {
     if (inside) return;
-    // An even pace, about 8 s for the line. The files arrive in bursts and the page stalls while the house is built,
-    // so the real progress only nudges the speed, slowly: never dead still, never darting. Short of ready it eases to
-    // a stop near the end of the line; once home is ready it rolls on a touch quicker to the end.
     const dt = Math.max(0, Math.min(2.5, (now - last) / 1000)); last = now;
     // "Almost home" only once the last stretch has begun; while the house waits for my story it keeps telling what
     // it is doing.
-    const cap = isReady ? 1 : 0.92, want = isReady ? 0.3 : Math.min(0.2, Math.max(0.06, 0.12 + 0.3 * (f - shown)));
-    speed += (want - speed) * Math.min(1, dt * 0.5);
-    shown = Math.min(cap, shown + speed * dt * Math.min(1, Math.max(0.1, (cap - shown) / 0.1)));
+    bar = stepBar(bar, f, isReady, dt);
+    const { shown, soon } = bar;
     const p = Math.round(shown * 100);
     // The compositor carries the line and BH-22 toward where they will be in 2 s, never back, so the house's busiest
     // moments loading (up to about 2 s with no frame) never stop them.
-    if (now - sent > 200 || shown >= 1) { sent = now; lead = Math.max(lead, Math.min(cap, shown + speed * 2)); fill.style.transform = `scaleX(${lead})`; rider.style.transform = `translateX(${lead * 100}%)`; }
+    if (now - sent > 200 || shown >= 1) { sent = now; lead = Math.max(lead, soon); fill.style.transform = `scaleX(${lead})`; rider.style.transform = `translateX(${lead * 100}%)`; }
     pct.textContent = p + '%';
     ticks.forEach((t, i) => t.classList.toggle('lit', i * 10 <= p));
     paths.forEach((el, i) => { el.style.strokeDashoffset = String(1 - Math.max(0, Math.min(1, shown * paths.length - i))); });
@@ -102,13 +100,13 @@ export function makeDoor({ gate, loading, film, coarse, muted, startSound }) {
   function goIn() { if (inside || !isReady) return; inside = true; loading.hidden = true; loading.classList.remove('over'); onIn?.(); }
   function play() {
     if (film.playing || inside || going) return;
-    // The house's sound can take half a second or more to start and the story used to wait for it, so it starts once the
-    // story is on screen. Apple's browsers allow it only inside the key or the tap itself, so there it starts first.
+    // The house's sound starts once the story is over, so the story's own has the speakers to itself. Apple's browsers
+    // allow it only inside the key or the tap itself, so there it starts first.
     const soundFirst = navigator.vendor?.startsWith('Apple');
     if (soundFirst) startSound();
     // The house holds its loading till the story is on screen, which needs the page as it starts, or has had 3 s to.
     setTimeout(() => { on = true; }, 3000);
-    film.open({ muted: muted(), door: { ready: () => isReady, whenReady }, started: () => { on = true; if (!soundFirst) startSound(); } }).then(how => { if (how === 'in') { gate.classList.add('instant'); goIn(); } else if (how === 'wait') { going = true; gate.classList.add('going'); } });
+    film.open({ muted: muted(), door: { ready: () => isReady, whenReady }, started: () => { on = true; } }).then(how => { if (!soundFirst) startSound(); if (how === 'in') { gate.classList.add('instant'); goIn(); } else if (how === 'wait') { going = true; gate.classList.add('going'); } });
   }
   // A click or a tap anywhere on the door plays it, bar the way straight in (which waits for home, never plays it).
   gate.addEventListener('click', e => { if (!e.target.closest('#enter')) play(); });
@@ -121,11 +119,8 @@ export function makeDoor({ gate, loading, film, coarse, muted, startSound }) {
   });
 
   return {
-    progress(v) { f = Math.max(f, Math.min(0.97, v)); },
+    progress(v) { f = Math.max(f, Math.min(0.98, v)); },
     ready(fn) { onIn = fn; isReady = true; f = 1; readyNow(); },
-    // Resolves when the house may do its heavy graphics work: no story playing, or the story at its closing card,
-    // skipped or ended. Until then its graphics work is paced (pace.js).
-    quiet() { return new Promise(done => { const look = () => (story() ? setTimeout(look, 200) : done()); look(); }); },
     get story() { return story() ? (on ? 'on' : 'starting') : null; },
     // Straight in, no door (?auto, for the checks).
     skip() { inside = true; loading.hidden = true; },

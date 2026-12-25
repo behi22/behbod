@@ -6,6 +6,7 @@ import { handMaterials, buildHandHilt, makeBlade, HAND_BLADE } from './handsaber
 import { hatchWay, wayTime, wayAt } from './pure/hatch.js';
 import { prepare } from './range/room.js';
 import { whenIdle } from './pure/slices.js';
+import { penOf } from './pure/pen.js';
 import { BLADE, guard, bladeEnds, meets, hum, newTraining, stepTraining, blocked, stung, returned, rest, levelOf, COLOURS, colourOf, nextColour, coreOf, sparkOf, reachOf,
   GRADES, gradeOf, bestKey, POINTS, COMBO, alongBlade, PERFECT, isPerfect, SLOW, slowStep, pointerAt } from './pure/saber.js';
 export { makeKnight, readyKnight } from './knight.js';
@@ -157,7 +158,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
   sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
   const dot = document.createElement('canvas');
   dot.width = dot.height = 32;
-  const dg = dot.getContext('2d'), grad = dg.createRadialGradient(16, 16, 0, 16, 16, 16);
+  const dg = penOf(dot), grad = dg.createRadialGradient(16, 16, 0, 16, 16, 16);
   grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.35, 'rgba(255,220,170,0.7)'); grad.addColorStop(1, 'rgba(255,140,60,0)');
   dg.fillStyle = grad; dg.fillRect(0, 0, 32, 32);
   const sparks = new THREE.Points(sparkGeo, new THREE.PointsMaterial({ size: 0.028, map: new THREE.CanvasTexture(dot), color: new THREE.Color(2.4, 1.4, 0.7), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -199,7 +200,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
   // The grade the training opens at, kept on this device; each grade keeps its own best.
   const bestOf = id => Number(store?.get(bestKey(id))) || 0;
   let grade = gradeOf(store?.get('home.saber.level')), runGrade = grade;
-  let active = false, card = null, enterK = 0, lit = false, litK = 0, tr = null, best = bestOf(grade.id), visor = false;
+  let active = false, card = null, enterK = 0, lit = false, lightsUp = false, litK = 0, tr = null, best = bestOf(grade.id), visor = false;
   let hud = null, bar = null, pop = null, sting = null, glare = null, sheet = null, lightBtn = null, wasLevel = 0;
   const from = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
   const pointer = { x: 0.2, y: -0.2 }, held = new Set();
@@ -319,7 +320,8 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
       for (const b of bolts) { b.live = false; b.g.visible = false; }
     }
     closeCard();
-    if (!lit && enterK >= 1) setLit(true);
+    // Pressed before my hand is all the way up, it lights as it gets there.
+    lightsUp = !lit;
     drawHud();
   }
   function pause() { if (active && !card) showCard('pause'); }
@@ -570,7 +572,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
     setColour, setLevel,
     enter() {
       if (active) return false;
-      active = true; enterK = 0; lit = false; litK = 0; shake = 0; swingK = 0; slowLeft = 0; held.clear(); touchId = null;
+      active = true; enterK = 0; lit = lightsUp = false; litK = 0; shake = 0; swingK = 0; slowLeft = 0; held.clear(); touchId = null;
       pointer.x = 0.25; pointer.y = -0.15;
       const g = guard(pointer.x, pointer.y, view);
       handAt.fromArray(g.hand); dirAt.fromArray(g.dir);
@@ -619,6 +621,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
     },
     pose(dt, lookAt) {
       enterK = Math.min(1, enterK + dt / GLIDE);
+      if (lightsUp && enterK >= 1 && !card) { lightsUp = false; setLit(true); }
       const k = smooth(enterK);
       camera.position.lerpVectors(from.p, eyeAt, k);
       camera.quaternion.slerpQuaternions(from.q, facing, k);

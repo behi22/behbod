@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RUGS, laid, spot } from './pure/rugs.js';
 import { makeFringe, makeLoops } from './pure/rugshape.js';
 import { TILES, makeSurface } from './pure/tufts.js';
-import { settle, soon } from './pace.js';
+import { settle, soon, patience } from './pace.js';
 
 // The rugs. A rug's picture holds one dot a knot, pure dyes, with the pile's height in its alpha; the light on it is a
 // second small picture, baked in the finished house. So its colours stay sharp however near you come, and nothing of it
@@ -230,7 +230,7 @@ export function makeRugs({ scene, house, lamps, day = () => 0, renderer, coarse 
   // Before the house is shown: until all of it is here, but no longer than `most` ms. What is late takes its place when it comes.
   async function wait(most) {
     await lying;
-    await Promise.race([whole, pause(most)]);
+    await Promise.race([whole, patience(most)]);
     if (!api.ready) await made.here();
   }
   return api;

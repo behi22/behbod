@@ -22,9 +22,18 @@ export function makeTvMatch({ texture, at, normal, fps = () => 10, head = () => 
   const step = () => {
     for (const e of stepMatch(m, Math.random)) if (e.kind === 'goal') { goalBy = e.team; bannerLeft = BANNER; }
   };
+  const show = on => {
+    const mine = head();
+    drawTvMatch(on, c.width, c.height, m, cam, {
+      kits: pairKits(homeKitId(), awayKitId()), minute: minute(), banner: bannerLeft > 0 ? 'GOAL' : '', bad: goalBy === 1,
+      heads: m.squad.map(p => (p.team === 0 && p.num === 22 ? mine : p.team ? 'tv' : 'visor')),
+    });
+  };
   return {
     get match() { return m; },
     get minute() { return minute(); },
+    // A first picture nobody sees, painted while the house loads: the first costs 40 ms, the ones after it 2.
+    first() { const paper = document.createElement('canvas'); paper.width = c.width; paper.height = c.height; show(paper.getContext('2d')); },
     tick(dt, camera) {
       if (warm > 0) { const n = Math.min(warm, WARM_CHUNK); for (let i = 0; i < n; i++) stepMatch(m, Math.random); warm -= n; return; }
       acc = Math.min(acc + dt, 0.25);
@@ -40,11 +49,7 @@ export function makeTvMatch({ texture, at, normal, fps = () => 10, head = () => 
       if (paint < 1 / fps()) return;
       // What is left over counts toward the next, so a 60 Hz screen gets the full rate, not every third frame for 30.
       paint %= 1 / fps();
-      const mine = head();
-      drawTvMatch(g, c.width, c.height, m, cam, {
-        kits: pairKits(homeKitId(), awayKitId()), minute: minute(), banner: bannerLeft > 0 ? 'GOAL' : '', bad: goalBy === 1,
-        heads: m.squad.map(p => (p.team === 0 && p.num === 22 ? mine : p.team ? 'tv' : 'visor')),
-      });
+      show(g);
       texture.needsUpdate = true;
     },
   };

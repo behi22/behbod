@@ -7,9 +7,11 @@ const STYLE = { id: 'kit', css: `
 .g-kit { margin: 0 0 14px; }
 .g-kit-name { font-size: 11px; color: ${DIM}; letter-spacing: .06em; margin-bottom: 7px; }
 .g-kit-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
-.g-kit-sw { width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 1px solid rgba(255,255,255,.3); cursor: pointer; flex: none;
-  transition: transform .12s, box-shadow .12s; }
-.g-kit-sw[aria-pressed="true"] { box-shadow: 0 0 0 2px #05070b, 0 0 0 4px ${ACCENT}; transform: scale(1.06); }
+.g-kit-sw { position: relative; width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 1px solid rgba(255,255,255,.3); cursor: pointer; flex: none;
+  transition: transform .12s; }
+/* Lines, not a hard shadow, which is slow to its first showing (test/opens.js). */
+.g-kit-sw::before { content: ''; position: absolute; inset: -3px; border: 2px solid transparent; border-radius: 50%; outline: 2px solid transparent; transition: border-color .12s, outline-color .12s; pointer-events: none; }
+.g-kit-sw[aria-pressed="true"] { transform: scale(1.06); } .g-kit-sw[aria-pressed="true"]::before { border-color: #05070b; outline-color: ${ACCENT}; }
 .g-kit-sw:focus-visible { outline: 2px solid ${ACCENT}; outline-offset: 4px; }
 @media (hover: hover) { .g-kit-sw:hover { transform: scale(1.1); } }
 @media (pointer: coarse) { .g-kit-sw { width: 38px; height: 38px; } }

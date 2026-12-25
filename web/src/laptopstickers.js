@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { b2t } from './engine.js';
 import { SHEET, STICKERS, LOGO, onSheet } from './pure/laptop.js';
 import { soon } from './pace.js';
+import { penOf } from './pure/pen.js';
 
 // The closed laptop's lid (pure/laptop.js): eight stickers of my own drawing, each die-cut with a white border and a
 // faint shadow under its edge, and my logo etched in the middle. One picture laid just over the lid's flat top.
@@ -123,7 +124,7 @@ function drawSheet() {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
-  soon(c, () => { paintSheet(c.getContext('2d')); t.needsUpdate = true; }, { atCard: true });
+  soon(c, () => { paintSheet(penOf(c)); t.needsUpdate = true; });
   return t;
 }
 function paintSheet(g) {

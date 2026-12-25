@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import { EffectComposer, RenderPass, Pass, EffectPass, Effect, EffectAttribute, BloomEffect, VignetteEffect, NoiseEffect, BlendFunction } from 'postprocessing';
 import { TIERS, TIER_ORDER, effectsOf, ratioOf, samplesOf } from './pure/tier.js';
 import { makeRebuilder, STALE } from './pure/rebuild.js';
-import { inSlices, breathe as breath } from './pure/slices.js';
+import { inSlices } from './pure/slices.js';
+import { pause as breath } from './pace.js';
 import { useAhead } from './useahead.js';
+import { drawOnce } from './drawahead.js';
 import { usePictures } from './canvastex.js';
 
 // Colours per corner are read inside their piece: with several samples a dot, one read past its edge is a white dot.
@@ -61,7 +63,7 @@ export function makeEngine(canvas, coarse) {
   const mosaicU = { centre: new THREE.Uniform(new THREE.Vector2()), centre2: new THREE.Uniform(new THREE.Vector2()), drift: new THREE.Uniform(new THREE.Vector2()),
     radius: new THREE.Uniform(0), radius2: new THREE.Uniform(0), cells: new THREE.Uniform(3.4), aspect: new THREE.Uniform(1) };
   const onTier = [], layers = [];
-  let composer = null, tier = TIERS.medium, wanted = null, chains = null, bg = null, bgOn = true;
+  let composer = null, tier = TIERS.medium, wanted = null, asked = 0, chains = null, bg = null, bgOn = true;
   // A new size wipes the picture; it stays wiped until the next draw.
   let cleared = false, sizedAt = 0;
 
@@ -174,6 +176,7 @@ export function makeEngine(canvas, coarse) {
     if (stale()) throw STALE;
     return c;
   }
+  const ratioNow = () => Math.max(ratioOf(wanted, devicePixelRatio), asked);
   function apply(name) {
     tier = TIERS[name];
     renderer.setPixelRatio(ratioOf(name, devicePixelRatio));
@@ -186,6 +189,7 @@ export function makeEngine(canvas, coarse) {
   }
   function resize() {
     const w = innerWidth, h = innerHeight;
+    if (wanted && renderer.getPixelRatio() !== ratioNow()) renderer.setPixelRatio(ratioNow());
     renderer.setSize(w, h, false);
     composer?.fit();
     composer?.setSize(w, h);
@@ -211,7 +215,7 @@ export function makeEngine(canvas, coarse) {
     chains = makeRebuilder({ current: effectsOf(wanted), build: buildChain, swap: swapChain, discard: made => made.forEach(c => c?.dispose()), onError: e => console.warn('[engine] the effects could not be built', e) });
   }
   // A lost graphics card takes the shaders of a half-built set with it, and that build would wait for them for ever.
-  canvas.addEventListener('webglcontextrestored', () => { if (chains && chains.current !== chains.target) buildNow(); });
+  canvas.addEventListener('webglcontextrestored', () => { if (chains && (chains.building || chains.current !== chains.target)) buildNow(); });
   function render(dt) {
     cleared = false;
     if (composer) composer.render(dt);
@@ -223,7 +227,8 @@ export function makeEngine(canvas, coarse) {
   // The canvas sharper than the quality has it, while a game is drawn over the room's last picture (null: as it was). The
   // effects keep their size, so nothing is made anew for them.
   function sharpen(ratio) {
-    const own = ratioOf(wanted, devicePixelRatio), to = Math.max(own, ratio || 0);
+    asked = ratio || 0;
+    const own = ratioOf(wanted, devicePixelRatio), to = ratioNow();
     if (to !== renderer.getPixelRatio()) { renderer.setPixelRatio(to); cleared = !ratio; }
     if (!ratio && sizedAt !== own) resize();
   }
@@ -255,40 +260,50 @@ export function makeEngine(canvas, coarse) {
     }
     await Promise.all(jobs);
   }
+  // Every shader of the house and of the world outside, asked of the graphics card a slice at a time, both ways three
+  // draws: straight to the screen (the low tier) and into a picture (every other tier and the reflections), so a change of
+  // tier or a first look somewhere new has nothing left to build. three picks the way by what is being drawn into when it is
+  // asked, so a picture is put in place to ask. The card builds them beside whatever else goes on; warmUp waits for them.
+  async function askShaders() {
+    const picture = new THREE.WebGLRenderTarget(1, 1), some = 12;
+    for (const [s, cam] of [[scene, camera], bg && [bg.scene, bg.camera]].filter(Boolean)) {
+      const things = [], groups = [];
+      s.traverse(o => { if (o.material) things.push(o); });
+      for (let i = 0; i < things.length; i += some) groups.push(things.slice(i, i + some));
+      for (const target of [null, picture]) await inSlices(groups, group => {
+        const was = renderer.getRenderTarget();
+        try { renderer.setRenderTarget(target); renderer.compile({ traverse: f => group.forEach(f), traverseVisible() {} }, cam, s); } finally { renderer.setRenderTarget(was); }
+      }, { rest: breath });
+    }
+    picture.dispose();
+  }
   // Every shader is prepared while the loading screen is up, hidden things included, so nothing coming into view later
   // (the mirror, the range targets, the telescope) stalls a frame while the graphics card builds its program.
-  async function warmUp() {
+  // `told`: how far it has come, 0 to 1, by what each part takes.
+  async function warmUp(told = () => {}) {
     const hidden = [];
+    const each = (from, to, count, work) => { let n = 0; return x => { told(from + (to - from) * (++n / count)); return work(x); }; };
     scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
     try {
-      // Each shader is built both ways three draws: straight to the screen (the low tier) and into a picture (every
-      // other tier and the reflections), so a change of tier or a first look somewhere new has nothing left to build.
-      // three picks the way by what is being drawn into when it is asked, so a picture is put in place to ask.
+      // Most were asked for while the last things were set out; now those of what has come since.
+      await askShaders();
       const picture = new THREE.WebGLRenderTarget(1, 1);
-      for (const [s, cam] of [[scene, camera], bg && [bg.scene, bg.camera]].filter(Boolean)) {
-        for (const target of [null, picture]) {
-          const was = renderer.getRenderTarget();
-          let job = null;
-          try { renderer.setRenderTarget(target); if (renderer.compileAsync) job = renderer.compileAsync(s, cam); else renderer.compile(s, cam); }
-          finally { renderer.setRenderTarget(was); }
-          await job;
-        }
-      }
       if (renderer.compileAsync) await readyMissed(picture);
       picture.dispose();
+      told(0.1);
       // And each first used now, its logs read while nobody is waiting (see useahead.js).
       const used = new Set();
       for (const [s] of [[scene], bg && [bg.scene]].filter(Boolean)) s.traverse(o => { for (const m of [].concat(o.material || [])) used.add(m); });
       // A few at a time with a breath between (each waited for until the card has built it), so the page never stalls
       // for seconds while my story plays over the loading.
-      await useAhead(renderer, used, { logs: true, rest: breath });
+      await useAhead(renderer, used, { logs: true, rest: breath, told: k => told(0.1 + 0.45 * k) });
       // Pictures go to the graphics card the first time they are drawn: a 4096 px lightmap is a long stall, so send
       // every one now instead of when its zone first comes into view.
       const textures = new Set();
       for (const s of [scene, bg?.scene]) s?.traverse(o => {
         for (const m of [].concat(o.material || [])) for (const v of Object.values(m)) if (v?.isTexture && !v.isRenderTargetTexture) textures.add(v);
       });
-      await inSlices([...textures], t => renderer.initTexture(t), { rest: breath });
+      await inSlices([...textures], each(0.55, 0.7, textures.size, t => renderer.initTexture(t)), { rest: breath });
       // Reflections (the mirror, the studio floor) set up their own picture the first time they are seen; look at each
       // one once now, from in front of it.
       scene.updateMatrixWorld();
@@ -297,7 +312,8 @@ export function makeEngine(canvas, coarse) {
       // the page for long.
       const mirrors = [];
       scene.traverse(o => { if (o.isReflector) mirrors.push(o); });
-      for (const o of mirrors) {
+      for (const [i, o] of mirrors.entries()) {
+        told(0.7 + 0.1 * i / mirrors.length);
         await breath();
         o.getWorldPosition(c); n.set(0, 0, 1).applyQuaternion(o.getWorldQuaternion(q));
         eye.position.copy(c).addScaledVector(n, 2); eye.lookAt(c); eye.updateMatrixWorld();
@@ -305,15 +321,19 @@ export function makeEngine(canvas, coarse) {
         if (rt && renderer.compileAsync) { const was = renderer.getRenderTarget(); let job; try { renderer.setRenderTarget(rt); job = renderer.compileAsync(scene, eye); } finally { renderer.setRenderTarget(was); } await job; }
         o.onBeforeRender(renderer, scene, eye);
       }
+      await drawOnce(renderer, [bg?.scene, scene].filter(Boolean), { screen: !composer, samples: composer?.inputBuffer.samples || 0, rest: breath, told: k => told(0.8 + 0.2 * k) });
     } finally { for (const o of hidden) o.visible = false; }
-    // One real frame through the whole pipeline compiles the post effects too.
+    // One real frame through the whole pipeline, the effects' shaders built first.
+    await readyChain(composer, () => false);
     await breath();
     render(0);
   }
   addEventListener('resize', resize);
+  // Moved to a sharper screen, or a plainer one, the window can keep its size, and nothing says "resize".
+  (function watchRatio() { matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener?.('change', () => { resize(); watchRatio(); }, { once: true }); })();
   // Sized now, before the loading screen moves: the first resize waits for the graphics card to catch up.
   resize();
-  return { renderer, scene, camera, mosaicU, setTier, resize, render, finish, sharpen, setBackground, warmUp, addLayer, onTier: f => onTier.push(f),
+  return { renderer, scene, camera, mosaicU, setTier, resize, render, finish, sharpen, setBackground, askShaders, warmUp, addLayer, onTier: f => onTier.push(f),
     // The world outside is not drawn while nothing of it can be seen (at the range's firing line).
     showBackground(on) { bgOn = on; }, get tier() { return tier; }, get cleared() { return cleared; } };
 }

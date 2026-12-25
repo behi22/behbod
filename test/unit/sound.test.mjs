@@ -261,3 +261,15 @@ test("the match's own switch is told what is heard, and a press on it while the 
     assert.equal(told.length, n, 'and once the match is closed, no longer');
   } finally { done(); }
 });
+
+// Regression: straight in from my story the sound was made, quieted and let come back in one moment. The cancelling took the quiet
+// away again, and the house was at full from its first instant.
+test('quiet under my story, and up from nothing after it, also when all of it happens in one moment', () => {
+  const { s } = fake();
+  const heard = () => { let v = 0.9; const at = []; for (const x of s.master.gain.said) { if (x[0] === 'cancel') { at.length = 0; } else at.push(x); } for (const x of at) if (x[0] === 'set') v = x[1]; return [v, at.at(-1)]; };
+  s.hush(true); assert.equal(heard()[0], 0);
+  s.hush(false); assert.deepEqual(heard(), [0, ['to', 0.9, 5, 0.3]]);
+  s.master.gain.said.length = 0; s.hush(false);
+  assert.ok(!s.master.gain.said.some(x => x[0] === 'set'), 'already up, it is not put down again');
+  s.on = false; s.hush(true); s.hush(false); assert.equal(heard()[1][1], 0, 'switched off it stays off');
+});

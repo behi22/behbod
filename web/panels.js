@@ -5,6 +5,7 @@ import { BUILDING } from './src/about.js';
 import { drawSheet } from './src/sheetdraw.js';
 import { drawFramedKit } from './src/framedkit.js';
 import { soon } from './src/pace.js';
+import { still } from './src/pure/pen.js';
 
 const MONO = "'JetBrains Mono', ui-monospace, Consolas, monospace";
 const PROJECTS = {
@@ -103,10 +104,9 @@ function drawClaude(g, c) {
 export function makePanels(surface, ctx) {
   const S = {}, live = [], draws = {};
   const add = (key, w, h, draw, every = 0) => {
-    // Painted in turn while my story plays over the loading, the framed kit at its closing card (pace.js).
-    const atCard = key === 'jersey';
-    S[key] = surface(w, h, { atCard });
-    const f = draws[key] = now => soon(S[key].c, () => { draw(S[key].g, S[key].c, now); S[key].t.needsUpdate = true; }, { atCard });
+    S[key] = surface(w, h, { live: key === 'tv' || key === 'about' });
+    // Painted in turn while my story plays over the loading (pace.js).
+    const f = draws[key] = now => soon(S[key].c, () => { draw(S[key].g, S[key].c, now); S[key].t.needsUpdate = true; });
     f(Date.now());
     if (every) live.push({ f, every, last: 0 });
   };
@@ -206,11 +206,14 @@ export function makePanels(surface, ctx) {
   const board = BOARD.map(([k, list]) => ({ k, list, at: 0, from: list[0].padEnd(WIDE), to: list[0].padEnd(WIDE), t0: -1e9 }));
   let nextFlip = Date.now() + 2600, whose = 2, turning = false, drawn = 0;
   // One flap: its two halves, the hinge and pins, and, mid-turn, the leaf folding over the hinge.
+  const blank = still(FW, FH, g => {
+    const gr = g.createLinearGradient(0, 0, 0, FH); gr.addColorStop(0, '#242424'); gr.addColorStop(.5, '#1b1b1b'); gr.addColorStop(.5, '#151515'); gr.addColorStop(1, '#0f0f0f');
+    g.fillStyle = gr; g.beginPath(); g.roundRect(0, 0, FW, FH, 4); g.fill();
+  });
   const flap = (g, x, y, a, b, p) => {
     const half = (top, ch) => {
       g.save(); g.beginPath(); g.rect(x, top ? y : y + FH / 2, FW, FH / 2); g.clip();
-      const gr = g.createLinearGradient(0, y, 0, y + FH); gr.addColorStop(0, '#242424'); gr.addColorStop(.5, '#1b1b1b'); gr.addColorStop(.5, '#151515'); gr.addColorStop(1, '#0f0f0f');
-      g.fillStyle = gr; g.beginPath(); g.roundRect(x, y, FW, FH, 4); g.fill();
+      g.drawImage(blank, x, y);
       if (ch.trim()) text(g, ch, x + FW / 2, y + FH / 2 + 13, 36, '#ffcc33', 700, MONO, 'center');
       g.restore();
     };
@@ -228,9 +231,12 @@ export function makePanels(surface, ctx) {
     g.fillStyle = '#2c2c2c'; g.fillRect(x, y + FH / 2 + 1, FW, 1);
     g.fillStyle = '#3a3a3a'; g.fillRect(x - 3, y + FH / 2 - 3, 3, 6); g.fillRect(x + FW, y + FH / 2 - 3, 3, 6);
   };
-  const drawBoard = (g, now) => {
+  const back = still(1020, 580, g => {
     const bg = g.createLinearGradient(0, 0, 0, 580); bg.addColorStop(0, '#141414'); bg.addColorStop(1, '#070707');
     g.fillStyle = bg; g.fillRect(0, 0, 1020, 580);
+  });
+  const drawBoard = (g, now) => {
+    g.drawImage(back, 0, 0);
     g.strokeStyle = '#2b2b2b'; g.lineWidth = 10; g.strokeRect(5, 5, 1010, 570);
     text(g, 'ABOUT', 40, 74, 34, '#ffcc33', 700);
     text(g, 'VANCOUVER, BC', 980, 72, 18, '#6d6d6d', 700, MONO, 'right');

@@ -149,8 +149,9 @@ const save = (name, url) => fs.writeFileSync(path.join(OUT, name), Buffer.from(u
       check('the set still on its way, and nothing in the house waits for it', !still.set && !still.still, JSON.stringify(still));
       send();
       await stood(p);
-      const made = await p.waitForFunction(async () => !!(await import('./src/pure/slices.js')).paused(), null, { timeout: 15000 }).then(() => true, () => false);
-      const over = await p.waitForFunction(async () => !(await import('./src/pure/slices.js')).paused(), null, { timeout: 40000 }).then(() => true, () => false);
+      await p.evaluate(async () => { window.__slices = await import('./src/pure/slices.js'); });
+      const made = await p.waitForFunction(() => !!__slices.paused(), null, { timeout: 15000 }).then(() => true, () => false);
+      const over = await p.waitForFunction(() => !__slices.paused(), null, { timeout: 40000 }).then(() => true, () => false);
       check('once it is there the board is made ready, with the page to itself for that long', made && over, JSON.stringify({ made, over }));
       check('slow: no error', !errs.length, errs.slice(0, 3).join(' | '));
       await ctx.close();
@@ -171,7 +172,7 @@ const save = (name, url) => fs.writeFileSync(path.join(OUT, name), Buffer.from(u
         await p.waitForFunction(() => window.__seam.game && document.querySelector('.g-bgx-pick'), null, { timeout: 40000 });
         const s = await apart(p), file = name.replace(/\W+/g, '-');
         save(`seam-${file}.jpg`, s.sheet); save(`way-${file}.jpg`, s.way);
-        check(`${name}: the table is the same to the dot, in the house and in the game`, s.dots > 20000 && s.mean < (opts.isMobile ? 5.5 : 2.5) && s.over < (opts.isMobile ? 0.13 : 0.06) && s.tone.every(v => Math.abs(v) < 1.5), `${s.dots} dots, ${s.mean.toFixed(2)} of 255 apart on average, ${(s.over * 100).toFixed(2)} % over 12, colours ${s.tone.map(v => v.toFixed(2)).join(' ')}`);
+        check(`${name}: the table is the same to the dot, in the house and in the game`, s.dots > 20000 && s.mean < (opts.isMobile ? 5 : 1) && s.over < (opts.isMobile ? 0.12 : 0.02) && s.tone.every(v => Math.abs(v) < 0.6), `${s.dots} dots, ${s.mean.toFixed(2)} of 255 apart on average, ${(s.over * 100).toFixed(2)} % over 12, colours ${s.tone.map(v => v.toFixed(2)).join(' ')}`);
         check(`${name}: the moment of the change shows nothing: the first picture of the game is the house's last`, s.held.mean < (opts.isMobile ? 1.5 : 0.1) && s.held.over < (opts.isMobile ? 0.02 : 0.001), `${s.held.mean.toFixed(2)} of 255 apart, ${(s.held.over * 100).toFixed(2)} % over 12`);
         check(`${name}: the room goes soft bit by bit`, s.eased && s.steps >= 3, `${s.steps} pictures between sharp and soft, ${s.frames} on the way`);
         check(`${name}: no error`, !errs.length, errs.slice(0, 3).join(' | '));

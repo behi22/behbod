@@ -126,6 +126,8 @@ const termLines = p => p.evaluate(() => __loft.screens.desktop.term.lines.slice(
 
   if (want('plaques')) {
     const { ctx, p } = await open(b, DESK, 'plaques');
+    // The range is made ready behind the house for up to a minute, and draws as it is: that is not the room moving behind a card.
+    await p.waitForFunction(() => __loft.range.ready, null, { timeout: 90000 });
     // Each plaque's reading spot as the house has it, wherever it stands.
     for (const [id, title, fa, game, levels] of [['plaque_chess', 'The riddle of chess', 'شطرنج', 'Play holochess', '.g-ch-pick'], ['plaque_nard', "Bozorgmehr's answer", 'نرد', 'Play backgammon', '.g-bgx-levels']]) {
       const spot = await p.evaluate(i => __loft.things.find(t => t.id === i).at, id);

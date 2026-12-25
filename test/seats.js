@@ -41,7 +41,7 @@ const FEET_UP = { stool: 0.30, egg: 0.17, nook: 0.53, sofa: 0.065, club: 0.07 };
     const after = await p.evaluate(() => __loft.mode);
     // The ankle joint sits about 7 cm above the sole.
     const feetWant = (FEET_UP[s.kind] || 0) + 0.07, feetOff = Math.abs(r.feet - feetWant);
-    const ok = r.mode === 'sit' && r.hipOff < 0.04 && feetOff < 0.06 && deep.tris > 100 && most <= (DEEP[s.id] || DEEP[s.kind]) && after === 'walk';
+    const ok = r.mode === 'sit' && r.hipOff < 0.04 && feetOff < 0.06 && deep.tris > 100 && deep.tested.body > 50 && deep.tested.legs > 50 && most <= (DEEP[s.id] || DEEP[s.kind]) && after === 'walk';
     if (!ok) fails++;
     console.log(`${s.id.padEnd(15)} ${String(s.kind).padEnd(8)} hips off ${(r.hipOff * 100).toFixed(1)} cm, ankles ${(r.feet * 100).toFixed(0)} cm up (want ${(feetWant * 100).toFixed(0)}), ${most} mm into the seat | then ${after} ${ok ? 'PASS' : 'FAIL'}`);
   }

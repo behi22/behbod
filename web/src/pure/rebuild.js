@@ -4,10 +4,11 @@
 // run one at a time, so nothing is built twice and nothing is left behind.
 export const STALE = { stale: true };
 export function makeRebuilder({ current, build, swap, discard, onError = e => console.warn(e) }) {
-  let target = current, job = 0, queue = Promise.resolve();
+  let target = current, job = 0, building = false, queue = Promise.resolve();
   const run = (my, q) => async () => {
     if (my !== job || q === current) return;
     const made = [];
+    building = true;
     try {
       const built = await build(q, { made, stale: () => my !== job });
       if (my !== job) { discard(made); return; }
@@ -16,7 +17,7 @@ export function makeRebuilder({ current, build, swap, discard, onError = e => co
     } catch (e) {
       discard(made);
       if (e !== STALE) onError(e);
-    }
+    } finally { building = false; }
   };
   return {
     want(q) {
@@ -29,5 +30,6 @@ export function makeRebuilder({ current, build, swap, discard, onError = e => co
     stop() { job++; target = current; return queue; },
     get current() { return current; },
     get target() { return target; },
+    get building() { return building; },
   };
 }

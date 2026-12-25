@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { warmth, glowColour, HOLD } from './pure/warmth.js';
+import { penOf } from './pure/pen.js';
 
 // The piano lamp glows warmer and brighter while the piano plays: a soft amber glow swells under its shade and eases
 // away after. Its bulb sits inside the shade, out of sight, so the glow is a small soft disc of its own, turned to face
@@ -9,7 +10,7 @@ export function makePianoLamp({ scene, bulb }) {
   if (!bulb) return { tick() {}, get k() { return 0; }, get glow() { return null; } };
   const c = document.createElement('canvas');
   c.width = c.height = 64;
-  const g = c.getContext('2d'), grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  const g = penOf(c), grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   for (const [at, a] of [[0, 1], [0.25, 0.55], [0.5, 0.2], [0.75, 0.05], [1, 0]]) grad.addColorStop(at, `rgba(255,255,255,${a})`);
   g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
   const map = new THREE.CanvasTexture(c);

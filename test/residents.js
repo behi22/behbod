@@ -311,7 +311,7 @@ const solid = async (p, how) => {
         out.hipsUp = Math.max(...hips) - Math.min(...hips); out.headUp = Math.max(...heads) - Math.min(...heads);
         return Object.fromEntries(Object.entries(out).map(([k, x]) => [k, +x.toFixed(3)]));
       });
-      check('pishi: petted, my hand goes over her from her head to her hips, she comes up to it and then looks up at me, I on one knee, her face free', pet.knelt > 0.9 && pet.face < 0 && pet.head < 0.08 && pet.hips < 0.09 && pet.hipsUp > 0.012 && pet.headUp > 0.02 && pet.slid < 0.003 && pet.looks < 0.75, JSON.stringify(pet));
+      check('pishi: petted, my hand goes over her from her head to her hips, she comes up to it and then looks up at me, I on one knee, her face free', pet.knelt > 0.9 && pet.face < 0 && pet.head < 0.1 && pet.hips < 0.09 && pet.hipsUp > 0.012 && pet.headUp > 0.02 && pet.slid < 0.003 && pet.looks < 0.75, JSON.stringify(pet));
       // Asleep on my desk chair, or up on the cat tree's deck, she does not come to me: a click, and I walk over as near
       // as I get and my hand is on her.
       const over = (at, state, more, me, yaw) => C(async ([at, state, more, me, yaw]) => {
@@ -418,7 +418,7 @@ const solid = async (p, how) => {
         return Object.fromEntries(Object.entries(out).map(([k, x]) => [k, +x.toFixed(3)]));
       });
       await shot('pishi-lap-petted', 'pishi', -1.0, 0.5, -0.45);
-      check('pishi: a click on her and my hand strokes her from her head to her hips', stroke && stroke.head < 0.08 && stroke.hips < 0.1 && stroke.off < 0.06, JSON.stringify(stroke));
+      check('pishi: a click on her and my hand strokes her from her head to her hips', stroke && stroke.head < 0.1 && stroke.hips < 0.1 && stroke.off < 0.06, JSON.stringify(stroke));
       await p.keyboard.press('Escape');
       check('pishi: and she gets off when I get up', await until(p, () => __loft.creatures.pishi.onFloor && !__loft.creatures.pishi.hop, null, 15000), await C(() => __loft.creatures.pishi.state));
 

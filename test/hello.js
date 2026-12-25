@@ -195,7 +195,7 @@ const ones = s => s.room.every(v => v === 1) && s.bulb.every(v => v === 1) && s.
       await p.evaluate(() => { const s = __loft.audio.sfx, f = s.lightSwitch; window.__clicks = []; s.lightSwitch = (on, pos) => { __clicks.push(on); return f.call(s, on, pos); }; });
       const made = await p.evaluate(() => {
         const bulbs = new Set();
-        __loft.scene.traverse(o => { for (const m of o.material ? [].concat(o.material) : []) if (m.userData.lamp === 'bulb') bulbs.add(o.name.replace(/^merged_/, '')); });
+        __loft.scene.traverse(o => { for (const m of o.material ? [].concat(o.material) : []) if (m.userData.lamp === 'bulb') bulbs.add(o.name.replace(/^merged_/, '').replace('light_lines_sky', 'ceiling_light_sky')); });
         return { count: __lights.count, bulbs: [...bulbs] };
       });
       check('the house\'s materials are on the switch, the lamps among them', made.count.room > 50 && made.count.bulb >= 1 && made.bulbs.length >= 1 && made.bulbs.every(n => L.onSwitch(n, 'E_warm') || L.onSwitch(n, 'E_warm_soft')), JSON.stringify(made));

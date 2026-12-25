@@ -40,6 +40,21 @@ test('a route becomes one smooth way: it sets off as she faces, ends where it wa
   }
 });
 
+// Regression: called to my hand half a metre away, Pishi now and then walked a whole circle first, two metres of it: she
+// had passed her place by a finger's breadth. That is rare, so the ways lie close together here.
+test('on a short way she never walks a whole circle: a tighter turn, or a turn on the spot', () => {
+  const a = P(), b = P();
+  let none = 0, all = 0;
+  for (const r of [0.28, 0.32, 0.36]) for (let d = 0.2; d < 0.6; d += 0.01) for (let th = 0; th <= 3.1; th += 0.02) {
+    const path = [1, 0.7, 0.45, 0.3].map(f => () => smoothPath([{ x: 0, z: d }], { x: 0, z: 0, th, k: 0 }, Math.max(0.12, r * f))).reduce((got, make) => got || make(), null);
+    all++;
+    if (!path) { none++; continue; }
+    let turned = 0;
+    for (let s = 0.02; s <= path.length; s += 0.02) { path.at(s - 0.02, a); path.at(s, b); turned += Math.abs(b.th - a.th); }
+    assert.ok(turned < th + Math.PI, `${d.toFixed(2)} m, turned ${th.toFixed(2)}: ${turned.toFixed(1)} rad on ${path.length.toFixed(2)} m`);
+  }
+  assert.ok(none < all * 0.03, `${none} of ${all} ways need a turn on the spot`);
+});
 test('speed falls into a bend and to nothing at the end, and climbs again no faster than it could brake', () => {
   const path = smoothPath([{ x: 0, z: 1 }, { x: 1, z: 1 }], { x: 0, z: 0, th: 0, k: 0 }, 0.2), v = speedOn(path, 2, 2, 1.5), s = {};
   let bend = 0, k = 0; for (let d = 0; d < path.length; d += 0.02) { path.at(d, s); if (Math.abs(s.k) > k) { k = Math.abs(s.k); bend = d; } }
@@ -94,6 +109,13 @@ test('standing still, no paw moves; walking, each lands once a stride', () => {
   for (let t = 0; t < strides / g.rate; t += DT) { x += 0.6 * DT; paws.step(DT, g, home); paws.paws.forEach((p, i) => { landed[i] += p.landed; }); }
   assert.ok(landed.every(n => n >= strides - 1 && n <= strides + 2), String(landed));
   for (const n in LANDS) assert.equal(LANDS[n].length, 4);
+});
+test('two frames in the same moment leave a paw in the air where it is, and she walks on', () => {
+  const paws = makePaws(), g = gaitAt(BUILD.pishi, 0.6, [0, 0, 0]);
+  let x = 0; const home = (i, t, h) => { h.x = 0; h.z = x + 0.6 * t; h.y = 0; h.yaw = 0; return h; };
+  paws.set((i, h) => home(i, 0, h));
+  for (let n = 0; n < 200; n++) { x += 0.6 * DT; paws.step(DT, g, home); const was = paws.paws.map(p => p.z); paws.step(0, g, home); paws.paws.forEach((p, i) => assert.equal(p.z, was[i])); }
+  assert.ok(paws.paws.every(p => Math.abs(p.z - x) < 0.3), String(paws.paws.map(p => p.z)));
 });
 
 for (const [kind, speed] of [['pishi', 2.8], ['jessi', 2.6], ['jessi', 1.4]]) for (const fps of [144, 60, 30, 20]) test(`${kind} at ${speed} m/s and ${fps} frames a second: from the first step to the last each paw is set down and picked up near its place`, () => {
@@ -372,6 +394,22 @@ test('about to be walked into she steps out of the way; walked up to and stopped
   const on = me(0, -2, 0, 1.4), { a, go } = among('pishi', 0.6, [on]); a.facing = 1.2; go(4); assert.ok(Math.abs(a.pos.x) > 0.3, String(a.pos.x));
   const kind = me(0, -2, 0, 1.2), b = among('pishi', 0.6, [kind]); b.go(0.8); kind.vz = 0; b.go(2); assert.ok(Math.hypot(b.a.pos.x, b.a.pos.z) < 0.01);
   const up = among('pishi', 0.6, [me(0, -2, 0, 1.4)]); up.a.m.wait = null; up.a.touch = true; up.go(3); assert.ok(Math.hypot(up.a.pos.x, up.a.pos.z) < 0.01);
+});
+
+// Failed while her way round me, or her waiting for me, was no longer taken for her way out of mine.
+test('up from where she sat and out of my way, a clip or a turn still to do, and I step before her again: she does it all the same', () => {
+  const lost = [];
+  for (const kind of ['pishi', 'jessi']) for (const what of ['clip', 'turn']) for (const [ahead, v] of [[0, 0], [0.5, 0.5], [0.8, 1], [1.2, 1.4]]) {
+    const o = me(0, -9, 0, 0), { a, moves, go } = among(kind, 0.6, [o]), told = { then: () => { done = true; } }; let done = false; a.facing = 0.4; a.m.clips = { stretch: { frames: 30, at: 'stand' } };
+    moves.rest(a, 'sit'); go(2); Object.assign(o, { z: -1.6, vz: 1.4 });
+    go(3, () => a.route.length); if (what === 'clip') moves.play(a, 'stretch', told); else moves.face(a, a.facing + 1.2, told.then);
+    go(3, () => a.m.mode === 'walk' && a.m.v > 0.15); assert.equal(a.route.length, 1);
+    const [to] = a.route, l = Math.hypot(to.x - a.pos.x, to.z - a.pos.z), ux = (to.x - a.pos.x) / l, uz = (to.z - a.pos.z) / l;
+    Object.assign(o, { x: to.x + ux * ahead, z: to.z + uz * ahead, vx: -ux * v, vz: -uz * v });
+    go(1.5, () => done); o.vx = o.vz = 0; o.x += 9; go(12, () => done);
+    if (!done) lost.push(`${kind} ${what} ${ahead} ${v}`);
+  }
+  assert.deepEqual(lost, []);
 });
 
 test('Pishi and Jessi pass each other, head on and across', () => {

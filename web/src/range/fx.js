@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { lit } from './lit.js';
+import { penOf } from '../pure/pen.js';
 
 // What a shot leaves behind: the streak of the bullet, sparks and a mark where it lands, a puff of dust off concrete,
 // the spent case tumbling away, and the pieces of a target that has been shot apart. Everything comes from a pool made
@@ -9,7 +10,7 @@ const TRACERS = 10, SPARKS = 220, MARKS = 56, PUFFS = 14, CASINGS = 22, BITS = 7
 function softDot(size = 64, inner = 'rgba(255,255,255,1)', mid = 'rgba(255,255,255,0.35)') {
   const c = document.createElement('canvas');
   c.width = c.height = size;
-  const g = c.getContext('2d'), r = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  const g = penOf(c), r = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
   r.addColorStop(0, inner); r.addColorStop(0.4, mid); r.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = r; g.fillRect(0, 0, size, size);
   return new THREE.CanvasTexture(c);
@@ -18,7 +19,7 @@ function softDot(size = 64, inner = 'rgba(255,255,255,1)', mid = 'rgba(255,255,2
 function markTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
-  const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  const g = penOf(c), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   r.addColorStop(0, 'rgba(6,6,7,0.96)'); r.addColorStop(0.2, 'rgba(14,14,16,0.9)'); r.addColorStop(0.34, 'rgba(120,122,128,0.5)'); r.addColorStop(0.6, 'rgba(40,40,44,0.22)'); r.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = r; g.fillRect(0, 0, 64, 64);
   const t = new THREE.CanvasTexture(c);

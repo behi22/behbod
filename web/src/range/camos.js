@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CAMO } from '../pure/smith.js';
+import { penOf } from '../pure/pen.js';
 
 // The finishes are painted here, never downloaded, each the first time it is picked.
 const SIZE = 256, cache = new Map();
@@ -106,7 +107,7 @@ export function camoCanvas(id) {
   if (!pictures.has(id)) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = SIZE;
-    PAINT[c.kind](canvas.getContext('2d'), c.colours, rng(seedOf(id)));
+    PAINT[c.kind](penOf(canvas), c.colours, rng(seedOf(id)));
     pictures.set(id, canvas);
   }
   return pictures.get(id);
@@ -117,7 +118,7 @@ export function camoSwatch(id) {
   if (!pic) return null;
   const c = document.createElement('canvas');
   c.width = 128; c.height = 34;
-  c.getContext('2d').drawImage(pic, 0, 0, SIZE, SIZE * 34 / 128, 0, 0, 128, 34);
+  penOf(c).drawImage(pic, 0, 0, SIZE, SIZE * 34 / 128, 0, 0, 128, 34);
   return c;
 }
 

@@ -1378,11 +1378,10 @@ def sock(side):
 
 shoe_parts = sneaker('l') + sneaker('r') + (sock('l'), sock('r'))
 
-# ---------- the toy body: only the hands show (a thumb and three chunky fingers); clothes and the neck socket cover the rest ----------
-# How far the hand reaches up the sleeve; where its edge starts beside the ring finger's middle, how far round it is
-# rounded, how near the ring finger's second joint that may go, and how strongly the edge bulges (0 flat, 1 full);
-# how far the wrist may reach from the forearm's middle line inside the cuff, which is 0.048 wide.
-HAND_BACK, HAND_EDGE, HAND_ROUND, HAND_WEB, HAND_PULL, HAND_WRIST = 0.05, 0.004, 0.014, 0.015, 0.5, 0.036
+# ---------- the toy body: only the hands show; clothes and the neck socket cover the rest ----------
+# How far the hand reaches up the sleeve, and how far the wrist may reach from the forearm's middle line inside the cuff,
+# which is 0.048 wide.
+HAND_BACK, HAND_WRIST = 0.05, 0.036
 
 
 def close(bm, loop, dl, rings):
@@ -1403,36 +1402,10 @@ def close(bm, loop, dl, rings):
     return out + [mid]
 
 
-def fair(bm, free, pull):
-    # The smoothest surface over the points `free`; the more `pull`, the more it leaves its rim along the rim's own slope.
-    near = {w for v in free for e in v.link_edges for w in e.verts}
-    col = {v: i for i, v in enumerate(free)}
-    A, B = np.zeros((len(near), len(free))), np.zeros((len(near), 3))
-    for r, v in enumerate(near):
-        ring = [e.other_vert(v) for e in v.link_edges]
-        m = 1.0 if v in col else pull
-        for w, k in [(v, m)] + [(w, -m / len(ring)) for w in ring]:
-            if w in col:
-                A[r, col[w]] += k
-            else:
-                B[r] -= k * np.array(w.co)
-    for v, x in zip(free, np.linalg.lstsq(A, B, rcond=None)[0]):
-        v.co = Vector(x)
-
-
 def toy_hand(side):
     # The model's skin is cut along its texture's seams, one piece for the back of the hand and one for the palm: it is sewn
     # up first, or the two are cut and smoothed apart and the hand has no palm. The end reaches up the sleeve and is held
     # there by the forearm, so a bent wrist does not bring it out of the cuff.
-    of = {g.index: g.name for g in body.vertex_groups}
-
-    def holds(f):
-        fw = {}
-        for v in f.verts:
-            for g, x in v[dl].items():
-                fw[of[g]] = fw.get(of[g], 0) + x
-        return dom(fw)
-
     ax, end = FORE[side], WRIST[side] - FORE[side] * HAND_BACK
     bm = bmesh.new()
     bm.from_mesh(body.data)
@@ -1441,38 +1414,9 @@ def toy_hand(side):
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if (f.calc_center_median() - end).dot(ax) < -0.04], context='FACES')
     bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-5)
     bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=end, plane_no=-ax, clear_outer=True)
-    # The little finger goes with the knuckle it stood on, or a knob stays: beside the ring finger the edge starts
-    # HAND_EDGE out from that finger's middle, and is rounded from there.
-    ring, tip = bone_seg('ring_01_' + side)
-    out = bone_seg('pinky_01_' + side)[0] - ring
-    out = (out - ax * out.dot(ax)).normalized()
-    beside = lambda p: (p - ring).dot(out) > HAND_EDGE and (p - WRIST[side]).dot(ax) > 0.05
-    bmesh.ops.delete(bm, geom=[f for f in bm.faces if beside(f.calc_center_median()) and holds(f).startswith(('pinky', 'hand'))], context='FACES')
     drop_islands(bm, 300)
-    wrist, gap = sorted(loops_of(bm), key=lambda l: (cen(l) - end).dot(ax))
+    wrist, = loops_of(bm)
     close(bm, wrist, dl, 1)
-    inside = set(close(bm, gap, dl, 3))
-    rim = [v.co.copy() for v in gap]
-    free = [v for v in bm.verts if v in inside or (min((v.co - q).length for q in rim) < HAND_ROUND and (tip - v.co).dot(ax) > HAND_WEB)]
-    fair(bm, free, HAND_PULL)
-    # No little finger is left to move: its hold on the skin beside it goes to the hand.
-    hand = body.vertex_groups['hand_' + side].index
-    for v in bm.verts:
-        for g, x in list(v[dl].items()):
-            if of[g].startswith('pinky'):
-                v[dl][hand] = v[dl].get(hand, 0) + x
-                del v[dl][g]
-    # The bones' hold runs evenly over the new edge, or it creases when the ring finger bends.
-    for _ in range(10):
-        mixed = [{} for _ in free]
-        for v, w in zip(free, mixed):
-            for e in v.link_edges:
-                for g, x in e.other_vert(v)[dl].items():
-                    w[g] = w.get(g, 0) + x / len(v.link_edges)
-        for v, w in zip(free, mixed):
-            v[dl].clear()
-            for g, x in w.items():
-                v[dl][g] = x
     # The root of the thumb is wider than the cuff: it narrows to the wrist before it goes in, or it stands through the cloth.
     for v in bm.verts:
         t = (v.co - WRIST[side]).dot(ax)

@@ -45,7 +45,7 @@ export function makePierce(fig, worn, every = 3) {
     for (const s of 'lr') {
       const hand = q.name === 'V3_body' ? thin(own, HAND(s), every) : [], sleeve = q.name === 'V3_hoodie' ? thin(own, new RegExp(`^lowerarm_${s}$`), every * 4) : [];
       // Only points the file has: the ones between are for being looked up.
-      const drawn = i => i < p.drawn; if (hand.length) probes[s].push({ k, what: 'hand', list: hand.filter(drawn) }); if (sleeve.length) probes[s].push({ k, what: 'sleeve', list: sleeve.filter(drawn) });
+      const drawn = i => i < p.drawn, put = (what, points) => { const list = points.filter(drawn); if (list.length) probes[s].push({ k, what, list, part: list.map(i => names[own[i]].split('_')[0]) }); }; put('hand', hand); put('sleeve', sleeve);
     }
   });
   function thin(own, re, n) { let c = 0; const out = []; for (let i = 0; i < own.length; i++) if (re.test(names[own[i]]) && c++ % n === 0) out.push(i); return out; }
@@ -55,12 +55,13 @@ export function makePierce(fig, worn, every = 3) {
   const SEG = [['lowerarm', 'hand']]; for (const f of TIPS) SEG.push(['hand', f + '_01'], [f + '_01', f + '_02'], [f + '_02', f + '_03'], [f + '_03', f + '_04_leaf']);
   const mine = { l: names.map(n => ARM('l').test(n)), r: names.map(n => ARM('r').test(n)) }, segs = Object.fromEntries(['l', 'r'].map(s => [s, SEG.map(([u, v]) => [at[`${u}_${s}`], at[`${v}_${s}`]])]));
   // The deepest a hand and a sleeve of side `s` are inside anything as the rig stands, in millimetres, and in what;
-  // `at` and `away`: that point and the way out from it; `gap`: the hand's nearest point's distance to it all (looked for as far as 3 cm). `shapes`: other places for a
+  // `at` and `away`: that point and the way out from it; `gap`: the hand's nearest point's distance to it all (looked for as far as 3 cm); `near`: each
+  // finger's and the palm's own, in metres, under nought inside. `shapes`: other places for a
   // mesh's points than the file's; `more(x, y, z)`: the room to something else (an animal, the floor), in metres.
   function look(rig, s, { shapes = {}, more = null, ignore = null, mats = matrices(fig, rig) } = {}) {
     frame++;
-    const own = mine[s], res = { hand: 0, sleeve: 0, in: '', gap: 9, through: '' };
-    const pts = probes[s].map(q => { const p = prims[q.k]; skinned(fig, rig, p.p, p.out, { mats, only: q.list }); const o = new Float64Array(q.list.length * 3); q.list.forEach((i, n) => { for (let c = 0; c < 3; c++) o[n * 3 + c] = p.out[i * 3 + c]; }); return { what: q.what, o }; });
+    const own = mine[s], res = { hand: 0, sleeve: 0, in: '', gap: 9, near: {}, through: '' };
+    const pts = probes[s].map(q => { const p = prims[q.k]; skinned(fig, rig, p.p, p.out, { mats, only: q.list }); const o = new Float64Array(q.list.length * 3); q.list.forEach((i, n) => { for (let c = 0; c < 3; c++) o[n * 3 + c] = p.out[i * 3 + c]; }); return { what: q.what, part: q.part, o }; });
     const lo = [9, 9, 9], hi = [-9, -9, -9]; for (const { o } of pts) for (let i = 0; i < o.length; i++) { lo[i % 3] = Math.min(lo[i % 3], o[i]); hi[i % 3] = Math.max(hi[i % 3], o[i]); }
     const grid = new Map(), inside = [];
     for (const q of patches) {
@@ -71,7 +72,7 @@ export function makePierce(fig, worn, every = 3) {
       skinned(fig, rig, p.p, p.out, { mats, only: q.list, shape: shapes[p.name] }); skinned(fig, rig, p.p, p.nor, { mats, only: q.list, nor: true });
       for (const i of q.list) { p.stamp[i] = frame; const key = cell(p.out[i * 3], p.out[i * 3 + 1], p.out[i * 3 + 2]), g = grid.get(key); if (g) g.push(q.k, i); else grid.set(key, [q.k, i]); }
     }
-    for (const { what, o } of pts) for (let i = 0; i < o.length; i += 3) {
+    for (const { what, part, o } of pts) for (let i = 0; i < o.length; i += 3) {
       const x = o[i], y = o[i + 1], z = o[i + 2]; let any = false; bests.fill(0.0009); points.fill(-1);
       for (let n = 0; n < 3 && !any; n++) for (let u = -n; u <= n; u++) for (let v = -n; v <= n; v++) for (let w = -n; w <= n; w++) {
         const g = grid.get(cell(x + u * CELL, y + v * CELL, z + w * CELL)); if (!g) continue;
@@ -80,6 +81,7 @@ export function makePierce(fig, worn, every = 3) {
       // Each surface's own nearest place, and of those the nearest: a screen lies a millimetre before the wall behind it.
       let d = 0.03, name = '', from = -1; for (let k = 0; k < prims.length; k++) if (points[k] >= 0) { const e = surface(prims[k], points[k], x, y, z); if (Math.abs(e) < Math.abs(d)) { d = e; name = prims[k].name; from = k; away[0] = off[0]; away[1] = off[1]; away[2] = off[2]; } }
       if (more) { const e = more(x, y, z); if (e < d) { d = e; name = 'beside him'; from = -1; } }
+      if (what === 'hand') { const n = part[i / 3]; res.near[n] = Math.min(res.near[n] ?? 9, d); }
       if (d < -0.0005) inside.push({ what, name, k: from, d: -d * 1000, at: [x, y, z], away: [...away] }); else if (what === 'hand') res.gap = Math.min(res.gap, d);
     }
     // The nearest surface can be misread round a sharp corner, so the deepest points are counted round once more: how

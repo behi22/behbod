@@ -18,7 +18,7 @@ const WALK = 0.6, TROT = 1.3, RUN = 2.6, CREEP = 0.17;
 // Pishi's day: where she goes, what she does there and with what. How she moves is petmoves.js, her clips are
 // blender/pets/clips_pishi.py. `voice(what)` is one of her sounds, `purr(secs)` hers for that long, from where she is.
 export function makePishi(scene, meta, { pishi, moves, place, goTo, hops, groundAt, clear, room, love, voice, purr, clink, moments, onEvent, house, jessi, fright, busy, blob, toast }) {
-  let now = 0, ctx = null, turn = 0, waiting = null, leap = null, landed = [], hum = 0, humAt = 0, slope = 0;
+  let now = 0, ctx = null, turn = 0, waiting = null, leap = null, landed = [], curled = false, hum = 0, humAt = 0, slope = 0;
   // On the cat tree's shelf the bed is close over her head.
   const under = () => pishi.state === 'treesit' && !!ctx, say = (text, secs = 2.8, quiet = false) => pishi.bub.say(text, now, secs, quiet, under() ? ctx.player : null);
   const treeFoot = b2t(...TREE.foot);
@@ -112,11 +112,15 @@ export function makePishi(scene, meta, { pishi, moves, place, goTo, hops, ground
   }
 
   // ---------- the window, the tree, the seats ----------
+  async function upToSill(s) {
+    if (!await s.go(SILL.floor)) return false;
+    await s.hop(b2t(...SILL.seat));
+    await s.face(SILL.out);
+    return true;
+  }
   async function toSill() {
     const s = begin('towindow');
-    if (!await s.go(SILL.floor)) { next(); return; }
-    await s.hop(b2t(...SILL.seat));
-    s.stay('window', rnd(40, 80));
+    if (await upToSill(s)) s.stay('window', rnd(40, 80)); else next();
   }
   async function leave() { const s = begin('down'); await s.down(); next(); }
   async function wake() { await begin('stretch').stretch(); leave(); }
@@ -377,13 +381,13 @@ export function makePishi(scene, meta, { pishi, moves, place, goTo, hops, ground
   // Every one of her clips by its name (and the climb), for a walkthrough: the thing she does it in.
   const clips = {
     sit: () => begin('sit').stay('sit', 8), stretch: wake, climb, groom: () => { begin('sit').stay('sit', 12); wash(); }, treat: treatFor, petted, hiss: flee,
-    creep: stalk, ready: stalk, catch: stalk, pick: stalk, tap: knock, fish, maow: async () => { if (pishi.state !== 'window') { const s = begin('towindow'); await s.go(SILL.floor); await s.hop(b2t(...SILL.seat)); } birds(); },
+    creep: stalk, ready: stalk, catch: stalk, pick: stalk, tap: knock, fish, maow: async () => { if (pishi.state === 'window' || await upToSill(begin('towindow'))) birds(); },
     knead: async () => { const s = begin('sit'); await knead(s, 6); s.stay('sit', 6); }, curl: () => begin('sunnap').stay('sunnap', 20),
   };
 
   // Where the day finds her.
   place(pishi, b2t(...SILL.seat));
-  Object.assign(pishi, { facing: Math.PI, state: 'window', timer: rnd(40, 70), onFloor: false, rest: 'sit', low: 0, sneak: 0, bank: 0, puffK: 0, zz: 4 });
+  Object.assign(pishi, { facing: SILL.out, state: 'window', timer: rnd(40, 70), onFloor: false, rest: 'sit', low: 0, sneak: 0, bank: 0, puffK: 0, zz: 4 });
   moves.stand(pishi);
 
   function tick(dt, t, c) {
@@ -423,8 +427,10 @@ export function makePishi(scene, meta, { pishi, moves, place, goTo, hops, ground
     // What she asks of my hands and my body (pethands.js), or null: on the couch room for her and then one hand on her;
     // or petting her.
     get hands() {
+      // My hand waits till she has turned round and curled up.
+      curled = pishi.state === 'lap' && (curled || pishi.sleepK > 0.95);
       const lap = ctx?.seat === LAP.seat && !pishi.onFloor && flat(pishi.pos, LAP.lap) < 1;
-      return lap ? { pet: pishi, lap, on: pishi.state === 'lap', path: petting.path, felt: true, span: PETS.pishi.ways.strokes.span } : petting.hands;
+      return lap ? { pet: pishi, lap, on: curled, path: petting.path, felt: true, span: PETS.pishi.ways.strokes.span } : petting.hands;
     },
     // Whether I could stroke her of my own accord just now, and doing it.
     idles: c => free() && !pishi.moving && !pishi.m.clip && petting.can(c), stroke: times => petted({ quiet: true, times }),

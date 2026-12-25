@@ -13,7 +13,7 @@ const SHAPES = {
   [C.K]: 'M46 10L54 10L54 18L62 18L62 25L54 25L54 36L46 36L46 25L38 25L38 18L46 18ZM30 74C25 60 21 47 31 41C40 36 46 41 50 48C54 41 60 36 69 41C79 47 75 60 70 74ZM24 74L76 74L78 84L22 84ZM32 66L68 66',
 };
 // A king drawn in a side's colour, for its card.
-const glyph = (stroke, fill) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><path d='${SHAPES[C.K]}' fill='${fill}' stroke='${stroke}' stroke-width='5' stroke-linejoin='round'/></svg>`)}")`;
+const glyph = (stroke, fill) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='23' height='23' viewBox='0 0 100 100'><path d='${SHAPES[C.K]}' fill='${fill}' stroke='${stroke}' stroke-width='5' stroke-linejoin='round'/></svg>`)}")`;
 
 const STYLE = { id: 'holochess', css: `
 .g-ch { flex: 1; min-height: 0; position: relative; display: grid; --ch-side: 300px; --ch-around: 0px;
@@ -30,14 +30,15 @@ const STYLE = { id: 'holochess', css: `
 .g-ch-pb { width: 100%; display: grid; grid-template-columns: 38px minmax(0, 1fr) auto 14px; grid-template-rows: auto auto; column-gap: 10px; row-gap: 3px;
   align-items: center; padding: 10px 12px; text-align: left; font: inherit; color: inherit; cursor: pointer; border-radius: 10px;
   border: 1px solid rgba(var(--c),.18); background: rgba(var(--c),.04); transition: border-color .2s, box-shadow .2s, background .2s; }
-.g-ch-pb::before { content: ''; grid-row: 1 / span 2; width: 38px; height: 38px; border-radius: 50%; border: 1px solid rgba(var(--c),.55);
-  background: var(--glyph) 50% 46% / 64% no-repeat, radial-gradient(circle, rgba(var(--c),.2), rgba(var(--c),.03) 70%); box-shadow: 0 0 14px rgba(var(--c),.25); }
+.g-ch-pb::before { content: var(--glyph); display: grid; place-items: center; padding-bottom: 1px; grid-row: 1 / span 2; width: 38px; height: 38px; border-radius: 50%; border: 1px solid rgba(var(--c),.55);
+  background: radial-gradient(circle, rgba(var(--c),.2), rgba(var(--c),.03) 70%); box-shadow: 0 0 14px rgba(var(--c),.25); }
 .g-ch-pb::after { content: ''; grid-column: 4; grid-row: 1 / span 2; width: 8px; height: 8px; margin-left: 2px; border-right: 2px solid ${DIM}; border-bottom: 2px solid ${DIM};
   transform: rotate(45deg) translateY(-2px); transition: transform .2s; }
 .g-ch-pb[aria-expanded="true"]::after { transform: rotate(225deg) translateY(-2px); }
 @media (hover: hover) { .g-ch-pb:hover { background: rgba(var(--c),.08); } }
 .g-ch-pb:focus-visible { outline: 2px solid rgb(var(--c)); outline-offset: 2px; }
-.g-ch-p.g-on .g-ch-pb { border-color: rgba(var(--c),.75); box-shadow: 0 0 0 1px rgba(var(--c),.35) inset, 0 0 22px rgba(var(--c),.18); }
+.g-ch-p.g-on .g-ch-pb { border-color: rgba(var(--c),.75); box-shadow: 0 0 22px rgba(var(--c),.18); }
+.g-ch-p.g-on .g-ch-pb:not(:focus-visible) { outline: 1px solid rgba(var(--c),.35); outline-offset: -2px; }
 .g-ch-who { grid-column: 2; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .g-ch-who b { color: rgb(var(--c)); font-size: 14px; letter-spacing: .06em; }
 .g-ch-lv:not(:empty) { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: ${INK}; padding: 2px 7px; border-radius: 99px; border: 1px solid rgba(var(--c),.4); }
@@ -456,8 +457,9 @@ export function mount(body, api) {
   function draw(time) {
     if (!g) return;
     g.clearRect(0, 0, size, size);
-    const glow = g.createRadialGradient(size / 2, size / 2, size * 0.1, size / 2, size / 2, size * 0.7);
-    glow.addColorStop(0, `rgba(${LOOK.glow},.10)`); glow.addColorStop(1, `rgba(${LOOK.glow},0)`);
+    // From the middle on: one that begins at a circle is slow to its first showing (test/opens.js).
+    const glow = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size * 0.7);
+    glow.addColorStop(0, `rgba(${LOOK.glow},.10)`); glow.addColorStop(1 / 7, `rgba(${LOOK.glow},.10)`); glow.addColorStop(1, `rgba(${LOOK.glow},0)`);
     g.fillStyle = glow; g.fillRect(0, 0, size, size);
     g.fillStyle = LOOK.base; g.fillRect(pad, pad, sq * 8, sq * 8);
     for (let i = 0; i < 64; i++) {

@@ -1,30 +1,35 @@
 import * as THREE from 'three';
 import { soon } from './pace.js';
+import { readyFor } from './useahead.js';
 
 // Chrome copies a canvas into an sRGB texture the slow way (13 ms of the graphics card for the TV's picture), so the
 // canvas goes up as plain bytes and is drawn into an sRGB picture, which ends up holding the same bytes.
 let renderer = null, blit = null;
 const waiting = new Set(), all = new Set();
 
-export function usePictures(r) {
-  renderer = r;
+export async function usePictures(r) {
   // A lost graphics context takes the pictures with it; a canvas texture would be sent again, so these are too.
-  r.domElement.addEventListener('webglcontextrestored', () => { for (const pic of all) send(pic); });
-  for (const pic of waiting) send(pic);
+  r.domElement.addEventListener('webglcontextrestored', () => { if (renderer) for (const pic of all) send(pic); });
+  blit = makeBlit();
+  const picture = new THREE.WebGLRenderTarget(1, 1);
+  await readyFor(r, blit.scene, blit.camera, picture);
+  picture.dispose();
+  renderer = r;
+  for (const pic of waiting) soon(pic, () => send(pic));
   waiting.clear();
 }
 
 // Used as a canvas texture is: needsUpdate after each painting. While my story plays over the loading, the pictures go
-// up one at a time (pace.js), and one painted at its closing card (`atCard`) goes up then too, not first blank.
-export function livePicture(canvas, { atCard = false } = {}) {
+// up one at a time (pace.js).
+export function livePicture(canvas) {
   const plain = new THREE.Texture(canvas);
   Object.assign(plain, { colorSpace: THREE.NoColorSpace, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, flipY: false });
   const target = new THREE.WebGLRenderTarget(canvas.width, canvas.height, { colorSpace: THREE.SRGBColorSpace, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
-  const t = target.texture, pic = { plain, target, t, sent: false };
+  const t = target.texture, pic = { plain, target, t, sent: false, width: canvas.width, height: canvas.height };
   all.add(pic);
   t.image = canvas;
   t.flipY = true;
-  Object.defineProperty(t, 'needsUpdate', { set(on) { if (!on) return; if (renderer) soon(pic, () => send(pic), { atCard }); else waiting.add(pic); } });
+  Object.defineProperty(t, 'needsUpdate', { set(on) { if (!on) return; if (renderer) soon(pic, () => send(pic)); else waiting.add(pic); } });
   // Sent once even if never painted, as a canvas texture is, but after its maker sets it up: anisotropy is read once.
   queueMicrotask(() => { if (!pic.sent) t.needsUpdate = true; });
   return t;
@@ -64,7 +69,6 @@ export async function sendInBands(renderer, t, rest, rows = 256) {
 function send(pic) {
   const { plain, target, t } = pic;
   pic.sent = true;
-  blit ||= makeBlit();
   const was = renderer.getRenderTarget(), clear = renderer.autoClear;
   plain.needsUpdate = true;
   blit.material.uniforms.src.value = plain;
