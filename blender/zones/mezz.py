@@ -4,7 +4,7 @@ mirror and the unlocks on their stands; the collection cabinet and a cushion noo
 the glass rail; a kilim on the west wall over the reading nook."""
 import math
 import bmesh
-from lib.core import zone, box, cyl, sphere, plane, tube, collider, screen, interact, seat, rug, on_rug, hanging, wallspot, char_light, area, lamp, tilt_obj, link, P, META
+from lib.core import zone, box, cyl, sphere, plane, tube, collider, screen, interact, seat, rug, on_rug, hanging, wallspot, char_light, area, lamp, tilt_obj, link, principled, P, META
 from zones import looks, rails, trophy_case
 from zones.layout import MEZZ_Z
 
@@ -83,14 +83,13 @@ def build(M, E, G):
         if looks.DOORS == 'today':
             for s in (-1, 1):
                 box(f'wardrobe_door{s}', ((WX1 - WX0) / 2 - 0.01, 0.02, 2.3), ((WX0 + WX1) / 2 + s * (WX1 - WX0) / 4, 0.61, z + 1.2), M['oak'], kind='emit')
+                box(f'wardrobe_handle{s}', (0.02, 0.03, 0.4), ((WX0 + WX1) / 2 + s * 0.06, 0.635, z + 1.2), M['brass'], kind='emit')
         else:
-            # Each door has a light map of its own, so it can slide and still be lit like the case it hangs on.
-            with zone('wardrobe_door_w', px=512, samples=2, gap=6):
-                _door('wardrobe_door_w', (WX0 + WX1) / 2 - (WX1 - WX0) / 4, z + 1.2, (WX1 - WX0) / 2 - 0.01, 2.3, M['oak'])
-            with zone('wardrobe_door_e', px=512, samples=2, gap=6):
-                _door('wardrobe_door_e', (WX0 + WX1) / 2 + (WX1 - WX0) / 4, z + 1.2, (WX1 - WX0) / 2 - 0.01, 2.3, M['oak'])
-        for s in (-1, 1):
-            box(f'wardrobe_handle{s}', (0.02, 0.03, 0.4), ((WX0 + WX1) / 2 + s * 0.06, 0.635, z + 1.2), M['brass'], kind='emit')
+            # Baked with the room, so they keep their oak; the page has never moved them, and behind them the case is solid.
+            pull = principled('wardrobe_pull', (0.6, 0.41, 0.15), 0.35, 0.15)
+            for s in (-1, 1):
+                _door(f'wardrobe_door{s}', (WX0 + WX1) / 2 + s * (WX1 - WX0) / 4, z + 1.2, (WX1 - WX0) / 2 - 0.01, 2.3, M['oak'])
+                box(f'wardrobe_handle{s}', (0.02, 0.032, 0.4), ((WX0 + WX1) / 2 + s * 0.06, 0.634, z + 1.2), pull, bevel=0.003)
         collider('wardrobe', (WX0, 0.0, z - 1), (WX1, 0.62, z + 2.4))
         wallspot('wardrobe', 's_mezz', WX0, WX1, z, z + 2.4)
         interact('wardrobe', 'Change clothes', ((WX0 + WX1) / 2, 1.35, z), r=0.6)

@@ -2,7 +2,7 @@
 
 rail=glass|bars|girih   the mezzanine's railing and the stairs' (zones/rails.py), with the stairs' new stringers
 case=open               the trophy shelf as an open case (zones/mezz.py)
-doors=oak               the wardrobe's doors in oak with light of their own (zones/mezz.py)
+doors=oak               the wardrobe's doors framed, in oak, baked with the room (zones/mezz.py)
 """
 import sys
 
