@@ -9,6 +9,16 @@ export function still(w, h, paint) {
   paint(penOf(c), c.width, c.height);
   return c;
 }
+// A picture gone soft, as the browser's blur of that many dots would have it: across, then down, the edge's own dots beyond it.
+export function soften(g, w, h, dots) {
+  const img = g.getImageData(0, 0, w, h), from = img.data, mid = new Float32Array(w * h * 3), far = Math.ceil(dots * 3), k = [];
+  let all = 0;
+  for (let i = -far; i <= far; i++) { k.push(Math.exp(-i * i / (2 * dots * dots))); all += k.at(-1); }
+  const at = (i, most) => Math.max(0, Math.min(most - 1, i));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) { let v = 0; for (let i = -far; i <= far; i++) v += from[(y * w + at(x + i, w)) * 4 + c] * k[i + far]; mid[(y * w + x) * 3 + c] = v / all; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) { let v = 0; for (let i = -far; i <= far; i++) v += mid[(at(y + i, h) * w + x) * 3 + c] * k[i + far]; from[(y * w + x) * 4 + c] = v / all; }
+  g.putImageData(img, 0, 0);
+}
 // A painting taken down in place of done, stroke by stroke: the same picture once each step is run in turn, in as many sittings as
 // need be. What it asks of the pen (how wide a word is) is answered at once. `first`: the first stroke of its kind, the costly ones.
 export function stepsOf(g, paint) {
