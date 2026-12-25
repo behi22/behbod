@@ -6,6 +6,7 @@ import { livePicture } from './canvastex.js';
 import { prepare, readyBlur } from './range/room.js';
 import { whenIdle } from './pure/slices.js';
 import { settle } from './pace.js';
+import { ease } from './pure/tier.js';
 import { softShadow } from './softshadow.js';
 import { underShoe } from './pure/shade.js';
 import { kneelClips } from './kneel.js';
@@ -59,7 +60,6 @@ export async function readyGold(renderer) {
 // The sitting styles' motions, built from the single poses in the SitPoses clip (blender/lib/sitposes.py): sitting
 // down (standing, an in-between, seated: 1 s), the idle loop (seated, breathe and look one way, seated, the other way:
 // 4 s) and standing up. Built here so the file holds a few dozen poses rather than thirty clips.
-const ease = u => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
 const ARM = /^(clavicle|upperarm|lowerarm|hand|index|middle|ring|pinky|thumb)_/;
 function sitClips(anims, info) {
   const src = anims.find(c => c.name === 'SitPoses');
@@ -69,15 +69,16 @@ function sitClips(anims, info) {
   // The exporter puts frame N at N / fps seconds.
   const pose = (s, frame) => s.it.evaluate(frame / fps).slice();
   const q = [0, 0, 0, 0];
-  // `arms`: where my arms go instead, if not with the rest of me.
-  function clip(name, whole, arms = whole) {
+  // `arms`: where my arms go instead, if not with the rest of me. `close`: my body's poses follow each other closely enough
+  // for straight lines.
+  function clip(name, whole, arms = whole, close = false) {
     const tracks = sources.map(s => {
-      const seq = ARM.test(s.tr.name) ? arms : whole;
+      const seq = ARM.test(s.tr.name) ? arms : whole, steps = close && seq === whole ? 1 : STEPS;
       const times = [], values = [];
       for (let k = 0; k < seq.length - 1; k++) {
         const [fa, ta] = seq[k], [fb, tb] = seq[k + 1], A = pose(s, fa), B = pose(s, fb);
-        for (let i = 0; i < STEPS; i++) {
-          const u = i / STEPS, e = ease(u);
+        for (let i = 0; i < steps; i++) {
+          const u = i / steps, e = ease(u);
           times.push(ta + (tb - ta) * u);
           if (s.n === 4) { THREE.Quaternion.slerpFlat(q, 0, A, 0, B, 0, e); values.push(...q); } else for (let c = 0; c < s.n; c++) values.push(A[c] + (B[c] - A[c]) * e);
         }
@@ -91,9 +92,9 @@ function sitClips(anims, info) {
   const out = [];
   for (const [fam, p] of Object.entries(info.families)) {
     // To each seat my arms take a way of their own, and back up the same way, so my hands go through nothing.
-    const over = p.over;
-    out.push(clip(`Sit_${fam}_Enter`, [[info.stand, 0], ...(p.mid ? [[p.mid, 0.45]] : []), [p.sat, 1]], over && [[info.stand, 0], ...over, [p.sat, 1]]));
-    out.push(clip(`Sit_${fam}_Exit`, [[p.sat, 0], ...(p.mid ? [[p.mid, 0.55]] : []), [info.stand, 1]], over && [[p.sat, 0], ...over.map(([frame, t]) => [frame, 1 - t]).reverse(), [info.stand, 1]]));
+    const over = p.over, body = p.way || (p.mid ? [[p.mid, 0.45]] : []), back = keys => keys.map(([frame, t]) => [frame, 1 - t]).reverse(), close = !!p.way;
+    out.push(clip(`Sit_${fam}_Enter`, [[info.stand, 0], ...body, [p.sat, 1]], over && [[info.stand, 0], ...over, [p.sat, 1]], close));
+    out.push(clip(`Sit_${fam}_Exit`, [[p.sat, 0], ...back(body), [info.stand, 1]], over && [[p.sat, 0], ...back(over), [info.stand, 1]], close));
     out.push(clip(`Sit_${fam}_Loop`, [[p.sat, 0], [p.a, 1], [p.sat, 2], [p.b, 3], [p.sat, 4]]));
   }
   return out;
