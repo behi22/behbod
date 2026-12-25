@@ -1,6 +1,4 @@
-"""Builds the railings of blender/zones/rails.py without Blender and prints where their pieces stand, for rails.test.mjs.
-python rails.py <blender folder>              each look's pieces, and the handrail over the steps
-python rails.py <blender folder> rail=<word>  the look a build with that word would take"""
+"""Builds the railing of blender/zones/rails.py without Blender and prints where its pieces stand, for rails.test.mjs."""
 import json, os, sys
 from unittest.mock import MagicMock
 import numpy as np
@@ -17,10 +15,7 @@ for name in ('bpy', 'bmesh', 'mathutils', 'mathutils.bvhtree', 'mathutils.geomet
     sys.modules[name] = MagicMock()
 sys.modules['mathutils'].Vector = Vector
 sys.path.insert(0, sys.argv[1].replace(os.sep, '/'))
-from zones import looks, rails
-if len(sys.argv) > 2:
-    print(json.dumps(looks.RAIL))
-    sys.exit(0)
+from zones import rails
 
 
 class Seen(rails.Kit):
@@ -39,12 +34,11 @@ class Seen(rails.Kit):
         self.solid(mat, [r.at(t, v, d[0]) for t, v in outer], [r.at(t, v, d[1]) for t, v in outer])
 
 
-C = {k: k for k in ('walnut', 'steel', 'brass', 'edge', 'tile', 'lattice')}
-out = {'looks': {}}
-for name in ('glass', 'bars', 'girih'):
-    kit, sheets = Seen(), {'sheets': []}
-    getattr(rails, name)(kit, C, sheets)
-    out['looks'][name] = {'pieces': kit.pieces, 'panes': len(sheets['sheets'])}
+C = {k: k for k in ('walnut', 'steel', 'brass', 'tile', 'lattice')}
+kit, stars = Seen(), Seen()
+sheets = rails.frame(kit, kit, C)
+rails.lace(stars, C)
+out = {'pieces': kit.pieces, 'stars': stars.pieces, 'panes': [[p.tolist() for p in q] for q in sheets]}
 r = rails.runs()
 s, n = r['stairs'], r['north']
 out['corner'] = [s.at(0, s.top).tolist(), n.at(0, n.top).tolist()]

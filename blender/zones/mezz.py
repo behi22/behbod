@@ -1,7 +1,7 @@
 """The mezzanine at 3 m: the reading loft by the top of the stairs with the story book on its lectern, the trophy
 shelf, the Shahnameh and the khatam box, bean bags and an arc lamp; the dressing area with the wardrobe, the live
 mirror and the unlocks on their stands; the collection cabinet and a cushion nook at the east end; hanging plants on
-the glass rail; a kilim on the west wall over the reading nook."""
+the railing; a kilim on the west wall over the reading nook."""
 import math
 import bmesh
 from lib.core import zone, box, cyl, sphere, plane, tube, collider, screen, interact, seat, rug, on_rug, hanging, wallspot, char_light, area, lamp, tilt_obj, link, principled, P, META
@@ -134,9 +134,9 @@ def build(M, E, G):
             seat(f'floor_cushion{i}', 'Sit on the cushion', (cx, cy - 0.75, z), (cx, cy, z + 0.14), 90, 'cross')
         box('nook_table', (0.6, 0.6, 0.3), (9.9, 3.8, z + 0.15), M['walnut'], bevel=0.01)
         collider('nook_table', (9.6, 3.5, z - 1), (10.2, 4.1, z + 0.3))
-        # Hanging plants on the glass rail.
-        spots, py = ((2.6, 5.6, 8.6), 4.62) if looks.RAIL == 'today' else (rails.POTS, rails.POT_Y)
-        for i, x in enumerate(spots):
+        # Hanging plants on the railing.
+        py = rails.POT_Y
+        for i, x in enumerate(rails.POTS):
             cyl(f'rail_pot{i}', 0.12, 0.16, (x, py, z + 0.9), M['pot'], r2=0.14)
             for k in range(6):
                 a = k * 1.05

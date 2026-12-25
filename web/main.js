@@ -78,6 +78,7 @@ import { makeNotes } from './src/notes.js';
 import { makePrompt } from './src/prompt.js';
 import { makeControls } from './src/controls.js';
 import { makeShellFinish } from './src/shellfinish.js';
+import { makeRailStars } from './src/railstars.js';
 import { makeLantern } from './src/lantern.js';
 import { makeHearth } from './src/hearth.js';
 import { makeHoloBoard } from './src/holoboard.js';
@@ -122,7 +123,7 @@ paceWith(renderer, () => door.story);
 // The bar by what each part takes: the files, the building of the house, what is set out in it last, then the warming up.
 const load = makeLoader(f => door.progress(f * 0.4)), built = k => door.progress(0.4 + 0.2 * k);
 let laid = 0;
-const setDown = job => job.finally(() => door.progress(0.6 + 0.03 * ++laid));
+const setDown = job => job.finally(() => door.progress(0.6 + 0.025 * ++laid));
 const meta = await load.json('assets/world.json');
 const persiaAt = addPersia(meta, feastAt(new Date(), params.get('holiday')));
 // Where each sitting style puts the hips, and which poses build its motions.
@@ -368,6 +369,8 @@ lightDownlights(scene, meta.downlights, lights.uniforms.bulb);
 // The shell's floors, walls, ceilings and glass finished over their baked light, on top of the light switch's change.
 const finish = makeShellFinish({ scene, renderer, coarse, adopt: o => lights.adopt(o) }); window.__finish = finish;
 const pishiCam = makePishiCam({ renderer, scene, screen: scene.getObjectByName('screen_pishi'), texture: screens.textures.pishi, pishi: creatures.pishi, me, coarse }); window.__pishiCam = pishiCam;
+// The railing's stars, calm from afar: their flat picture is made with what is set out last.
+const railStars = makeRailStars({ scene, renderer, runs: meta.railing }); window.__railStars = railStars;
 const rugs = makeRugs({ scene, house: meta, lamps: lights.uniforms.room, day: () => out3d?.light.dayK ?? 0, renderer, coarse }); window.__rugs = rugs;
 const sunbeams = makeSunbeams({ scene, renderer, camera, sky: out3d, weather: () => (outside.known ? outside.weather : null), lamps: lights.uniforms.room, quality: () => tierName }); window.__sunbeams = sunbeams;
 const saber = makeSaber({ engine, camera, canvas, coarse, knight, meta, audio: audio.saber, store, progress, onExit: () => { mode = 'walk'; me.root.visible = true; },
@@ -1373,7 +1376,7 @@ const asked = setDown(engine.askShaders()), looks = paintAhead(Object.keys(LIGHT
 // seconds at most, all of them together.
 // The backgammon set on the balcony gets 4 of them: after that it comes in later.
 const setOut = setOutNard().catch(e => { if (!e.late) console.warn('[loft] the backgammon set could not be set out', e); });
-await Promise.all([persia.setTable({ small: coarse || tierName === 'low' }), persia.hangWalls(), rugs.wait(4000), Promise.race([setOut, patience(4000)])].map(setDown));
+await Promise.all([persia.setTable({ small: coarse || tierName === 'low' }), persia.hangWalls(), rugs.wait(4000), pause().then(railStars.make), Promise.race([setOut, patience(4000)])].map(setDown));
 await Promise.all([asked, looks, Promise.race([screens.painted, patience(4000)])]);
 await allDone();
 // The room warming up (the checks wait for this mark to lose the graphics context mid-way).
