@@ -26,7 +26,9 @@ const heard = p => p.evaluate(() => {
 });
 const on = r => r.heard && r.says && r.pressed === 'true' && r.words === 'Sound on';
 const off = r => !r.heard && !r.says && r.pressed === 'false' && r.words === 'Sound off';
-const becomes = (p, want) => p.waitForFunction(w => { const s = __loft.sound; return (s.ctx?.state === 'running' && s.on && s.master.gain.value > 0.5) === w && document.getElementById('snd').classList.contains('on') === w; }, want, { timeout: 6000 }).then(() => true, () => false);
+const reads = (p, want) => p.waitForFunction(w => { const s = __loft.sound; return (s.ctx?.state === 'running' && s.on && s.master.gain.value > 0.5) === w && document.getElementById('snd').classList.contains('on') === w; }, want, { timeout: 6000 }).then(() => true, () => false);
+// Twice, a moment apart: a sound just started still reads as loud for an instant, before its fade from silence begins.
+const becomes = async (p, want) => (await reads(p, want)) && (await p.waitForTimeout(250), reads(p, want));
 // The page left and come back to, the browser holding the sound from then on (with the stand-in below).
 const holdAgain = async p => {
   const hidden = v => p.evaluate(v => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }, v);
