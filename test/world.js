@@ -89,7 +89,7 @@ const VIEWS = { spawn: [2.55, 1.2, 0, 0.15], lounge: [10.6, 11.6, 0, -2.0], stud
   // to be pulled into the door, making it span the whole range.
   const doorSize = await p.evaluate(() => __loft.world.doorSize('secret'));
   await p.evaluate(() => __loft.act('secret'));
-  await p.waitForTimeout(1200);
+  await p.waitForTimeout(3000);
   const openY = await tryWalk();
   console.log(`secret door closed stops at y ${closedY.toFixed(2)}, open reaches y ${openY.toFixed(2)}`, closedY > 0.3 && openY < -0.4 ? 'PASS' : 'FAIL');
   console.log('bookcase door size', doorSize.map(v => v.toFixed(2)).join(' x '), 'm', Math.max(...doorSize) < 2.3 ? 'PASS' : 'FAIL');

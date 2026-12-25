@@ -28,7 +28,8 @@ def zone(zid, px=2048, lit=False, samples=1, gap=0):
     # lit: the bake holds the light alone and is saved beside the model; the surfaces keep their own materials, which
     # the page lights itself. Such a zone is fetched after the house, not with it. samples: a multiple of the usual
     # bake samples, for zones whose broad plain surfaces show the grain. gap: texels to keep between the pieces of a small
-    # light map, or a lit one runs over into its neighbours.
+    # light map, or a lit one runs over into its neighbours. A zone with parts that move, or that cover others, may list
+    # `poses` in its group: which faces are baked, and how everything stands meanwhile (bake.in_poses).
     if zid not in GROUPS:
         GROUPS[zid] = {'baked': [], 'emit': [], 'glass': [], 'guest': [], 'px': px, 'lit': lit, 'samples': samples, 'gap': gap}
         META['zones'].append({'id': zid, 'glb': f'zones/{zid}.glb', **({'lit': True, 'light': f'zones/{zid}_light.webp'} if lit else {})})

@@ -1,6 +1,7 @@
 import { shot, perc, glide } from './core.js';
 import { tone, noisy } from './drums.js';
 import { midiToFreq } from './pure/notes.js';
+import { CLICK, parts } from '../pure/secretdoor.js';
 import { rangeSounds } from './range.js';
 import { foeSounds } from './foes.js';
 import { residentSounds } from './residents.js';
@@ -227,7 +228,8 @@ export function makeSfx(env) {
       noisy(S, 'lowpass', 300, 0.7, 0.05, 0.2, 0.45, S.t);
       S.play(S.t, S.t + 0.75);
     },
-    door(kind, pos) {
+    // `how`: which way the bookcase goes, whether it opens, and how far along it is (seconds).
+    door(kind, pos, how) {
       const S = go(pos, 0, kind === 'glass' ? DOOR : 1);
       if (!S) return;
       const t = S.t;
@@ -243,12 +245,25 @@ export function makeSfx(env) {
         noisy(S, 'bandpass', 4500, 8, 0.12, 0.001, 0.09, t + 0.9);
         end = t + 1.1;
       } else if (kind === 'bookcase') {
-        creak(S, t, 1.1, 40, 75, [[650, 5], [1400, 7]], 0.22);
-        noisy(S, 'lowpass', 140, 0.7, 0.3, 0.3, 0.9, t);
-        const th = tone(S, 'sine', 62, 0.7, 0.004, 0.35, t + 1.2);
-        th.frequency.setValueAtTime(62, t + 1.2); th.frequency.exponentialRampToValueAtTime(38, t + 1.45);
-        noisy(S, 'lowpass', 250, 0.7, 0.4, 0.002, 0.12, t + 1.2);
-        end = t + 1.7;
+        // Every sound falls where the case is in its motion, run backwards when it shuts.
+        const { way, open, from } = how, { sink, go } = parts(way), when = s => t + (open ? s - from : from - s);
+        const once = (s, f) => { if (when(s) >= t - 0.001) f(when(s)); };
+        const during = ([a, b], f) => { const x = Math.max(t, when(open ? a : b)), y = when(open ? b : a); if (y - x > 0.3) f(x, y - x); };
+        const thump = (f, v) => at => {
+          const th = tone(S, 'sine', f, v, 0.004, 0.35, at);
+          th.frequency.setValueAtTime(f, at); th.frequency.exponentialRampToValueAtTime(f * 0.6, at + 0.25);
+          noisy(S, 'lowpass', 250, 0.7, v * 0.55, 0.002, 0.12, at);
+        };
+        // The book leans out of its row, leather on wood; the latch lets go or falls shut.
+        if (open && from === 0) noisy(S, 'bandpass', 1500, 1.2, 0.05, 0.08, 0.2, t + 0.02);
+        once(CLICK, at => { noisy(S, 'bandpass', 3200, 6, 0.3, 0.0005, 0.02, at); tone(S, 'triangle', 1150, 0.09, 0.0005, 0.035, at); noisy(S, 'bandpass', 1700, 5, 0.22, 0.0005, 0.03, at + 0.045); });
+        // Something heavy on the move: a rumble in the floor, and the wood of it.
+        during([sink[0], go[1]], (at, long) => noisy(S, 'lowpass', way === 'a' ? 140 : 190, 0.7, 0.26, long * 0.35, long * 0.62, at));
+        if (way === 'a') during(go, (at, long) => creak(S, at + long * 0.12, long * 0.6, 40, 75, [[650, 5], [1400, 7]], 0.17));
+        else during(go, (at, long) => noisy(S, 'bandpass', 520, 1.6, 0.05, long * 0.4, long * 0.5, at));
+        once(sink[0], thump(58, 0.6));
+        once(go[1] - 0.12, thump(way === 'a' ? 46 : 62, 0.4));
+        end = Math.max(when(open ? go[1] : 0), t) + 0.6;
       } else {
         noisy(S, 'bandpass', 3000, 3, 0.35, 0.0005, 0.01, t);
         tone(S, 'sine', 1400, 0.06, 0.0005, 0.02, t);

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { onSwitch, roomLight, bulbLight, fillLight, settle, lightRole, indoors, GLASS_Y, OFF, SWITCH, SPOT, label, said, lightsCommand, MOVIE, dimsLamps, SCENE_RATE } from '../../web/src/pure/lamps.js';
+import { SHELF_LOW, shelfLight, onSwitch, roomLight, bulbLight, fillLight, settle, lightRole, indoors, GLASS_Y, OFF, SWITCH, SPOT, label, said, lightsCommand, MOVIE, dimsLamps, SCENE_RATE } from '../../web/src/pure/lamps.js';
 import { checkLayout } from '../../web/src/pure/layoutcheck.js';
 import { makeInteract } from '../../web/src/pure/interact.js';
 
@@ -164,3 +164,12 @@ test('a scene fades in and out more slowly than the switch, and still lands exac
   assert.ok(inT > 1 && inT < 2.5 && outT > 1 && outT < 2.5 && outT > flip * 3, `${inT} ${outT} ${flip}`);
 });
 
+test('the library\'s shelves have lamps of their own: as bright as the room while it is lit, low and warm when it is not', () => {
+  for (const day of [0, 0.4, 1]) {
+    assert.deepEqual(shelfLight(day, 1), roomLight(day, 1), `${day}: with the lamps on nothing differs`);
+    const dark = roomLight(day, 0), own = shelfLight(day, 0);
+    assert.ok(own.every((v, i) => v >= dark[i] && v >= SHELF_LOW[i]), `${day}: ${own}`);
+  }
+  const night = shelfLight(0, 0), lit = shelfLight(0, 1);
+  assert.ok(night[0] > night[2] && night[0] < 0.5 * lit[0], `low and warm: ${night} of ${lit}`);
+});

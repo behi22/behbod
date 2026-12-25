@@ -253,16 +253,19 @@ export async function loadRangeRoom(meta, renderer, { small = false } = {}) {
     },
     get mood() { return mood; },
     get lights() { return lightsK; },
-    // Builds every shader and sends every picture to the graphics card now, so the first look inside never stalls.
-    async warmUp(camera) {
+    // Builds every shader, sends every picture to the graphics card and draws each piece once now (`draw`), so the first look
+    // inside never stalls.
+    async warmUp(camera, draw) {
       // Hidden things too (a target waiting in its pool, a spent case): shown for the build, then hidden again.
       const hidden = [];
       stage.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
-      try { for (const s of [scene, stage]) await prepare(renderer, s, camera, { rest: breathe }); }
-      finally { for (const o of hidden) o.visible = false; }
-      const seen = new Set();
-      for (const s of [scene, stage]) s.traverse(o => { for (const m of [].concat(o.material || [])) for (const v of Object.values(m)) if (v?.isTexture && !v.isRenderTargetTexture) seen.add(v); });
-      for (const t of seen) { renderer.initTexture(t); await breathe(); }
+      try {
+        for (const s of [scene, stage]) await prepare(renderer, s, camera, { rest: breathe });
+        const seen = new Set();
+        for (const s of [scene, stage]) s.traverse(o => { for (const m of [].concat(o.material || [])) for (const v of Object.values(m)) if (v?.isTexture && !v.isRenderTargetTexture) seen.add(v); });
+        for (const t of seen) { renderer.initTexture(t); await breathe(); }
+        await draw([scene, stage], breathe);
+      } finally { for (const o of hidden) o.visible = false; }
     },
   };
 }

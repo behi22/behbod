@@ -83,10 +83,14 @@ export function makeRange({ engine, camera, meta, canvas, coarse, visible, sfx, 
       // The gun wall: the guns earned hang on its mounts, the rest wait as outlines.
       wall = makeWall(r.stage, meta, { renderer: engine.renderer, camera, player, best: () => progress.rangeBest(), held: () => held, all: allGuns, take, fetch: loadGun, sfx, seen: visible });
       wall.hang('pistol', g.model);
+      // The loadout room's board, rack, pegs and bench top are up before the bookcase first opens onto them.
+      display = makeDisplay({ stage: r.stage, places: loadout.places, B, fitter: fitterNow(r.env), renderer: engine.renderer, camera, low: coarse || !engine.tier.post, rest: breathe });
+      await display.build().then(() => display.showGun(g).catch(e => console.warn('[range] the gun is not on the bench', e)), () => {});
+      await breathe();
       // A spent case waits out of sight in the room, so the first one thrown costs nothing to prepare.
       const first = g.newCasing();
       first.visible = false; r.stage.add(first);
-      await hall.ready(() => r.warmUp(camera), breathe);
+      await hall.ready(() => r.warmUp(camera, engine.drawAhead), breathe);
       await breathe();
       await prepare(engine.renderer, g.scene, g.camera, { rest: breathe });
       room = r; gun = g;
@@ -151,7 +155,7 @@ export function makeRange({ engine, camera, meta, canvas, coarse, visible, sfx, 
   let fitter = null, bench = null, kits = null, benchMask = 0, benchHome = null, display = null;
   const scopeView = makeScopeView(), lightTo = new THREE.Vector3();
   const between = () => !active || state === 'menu' || state === 'over' || state === 'smith';
-  const fitterNow = () => (fitter ||= makeFitter({ renderer: engine.renderer, env: room.env, stars: () => totalStars(progress.rangeBest()), has: id => progress.has?.(id) }));
+  const fitterNow = (env = room.env) => (fitter ||= makeFitter({ renderer: engine.renderer, env, stars: () => totalStars(progress.rangeBest()), has: id => progress.has?.(id) }));
   const kitOf = id => (kits ||= fitterNow().store.read())[id];
   // The gun's numbers from its kit at once; its look as soon as all it needs is in hand.
   function equip(g, id) {
@@ -191,11 +195,6 @@ export function makeRange({ engine, camera, meta, canvas, coarse, visible, sfx, 
     if (gun) { equip(gun, held); gun.draw(); if (s.suppressed) sfx?.gunTake?.(held, true); }
     // Opened from the bench in the loadout room: back to walking there; from the stage card: back to it.
     if (active) { if (benchHome) api.exit(); else menu(); }
-  }
-  // The loadout room's board, rack, pegs and bench top, put up the first time the rooms are in view.
-  function dressRoom() {
-    display = makeDisplay({ stage: room.stage, places: loadout.places, B, fitter: fitterNow(), renderer: engine.renderer, camera, low: coarse || !engine.tier.post });
-    display.build().then(() => { if (gun) display.showGun(gun); }, () => {});
   }
 
   // ---------- the board by the line ----------
@@ -533,7 +532,6 @@ export function makeRange({ engine, camera, meta, canvas, coarse, visible, sfx, 
       lookAt.copy(camera.position).add(v1.set(0, 0, -3).applyQuaternion(camera.quaternion));
     },
     tick(dt, t) {
-      if (!display && room && visible()) dressRoom();
       if (bench?.open) { bench.tick(dt); return; }
       if (!gun) return;
       // Out of the range, what was left in the air still lands.

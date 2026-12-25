@@ -7,7 +7,7 @@ export const TIPS = {
   tv: [-1.25, 0, 1.85], holochess: [0, 0.85, 0.46], vader: [-0.77, -0.06, 1.48],
   records: [-0.04, 0.9, 0.72], crate: [0, 0.75, 0.4], albums: [1.07, 0, 2], wall: [1.06, 0, 1.8], tea: [0.57, -1.02, 1.02],
   mailbox: [0, -0.63, 1.17], holiday: [-0.97, 0, 1.76], about: [0.7, 0, 1.84], resume: [0.73, 0, 1.33], guestbook: [-0.62, -0.05, 1.05],
-  secret: [0.16, -0.69, 1.23], penalties: [1.95, 0, 0.62], book: [0, -0.75, 1.12], trophies: [0, -0.64, 1.3],
+  secret: [0.177, -0.62, 1.08], penalties: [1.95, 0, 0.62], book: [0, -0.75, 1.12], trophies: [0, -0.64, 1.3],
   wardrobe: [0, -0.72, 1.4], mirror: [0, -1.14, 1.6], unlocks: [0, 0.85, 1.31], collection: [0, -0.64, 1.75],
   telescope: [-0.02, 1, 1.56], backgammon: [0, 0.95, 0.8], projects: [-1.87, -0.78, 2.02], video0: [1.26, 0, 1.9],
   range: [0, -0.5, 1.1], loadout: [-0.96, 0, 1.6], secret_room: [0.87, 0, 1.9],

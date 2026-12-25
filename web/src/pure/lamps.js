@@ -25,6 +25,9 @@ export function roomLight(day, lamps, movie = 0) {
   return OFF.night.map((n, i) => level(mix(n, OFF.day[i], d), l * (1 - m * (1 - MOVIE.warm[i]))));
 }
 export const bulbLight = (day, lamps, movie = 0) => level(mix(BULB_OFF.night, BULB_OFF.day, clamp(day)), shine(lamps, movie));
+// The library's own lamps, set in its shelves: with the room's off they stay on, low and warm.
+export const SHELF_LOW = [0.4, 0.33, 0.25];
+export const shelfLight = (day, lamps, movie = 0) => roomLight(day, lamps, movie).map((v, i) => Math.max(v, SHELF_LOW[i]));
 export const fillLight = (day, lamps, movie = 0) => level(mix(FILL_OFF.night, FILL_OFF.day, clamp(day)), shine(lamps, movie));
 
 // Settles exactly on 0 or 1, so a finished flip back on leaves every level at exactly 1. A scene fades more slowly.

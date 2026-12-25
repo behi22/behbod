@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { b2t } from './engine.js';
 import { makeKit } from './persia/kit.js';
-import { SWITCH, SPOT, GLASS_Y, OWN_LIGHT, SCENE_RATE, roomLight, bulbLight, fillLight, settle, dimsLamps, lightRole, label, said } from './pure/lamps.js';
+import { SWITCH, SPOT, GLASS_Y, OWN_LIGHT, SCENE_RATE, roomLight, shelfLight, bulbLight, fillLight, settle, dimsLamps, lightRole, label, said } from './pure/lamps.js';
 
 // Scaled in linear light before the output conversion, so every quality setting dims alike.
 const VERT_HEAD = 'varying vec3 vLampW;\n';
@@ -29,10 +29,10 @@ function kindOf(m) {
 }
 
 export function makeLights(scene, world, { sfx = null, skip = [] } = {}) {
-  const U = { room: { value: new THREE.Vector3(1, 1, 1) }, bulb: { value: new THREE.Vector3(1, 1, 1) } };
+  const U = { room: { value: new THREE.Vector3(1, 1, 1) }, shelf: { value: new THREE.Vector3(1, 1, 1) }, bulb: { value: new THREE.Vector3(1, 1, 1) } };
   const own = world.ownLight, ownLo = { value: own ? own.min.clone() : new THREE.Vector3(1e9, 1e9, 1e9) }, ownHi = { value: own ? own.max.clone() : new THREE.Vector3(-1e9, -1e9, -1e9) };
   const seen = new WeakSet(), skipped = new Set(skip.filter(Boolean));
-  const count = { room: 0, bulb: 0 };
+  const count = { room: 0, shelf: 0, bulb: 0 };
   function patch(m, u) {
     const own = m.onBeforeCompile === PLAIN_HOOK ? null : m.onBeforeCompile, key = m.customProgramCacheKey;
     m.onBeforeCompile = (sh, r) => {
@@ -136,6 +136,7 @@ export function makeLights(scene, world, { sfx = null, skip = [] } = {}) {
       dayK = day;
       const r = roomLight(day, k, movie), b = bulbLight(day, k, movie), f = fillLight(day, k, movie);
       U.room.value.set(r[0], r[1], r[2]);
+      U.shelf.value.fromArray(shelfLight(day, k, movie));
       U.bulb.value.setScalar(b);
       for (const x of lit) { const lv = x.role === 'fill' ? f : b; x.light.intensity = outK === 1 ? x.base : x.base * (lv + (1 - lv) * outK); }
     },

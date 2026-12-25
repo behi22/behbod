@@ -70,6 +70,7 @@ import { idlePlaces } from './src/idle/places.js';
 import { makePetHands } from './src/pethands.js';
 import { makeInteract, headingToFacing } from './src/pure/interact.js';
 import { makeNav } from './src/pure/nav.js';
+import { OFF, pickWay, prompt as bookcasePrompt } from './src/pure/secretdoor.js';
 import { makeProgress, ACHIEVEMENTS } from './src/pure/progress.js';
 import { makeSunbeams } from './src/sunbeams.js';
 import { makeMatchday } from './src/matchday.js';
@@ -124,6 +125,8 @@ const load = makeLoader(f => door.progress(f * 0.4)), built = k => door.progress
 let laid = 0;
 const setDown = job => job.finally(() => door.progress(0.6 + 0.03 * ++laid));
 const meta = await load.json('assets/world.json');
+// ?door=a|b tries the two ways the secret door can open.
+pickWay(meta, params.get('door'));
 const persiaAt = addPersia(meta, feastAt(new Date(), params.get('holiday')));
 // Where each sitting style puts the hips, and which poses build its motions.
 const sitInfo = await load.json('assets/sitposes.json').catch(() => null);
@@ -140,21 +143,24 @@ const wall = makeWallLoops({ meta, camera });
 screens.textures.video0 = wall.texture;
 const col = makeCollision(meta);
 const phys = await makePhysics(col);
+const setSolid = (name, on) => { col.setSolid(name, on); phys?.setSolid(name, on); };
+setSolid('secret_leaf', false);
 const physName = phys ? phys.name : 'boxes';
 let world = null, nav = null;
 // The sliding balcony door opens by itself for anyone who walks up, so the walk grid always treats it as open. Both
 // grids (bookcase shut and open) are built once at the start, so opening the bookcase never stalls a frame.
 const NAVS = {
-  shut: makeNav(meta, { off: n => n === 'slider_slide' }),
-  open: makeNav(meta, { off: n => n === 'slider_slide' || n === 'secret_door' }),
+  shut: makeNav(meta, { off: OFF.shut }),
+  open: makeNav(meta, { off: OFF.open }),
 };
 const buildNav = () => { nav = world.doors.secret?.open ? NAVS.open : NAVS.shut; };
 const audio = makeAudio(sound, meta.rugs, coarse);
 let doorsReady = false;
 // Doors tell the collision, the physics and the walk grid when they stop or start being solid.
 world = makeWorld(scene, zoneGltfs.map(g => g.scene), meta, screens, (name, on) => {
-  col.setSolid(name, on); phys?.setSolid(name, on);
-  if (name === 'secret_door') buildNav();
+  setSolid(name, on);
+  // Swung into the range, the bookcase stands in the way there instead.
+  if (name === 'secret_door') { setSolid('secret_leaf', !on); buildNav(); }
   const d = meta.doors.find(x => x.collider === name);
   if (doorsReady && d?.slide) audio.sfx.door('glass', b2t(...d.at));
 });
@@ -316,7 +322,7 @@ const pianoMode = makePianoMode(audio.piano, { onExit: () => stand(), onPlay: ()
 window.__piano = { lamp: pianoLamp, sheet: sheetMusic };
 const panels = makePanels(store);
 const fleet = makeFleet(scene, meta);
-const persia = makePersia(scene, { feast: persiaAt.feast, day: () => out3d?.light.dayK ?? 0, lamps: () => lights.uniforms.room, renderer, camera }); window.__persia = persia;
+const persia = makePersia(scene, { feast: persiaAt.feast, card: meta.points.cylinder_card, day: () => out3d?.light.dayK ?? 0, lamps: () => lights.uniforms.room, renderer, camera }); window.__persia = persia;
 const setOutNard = () => nard.load({ small: coarse || tierName === 'low' });
 const printer = makePrinter({ scene, meta, parts: world.printParts, store, b2t, renderer, coarse });
 const rubik = meta.points.rubik ? makeRubik(scene, b2t(...meta.points.rubik)) : null;
@@ -336,7 +342,7 @@ function askRange() {
   range.load().catch(rangeFailed);
 }
 function rangeLater() { if (!coarse) setTimeout(askRange, 12000); }
-const bookcase = b2t((meta.doors.find(d => d.id === 'secret')?.pivot || [8, 0, 0])[0] + 0.5, 0, 0);
+const bookcase = b2t(meta.doors.find(d => d.id === 'secret')?.at[0] ?? 8.1, 0, 0);
 // bench: from the gunsmith's bench in the loadout room, straight to it and back here after, facing as before.
 function enterRange(bench = false) {
   if (mode !== 'walk' || !range.enter(bench ? { bench: true, at: pos, look: [facing, yaw, pitch] } : undefined)) return;
@@ -464,6 +470,8 @@ let vy = 0, grounded = true, facing = meta.spawn?.facing ?? Math.PI / 2, mode = 
 let crouchHeld = false, lastCrouchTap = 0, rollT = 0, showStats = params.has('stats');
 const LAND_ON_THE_RUN = 0.3;
 let yaw = meta.spawn?.yaw ?? 0, pitch = meta.spawn?.pitch ?? 0.3, dist = coarse ? 4.3 : 3.3, dragging = null, lastLook = 0;
+// ?at=x,y starts me there instead, facing south (the library's wall), to try things out.
+{ const at = (params.get('at') || '').split(',').map(Number); if (at.length === 2 && at.every(Number.isFinite)) { pos.copy(standAt([...at, 0])); facing = prevFacing = 0; yaw = Math.PI; pitch = 0.12; } }
 // Where click-to-walk is heading: the waypoints still to reach, and what to do on arrival.
 let route = null;
 const things = makeInteract(meta.interact || []);
@@ -502,7 +510,7 @@ things.items.push(deskBits.spot, jar.spot); window.__desk = deskBits; window.__j
 const followPose = makeFollowCam(col, meta.regions);
 const follow = () => followPose(pos, yaw, pitch, dist, me.crouchK, petView.loose), petView = makePetView(makePetLook(followPose, col, makeCollision({ ...meta, colliders: sightBoxes(meta) })));
 const desk = makeDesk({ camera, me, meta, coarse, follow });
-const gaze = makeGaze({ camera, me, follow, coarse });
+const gaze = makeGaze({ camera, me, follow, coarse, meta });
 const deskHands = makeDeskHands({ scene, world, me, renderer, camera, lamp: () => lights.k, playing: () => { const g = screens.desktop.games.playing; return !!(g && !g.paused && !g.done); } }); window.__deskHands = deskHands;
 window.__deskMouse = makeDeskMouse({ scene, world });
 // The computer's desktop, laid over the monitor while I sit at it.
@@ -625,16 +633,20 @@ function tickSit(dt) {
   if (m.t >= 1) { sitMove = null; yawGoal = null; m.then(); if (m.thenStand) stand(); }
 }
 
-// ---------- the painting up close ----------
+// ---------- a piece up close: the painting on the mezzanine and the library's six ----------
 // I walk to where it is looked at from and turn to it while the camera comes round behind me, then the camera glides
-// past me to the painting (gaze.js). What there is to say about it comes once the camera is back with me.
-// Seen from my place the painting is straight ahead of a camera turned to FRONT.
+// past me to it (gaze.js). What there is to say about it comes once the camera is back with me.
+// Seen from my place it is straight ahead of a camera turned to FRONT.
 const FRONT = Math.PI;
 let cameFrom = 0;
 const toGaze = () => mode === 'walk' && route?.how.face !== undefined;
-function lookClose() {
+let gazeWords = null;
+function lookClose(id) {
   if (toGaze()) return leaveGaze();
   if (rollT > 0) return;
+  gaze.pick(id);
+  // The last piece's words are not this one's.
+  notes.drop(gazeWords);
   wardrobe.hide();
   if (dressCam) { ({ yaw, pitch, dist } = dressCam.to); dressCam = null; }
   cameFrom = yaw; keys.clear();
@@ -653,7 +665,7 @@ function leaveGaze(moving = false) {
   mode = 'walk'; lastLook = performance.now();
   if (!moving) yaw = cameFrom;
   $('use').textContent = 'Use'; $('prompt').classList.remove('on');
-  gaze.leave(camera.position, camLook, () => toast(persia.poke(gaze.id)));
+  gaze.leave(camera.position, camLook, () => { gazeWords = notes.push(persia.poke(gaze.id)); });
 }
 
 // ---------- things you walk up to and press E on ----------
@@ -732,14 +744,15 @@ function act(it, close = false) {
     // The range behind it arrives a moment after the house; the bookcase waits for it.
     if (!range.built) return toast('This copy of the house is out of date. Reload the page, then pull the book again.');
     if (!range.ready) { rangeAsked = true; range.load().then(() => { if (!world.doors.secret.open) act(it); }, e => { rangeFailed(e); toast('The range could not be fetched.'); }); return toast('One moment.'); }
-    const d = world.toggleDoor('secret');
-    audio.sfx.door('bookcase', at);
+    const from = world.doors.secret.t, d = world.toggleDoor('secret');
+    audio.sfx.door('bookcase', at, { way: d.way, open: d.open, from });
+    Object.assign(it, bookcasePrompt(d.open));
     if (d.open) earn('secret');
-    return toast(d.open ? 'The bookcase swings open.' : 'The bookcase swings shut.');
+    return toast(d.open ? 'The bookcase opens.' : 'The bookcase closes.');
   }
   if (it.id === 'wardrobe') { world.openWardrobe(performance.now() / 1000); audio.sfx.door('wardrobe', at); return wardrobe.show(); }
   if (it.id === 'holiday') return notes.push({ kind: 'msg', icon: 'day', ...dayCard(new Date(), params.get('holiday')) });
-  if (it.id === gaze.id) return lookClose();
+  if (gaze.has(it.id)) return lookClose(it.id);
   { const said = persia.poke(it.id); if (said) return toast(said); }
   if (it.id === 'bh22' || it.id === 'pishi' || it.id === 'jessi') {
     if (!close && creatures.beyond(it.id, pos)) return walkToPet(it.id, () => act(it, true));

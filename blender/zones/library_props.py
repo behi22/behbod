@@ -7,21 +7,27 @@ import random
 import bpy
 import bmesh
 from mathutils import Matrix, Vector
-from lib.core import link, node_mat, principled, P
+from lib.core import link, node_mat, point, principled, P
+from lib.shapes import charts
 
 ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'web', 'assets')
 
 
+SIDES = ('z0', 'z1', 'y0', 'x1', 'y1', 'x0')      # a board's faces, in the order extrude() makes them
+
+
 class Pile:
-    """Many small solids of a few materials, gathered into one mesh per material."""
-    def __init__(self, name):
-        self.name, self.bm = name, {}
+    """Many small solids of a few materials, gathered into one mesh per material. `over`: a second pile for what
+    lies flat on this one's faces (a book's gold and its label), baked after it, or its light would bake black under them."""
+    def __init__(self, name, over=False):
+        self.name, self.bm, self.over = name, {}, Pile(f'{name}_over') if over else None
 
     def mesh(self, mat):
         return self.bm.setdefault(mat.name, (mat, bmesh.new()))[1]
 
-    def solid(self, mat, verts, faces, turn=None):
-        # A closed body is turned right side out; an open patch keeps the side it was given.
+    def solid(self, mat, verts, faces, turn=None, drop=(), chart=None):
+        # A closed body is turned right side out, then loses the faces in `drop`; an open patch keeps the side it was given.
+        # `chart`: every corner's place in a light map chart of its own (shapes.charts).
         edges = {}
         for f in faces:
             for a, b in zip(f, (*f[1:], f[0])):
@@ -30,27 +36,43 @@ class Pile:
         if all(n == 2 for n in edges.values()) and sum(V[f[0]].dot(V[f[i]].cross(V[f[i + 1]])) for f in faces for i in range(1, len(f) - 1)) < 0:
             faces = [f[::-1] for f in faces]
         bm = self.mesh(mat)
+        if chart:
+            uv, mark = (bm.loops.layers.uv['Chart'], bm.faces.layers.int['charted']) if 'Chart' in bm.loops.layers.uv else charts(bm)
         vs = [bm.verts.new(P(turn @ v if turn else v)) for v in V]
-        for f in faces:
-            bm.faces.new([vs[i] for i in f])
+        for i, f in enumerate(faces):
+            if i not in drop:
+                made = bm.faces.new([vs[j] for j in f])
+                if chart:
+                    made[mark] = 1
+                    for l, j in zip(made.loops, f):
+                        l[uv].uv = chart[j]
+        for v in vs:
+            if not v.link_faces:
+                bm.verts.remove(v)
 
-    def extrude(self, mat, outline, axis, a, b, turn=None):
-        """An outline of points in the two other axes, from a to b along `axis`."""
+    def extrude(self, mat, outline, axis, a, b, turn=None, drop=()):
+        """An outline of points in the two other axes, from a to b along `axis`. Its faces: the two ends, then its sides in turn."""
         n = len(outline)
         at = {'x': lambda p, t: (t, p[0], p[1]), 'y': lambda p, t: (p[1], t, p[0]), 'z': lambda p, t: (p[0], p[1], t)}[axis]
         verts = [at(p, a) for p in outline] + [at(p, b) for p in outline]
         faces = [tuple(range(n))[::-1], tuple(range(n, 2 * n))] + [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]
-        self.solid(mat, verts, faces, turn)
+        self.solid(mat, verts, faces, turn, drop)
 
-    def slab(self, mat, x, y, z, bevel=0.0, turn=None):
+    def slab(self, mat, x, y, z, bevel=0.0, turn=None, hide='', only=''):
+        """A board. `hide`: the sides nobody can see, as 'x0 y0 z1' (west, back, top ...), left out of the model and of its
+        light map; `only`: all but these are."""
         (x0, x1), (y0, y1), (z0, z1) = x, y, z
+        gone = [s for s in SIDES if (s not in only.split() if only else s in hide.split())]
         if not bevel:
-            return self.extrude(mat, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 'z', z0, z1, turn)
+            return self.extrude(mat, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 'z', z0, z1, turn, [SIDES.index(s) for s in gone])
         bm = bmesh.new()
         bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation(((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)) @ Matrix.Diagonal((x1 - x0, y1 - y0, z1 - z0, 1)))
         bmesh.ops.bevel(bm, geom=bm.edges[:], offset=bevel, segments=2, profile=0.5, affect='EDGES')
         bm.verts.index_update()
-        self.solid(mat, [v.co.copy() for v in bm.verts], [[v.index for v in f.verts] for f in bm.faces], turn)
+        bm.normal_update()
+        flat = {(a, s): f'{"xyz"[a]}{int(s > 0)}' for a in range(3) for s in (-1, 1)}
+        away = [i for i, f in enumerate(bm.faces) for a in range(3) if abs(f.normal[a]) > 0.999 and flat[a, math.copysign(1, f.normal[a])] in gone]
+        self.solid(mat, [v.co.copy() for v in bm.verts], [[v.index for v in f.verts] for f in bm.faces], turn, away)
         bm.free()
 
     def put(self, kind='baked'):
@@ -60,6 +82,9 @@ class Pile:
 def materials(M):
     M['lib_page'] = principled('lib_page', (0.62, 0.53, 0.38), 0.9)
     M['lib_gilt'] = principled('lib_gilt', (0.62, 0.42, 0.14), 0.35, 0.3)
+    # Quieter than the gold and the pages one looks at up close: on hundreds of books they would blink from across the house.
+    M['lib_tooling'] = principled('lib_tooling', (0.37, 0.25, 0.09), 0.4, 0.3)
+    M['lib_edges'] = principled('lib_edges', (0.33, 0.28, 0.2), 0.9)
     M['lib_stone'] = node_mat('lib_stone', mottled((0.36, 0.33, 0.29), (0.25, 0.23, 0.20), 14))
     M['lib_clay'] = node_mat('lib_clay', mottled((0.46, 0.33, 0.19), (0.33, 0.22, 0.12), 24))
     M['lib_wedge'] = principled('lib_wedge', (0.075, 0.042, 0.02), 0.95)
@@ -71,7 +96,6 @@ def materials(M):
     M['lib_black'] = principled('lib_black', (0.012, 0.012, 0.014), 0.5)
     M['lib_card'] = principled('lib_card', (0.72, 0.69, 0.6), 0.9)
     M['lib_leather'] = principled('lib_leather', (0.16, 0.022, 0.018), 0.45)
-    M['lib_glass'] = principled('lib_glass', (0.9, 0.95, 1.0), 0.02, alpha=0.06)
     M['lib_red'] = principled('lib_red', (0.55, 0.022, 0.025), 0.5)
 
 
@@ -107,15 +131,42 @@ BOARD, SQUARE = 0.0026, 0.003      # a cover's thickness, and how far it stands 
 AIR = 0.0012                       # between two books, so no two of their sides share a plane
 
 
-def book(pile, M, cloth, x, front, z, t, d, h, bands=(), label=None, lean=0.0):
-    """One book standing on z, its back to the room at y = front, from x to x + t. `lean`: how far its top goes over to the west."""
-    turn = Matrix.Translation((x, 0, z)) @ Matrix.Rotation(-lean, 4, 'Y') @ Matrix.Translation((-x, 0, -z)) if lean else None
-    bulge = min(0.007, t * 0.16)
+def rounding(t):
+    """How far the middle of a back `t` thick stands out past its sides."""
+    return min(0.0045, t * 0.11)
+
+
+COVERED = (9.0, 9.0)               # a book's side against something that hides all of it
+
+
+def book(pile, M, cloth, x, front, z, t, d, h, bands=(), label=None, lean=0.0, west=None, east=None, lying=None):
+    """One book standing on z, its back to the room at y = front, from x to x + t. `lean`: how far its top goes over to the
+    west. `west`, `east`: how high and how far out what stands against that side reaches (None: nothing does), so that only
+    the strip of the side that shows is made. What nobody can see is left out: a house of these is mostly hidden sides."""
+    turn = Matrix.Translation((x, 0, z)) @ Matrix.Rotation(-lean, 4, 'Y') @ Matrix.Translation((-x, 0, -z)) if lean else lying
+    bulge = rounding(t)
     arc = [(x + t * k / 6, front - bulge * (2 * k / 6 - 1) ** 2) for k in range(7)]
     y0, inner = front - d, front - bulge - 2 * BOARD
     shell = [(x + BOARD, y0), (x + BOARD, inner), (x + t - BOARD, inner), (x + t - BOARD, y0), (x + t, y0), *arc[::-1], (x, y0)]
-    pile.extrude(cloth, shell, 'z', z + 0.0004, z + h, turn)
-    pile.slab(M['lib_page'], (x + BOARD + 0.0003, x + t - BOARD - 0.0003), (y0 + SQUARE, inner - 0.0003), (z + SQUARE, z + h - SQUARE), turn=turn)
+    # The faces of extrude(): 0 its foot, 1 its top, 2 to 4 inside the covers, 5 and 14 their back edges, 6 and 13 its sides.
+    drop = [2, 3, 4, 5, 14] + ([] if lying or lean else [0])
+    for side, by, at_x in ((6, east, x + t), (13, west, x)):
+        if by is None:
+            continue
+        drop.append(side)
+        edge, high, out = front - bulge, by[0] - 0.004, by[1] - 0.004
+        strips = [(max(y0, out), edge, z + 0.0004, z + h)] if edge > by[1] else []
+        if h > by[0]:
+            strips.append((y0, max(y0, out) if strips else edge, z + max(high, 0.0004), z + h))
+        for ya, yb, za, zb in strips:
+            quad = [(at_x, ya, za), (at_x, yb, za), (at_x, yb, zb), (at_x, ya, zb)]
+            pile.solid(cloth, quad, [(0, 1, 2, 3) if side == 6 else (3, 2, 1, 0)], turn)
+    pile.extrude(cloth, shell, 'z', z + 0.0004, z + h, turn, drop)
+    pile.slab(M['lib_edges'], (x + BOARD + 0.0003, x + t - BOARD - 0.0003), (y0 + SQUARE, inner - 0.0003), (z + SQUARE, z + h - SQUARE), turn=turn, only='z0 z1' if lying else 'z1')
+    # The air to the next book is closed just behind their backs: a black gap a millimetre wide blinks from afar.
+    if east not in (None, COVERED):
+        deep, high = min(front - bulge, east[1]) - 0.0005, z + min(h, east[0]) - 0.001
+        pile.solid(cloth, [(x + t + AIR, deep, z + 0.0004), (x + t, deep, z + 0.0004), (x + t, deep, high), (x + t + AIR, deep, high)], [(0, 1, 2, 3)], turn)
     # What is on its back lies on the curve, less than a millimetre proud.
     def strip(mat, a, b, over=0.0007, side=0.0):
         pts = [(px, py + over) for px, py in arc if x + side - 1e-6 <= px <= x + t - side + 1e-6]
@@ -123,13 +174,16 @@ def book(pile, M, cloth, x, front, z, t, d, h, bands=(), label=None, lean=0.0):
             return
         n = len(pts)
         verts = [(px, py, a) for px, py in pts] + [(px, py, b) for px, py in pts]
-        pile.solid(mat, verts, [(i + 1, i, n + i, n + i + 1) for i in range(n - 1)], turn)
+        # A line of gold is thinner than a texel, and would miss the light: its chart is as large, but twice as wide as high.
+        area = (pts[-1][0] - pts[0][0]) * (b - a)
+        wide, high = math.sqrt(2 * area), math.sqrt(area / 2)
+        pile.over.solid(mat, verts, [(i + 1, i, n + i, n + i + 1) for i in range(n - 1)], turn, chart=[(wide * i / (n - 1), up) for up in (0, high) for i in range(n)])
     for a, b in bands:
-        strip(M['lib_gilt'], z + h * a, z + h * a + b)
+        strip(M['lib_tooling'], z + h * a, z + h * a + b)
     if label and t > 0.02:
         strip(label, z + h * 0.62, z + h * 0.8, 0.0005, t / 6)
         for k in (0.615, 0.795):
-            strip(M['lib_gilt'], z + h * k, z + h * k + 0.0014, 0.001, t / 6)
+            strip(M['lib_tooling'], z + h * k, z + h * k + 0.0014, 0.001, t / 6)
 
 
 STYLES = {'plain': (), 'lines': ((0.1, 0.0016), (0.9, 0.0016)), 'ribs': ((0.09, 0.0022), (0.26, 0.0022), (0.44, 0.0022), (0.86, 0.0022)), 'foot': ((0.07, 0.006), (0.12, 0.0014), (0.9, 0.0014))}
@@ -140,7 +194,7 @@ class Shelver:
     from the door and every book is its own up close."""
     def __init__(self, M, seed, cloths, labels, sizes=((0.024, 0.05), (0.21, 0.3), (0.15, 0.2)), styles=('plain', 'lines', 'ribs', 'foot'), sets=0.6):
         self.M, self.r, self.cloths, self.labels, self.sizes, self.styles, self.sets = M, random.Random(seed), cloths, labels, sizes, styles, sets
-        self.last, self.count = None, 0
+        self.last, self.count, self.red = None, 0, None
 
     def cloth(self):
         c = self.r.choice([c for c in self.cloths if c is not self.last])
@@ -148,15 +202,15 @@ class Shelver:
         return c
 
     def row(self, pile, x0, x1, z, room, front, red=None, deep=None):
-        """Books from x0 to at most x1 on z under a clear height `room`. `red`: about where the one red book goes. Gives back
-        where the books end."""
+        """Books from x0 (against a board) to at most x1 on z under a clear height `room`. `red`: (about where the one red book
+        goes, the pile it goes into). Gives back where the books end."""
         M, r = self.M, self.r
         (ta, tb), (ha, hb), (da, db) = self.sizes
         hb = min(hb, room - 0.03)
         ha = min(ha, hb - 0.04)
         db = min(db, deep or db)
-        x = x0
-        while True:
+        x, run, full = x0, [], False
+        while not full:
             is_set = r.random() < self.sets
             c, style, label = self.cloth(), r.choice(self.styles), r.choice(self.labels) if r.random() < 0.5 else None
             t, h, d = r.uniform(ta, tb), r.uniform(ha, hb), r.uniform(da, db)
@@ -164,16 +218,26 @@ class Shelver:
                 if not is_set:
                     c = self.cloth() if r.random() < 0.6 else c
                     t, h, d, style, label = r.uniform(ta, tb), r.uniform(ha, hb), r.uniform(da, db), r.choice(self.styles), r.choice(self.labels) if r.random() < 0.4 else None
-                pull = red is not None and x >= red
+                pull = red is not None and x >= red[0]
                 if pull:
-                    red, tt, hh, cc = None, 0.04, min(0.3, hb), M['lib_red']
+                    into, red, tt, hh, cc = red[1], None, 0.04, min(0.3, hb), M['lib_red']
                 else:
-                    tt, hh, cc = t * r.uniform(0.985, 1.015) if is_set else t, h, c
-                if x + tt > x1:
-                    return x
-                book(pile, M, cc, x, front - (r.uniform(0, 0.0015) if is_set or pull else r.uniform(0, 0.012)), z, tt, d, hh, STYLES['ribs' if pull else style], None if pull else label)
-                self.count += 1
+                    into, tt, hh, cc = pile, t * r.uniform(0.985, 1.015) if is_set else t, h, c
+                full = x + tt > x1
+                if full:
+                    break
+                run.append((into, cc, x, front - (r.uniform(0, 0.0015) if is_set or pull else r.uniform(0, 0.012)), tt, d, hh, STYLES['ribs' if pull else style], None if pull else label))
                 x += tt + AIR
+        self.count += len(run)
+        for i, (into, cc, bx, by, tt, d, hh, bands, label) in enumerate(run):
+            # What stands beside it; the red book moves, so it hides nothing and nothing hides it.
+            beside = [None if q is None or q[0] is not pile or into is not pile else (q[6], q[3] - rounding(q[4])) for q in (run[i - 1] if i else None, run[i + 1] if i + 1 < len(run) else None)]
+            if not i:
+                beside[0] = COVERED
+            book(into, M, cc, bx, by, z, tt, d, hh, bands, label, west=beside[0], east=beside[1])
+            if into is not pile:
+                self.red = {'hinge': [round(bx + tt / 2, 4), round(by, 4), round(z, 4)], 'min': [round(bx, 4), round(by - d, 4), round(z, 4)], 'max': [round(bx + tt, 4), round(by, 4), round(z + hh, 4)]}
+        return x
 
     def leaning(self, pile, xp, h, z, front, deep):
         """A book `h` high leaning west on a higher one whose east side is at xp."""
@@ -187,14 +251,9 @@ class Shelver:
         r = self.r
         for i in range(n):
             t, long, deep, off = r.uniform(0.026, 0.044), w - i * 0.014, min(deep, r.uniform(0.15, 0.17)), r.uniform(-0.006, 0.006)
-            sub = Pile('tmp')
-            book(sub, self.M, self.cloth(), 0, front - 0.006 - i * 0.002, 0, t, deep, long, STYLES[r.choice(self.styles)], None)
             # Lying down: its height along the shelf, its thickness up.
-            turn = Matrix(((0, 0, 1, x + off + i * 0.007), (0, 1, 0, 0), (-1, 0, 0, z + t), (0, 0, 0, 1)))
-            for mat, bm in sub.bm.values():
-                bm.verts.index_update()
-                pile.solid(mat, [turn @ v.co for v in bm.verts], [[v.index for v in f.verts] for f in bm.faces])
-                bm.free()
+            down = Matrix(((0, 0, 1, x + off + i * 0.007), (0, 1, 0, 0), (-1, 0, 0, z + t), (0, 0, 0, 1)))
+            book(pile, self.M, self.cloth(), 0, front - 0.006 - i * 0.002, 0, t, deep, long, STYLES[r.choice(self.styles)], None, lying=down)
             self.count += 1
             z += t + 0.0004
         return z
@@ -234,9 +293,13 @@ def curve(keys, n=5):
     return [(max(0.0, p.x), p.y) for p in out + [pts[-1]]]
 
 
-def walled(keys, thick=0.003):
-    """An open vessel's profile: up its outside, over the lip and down its inside."""
-    out = curve(keys)
+def walled(keys, thick=0.003, n=5, lip=None):
+    """An open vessel's profile: up its outside, over the lip and down its inside, or only `lip` far down where nobody can
+    look into it."""
+    out = curve(keys, n)
+    if lip:
+        r, z = out[-1]
+        return [(0, out[0][1])] + out + [(r - thick, z), (max(r - thick * 1.4, 0.001), z - lip)]
     return [(0, out[0][1])] + out + [(max(r - thick, 0.001), z) for r, z in out[::-1] if z > out[0][1] + thick] + [(0, out[0][1] + thick)]
 
 
@@ -250,7 +313,8 @@ VESSELS = {
 
 
 def vessel(name, kind, at, mat, s=1.0):
-    return turned(name, walled([(r * s, z * s) for r, z in VESSELS[kind]], 0.0025), at, mat, seg=32)
+    # They stand above everyone's eyes: nobody looks into one.
+    return turned(name, walled([(r * s, z * s) for r, z in VESSELS[kind]], 0.0025, 4, 0.012), at, mat, seg=32)
 
 
 def tube(name, pts, radius, mat, seg=12, flat=1.0):
@@ -359,7 +423,7 @@ def bulls(M, at, s=1.0, shaft=0.15):
     turned('lib_bulls_ring', [(0.05 * s, 0), (0.06 * s, 0.003), (0.06 * s, 0.0118), (0.05 * s, 0.0118)], (x, y, lift - 0.012), M['lib_stone'])
 
 
-def cylinder(M, at, s=1.35, card=True):
+def cylinder(M, at, s, card):
     """The Cyrus Cylinder: a clay barrel written round and round in wedges, broken at one end, on two brass saddles."""
     x, y, z = at
     L, R, rnd = 0.1125 * s, 0.05 * s, random.Random(539)
@@ -402,8 +466,8 @@ def cylinder(M, at, s=1.35, card=True):
         for k in (-1, 1):
             tube(f'lib_cylinder_arm{i}{k}', [(x + e * L, y + k * 0.028, z + 0.0222), (x + e * L, y + k * 0.028, zc - math.sqrt(r * r - 0.028 ** 2) - 0.004)], 0.003, M['lib_brass'], 8)
         tube(f'lib_cylinder_saddle{i}', [(x + e * L, y + (r + 0.003) * math.sin(b), zc - (r + 0.003) * math.cos(b)) for b in (math.radians(-62 + 124 * j / 14) for j in range(15))], 0.003, M['lib_brass'], 8)
-    if card:
-        name_card(M, 'lib_cylinder', (x + L * 1.62, y + 0.05, z))
+    name_card(M, 'lib_cylinder', card)
+    point('cylinder_card', card)
 
 
 def name_card(M, name, at):
@@ -411,9 +475,7 @@ def name_card(M, name, at):
     x, y, z = at
     turn = Matrix.Translation((x, y, z + 0.0006)) @ Matrix.Rotation(math.radians(28), 4, 'X')
     c = Pile(f'{name}_card')
-    c.slab(M['lib_card'], (-0.045, 0.045), (-0.001, 0.001), (0.0012, 0.056), turn=turn)
-    for i, w in enumerate((0.03, 0.036, 0.024)):
-        c.slab(M['lib_groove'], (-w, w), (0.001, 0.0013), (0.042 - i * 0.011, 0.044 - i * 0.011 + (0.003 if not i else 0)), turn=turn)
+    c.slab(M['lib_card'], (-0.045, 0.045), (-0.001, 0.001), (0.0012, 0.06), turn=turn)
     c.slab(M['lib_black'], (-0.047, 0.047), (-0.024, -0.006), (0.0, 0.005), turn=Matrix.Translation((x, y, z)))
     c.put()
 
@@ -433,7 +495,8 @@ def picture(name, file, area, turn, bend):
         f = bm.faces.new((vs[i][0], vs[i + 1][0], vs[i + 1][1], vs[i][1]))
         for l, q in zip(f.loops, ((i / n, 0), ((i + 1) / n, 0), ((i + 1) / n, 1), (i / n, 1))):
             l[uv].uv = q
-    return link(name, bm, node_mat('lib_' + file, paint))
+    # The page shows the picture itself, sharper than a light map could hold it.
+    return link(name, bm, node_mat('lib_' + file, paint), 'emit')
 
 
 def shahnameh(M, at, wood, s=1.0, page='rakhsh-cover-m', tilt=50):
@@ -461,7 +524,7 @@ def shahnameh(M, at, wood, s=1.0, page='rakhsh-cover-m', tilt=50):
         leaves.extrude(M['lib_page'], [(h(u), u) for u in top] + [(0.0031 * s, top[-1]), (0.0031 * s, top[0])], 'y', -high, high, turn)
     leaves.put()
     bend = lambda u, v: (u, v, h(u) + 0.0012)
-    picture('lib_folio_painting', page, (0.026 * s, 0.156 * s, -0.103 * s, 0.103 * s), turn, bend)
+    picture('folio_painting', page, (0.026 * s, 0.156 * s, -0.103 * s, 0.103 * s), turn, bend)
     lines = Pile('lib_folio_lines')
     def flat(mat, u0, u1, v0, v1, over):
         n = 24
@@ -470,11 +533,11 @@ def shahnameh(M, at, wood, s=1.0, page='rakhsh-cover-m', tilt=50):
     for a, b in ((-0.151, -0.0945), (-0.0875, -0.031)):
         for i in range(16):
             v = 0.092 - i * 0.012
-            flat(M['lib_wedge'], a * s, b * s, (v - 0.0028) * s, v * s, 0.0011)
+            flat(M['lib_wedge'], a * s, b * s, (v - 0.0028) * s, v * s, 0.0016)
     for u in (-0.156, -0.091, -0.026):
-        flat(M['lib_gilt'], (u - 0.0009) * s, (u + 0.0009) * s, -0.1 * s, 0.098 * s, 0.0013)
+        flat(M['lib_gilt'], (u - 0.0009) * s, (u + 0.0009) * s, -0.1 * s, 0.098 * s, 0.0017)
     for v in (-0.1024, 0.098):
-        flat(M['lib_gilt'], -0.1569 * s, -0.0251 * s, v * s, (v + 0.0024) * s, 0.0016)
+        flat(M['lib_gilt'], -0.1569 * s, -0.0251 * s, v * s, (v + 0.0024) * s, 0.0021)
     lines.put()
 
 
@@ -501,7 +564,7 @@ def ewer(M, at, s=1.0, glaze='lib_glaze'):
     """A glazed ewer: a ribbed pear body on a foot, a long neck with a collar, a beak and a strap handle."""
     x, y, z = at
     keys = ((0.042, 0), (0.045, 0.008), (0.032, 0.02), (0.06, 0.055), (0.078, 0.1), (0.066, 0.145), (0.034, 0.18), (0.021, 0.21), (0.0195, 0.25), (0.024, 0.275), (0.029, 0.285))
-    prof, seg = walled([(r * s, h * s) for r, h in keys], 0.0028), 48
+    prof, seg = walled([(r * s, h * s) for r, h in keys], 0.0028, lip=0.03 * s), 48
     o = turned('lib_ewer', prof, at, M[glaze], seg)
     c = P(at)
     for v in o.data.vertices:
@@ -555,7 +618,7 @@ def astrolabe(M, at, s=1.0):
         c, d = Vector((math.cos(a), math.sin(a))) * r * (1 if k % 2 else 0.9), Vector((math.cos(a + 2.5 + rnd.uniform(-0.3, 0.3)), math.sin(a + 2.5))).normalized()
         w = Vector((-d.y, d.x))
         long = R * rnd.uniform(0.17, 0.25)
-        body.extrude(M['lib_gilt'], [tuple(c + w * R * 0.028), tuple(c + d * long * 0.35 + w * R * 0.045), tuple(c + d * long), tuple(c + d * long * 0.35 - w * R * 0.03), tuple(c - w * R * 0.028)][::-1], 'z', 0.0033 * s, 0.0054 * s, turn)
+        body.extrude(M['lib_gilt'], [tuple(c + w * R * 0.028), tuple(c + d * long * 0.35 + w * R * 0.045), tuple(c + d * long), tuple(c + d * long * 0.35 - w * R * 0.03), tuple(c - w * R * 0.028)][::-1], 'z', (0.0033 + k % 3 * 0.0003) * s, (0.0054 + k % 3 * 0.0003) * s, turn)
     a = math.radians(62)
     u, v = Vector((math.cos(a), math.sin(a))), Vector((-math.sin(a), math.cos(a)))
     pts = [u * -0.97 * R, u * -0.8 * R + v * 0.045 * R, u * -0.1 * R + v * 0.05 * R, u * 0.1 * R + v * 0.05 * R, u * 0.8 * R + v * 0.045 * R, u * 0.97 * R, u * 0.8 * R - v * 0.03 * R, u * -0.8 * R - v * 0.03 * R]

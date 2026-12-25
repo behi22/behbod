@@ -2,6 +2,7 @@
 then turn each raw bake into a runtime texture and export one model per zone plus the world metadata."""
 import bpy, bmesh, hashlib, json, math, os, time
 import numpy as np
+from mathutils import Matrix
 from .core import GROUPS, META, SHADE, KNEE
 from .glbtrim import strip_normals
 from .mend import mend
@@ -62,6 +63,10 @@ def own_charts(me):
 
 def join(zid):
     objs = GROUPS[zid]['baked']
+    if GROUPS[zid].get('poses'):
+        for o in objs:
+            if 'when' not in o.data.attributes:
+                o.data.attributes.new('when', 'INT', 'FACE')
     for o in objs:
         # Cloth and other soft pieces bake with smooth normals, or their folds bake as facets.
         smooth = bool(o.get('smooth'))
@@ -118,8 +123,9 @@ def shut_lights(lights, zid):
     return [o for o in lights if o.get('zone') not in (None, zid) or o.get('not_in') == zid]
 
 
-def bake(zid, px, samples, raw_dir, only=None):
-    # `only`: a piece of the zone's object, cut out of it, to be baked again into the zone's saved bake.
+def bake(zid, px, samples, raw_dir, only=None, fresh=False):
+    # `only`: a piece of the zone's object, cut out of it, to be baked again into the zone's saved bake (`fresh`: into an
+    # empty one).
     o = only or GROUPS[zid]['object']
     scn = bpy.context.scene
     scn.cycles.samples = samples
@@ -159,11 +165,12 @@ def bake(zid, px, samples, raw_dir, only=None):
         socket.default_value = v
     scn.cycles.sample_clamp_indirect = clamp
     if only:
-        was = bpy.data.images.load(os.path.join(raw_dir, f'{zid}_raw.exr'))
-        old, new = (np.empty(px * px * 4, np.float32) for _ in range(2))
-        was.pixels.foreach_get(old)
+        old, new = np.zeros(px * px * 4, np.float32), np.empty(px * px * 4, np.float32)
+        if not fresh:
+            was = bpy.data.images.load(os.path.join(raw_dir, f'{zid}_raw.exr'))
+            was.pixels.foreach_get(old)
+            bpy.data.images.remove(was)
         img.pixels.foreach_get(new)
-        bpy.data.images.remove(was)
         img.pixels.foreach_set(np.where(new < 0, old, new))
         print(f'  {np.count_nonzero(new[::4] >= 0)} of {px * px} dots made again', flush=True)
     img.filepath_raw = os.path.join(raw_dir, f'{zid}_raw.exr')
@@ -270,24 +277,71 @@ def again(zid, box, samples, raw_dir):
     o = GROUPS[zid]['object']
     co = [o.matrix_world @ v.co for v in o.data.vertices]
     hit = {p.index for p in o.data.polygons if all(min(co[i][a] for i in p.vertices) <= box[a + 3] and max(co[i][a] for i in p.vertices) >= box[a] for a in range(3))}
-    halves = []
-    for name, drop in (('part', lambda f: f.index not in hit), ('rest', lambda f: f.index in hit)):
-        half = o.copy()
-        half.data = o.data.copy()
-        half.name = f'{zid}_{name}'
-        bpy.context.scene.collection.objects.link(half)
-        bm = bmesh.new()
-        bm.from_mesh(half.data)
-        bm.faces.ensure_lookup_table()
-        bmesh.ops.delete(bm, geom=[f for f in bm.faces if drop(f)], context='FACES_ONLY')
-        bm.to_mesh(half.data)
-        bm.free()
-        halves.append(half)
+    part, rest = cut(zid, 'part', lambda i: i in hit), cut(zid, 'rest', lambda i: i not in hit)
     o.hide_render = True
-    bake(zid, saved(zid, raw_dir, 'px'), samples, raw_dir, only=halves[0])
+    bake(zid, saved(zid, raw_dir, 'px'), samples, raw_dir, only=part)
     o.hide_render = False
-    for half in halves:
+    for half in (part, rest):
         bpy.data.objects.remove(half)
+
+
+def cut(zid, name, keep):
+    # A copy of the zone's object with only the faces `keep` says yes to.
+    o = GROUPS[zid]['object']
+    c = o.copy()
+    c.data = o.data.copy()
+    c.name = f'{zid}_{name}'
+    c.hide_render = False
+    bpy.context.scene.collection.objects.link(c)
+    bm = bmesh.new()
+    bm.from_mesh(c.data)
+    bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if not keep(f.index)], context='FACES_ONLY')
+    bm.to_mesh(c.data)
+    bm.free()
+    return c
+
+
+def in_poses(zid, px, samples, raw_dir):
+    # A door shows its back only once it is open, and a book its sides only once it is pulled: each set of faces (their
+    # `when`) is baked as it stands when it is seen. In a pose: `faces` which, `without` the sets left out of the scene,
+    # `away` other zones left out of it, `move` how the whole zone stands, `part` how these faces stand on top of that.
+    o = GROUPS[zid]['object']
+    sets = np.empty(len(o.data.polygons), np.int32)
+    o.data.attributes['when'].data.foreach_get('value', sets)
+    o.hide_render = True
+    for n, pose in enumerate(GROUPS[zid]['poses']):
+        part = cut(zid, 'part', lambda i: sets[i] == pose['faces'])
+        rest = cut(zid, 'rest', lambda i: sets[i] != pose['faces'] and sets[i] not in pose.get('without', ()))
+        away = [GROUPS[z]['object'] for z in pose.get('away', ())]
+        for q in away:
+            q.hide_render = True
+        stand = pose.get('move', Matrix())
+        part.matrix_world, rest.matrix_world = stand @ pose.get('part', Matrix()) @ part.matrix_world, stand @ rest.matrix_world
+        bpy.context.view_layer.update()
+        bake(zid, px, samples, raw_dir, only=part, fresh=not n)
+        for q in away:
+            q.hide_render = False
+        for q in (part, rest):
+            bpy.data.objects.remove(q)
+    o.hide_render = False
+    # The margin round every piece, which a bake cut in parts leaves empty.
+    path = os.path.join(raw_dir, f'{zid}_raw.exr')
+    img = bpy.data.images.load(path)
+    buf = np.empty(px * px * 4, np.float32)
+    img.pixels.foreach_get(buf)
+    buf = buf.reshape(px, px, 4)
+    filled = buf[:, :, 3] > 0.5
+    buf[:, :, :3] = spread(buf[:, :, :3].copy(), filled, 6)
+    grown = filled.copy()
+    for _ in range(6):
+        g = grown.copy()
+        g[1:] |= grown[:-1]; g[:-1] |= grown[1:]; g[:, 1:] |= grown[:, :-1]; g[:, :-1] |= grown[:, 1:]
+        grown = g
+    buf[:, :, 3] = grown
+    img.pixels.foreach_set(buf.ravel())
+    img.save()
+    bpy.data.images.remove(img)
 
 
 def finish_lit(zid, web_dir):
@@ -474,6 +528,8 @@ def build_all(root, draft, exposure=1.3, reuse=False, only=None, cpu=0, mid=Fals
         if reuse or (only and zid not in only):
             if os.path.exists(os.path.join(raw_dir, f'{zid}_raw.exr')) and saved(zid, raw_dir, 'layout') == layout_key(zid):
                 if box and only and zid in only:
+                    if GROUPS[zid].get('poses'):
+                        raise RuntimeError(f'{zid} is baked in poses; bake all of it (only={zid})')
                     again(zid, box, full_samples(zid), raw_dir)
                 load_raw(zid, raw_dir)
                 # A saved bake from a `draft` or `mid` run is a trial: say so every time it is used again.
@@ -489,7 +545,7 @@ def build_all(root, draft, exposure=1.3, reuse=False, only=None, cpu=0, mid=Fals
         px = min(1024 if draft else 2048 if mid else 4096, GROUPS[zid]['px'])
         t0 = time.time()
         samples = full_samples(zid) * (40 if draft else 64 if mid else 128) // 128
-        bake(zid, px, samples, raw_dir)
+        (in_poses if GROUPS[zid].get('poses') else bake)(zid, px, samples, raw_dir)
         with open(os.path.join(raw_dir, f'{zid}_raw.json'), 'w') as f:
             json.dump({'layout': layout_key(zid), 'px': px, 'samples': samples}, f)
         print(f'  {zid} baked in {time.time() - t0:.0f} s', flush=True)
