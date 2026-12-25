@@ -41,7 +41,7 @@ def build(M, E, G):
         BX = 3.05
         with zone(SOFT, px=2048, samples=4):
             F.beanbag(BX, M)
-        seat('beanbag', 'Sit on the bean bag', (BX, GY - 0.9, z), (BX + 0.06, GY, z + 0.32), 180, 'low')
+        seat('beanbag', 'Sit on the bean bag', (BX, GY - 0.9, z), (BX, GY + 0.06, z + 0.32), 270, 'low')
         # Holochess in the pit's north-east corner, with a pouf either side; its plaque on a stand by the steps.
         HX, HY = 8.1, 12.65
         F.holochess(M)

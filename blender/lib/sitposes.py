@@ -9,6 +9,7 @@ room measurements are divided by SCALE.
 """
 import bpy, math
 from mathutils import Vector, Matrix, Quaternion
+from .rests import RESTS
 
 SCALE = 0.9
 CONTACT = 0.065   # the hip joint sits this far above the seat surface, in the room
@@ -49,20 +50,8 @@ FAMILIES = {
 }
 
 
-# Hands on a counter or on keys, measured on the house's own (the bar's top at 0.95 m, the keys at 0.7625 and 0.782):
-# each wrist's place in the page's axes with him seated (x outward), the degrees his fingers point up and turn in, how far
-# a shoulder comes forward for it, and every finger's three bends, so its skin just lies there. over: the way there, as
-# (part of the way down, the wrists' height and how far ahead, up, in): over the edge first, never through it.
-RESTS = {
-    'counter': dict(wrist=dict(l=(0.190, 0.992, 0.250), r=(0.186, 0.994, 0.226)), up=-7, turn=10, fore=dict(l=0.03, r=0.045),
-                    first=dict(l=(0.15, -0.255, -0.24, -0.284, -0.282), r=(0.15, -0.235, -0.222, -0.266, -0.259)),
-                    then=((0.12, 0.12), (0.22, 0.16), (0.25, 0.18), (0.28, 0.2), (0.3, 0.2)),
-                    over=((0.4, 1.12, 0.14, -8, 14),)),
-    'keys':    dict(wrist=dict(l=(0.166, 0.832, -0.008), r=(0.174, 0.832, -0.012)), up=3, turn=6, fore=dict(l=0, r=0.02),
-                    first=dict(l=(-0.284, -0.117, -0.184, 0.036, 0.273), r=(-0.284, 0.107, -0.182, -0.196, 0.273)),
-                    then=((0.15, 0.2), (0.6, 0.35), (0.65, 0.4), (0.65, 0.4), (0.5, 0.35)),
-                    over=((0.36, 0.985, -0.09, 0, 8), (0.72, 0.892, -0.012, 3, 6))),
-}
+for _fam in FAMILIES:
+    FAMILIES[_fam]['rest'] = RESTS[_fam]
 DIGITS = ('thumb', 'index', 'middle', 'ring', 'pinky')
 
 
@@ -136,42 +125,40 @@ def _palm(arm, side):
     return Vector((0, 1, 0)).cross(across.normalized()) * (1 if side == 'r' else -1)
 
 
-def bend(arm, bone, side, rad, on_top=False):
-    """A finger bone bent toward the palm by `rad` from how it is made, or `on_top` of how it is."""
+def bend(arm, bone, side, rad, on_top=False, aside=0.0):
+    """A finger bone bent toward the palm by `rad` and turned `aside`, from how it is made or `on_top` of how it is."""
     bones = arm.data.bones
     M = bones[bone].matrix_local.to_3x3()
     y, palm = M @ Vector((0, 1, 0)), bones[f'hand_{side}'].matrix_local.to_3x3() @ _palm(arm, side)
     pb = _pb(arm, bone)
     pb.rotation_mode = 'QUATERNION'
-    q = Quaternion(M.inverted() @ y.cross(palm - y * palm.dot(y)).normalized(), rad)
+    flat = (palm - y * palm.dot(y)).normalized()
+    q = Quaternion(M.inverted() @ flat, aside) @ Quaternion(M.inverted() @ y.cross(flat), rad)
     pb.rotation_quaternion = pb.rotation_quaternion @ q if on_top else q
 
 
-def lay_arm(arm, side, wrist, up, turn, fore=0.0, pole=(0.9, -0.5, -0.4)):
-    """A wrist at a place in the house, the hand flat over what is under it: its fingers `up` degrees and turned in by `turn`."""
+def lay_arm(arm, side, wrist, palm, elbow=(0.9, -0.5, -0.4), fore=0.0, under=0.0, fingers=(), on_top=False):
+    """An arm laid by a row of rests.py."""
     sx = 1 if side == 'l' else -1
     if fore:
         joint = head(arm, f'clavicle_{side}')
         aim(arm, f'clavicle_{side}', head(arm, f'upperarm_{side}') + room(0, 0, m(fore)) - joint, head(arm, f'upperarm_{side}') - joint)
-    two_bone(arm, f'upperarm_{side}', f'lowerarm_{side}', room(sx * m(wrist[0]), m(wrist[1]), m(wrist[2])), room(sx * pole[0], pole[1], pole[2]))
-    p, w = math.radians(up), math.radians(turn)
-    y = room(-sx * math.sin(w) * math.cos(p), math.sin(p), math.cos(w) * math.cos(p))
+    two_bone(arm, f'upperarm_{side}', f'lowerarm_{side}', room(sx * m(wrist[0]), m(wrist[1]), m(wrist[2])), room(sx * elbow[0], elbow[1], elbow[2]))
+    up, turn, roll = (math.radians(v) for v in palm)
+    y = room(-sx * math.sin(turn) * math.cos(up), math.sin(up), math.cos(turn) * math.cos(up))
     down = Vector((0, 0, -1))
-    palm, own = (down - y * down.dot(y)).normalized(), _palm(arm, side).normalized()
-    to = Matrix((palm, y, palm.cross(y))).transposed()
+    faces, own = Quaternion(y, sx * roll) @ (down - y * down.dot(y)).normalized(), _palm(arm, side).normalized()
+    to = Matrix((faces, y, faces.cross(y))).transposed()
     pb = _pb(arm, f'hand_{side}')
     R = (to @ Matrix((own, Vector((0, 1, 0)), own.cross(Vector((0, 1, 0)))))).to_4x4()
     R.translation = head(arm, f'hand_{side}')
     pb.matrix = R
     _update()
-
-
-def lay_hands(arm, rest):
-    for side in 'lr':
-        lay_arm(arm, side, rest['wrist'][side], rest['up'], rest['turn'], rest['fore'][side])
-        for digit, first, then in zip(DIGITS, rest['first'][side], rest['then']):
-            for k, rad in enumerate((first, *then), 1):
-                bend(arm, f'{digit}_0{k}_{side}', side, rad)
+    if under:
+        turn_forearm(arm, side, sx * math.radians(under))
+    for digit, (*bends, aside) in zip(DIGITS, fingers):
+        for k, rad in enumerate(bends, 1):
+            bend(arm, f'{digit}_0{k}_{side}', side, rad, on_top, math.radians(sx * aside) if k == 1 else 0.0)
     _update()
 
 
@@ -185,16 +172,16 @@ def ease(u):
 
 
 def way_over(arm, rest, body):
-    """The poses that bring the hands over the edge, as (part of the way, pose), each on the body as it is at that moment:
-    `body`, its poses on the way down as (pose, part of the way)."""
+    """The poses that bring the hands there and not through anything, as (part of the way, pose), each on the body as it is at
+    that moment: `body`, its poses on the way down as (pose, part of the way)."""
     out = []
-    for t, height, ahead, up, turn in rest['over']:
+    for t, rows in rest['over']:
         k = max(i for i in range(len(body) - 1) if body[i][1] <= t)
         (a, ta), (b, tb) = body[k], body[k + 1]
         pose, sat = mixed(a, b, ease((t - ta) / (tb - ta))), body[-1][0]
         apply(arm, {n: sat[n] if is_arm(n) else pose[n] for n in pose})
         for side in 'lr':
-            lay_arm(arm, side, (rest['wrist'][side][0], height, ahead), up, turn, pole=(0.6, -1, -0.5))
+            lay_arm(arm, side, **rows[side])
         out.append((t, capture(arm)))
     return out
 
@@ -307,8 +294,8 @@ def build_pose(arm, base, spec, breathe=0.0, look=0.0):
             target, pole = hd + Vector((sx * m(0.09), m(0.10), -m(0.06))), Vector((sx * 1.0, 0.0, 0.5))
         two_bone(arm, f'upperarm_{side}', f'lowerarm_{side}', target, pole)
         aim(arm, f'hand_{side}', tail(arm, f'lowerarm_{side}') - head(arm, f'lowerarm_{side}'))
-    if spec['hands'] in RESTS:
-        lay_hands(arm, RESTS[spec['hands']])
+    for side in 'lr':
+        lay_arm(arm, side, **spec['rest'][side])
     return capture(arm)
 
 
@@ -387,11 +374,9 @@ def add_sitting(arm, out_json=None):
         frames[fam] = {'sat': f, 'a': f + 1, 'b': f + 2, 'mid': {'chair': 2, 'crouch': 3}.get(spec['mid'])}
         f += 3
     for fam, spec in FAMILIES.items():
-        if spec['hands'] not in RESTS:
-            continue
         mid = [({'chair': chair, 'crouch': crouch}[spec['mid']], 0.45)] if spec['mid'] else []
         frames[fam]['over'] = []
-        for t, pose in way_over(arm, RESTS[spec['hands']], [(stand, 0), *mid, (dict(keys)[frames[fam]['sat']], 1)]):
+        for t, pose in way_over(arm, spec['rest'], [(stand, 0), *mid, (dict(keys)[frames[fam]['sat']], 1)]):
             keys.append((f, pose))
             frames[fam]['over'].append([f, t])
             f += 1
