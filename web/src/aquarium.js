@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { makeKit, soft } from './persia/kit.js';
 import { FISH, PLANTS, SHAPE, SWAY, BUBBLES, BED, gravelZ, fishAt, bubbleAt } from './pure/aquarium.js';
+import { penOf } from './pure/pen.js';
 
 // The fish tank's life: the fish, the plants swaying in the current, a few bubbles from the air stone and the tank
 // light rippling on the gravel. The tank and its scape are baked (blender/zones/aquarium.py). It has its own light, so
@@ -96,7 +97,7 @@ function causticTexture() {
   // A tileable net of bright lines where cells of light meet, as a shallow tank light makes on its bed.
   const N = 128, c = document.createElement('canvas');
   c.width = c.height = N;
-  const g = c.getContext('2d'), img = g.createImageData(N, N), pts = [];
+  const g = penOf(c), img = g.createImageData(N, N), pts = [];
   let s = 11;
   const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   for (let i = 0; i < 14; i++) pts.push([r() * N, r() * N]);

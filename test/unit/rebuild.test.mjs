@@ -119,3 +119,14 @@ test('stopping (the world going away) stops a build and throws away what it made
   assert.deepEqual(log.swaps, []);
   assert.deepEqual(log.discarded, log.made);
 });
+
+// Regression: the graphics card lost in the middle of a build, and the quality set back to the one on screen: nothing
+// said that a build which would never end was still in the way, and no later change of quality came through.
+test('it says that a build is going on, even one nobody wants any more', async () => {
+  const { r, flush, one } = rig();
+  assert.equal(r.building, false);
+  r.want('medium'); await one(); r.want('low');
+  assert.deepEqual([r.current, r.target, r.building], ['low', 'low', true]);
+  await flush();
+  assert.equal(r.building, false);
+});

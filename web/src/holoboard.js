@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeHoloGame, KINDS, SLOTS, BOARD, turnOf } from './pure/holoboard.js';
+import { penOf } from './pure/pen.js';
 
 const P = 1, N = 2, B = 3, R = 4, Q = 5, K = 6;
 const NEAR = 12;
@@ -265,7 +266,7 @@ function makeLabel(radius) {
   return {
     tex,
     write({ title, players, place }) {
-      const g = c.getContext('2d'), W = c.width, Hh = c.height;
+      const g = penOf(c), W = c.width, Hh = c.height;
       g.clearRect(0, 0, W, Hh);
       g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.font = `700 ${Math.round(Hh * 0.58)}px 'JetBrains Mono', ui-monospace, Consolas, monospace`;

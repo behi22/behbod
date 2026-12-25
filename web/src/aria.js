@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { b2t } from './engine.js';
 import { noteCorners, NOTE_LINES, SAYS } from './pure/aria.js';
+import { penOf } from './pure/pen.js';
 
 // Aria on the desk, until she is the real voice agent: her sticky note on the monitor's bezel, and a line from her
 // when she or the note is pressed.
@@ -9,7 +10,7 @@ export function makeAria(scene, meta) {
   if (!screen || !at) return null;
   const c = document.createElement('canvas');
   c.width = c.height = 256;
-  const g = c.getContext('2d'), tex = new THREE.CanvasTexture(c);
+  const g = penOf(c), tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   const draw = () => {

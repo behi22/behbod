@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { PLACES, ROUND_SUN, dotSize } from '../pure/persia.js';
+import { patience } from '../pace.js';
 import { solid, glow, pane, untaken } from './walllook.js';
 import { makeFlatPicture } from './flatpicture.js';
 
@@ -120,7 +121,7 @@ export function loadWallPieces(U, { phone = false } = {}) {
         if (opened) await readyFor(p.group, renderer, scene);
         into.add(p.group);
       };
-      await Promise.race([Promise.all(coming.map(([name, p]) => p.then(put).catch(missed(name)))), new Promise(done => setTimeout(done, PATIENCE))]);
+      await Promise.race([Promise.all(coming.map(([name, p]) => p.then(put).catch(missed(name)))), patience(PATIENCE)]);
       opened = true;
     },
   };

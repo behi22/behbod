@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { b2t } from './engine.js';
 import { flame, embers } from './pure/hearth.js';
+import { penOf } from './pure/pen.js';
 
 // Each flame: where along the logs (-0.5 to 0.5 of the bed), how far back, how high its foot sits on the logs, and
 // its width and height in metres. Kept under the opening's top even at its tallest flicker.
@@ -100,7 +101,7 @@ function crossed(wd, ht) {
 function paint() {
   const make = (wd, ht, draw) => {
     const c = document.createElement('canvas'); c.width = wd; c.height = ht;
-    draw(c.getContext('2d'), wd, ht);
+    draw(penOf(c), wd, ht);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
     return t;
   };

@@ -135,5 +135,7 @@ export function makeFilm() {
   }
   // left: the seconds of the story still to play.
   return { open, get playing() { return !!current; }, get scene() { return current?.scene ?? null; },
+    // All of its picture is here: nothing else that is fetched can hold it up.
+    get whole() { const v = current?.video, b = v?.buffered; return !!b?.length && b.end(b.length - 1) >= v.duration - 0.5; },
     get left() { const v = current?.video; return v?.duration ? v.duration - v.currentTime : Infinity; } };
 }

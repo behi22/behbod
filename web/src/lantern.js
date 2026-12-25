@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { piece, mesh, box, rbox, cyl, sph, torus, glow } from './shapes.js';
 import { b2t } from './engine.js';
 import { holidayAt, dayWords } from './pure/calendar.js';
+import { penOf } from './pure/pen.js';
 
 // On the desk under the holiday screen (entry.py: the console's top at 0.78 m, its middle 0.2 m out from the wall).
 const LANTERN_AT = [0.2, 1.45, 0.78];
@@ -93,7 +94,7 @@ export function makeLantern(scene, { force = null, now = () => new Date() } = {}
 // A soft round glow, bright in the middle and gone at the edge.
 function haloTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 64;
-  const g = c.getContext('2d'), grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  const g = penOf(c), grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   grd.addColorStop(0, 'rgba(255,255,255,0.9)'); grd.addColorStop(0.35, 'rgba(255,255,255,0.35)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;

@@ -2,12 +2,13 @@
 // each star's three neighbours the other colour; the map is drawn once and kept as assets/ball-stars.webp), lit soft
 // from above like the house's other made pieces, and a soft shadow for the floor under it. A spin turns `turn`.
 import * as THREE from 'three';
+import { penOf } from './pure/pen.js';
 
 let shadowTex = null, starTex = null;
 function shadowTexture() {
   if (shadowTex) return shadowTex;
   const c = document.createElement('canvas'); c.width = c.height = 64;
-  const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  const g = penOf(c), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
   return (shadowTex = new THREE.CanvasTexture(c));

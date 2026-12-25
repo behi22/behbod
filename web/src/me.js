@@ -9,6 +9,7 @@ import { settle } from './pace.js';
 import { softShadow } from './softshadow.js';
 import { underShoe } from './pure/shade.js';
 import { kneelClips } from './kneel.js';
+import { penOf } from './pure/pen.js';
 
 const HEADS = { hood: ['V3_head_void'], tv: ['V3_head_tv', 'V3_head_tv_neck'], visor: ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], emoji: ['V3_head_emoji'], mosaic: ['V3_head_toy', 'V3_head_toy_neck'] };
 // His picked proportions: 90% height overall and the head at 90%.
@@ -24,7 +25,7 @@ function studio() {
   if (goldStudio) return goldStudio;
   const c = document.createElement('canvas');
   c.width = 256; c.height = 128;
-  const g = c.getContext('2d'), sky = g.createLinearGradient(0, 0, 0, 128);
+  const g = penOf(c), sky = g.createLinearGradient(0, 0, 0, 128);
   sky.addColorStop(0, '#fff4e0'); sky.addColorStop(0.42, '#9a8a74'); sky.addColorStop(0.55, '#4c4238'); sky.addColorStop(1, '#16130f');
   g.fillStyle = sky; g.fillRect(0, 0, 256, 128);
   for (const [x, y, r, a] of [[52, 22, 46, 0.95], [182, 34, 34, 0.7], [118, 92, 60, 0.25]]) {
@@ -195,7 +196,7 @@ export function makeMe(scene, gltf, opts) {
   for (const [key, mat] of [['tv', 'M_TV_Screen'], ['emoji', 'M_Emoji_Screen']]) {
     const c = document.createElement('canvas'); c.width = c.height = 256;
     const t = livePicture(c); t.flipY = false;
-    faces[key] = { g: c.getContext('2d'), t, last: -1 };
+    faces[key] = { g: penOf(c), t, last: -1 };
     (mats[mat] || []).forEach(m => { m.emissiveMap = t; m.emissive.set(0xffffff); m.emissiveIntensity = 1.4; m.color.set(0x000000); });
   }
   function drawFace(now) {

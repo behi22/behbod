@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { b2t } from './engine.js';
 import { makeKit } from './persia/kit.js';
 import { FINDS, HOOP, SPOT, SAYS, stitches } from './pure/hello.js';
+import { penOf } from './pure/pen.js';
 
 const INK = ['#22314f', '#138f83', '#e8574a'];
 
@@ -9,7 +10,7 @@ const INK = ['#22314f', '#138f83', '#e8574a'];
 function drawCloth(px) {
   const c = document.createElement('canvas');
   c.width = c.height = px;
-  const g = c.getContext('2d'), { list } = stitches(), r = HOOP.radius - 0.012, k = px / (2 * r), p = HOOP.stitch * k, mid = px / 2;
+  const g = penOf(c), { list } = stitches(), r = HOOP.radius - 0.012, k = px / (2 * r), p = HOOP.stitch * k, mid = px / 2;
   g.fillStyle = '#efe7d6'; g.fillRect(0, 0, px, px);
   // The weave: a hole at every stitch corner.
   g.fillStyle = 'rgba(120,100,70,.16)';

@@ -8,7 +8,8 @@ globalThis.requestAnimationFrame = f => frames.push(f);
 // Only frames move the time here: on a busy machine the page's 100 ms rescue for a tab that draws none counted as one.
 globalThis.setTimeout = () => 0;
 const tick = async () => { for (const f of frames.splice(0)) f(); await new Promise(r => setImmediate(r)); };
-const { paceWith, settle, soon, endPacing } = await import('../../web/src/pace.js');
+const { paceWith, settle, pause, soon, patience, allDone, endPacing } = await import('../../web/src/pace.js');
+const { whenIdle } = await import('../../web/src/pure/slices.js');
 function rig({ lag = 2, lost = false } = {}) {
   const log = [];
   const gl = {
@@ -78,8 +79,6 @@ test('ending the pacing does whatever still waits at once, in order, and the pac
   endPacing();
   assert.deepEqual(log.filter(x => x !== 'fence'), ['a', 'b']);
   soon('c', () => log.push('c'));
-  await settle();
-  await drain();
   assert.deepEqual(log.filter(x => x !== 'fence'), ['a', 'b', 'c']);
 });
 
@@ -125,53 +124,96 @@ test('nothing goes till the story is on screen, however soon the graphics proces
   endPacing();
 });
 
-// Regression: the house's biggest pictures (the view, the neon, the desk mat, the post-it, the framed kit, the laptop's
-// stickers) still cost the story frames painted one at a time, so they wait for its closing card.
-test('a piece for the closing card waits out the story, then is done when the pacing ends, after the rest', async () => {
+// Regression: home was made ready only once the story was left, so 8 % of the line was always still to come.
+test('a piece that fails leaves the ones after it their turn, and nobody waits for it for ever', async t => {
+  const { log, renderer } = rig({ lag: 1 }), said = t.mock.method(console, 'warn', () => {});
+  paceWith(renderer, () => 'on');
+  soon('a', () => { throw new Error('no picture'); });
+  soon('b', () => log.push('b'));
+  let done = false;
+  allDone().then(() => { done = true; });
+  await drain();
+  assert.ok(log.includes('b') && done, JSON.stringify(log));
+  assert.equal(said.mock.callCount(), 1);
+  endPacing();
+});
+
+test('it can be waited for that nothing is waiting its turn', async () => {
   const { log, renderer } = rig({ lag: 1 });
   paceWith(renderer, () => 'on');
-  soon('big', () => log.push('big1'), { atCard: true });
-  soon('a', () => log.push('a'));
-  soon('big', () => log.push('big2'), { atCard: true });
+  soon('a', () => { log.push('a'); soon('b', () => log.push('b')); });
+  allDone().then(() => log.push('done'));
   await drain();
-  assert.deepEqual(log.filter(x => x !== 'fence'), ['a']);
+  assert.deepEqual(log.filter(x => x !== 'fence'), ['a', 'b', 'done']);
   endPacing();
-  assert.deepEqual(log.filter(x => x !== 'fence'), ['a', 'big2']);
 });
 
-test('the story skipped, what still waits goes at once, then the closing card\'s pieces, and what they ask for', async () => {
-  const { log, renderer } = rig({ lag: 1000 });
-  paceWith(renderer, () => 'on');
-  soon('a', () => log.push('a'));
-  soon('big', () => { log.push('big'); soon('up', () => log.push('up')); }, { atCard: true });
-  soon('b', () => log.push('b'));
-  endPacing();
-  assert.deepEqual(log.filter(x => x !== 'fence'), ['a', 'b', 'big', 'up']);
-  soon('big', () => log.push('big again'), { atCard: true });
-  assert.deepEqual(log.filter(x => x !== 'fence'), ['a', 'b', 'big', 'up', 'big again']);
+test('how long a late file is waited for counts only while somebody waits at the door, not while the story plays', async () => {
+  const { renderer } = rig(), real = performance.now;
+  let story = 'on', now = 0, over = false;
+  performance.now = () => now;
+  try {
+    paceWith(renderer, () => story);
+    patience(100).then(() => { over = true; });
+    const pass = async ms => { for (let i = 0; i < ms / 10; i++) { now += 10; await tick(); } };
+    await pass(1000); assert.equal(over, false, 'the story plays');
+    story = null; await pass(70); assert.equal(over, false, '70 ms at the door');
+    await pass(60); assert.equal(over, true);
+  } finally { performance.now = real; endPacing(); }
 });
 
-test('with no story, or a hidden page, a closing-card piece is done at once, and one held from before is dropped', async () => {
-  const none = rig();
-  paceWith(none.renderer, () => null);
-  soon('big', () => none.log.push('big'), { atCard: true });
-  assert.deepEqual(none.log, ['big']);
-  const { log, renderer } = rig();
-  paceWith(renderer, () => 'on');
-  soon('big', () => log.push('old'), { atCard: true });
-  document.hidden = true;
-  soon('big', () => log.push('new'), { atCard: true });
-  document.hidden = false;
-  endPacing();
-  assert.deepEqual(log, ['new']);
+// Regression: every breath of the loading lasted two frames, with nobody watching any: 13.7 s to the open door in place of 10.4.
+test('before the shut door with no story on, a breath is one frame, and only every so often', async () => {
+  const { log, renderer } = rig(), real = performance.now;
+  let now = 1000, done = 0;
+  performance.now = () => now;
+  try {
+    paceWith(renderer, () => null);
+    pause().then(() => { done++; });
+    await new Promise(r => setImmediate(r)); assert.equal(done, 0, 'the first waits for a frame');
+    await tick(); assert.equal(done, 1);
+    now += 30; pause().then(() => { done++; }); await new Promise(r => setImmediate(r)); assert.equal(done, 2, 'none 30 ms on');
+    now += 60; pause().then(() => { done++; }); await new Promise(r => setImmediate(r)); assert.equal(done, 2);
+    await tick(); assert.equal(done, 3, 'one more after 60 ms');
+    assert.deepEqual(log, []);
+  } finally { performance.now = real; endPacing(); }
 });
 
-// A held picture's send waits with its painting (canvastex.js), and the painting asks for it again: sent once, painted.
-test('a closing-card piece that asks again for another held one has it done once, there and then', async () => {
-  const { log, renderer } = rig();
-  paceWith(renderer, () => 'on');
-  soon('paint', () => { log.push('paint'); soon('send', () => log.push('send'), { atCard: true }); }, { atCard: true });
-  soon('send', () => log.push('blank send'), { atCard: true });
+test('what nobody waits on goes behind the story one job at a time, the loading over or not', async () => {
+  const { log, renderer } = rig({ lag: 1 });
+  let story = 'on';
+  paceWith(renderer, () => story);
   endPacing();
-  assert.deepEqual(log.filter(x => x !== 'fence'), ['paint', 'send']);
+  for (const k of ['a', 'b']) whenIdle().then(() => log.push(k));
+  await drain();
+  assert.deepEqual(log, ['fence', 'a', 'fence', 'b']);
+  story = null;
+  globalThis.requestIdleCallback = f => { log.push('spare'); f(); };
+  try { await whenIdle(); } finally { delete globalThis.requestIdleCallback; }
+  assert.equal(log.at(-1), 'spare', 'the page\'s own spare time once it is over');
+});
+
+// Regression: the shaders' asking, the table, the wall pieces, the desktop and the backgammon set all waited for the same moment, and
+// went to the graphics card together in it: two of my story's pictures lost every time.
+test('jobs that wait side by side behind the story go one after the other, and all at once when it is over', async () => {
+  const { log, renderer } = rig({ lag: 1 });
+  let story = 'on';
+  paceWith(renderer, () => story);
+  const job = async k => { for (let i = 0; i < 3; i++) { await pause(); log.push(k + i); if (k === 'a' && i === 1) story = null; } };
+  job('a'); job('b'); soon('c', () => log.push('c'));
+  for (let i = 0; i < 30 && !log.includes('b0'); i++) await tick();
+  assert.deepEqual(log.slice(0, 4), ['fence', 'a0', 'fence', 'b0']);
+  await drain();
+  assert.deepEqual(log.filter(x => x !== 'fence').sort(), ['a0', 'a1', 'a2', 'b0', 'b1', 'b2', 'c']);
+  endPacing();
+});
+
+test('small pictures share a turn, a big one has its own', async () => {
+  const { log, renderer } = rig({ lag: 1 });
+  paceWith(renderer, () => 'on');
+  const pic = (name, width, height) => ({ name, width, height });
+  for (const k of [pic('a', 200, 200), pic('b', 200, 200), pic('big', 1024, 512), pic('c', 300, 300), pic('d', 300, 300)]) soon(k, () => log.push(k.name));
+  await drain();
+  assert.deepEqual(log, ['fence', 'a', 'b', 'fence', 'big', 'fence', 'c', 'fence', 'd']);
+  endPacing();
 });

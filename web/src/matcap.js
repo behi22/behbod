@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LOOKS } from './pure/looks.js';
+import { penOf } from './pure/pen.js';
 
 // The light the pets and BH-22 are drawn in: the house's own light is baked into its walls, so each of their materials
 // carries a picture of a lit ball (a matcap, painted from pure/looks.js). The room's lamps dim them with everything
@@ -9,7 +10,7 @@ export function matcap(look) {
   if (made[look]) return made[look];
   const N = 128, c = document.createElement('canvas');
   c.width = c.height = N;
-  const g = c.getContext('2d'), img = g.createImageData(N, N);
+  const g = penOf(c), img = g.createImageData(N, N);
   for (let py = 0; py < N; py++) for (let px = 0; px < N; px++) {
     let x = (px + 0.5) / N * 2 - 1, y = 1 - (py + 0.5) / N * 2;
     const r = Math.hypot(x, y);

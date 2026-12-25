@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { b2t } from './engine.js';
 import { makeKit, soft } from './persia/kit.js';
 import { HOOK, SIZE, layout, shown } from './pure/umbrella.js';
+import { penOf } from './pure/pen.js';
 
 // The umbrella by the front door: built only once the day's weather is known to be rain, so other days carry none of
 // it. It hangs by its walnut crook from the brass hook beside the door (baked with the entry), closed and strapped.
@@ -61,7 +62,7 @@ function build() {
   // A soft shadow on the wall behind it, falling a little low, so it hangs on the wall rather than in front of it.
   const c = document.createElement('canvas');
   c.width = 64; c.height = 512;
-  const g = c.getContext('2d'), grd = g.createRadialGradient(32, 32, 1, 32, 32, 32);
+  const g = penOf(c), grd = g.createRadialGradient(32, 32, 1, 32, 32, 32);
   grd.addColorStop(0, 'rgba(0,0,0,0.3)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
   g.scale(1, 8); g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
   const tex = new THREE.CanvasTexture(c);
