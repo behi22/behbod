@@ -61,7 +61,6 @@ const CSS = `
 .scr-row { flex: none; display: flex; gap: clamp(10px, 1.4vw, 18px); justify-content: center; padding: 8px 4px; overflow-x: auto; scroll-snap-type: x mandatory; }
 .scr-tile { position: relative; flex: none; width: clamp(120px, 14vw, 200px); aspect-ratio: 1; padding: 0; border: 0; --r: 12px; border-radius: var(--r); background: none; scroll-snap-align: center;
   transition: transform .25s, filter .25s; filter: brightness(.62) saturate(.8); }
-.scr-tile .scr-cut { background: #0b0e14; }
 .scr-tile video { width: 100%; height: 100%; object-fit: cover; }
 .scr-tile.on, .scr-tile:hover { filter: none; transform: translateY(-4px) scale(1.04); }
 .scr-tile .ring { position: absolute; inset: 0; box-sizing: border-box; border: 1px solid rgba(255,255,255,.12); border-radius: var(--r); pointer-events: none; }
@@ -168,6 +167,9 @@ export function makeScreening({ store, muted = () => false, onOpen = () => {}, o
   const tiles = [];
 
   // One after the other, over their stills: four films begun at once hold the graphics card for a tenth of a second.
+  // A loop starts at its still's own moment, which lies behind it till then: the film's first, dark frame is never seen.
+  const lay = (v, f) => { v.style.visibility = 'hidden'; v.parentNode.style.background = `#0b0e14 url(${stillOf(f.id)}) center / cover`; v.src = loopOf(f.id); v.currentTime = f.still; };
+  const film = () => { const v = mute(el('video')); for (const e of ['seeked', 'playing']) v.addEventListener(e, () => { if (!v.seeking) v.style.visibility = ''; }); return v; };
   const begin = (v, ms) => { v.autoplay = false; v.preload = 'none'; setTimeout(() => { if (v.isConnected && !player) v.play()?.catch(() => {}); }, ms); };
 
   const onKey = e => {
@@ -229,7 +231,7 @@ export function makeScreening({ store, muted = () => false, onOpen = () => {}, o
     const head = el('div', 'scr-head', '<h2>Watch</h2><span class="sub">Pick one to watch from the start</span>');
     const x = el('button', 'scr-x', I.x); x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.addEventListener('click', close);
     head.append(x);
-    const bill = el('div', 'scr-bill'), cut = el('div', 'scr-cut'), big = mute(el('video')), info = el('div', 'scr-info'), lineM = el('p', 'scr-line-m');
+    const bill = el('div', 'scr-bill'), cut = el('div', 'scr-cut'), big = film(), info = el('div', 'scr-info'), lineM = el('p', 'scr-line-m');
     cut.append(big, info);
     bill.append(cut);
     const row = el('div', 'scr-row');
@@ -237,12 +239,10 @@ export function makeScreening({ store, muted = () => false, onOpen = () => {}, o
     FILMS.forEach((f, i) => {
       const t = el('button', 'scr-tile');
       t.type = 'button'; t.dataset.i = i; t.setAttribute('role', 'listitem'); t.setAttribute('aria-label', `${f.title}, ${f.len}. Play from the start`);
-      const v = mute(el('video'));
-      v.poster = stillOf(f.id); v.src = loopOf(f.id);
-      begin(v, 320 + 140 * i);
-      const c = el('span', 'scr-cut'), cap = el('span', 'cap');
+      const v = film(), c = el('span', 'scr-cut'), cap = el('span', 'cap');
       cap.textContent = f.title;
       c.append(v, el('span', 'ring'), cap);
+      lay(v, f); begin(v, 320 + 140 * i);
       t.append(c);
       t.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') select(i); });
       t.addEventListener('focus', () => select(i));
@@ -262,7 +262,7 @@ export function makeScreening({ store, muted = () => false, onOpen = () => {}, o
       if (f.page) { const a = el('a', 'scr-link'); a.href = f.page; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'See its page'; acts.append(a); }
       info.append(k, h, p, m, acts);
       lineM.textContent = f.line;
-      big.poster = stillOf(f.id); big.src = loopOf(f.id);
+      lay(big, f);
       if (!first) big.play()?.catch(() => {});
     };
     document.body.append(pick);

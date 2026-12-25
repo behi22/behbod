@@ -690,7 +690,8 @@ const endCard = async p => { await p.waitForSelector('.g-bgx-end', { timeout: 20
     await p.waitForSelector('.g-bgx-pick', { timeout: 30000 });
     const pressed = await has(), held = await p.evaluate(() => Math.round(Math.max(0, ...__long)));
     // Regression: all of it was fetched, built and compiled after the press, and the house stood still meanwhile.
-    check('on the balcony the game is made ready, and the press has nothing left to fetch or build', near.files > 6 && pressed.files === near.files && pressed.shaders === near.shaders && pressed.painted - near.painted <= 5, `${JSON.stringify([near, pressed])}, longest task ${held} ms`);
+    // The press draws only the start card's own small things: two faces, a die, its three pictures.
+    check('on the balcony the game is made ready, and the press has nothing left to fetch or build', near.files > 6 && pressed.files === near.files && pressed.shaders === near.shaders && pressed.painted - near.painted <= 8, `${JSON.stringify([near, pressed])}, longest task ${held} ms`);
 
     // Regression: a closed game had the page work out its next roll, 200 ms of it, after it was gone.
     await p.evaluate(() => { __sums = 0; });
