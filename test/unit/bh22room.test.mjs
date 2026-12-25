@@ -86,3 +86,11 @@ test('his slots, knurls, screws and treads carry the face they lie on, and his l
     assert.equal(/uInto, uv\), vGone/.test(sh.fragmentShader), k === 'bh_chrome', k);
   }
 });
+test('at the telescope its eyes are hearts for as long as it looks at the stars, and round again after', { skip }, async () => {
+  const S = await stage.house({ me: [10.6, 15.4, 0] }), r = S.C.bh22, seen = { looking: 0, round: 0, late: 0 };
+  Object.assign(r, { route: [], hop: null }); r.pos.set(8.6, 0, -15.6); S.C.start('scope');
+  const hearts = () => r.round.every(e => !e.visible) && r.eye.children.some(e => e.visible && !r.round.includes(e)) && r.eyeMat.color.r > 2 * r.eyeMat.color.g;
+  await S.run(25, () => { if (r.atScope) { seen.looking += 1 / 60; if (!hearts()) seen.round += 1 / 60; } else if (seen.looking && hearts()) seen.late += 1 / 60; });
+  S.close();
+  assert.ok(seen.looking > 10 && seen.round < 0.05 && seen.late < 0.5 && !hearts(), JSON.stringify(seen));
+});

@@ -112,11 +112,15 @@ export function makePishi(scene, meta, { pishi, moves, place, goTo, hops, ground
   }
 
   // ---------- the window, the tree, the seats ----------
+  async function upToSill(s) {
+    if (!await s.go(SILL.floor)) return false;
+    await s.hop(b2t(...SILL.seat));
+    await s.face(SILL.out);
+    return true;
+  }
   async function toSill() {
     const s = begin('towindow');
-    if (!await s.go(SILL.floor)) { next(); return; }
-    await s.hop(b2t(...SILL.seat));
-    s.stay('window', rnd(40, 80));
+    if (await upToSill(s)) s.stay('window', rnd(40, 80)); else next();
   }
   async function leave() { const s = begin('down'); await s.down(); next(); }
   async function wake() { await begin('stretch').stretch(); leave(); }
@@ -377,13 +381,13 @@ export function makePishi(scene, meta, { pishi, moves, place, goTo, hops, ground
   // Every one of her clips by its name (and the climb), for a walkthrough: the thing she does it in.
   const clips = {
     sit: () => begin('sit').stay('sit', 8), stretch: wake, climb, groom: () => { begin('sit').stay('sit', 12); wash(); }, treat: treatFor, petted, hiss: flee,
-    creep: stalk, ready: stalk, catch: stalk, pick: stalk, tap: knock, fish, maow: async () => { if (pishi.state !== 'window') { const s = begin('towindow'); await s.go(SILL.floor); await s.hop(b2t(...SILL.seat)); } birds(); },
+    creep: stalk, ready: stalk, catch: stalk, pick: stalk, tap: knock, fish, maow: async () => { if (pishi.state === 'window' || await upToSill(begin('towindow'))) birds(); },
     knead: async () => { const s = begin('sit'); await knead(s, 6); s.stay('sit', 6); }, curl: () => begin('sunnap').stay('sunnap', 20),
   };
 
   // Where the day finds her.
   place(pishi, b2t(...SILL.seat));
-  Object.assign(pishi, { facing: Math.PI, state: 'window', timer: rnd(40, 70), onFloor: false, rest: 'sit', low: 0, sneak: 0, bank: 0, puffK: 0, zz: 4 });
+  Object.assign(pishi, { facing: SILL.out, state: 'window', timer: rnd(40, 70), onFloor: false, rest: 'sit', low: 0, sneak: 0, bank: 0, puffK: 0, zz: 4 });
   moves.stand(pishi);
 
   function tick(dt, t, c) {

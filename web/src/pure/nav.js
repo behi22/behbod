@@ -122,9 +122,11 @@ export function makeNav(meta, { cell = 0.2, radius = 0.3, height = 1.6, off = ()
     const keeps = avoid && avoid.map(([x, y, z, r, near = r]) => [x, y, z, r, Math.min(near, Math.hypot(from[0] - x, from[1] - y))]);
     const clearOf = (x, y, z, r) => !(tall && under(x, y, z)) && !(rim && overEdge(x, y, z, rim)) && (!keeps || keeps.every(a => Math.abs(z - a[2]) > 1 || Math.hypot(x - a[0], y - a[1]) >= a[r] - 1e-6));
     const picky = tall || !!keeps || !!rim, free = picky && (n => { const p = pointOf(n); return clearOf(p[0], p[1], p[2], 3); }), pass = picky && ((x, y, z) => clearOf(x, y, z, 4));
-    const s0 = nodeAt(...from), g = to && !reach ? nodeAt(...to, free) : null;
+    // Close under the pit's wall the nearest cell is on the floor above: whoever stands on a floor sets out on that one.
+    const own = Math.abs(floorAt(...from) - from[2]) < 0.06, start = ok => (own ? nodeAt(...from, n => ok(n) && Math.abs(pointOf(n)[2] - from[2]) <= STEP) : null) ?? nodeAt(...from, ok);
+    const s0 = start(() => true), g = to && !reach ? nodeAt(...to, free) : null;
     if (s0 === null || (to && !reach && g === null)) return null;
-    const s = !shut.has(s0) || shut.has(g) ? s0 : nodeAt(...from, n => !shut.has(n));
+    const s = !shut.has(s0) || shut.has(g) ? s0 : start(n => !shut.has(n));
     if (s === null) return null;
     const goal = g === null ? null : pointOf(g);
     const h = n => {
