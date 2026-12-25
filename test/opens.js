@@ -2,7 +2,7 @@
 // program for the card for every kind of thing it paints (more than four colours in a gradient, a colour-mix, a picture or
 // a hard inner line under round corners, a gradient in a mask), 60 to 200 ms each, once in a browser's life, and the page
 // stands still for it. So those kinds stay out of the screens that open over the house.
-//   LOFT_URL=http://127.0.0.1:8961 node test/opens.js [only: shelf,page,turn,desk,scope,arcade,chess,nard,play,albums,range]
+//   LOFT_URL=http://127.0.0.1:8961 node test/opens.js [only: shelf,page,turn,desk,scope,arcade,chess,nard,play,albums,films,range]
 // It measures time: run it with the machine to itself (both slots).
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
@@ -10,7 +10,8 @@ const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810', ONLY = process.arg
 
 const act = id => p => p.evaluate(id => { __go = performance.now(); __loft.act(id); }, id);
 const press = sel => p => p.evaluate(sel => { __go = performance.now(); document.querySelector(sel).click(); }, sel);
-// `at`: the thing I stand by first; `from`: the screen it is opened from; `up`: it is there; `rest`: how long it is watched after.
+// `at`: the thing I stand by first; `from`: the screen it is opened from; `up`: it is there; `rest`: how long it is watched after;
+// `late`: the range, which the house fetches by itself 12 seconds in, is in before.
 const SCREENS = {
   // `most`: where 50 ms could not be had, what it must not go over again.
   shelf: { name: 'the storybook', most: 160, at: 'read_chair', go: act('read_chair'), up: () => !!document.querySelector('.sbk.in'), rest: 3000 },
@@ -23,6 +24,7 @@ const SCREENS = {
   nard: { name: 'backgammon', at: 'backgammon', go: act('backgammon'), up: () => !!document.querySelector('.g-bgx-pick'), rest: 2500 },
   play: { name: "backgammon's play button", from: 'nard', go: press('.g-bgx-pick .g-main'), up: () => document.querySelector('.g-bgx').dataset.phase === 'open', rest: 2500 },
   albums: { name: 'the album wall', at: 'albums', go: act('albums'), up: () => true, rest: 2000 },
+  films: { name: "the films' corner", most: 75, late: true, at: 'video0', go: act('video0'), up: () => document.querySelectorAll('.scr-tile').length === 3, rest: 3500 },
   range: { name: "the range's menu", most: 100, at: 'range', behind: true, go: act('range'), up: () => !!document.querySelector('.rg-card'), rest: 2500 },
 };
 
@@ -33,6 +35,7 @@ const there = (p, s) => p.waitForFunction(s.up, null, { timeout: 30000 }).then((
 async function reach(p, s) {
   if (s.from) { const f = SCREENS[s.from]; await reach(p, f); await f.go(p); if (!await there(p, f)) throw new Error(`${f.name} did not open`); }
   if (s.before) { await s.before(p); await p.waitForTimeout(2500); }
+  if (s.late) { await p.evaluate(() => __loft.range.load().then(() => {})); await p.waitForTimeout(3000); }
   if (s.behind) { await p.evaluate(() => __loft.range.load()); await p.evaluate(() => __loft.act('secret')); await p.waitForTimeout(2500); }
   if (s.at) { await p.evaluate(id => { const [x, y, z = 0] = __loft.meta.interact.find(i => i.id === id).at; __loft.pos.set(x, z + 0.05, -y); }, s.at); await p.waitForTimeout(1500); }
 }

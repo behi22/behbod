@@ -1192,7 +1192,7 @@ function step(stamp) {
     // Walking would have let go of the prompt and the Use button under a panel (the two never overlap); held, it cannot.
     if (panels.open && mode === 'walk') { $('prompt').classList.remove('on'); if (coarse) { $('use').classList.remove('hot'); if ($('use').textContent !== 'Use') $('use').textContent = 'Use'; } }
     // Every hold but the two black films shows the room, so a new size redraws it once with everything at the new shape.
-    if (engine.cleared && !film.playing && screening.view !== 'play') { out3d?.follow(camera); saber?.fit(); me.tickMosaic(performance.now(), camera, engine.mosaicU); engine.render(0); }
+    if ((engine.cleared || screening.bare) && !film.playing && screening.view !== 'play') { out3d?.follow(camera); saber?.fit(); me.tickMosaic(performance.now(), camera, engine.mosaicU); engine.render(0); screening.behind(renderer.domElement); }
     gameRoom.over(stamp);
     clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); return;
   }
