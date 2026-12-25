@@ -518,6 +518,14 @@ const CARD = p => p.evaluate(() => {
           await p.keyboard.press('Escape');
           await p.waitForTimeout(300);
           check(`${tag}: Esc twice puts it back`, (await p.evaluate(() => __loft.mode)) === 'walk');
+          // Regression: Start pressed while my hand was still on its way up left the blade dark, on any slow machine.
+          await p.waitForTimeout(900);
+          await p.keyboard.press('KeyE');
+          await p.evaluate(async () => { let go; while (!(go = document.querySelector('.sb-card .go'))) await new Promise(r => requestAnimationFrame(r)); go.click(); });
+          const early = await p.evaluate(() => __saber.lit);
+          await p.waitForFunction(() => __saber.lit, null, { timeout: 8000 }).catch(() => {});
+          check(`${tag}: Start pressed at once lights it as the hand gets there`, !early && await p.evaluate(() => __saber.lit && !__saber.card), `lit at once ${early}`);
+          await p.keyboard.press('Escape'); await p.waitForTimeout(300); await p.keyboard.press('Escape'); await p.waitForTimeout(300);
         } else {
           check(`${tag}: the grade's best is kept`, kept === '1', String(kept));
           await p.tap('.sb-bar button:not(.hot)');

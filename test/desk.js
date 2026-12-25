@@ -210,6 +210,8 @@ const eyes = p => p.evaluate(() => { const r = __loft.creatures.bh22; return { m
       // The pets' bodies come in a few seconds after the house, with shaders of their own.
       await p.waitForFunction(() => __loft.creatures.jessi.body && __loft.creatures.pishi.body, null, { timeout: 60000 });
       const names = () => p.evaluate(() => __loft.renderer.info.programs.map(q => `${q.id} ${q.name}`));
+      // The range is made ready behind the house for up to a minute; its shaders are not the button's.
+      await p.waitForFunction(() => __loft.range.ready, null, { timeout: 90000 });
       const rest = await button(p), programs = await names();
       await p.keyboard.press('e');
       await p.waitForTimeout(150);
