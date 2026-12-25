@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadFigure } from './figure.mjs';
 
-// His hands as they stand in the file: a thumb and three fingers on a whole palm, one closed skin each, its end up the sleeve.
+// His hands as they stand in the file: a thumb and four fingers on a whole palm, one closed skin each, its end up the sleeve.
 const fig = loadFigure('web/assets/behbod_v3.glb'), prims = fig.meshes.V3_body, rig = fig.rig(), SIZE = 0.9;
 rig.fk();
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], len = a => Math.hypot(...a);
@@ -30,7 +30,7 @@ function through({ pts, tris }, o, d) {
 
 for (const s of 'lr') {
   const H = hand(s), name = s === 'l' ? 'left' : 'right';
-  const FINGERS = ['index', 'middle', 'ring'].map(f => [f, bone(`${f}_02_${s}`), bone(`${f}_03_${s}`)]), thick = Math.max(...FINGERS.map(([, a, b]) => through(H, between(a, b, 0.5), [0, 1, 0]).thick));
+  const FINGERS = ['index', 'middle', 'ring', 'pinky'].map(f => [f, bone(`${f}_02_${s}`), bone(`${f}_03_${s}`)]), thick = Math.max(...FINGERS.map(([, a, b]) => through(H, between(a, b, 0.5), [0, 1, 0]).thick));
   test(`the ${name} hand is one closed skin, turned outward`, () => {
     const sides = new Map(), next = new Map(H.used.map(i => [i, []])); let vol = 0, against = 0;
     for (const f of H.tris) {
@@ -52,7 +52,7 @@ for (const s of 'lr') {
     assert.ok(long <= thick * 2, `${(long * 1000).toFixed(1)} mm, a finger is ${(thick * 1000).toFixed(1)} mm thick`);
   });
   test(`the ${name} hand moves with its own bones, its end with the forearm up the sleeve`, () => {
-    const W = bone(`hand_${s}`), E = bone(`lowerarm_${s}`), ax = sub(W, E).map(x => x / len(sub(W, E))), own = new RegExp(`^(hand|(thumb|index|middle|ring)_.+)_${s}$`), arm = `lowerarm_${s}`; let back = 0;
+    const W = bone(`hand_${s}`), E = bone(`lowerarm_${s}`), ax = sub(W, E).map(x => x / len(sub(W, E))), own = new RegExp(`^(hand|(thumb|index|middle|ring|pinky)_.+)_${s}$`), arm = `lowerarm_${s}`; let back = 0;
     for (const i of H.used) {
       const x = dot(sub(H.pts[i], W), ax), fore = H.held[i].find(([n]) => n === arm)?.[1] || 0; back = Math.min(back, x);
       assert.ok(Math.abs(H.held[i].reduce((t, [, w]) => t + w, 0) - 1) < 1e-4, 'weights that do not add up'); for (const [n] of H.held[i]) assert.ok(n === arm || own.test(n), `held by ${n}`);

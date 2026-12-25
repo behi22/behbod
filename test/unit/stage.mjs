@@ -3,6 +3,7 @@ import { registerHooks } from 'node:module';
 import { makeCollision } from '../../web/src/pure/collide.js';
 import { makeNav } from '../../web/src/pure/nav.js';
 import { turnTick } from '../../web/src/pure/steps.js';
+import { kneesFor, crouchFor } from '../../web/src/pure/kneel.js';
 
 // The house's own code with nobody watching: my figure and the pets as the page moves them, their real bodies and clips,
 // a frame at a time as fast as they can be worked out. Only what draws (pictures, shaders, the post effects) is nothing.
@@ -39,7 +40,7 @@ export async function openStage() {
   // I and the pets in the house, me at `me` (Blender axes) looking along `facing`. `seed`: the chances they take. `early`: called
   // while the pets are still on their way, with a call that lets seconds go by.
   async function house({ me: at, facing = 0, seed = 7, look = {}, fps = 60, early = null }) {
-    const col = makeCollision(meta), quiet = new Proxy({}, { get: () => () => {} }), said = [], random = Math.random, wall = performance.now; let clock = 100;
+    const born = seed, col = makeCollision(meta), quiet = new Proxy({}, { get: () => () => {} }), said = [], random = Math.random, wall = performance.now; let clock = 100;
     Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647; performance.now = () => clock * 1000;
     const scene = new T.Scene(), me = makeMe(scene, await read('assets/behbod_v3.glb'), { saved: look, renderer: any(), sitposes: null }), legs = makeLegs(me, col), pos = b2t(...at);
     const ctx = { player: pos, mode: 'walk', facing, free: true, room: [pos], going: new T.Vector3(), head: new T.Vector3(), stand: null, seated: false, seat: null, down: true };
@@ -56,8 +57,8 @@ export async function openStage() {
       me.root.position.copy(pos); me.root.rotation.y = S.facing;
       S.idle?.before();
       const hers = C.hands;
-      me.kneel(hers && (me.kneltK || Math.cos(hers.way - S.facing) > 0.99) ? hers.knees : null, hs > 0.3); ctx.down = !hers?.knees || me.kneltK > 0.9;
-      const low = hers?.low || 0; me.animate(dt, hs, low);
+      if (hers) S.knees = hers.knees; me.kneel(kneesFor(hers, { knelt: me.kneltK, facing: S.facing, off: hs > 0.3, out: S.hands.out, last: S.knees }), hs > 0.3); ctx.down = !hers?.knees || me.kneltK > 0.9;
+      const low = crouchFor(hers); me.animate(dt, hs, low);
       S.still = hers || hs ? -0.6 : S.still + dt; const alone = !hers && !hs && S.still > 0.2 && Math.abs(S.spin) < 0.01 && !me.oneShot;
       S.idle?.under(dt, alone); legs.tick(dt, { on: true, stand: !me.oneShot, vx: 0, vz: 0, spin: S.spin }); S.idle?.over(dt, { ...S.here, on: alone, calm: true, facing: S.facing });
       S.hands.tick(dt, C.hands); me.root.updateMatrixWorld(true);
@@ -70,6 +71,8 @@ export async function openStage() {
     S.still = 0; S.here = { spots: [] };
     // Their bodies are fetched in the house's quiet moments.
     C.tick(0, clock, ctx); early?.(S, secs => { for (let i = 0; i < secs * 30; i++) C.tick(1 / 30, clock += 1 / 30, ctx); }); for (let i = 0; i < 4000 && !(C.pishi.body && C.jessi.body); i++) await new Promise(done => setTimeout(done, 5));
+    // Which body comes first differs from run to run, and with it the chances used up by now.
+    seed = born;
     S.hands = makePetHands(me); S.makeIdle = o => { S.idle = makeIdle(me, o); return S.idle; };
     return S;
   }

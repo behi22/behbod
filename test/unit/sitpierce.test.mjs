@@ -22,13 +22,15 @@ function worst(poseAt, secs, step, floor = false) {
 }
 const FRAME = 1 / 30;
 // How he sits is how he chose it, on every seat and at the desk: his body, his arms, his hands. If this fails, something
-// changed it; put it back, or ask him first and only then pin the new one.
+// changed it; put it back, or ask him first and only then pin the new one. At the tea bar and the piano his arms are left
+// out: he asked for hands that lie on the counter and the keys and not in them (the test after this).
+const ARM = /^(clavicle|upperarm|lowerarm|hand|index|middle|ring|pinky|thumb)_/, LAID = ['stool', 'piano'];
 test('he sits the way he chose', () => {
-  const sum = createHash('sha256'), add = (clip, times) => { for (const t of times) { const rig = fig.rig(); fig.clips[clip].pose(rig, t); rig.fk(); fig.bones.forEach((b, i) => sum.update(`${b.name} ${[...rig.WP[i]].map(v => Math.round(v * 2000))};`)); } };
-  const poses = Object.values(info.families).flatMap(f => [f.sat, f.a, f.b]);
-  add('SitPoses', [info.stand, 2, 3, ...poses].map(f => f / info.fps));
+  const sum = createHash('sha256'), add = (clip, times, all = true) => { for (const t of times) { const rig = fig.rig(); fig.clips[clip].pose(rig, t); rig.fk(); fig.bones.forEach((b, i) => (all || !ARM.test(b.name)) && sum.update(`${b.name} ${[...rig.WP[i]].map(v => Math.round(v * 2000))};`)); } };
+  const poses = laid => Object.entries(info.families).filter(([k]) => LAID.includes(k) === laid).flatMap(([, f]) => [f.sat, f.a, f.b]).map(f => f / info.fps);
+  add('SitPoses', [...[info.stand, 2, 3].map(f => f / info.fps), ...poses(false)]); add('SitPoses', poses(true), false);
   for (const c of ['Sitting_Enter', 'Sitting_Idle_Loop', 'Sitting_Exit']) add(c, [0, 0.25, 0.5, 0.75, 1].map(k => k * fig.clips[c].secs));
-  assert.equal(sum.digest('hex').slice(0, 16), '69e1ffa6c2f7361c');
+  assert.equal(sum.digest('hex').slice(0, 16), 'ded971fd0c112792');
 });
 // The library's own clips: standing, walking, running, jumping, at the desk, crouched, and the roll. How many frames each
 // lasts, the furthest a fingertip or a wrist goes in a frame, in centimetres, and over a loop's seam, in millimetres, as

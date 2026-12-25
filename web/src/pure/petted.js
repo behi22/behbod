@@ -71,7 +71,7 @@ export function rubs(times, rest, rand = Math.random) {
   const legs = [], still = { at: rest, across: 0 };
   let t = 0, from = still;
   const go = (to, secs) => { legs.push({ t, secs, from, to }); t += secs; from = to; };
-  for (let n = 0; n < times; n++) for (const way of [1, -1]) go({ at: rest + 0.03 * (rand() - 0.5), across: way * (0.02 + 0.012 * rand()) }, 0.45 + 0.15 * rand());
+  for (let n = 0; n < times; n++) for (const way of [1, -1]) go({ at: rest + 0.03 * (rand() - 0.5), across: way * (0.02 + 0.012 * rand()) }, 0.6 + 0.2 * rand());
   go(still, 0.4);
   return { secs: t, at(time) { const l = time < t && legs.findLast(g => time >= g.t), { from: a, to: b } = l || { from: still, to: still }, k = l ? smooth((time - l.t) / l.secs) : 0; return { at: a.at + (b.at - a.at) * k, across: a.across + (b.across - a.across) * k, up: 0 }; } };
 }
@@ -119,19 +119,22 @@ export function span(shorts) {
   return best.map(i => i / (shorts.length - 1));
 }
 // How far my back must bend (radians, `most` at most) for my hand to get to `goal`, and how much too short my arm still is
-// then: `long`, my arm from the shoulder to the wrist; `spine`: [[place, its share of the bend], ...] from its foot up;
+// then, my elbow never quite straight (`EASY` of its length): `long`, my arm from the shoulder to the wrist; `spine`: [[place, its share of the bend], ...] from its foot up;
 // `axis`: the way across me.
+export const EASY = 0.94;
 export function leanFor(shoulder, goal, long, spine, axis, most = 0.95) {
   let best = 0, near = Infinity;
   for (let lean = 0; lean <= most; lean += 0.025) {
     let p = shoulder;
     for (let i = spine.length - 1; i >= 0; i--) p = turned(p, spine[i][0], axis, lean * spine[i][1]);
     const far = Math.hypot(p[0] - goal[0], p[1] - goal[1], p[2] - goal[2]);
-    if (far <= long * 0.98) return { lean, short: 0 };
+    if (far <= long * EASY) return { lean, short: 0 };
     if (far < near) { near = far; best = lean; }
   }
-  return { lean: best, short: near - long * 0.98 };
+  return { lean: best, short: near - long * EASY };
 }
+// How far my hand goes for a goal `far` from my shoulder: as far, but for the last of my arm's reach (`long`), which it only nears.
+export function eased(far, long) { const from = EASY * long, left = 0.045 * long; return far <= from ? far : from + left * (1 - Math.exp((from - far) / left)); }
 // p turned about the line through `o` along the unit vector `n`.
 function turned(p, o, n, angle) {
   const v = p.map((x, i) => x - o[i]), c = Math.cos(angle), s = Math.sin(angle), d = (v[0] * n[0] + v[1] * n[1] + v[2] * n[2]) * (1 - c);

@@ -10,6 +10,7 @@ import { fontsListed } from './src/fonts.js';
 import { makeMe, readyGold } from './src/me.js';
 import { makeFollowCam, makePetLook } from './src/camera.js';
 import { makePetView } from './src/pure/petview.js';
+import { kneesFor, crouchFor } from './src/pure/kneel.js';
 import { makeDesk } from './src/desk.js';
 import { makeGaze } from './src/gaze.js';
 import { makeDeskHands } from './src/deskhands.js';
@@ -721,7 +722,7 @@ function playGame(name) {
     },
   });
 }
-let petCrouch = 0;
+let petCrouch = 0, knelt = null;
 function act(it, close = false) {
   if (!it) return;
   if (it.id === 'desk') return useDesk();
@@ -1204,10 +1205,11 @@ function step(stamp) {
   idle.before();
   const hers = mode === 'walk' ? creatures.hands : null;
   if (hers) petted = hers.pet;
-  // Turned to her first, then down on my knees.
-  me.kneel(hers && (me.kneltK || Math.cos(hers.way - facing) > 0.99) ? hers.knees : null, hs > 0.3 || mode !== 'walk');
+  const off = hs > 0.3 || mode !== 'walk';
+  if (hers) knelt = hers.knees;
+  me.kneel(kneesFor(hers, { knelt: me.kneltK, facing, off, out: petHands.out, last: knelt }), off);
   cctx.down = !hers?.knees || me.kneltK > 0.9;
-  const low = mode !== 'walk' ? 0 : crouchHeld || petCrouch > performance.now() / 1000 ? 1 : hers?.low || 0;
+  const low = mode !== 'walk' ? 0 : crouchHeld || petCrouch > performance.now() / 1000 ? 1 : crouchFor(hers);
   me.animate(dt, hs, low);
   // A turn on the spot cut short by sitting down or the desk does not carry on when I am back on my feet.
   if (mode !== 'walk') spin = 0;
