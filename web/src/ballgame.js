@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BALL, onField, rollWay } from './pure/together.js';
 import { BALL_R, MOUTH, fly } from './pure/jessi.js';
+import { discs } from './pure/giveway.js';
 
 // BH-22 brings Jessi her ball: it comes round behind it, its floor tool out, pushes it over to her and rolls it off. She runs
 // after it and brings it back; rolled off once more, she lies down with it.
@@ -19,7 +20,7 @@ export function makeBallgame({ begin, end, calm, near, free, pishi, jessi, r2, m
   }
   // Frame after frame, until it says that it is done.
   const until = (g, go) => g.step(done => { g.do = () => { if (go()) { g.do = null; done(); } }; });
-  const drive = (g, to, reach = 0) => g.step(done => goTo(r2, to, done, { reach }));
+  const drive = (g, to, reach = 0, past = []) => g.step(done => goTo(r2, to, done, { reach, past }));
   const square = (g, th) => until(g, () => { bot.moves.head(th()); return Math.abs(wrap(th() - r2.facing)) < 0.03; });
 
   async function play(g, s) {
@@ -27,7 +28,7 @@ export function makeBallgame({ begin, end, calm, near, free, pishi, jessi, r2, m
     g.eyes = true;
     (async () => { while (g.eyes) { const th = toward(jessi, r2.pos); if (Math.abs(wrap(th - jessi.facing)) > 0.5) await s.face(th); await s.wait(0.5); } })();
     const round = Math.atan2(jessi.pos.x - ball.position.x, jessi.pos.z - ball.position.z);
-    if (!await drive(g, b3(ball.position.x - Math.sin(round) * 0.5, ball.position.z - Math.cos(round) * 0.5))) { end(); return; }
+    if (!await drive(g, b3(ball.position.x - Math.sin(round) * 0.5, ball.position.z - Math.cos(round) * 0.5), 0, discs([ball.position], 0.3))) { end(); return; }
     if (!await fetch(g)) return;
     bot.chirp();
     r2.speed = 0.55;

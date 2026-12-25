@@ -32,10 +32,12 @@ const lagUnder = (edge, lag) => Math.min(2, Math.max(lag, lag * Math.log(when(up
 
 // On to another level a paw takes at least AIR seconds and comes down no faster than DROP metres a second: in a quick
 // stride it would be there from one frame to the next.
-const FOLLOW = 3.4, DROP = 2.8, AIR = 0.2;
+// Where her way winds along a round step's edge the mark leaps about: past LATE of its way a paw keeps to the tread it goes
+// for, and its speed never changes by more than SNATCH metres a second in a second, as much as a run on level floor asks.
+const FOLLOW = 3.4, DROP = 2.8, AIR = 0.2, LATE = 0.6, SNATCH = 200;
 
 export function makePaws() {
-  const paws = LEGS.map(name => ({ name, x: 0, y: 0, z: 0, yaw: 0, down: true, s: 0, land: 0, dur: 1, skip: true, lift: false, fx: 0, fy: 0, fz: 0, fyaw: 0, tx: 0, ty: 0, tz: 0, tyaw: 0, landed: false, full: 0, late: 0, again: false, edge: 0.5, base: 0, since: 0, sent: 0, mid: 0, first: 0 }));
+  const paws = LEGS.map(name => ({ name, x: 0, y: 0, z: 0, yaw: 0, down: true, s: 0, land: 0, dur: 1, skip: true, lift: false, fx: 0, fy: 0, fz: 0, fyaw: 0, tx: 0, ty: 0, tz: 0, tyaw: 0, landed: false, full: 0, late: 0, again: false, edge: 0.5, base: 0, since: 0, sent: 0, mid: 0, first: 0, vx: 0, vy: 0, vz: 0 }));
   let phase = 0, fresh = false;
   const round = v => ((v % 1) + 1) % 1;
 
@@ -49,13 +51,15 @@ export function makePaws() {
   // body was last drawn (petbody.js); without a body it stays 0.
   const out = p => p.full > 0.25;
   // Where on a paw's way the stair's edge is, as a share of it: going up the first one it comes to, going down the last.
-  function edgeAt(p, floor) {
+  // Risen for it, or come past it, it has that edge behind it (`had`), however her way winds along a round one.
+  function edgeAt(p, floor, had) {
     if (!floor) return 0.5;
     const up = p.ty > p.fy, low = Math.min(p.fy, p.ty), over = k => floor(p.fx + (p.tx - p.fx) * k, p.fz + (p.tz - p.fz) * k, Math.max(p.fy, p.ty)) > low + 0.02;
     let a = up ? 0 : 1, b = 1 - a;
     for (let k = 1; k < 8; k++) if (over(up ? k / 8 : 1 - k / 8)) { b = up ? k / 8 : 1 - k / 8; break; } else a = up ? k / 8 : 1 - k / 8;
     for (let k = 0; k < 3; k++) { const m = (a + b) / 2; if (over(m)) b = m; else a = m; }
-    return (a + b) / 2;
+    const now = (a + b) / 2;
+    return up || floor(p.x, p.z, Math.max(p.fy, p.ty)) < p.ty + 0.02 ? Math.min(had, now) : now;
   }
   // Going down over two steps: how high the tread between them is, and where on the way the first of the two edges is.
   function between(p, floor) {
@@ -66,7 +70,7 @@ export function makePaws() {
     while (p.first < p.edge && at(p.first) > mid + 0.02) p.first += 0.04;
   }
   // Off from where it is.
-  function leave(p) { p.down = false; p.s = p.late = 0; p.fx = p.x; p.fy = p.base = p.y; p.fz = p.z; p.fyaw = p.yaw; p.since = p.sent = 0; }
+  function leave(p) { p.down = false; p.s = p.late = p.vx = p.vy = p.vz = 0; p.fx = p.x; p.fy = p.base = p.y; p.fz = p.z; p.fyaw = p.yaw; p.since = p.sent = 0; }
   // How long a paw is in the air, as a share of the stride: so that it lands at its moment, `land`, as near as an even
   // step allows. A new gait, whose paws land at other moments, is so taken up paw by paw, each in its own next step.
   function flight(land, swing) {
@@ -80,8 +84,18 @@ export function makePaws() {
   // could follow it, but from one tread to another.
   function aim(p, i, ahead, dt, home) {
     home(i, ahead, H);
+    if (p.s > LATE && Math.abs(H.y - p.ty) > 0.02) return;
     const k = p.s < 0.5 || Math.abs(H.y - p.ty) > 0.02 ? 1 : Math.min(1, FOLLOW * dt / (off({ x: p.tx, z: p.tz }, H) || 1));
     p.tx += (H.x - p.tx) * k; p.tz += (H.z - p.tz) * k; p.ty = H.y; p.tyaw = H.yaw;
+  }
+
+  // On to x, y, z, or as far that way as its speed may change, and not into either floor; whether it is there.
+  function move(p, x, y, z, dt) {
+    const ax = (x - p.x) / dt - p.vx, ay = (y - p.y) / dt - p.vy, az = (z - p.z) / dt - p.vz, k = Math.min(1, SNATCH * dt / (Math.hypot(ax, ay, az) || 1));
+    p.vx += ax * k; p.vy += ay * k; p.vz += az * k;
+    p.x += p.vx * dt; p.z += p.vz * dt;
+    const y0 = p.y; p.y = Math.max(p.y + p.vy * dt, Math.min(p.fy, p.ty)); p.vy = (p.y - y0) / dt;
+    return k === 1;
   }
 
   // One moment. `g`: { rate (strides a second), beta (the share a paw is down), lands (LEGS order), lift, reach (how
@@ -123,7 +137,7 @@ export function makePaws() {
       // On its way: aimed again each time, on a stair only until it comes down over the tread.
       busy = true;
       const air = Math.max(p.dur / rate, Math.abs(p.ty - p.fy) > 0.05 ? AIR : 0), s = p.s + dt / air, high = p.ty;
-      if (p.s === 0 || s < (Math.abs(p.ty - p.fy) < 0.02 ? 0.95 : 0.75)) { aim(p, i, air * Math.max(0, 1 - s) + g.beta / 2 / rate, dt, home); p.edge = Math.abs(p.ty - p.fy) < 0.02 ? 0.5 : edgeAt(p, g.floor); }
+      if (p.s === 0 || s < (Math.abs(p.ty - p.fy) < 0.02 ? 0.95 : 0.75)) { aim(p, i, air * Math.max(0, 1 - s) + g.beta / 2 / rate, dt, home); p.edge = Math.abs(p.ty - p.fy) < 0.02 ? 0.5 : edgeAt(p, g.floor, p.s > 0 && Math.abs(p.ty - high) < 0.02 ? p.edge : 1); }
       const lift = g.lift * Math.min(1, 0.35 + off({ x: p.fx, z: p.fz }, { x: p.tx, z: p.tz }) / 0.12);
       if (p.s > 0 && Math.abs(p.ty - high) > 0.02) { p.base = p.y - lift * 0.5 * humpAt(p.s); p.since = p.s; p.sent = smooth(Math.pow(p.s, g.lag[i >> 1])); }
       if (p.ty < p.fy - 0.02) between(p, g.floor);
@@ -131,8 +145,9 @@ export function makePaws() {
       p.s = s;
       const low = p.y - DROP * dt;
       if (s >= 1) {
-        p.x = p.tx; p.y = Math.max(p.ty, low); p.z = p.tz; p.yaw = p.tyaw; p.late = p.late ? p.late + on : (s - 1) * air * rate;
-        if (p.y > p.ty) { p.s = 1; return; }
+        const y = Math.max(p.ty, low), there = move(p, p.tx, y, p.tz, dt); p.yaw = p.tyaw; p.late = p.late ? p.late + on : (s - 1) * air * rate;
+        if (!there || y > p.ty) { p.s = 1; return; }
+        p.x = p.tx; p.y = p.ty; p.z = p.tz;
         // Over its place before her leg reaches there, it comes down once her body is near enough. That late that it would
         // be lifted again by now, it goes straight on to its next place, once.
         if (out(p) && p.late < g.beta) { p.s = 1; return; }
@@ -141,8 +156,7 @@ export function makePaws() {
       }
       // Always from where it is, so a new aim never makes it jump.
       const share = (e - gone) / (1 - gone);
-      p.x += (p.tx - p.x) * share; p.z += (p.tz - p.z) * share;
-      p.y = Math.max(low, swingHeight(s, e, p.base, p.ty, p.edge, lift, lag, p.since, p.sent, p.ty < p.fy - 0.02 ? p.mid : p.base, p.first));
+      move(p, p.x + (p.tx - p.x) * share, Math.max(low, swingHeight(s, e, p.base, p.ty, p.edge, lift, lag, p.since, p.sent, p.ty < p.fy - 0.02 ? p.mid : p.base, p.first)), p.z + (p.tz - p.z) * share, dt);
       p.yaw = p.fyaw + wrap(p.tyaw - p.fyaw) * e;
     });
     return busy;

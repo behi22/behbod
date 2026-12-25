@@ -78,10 +78,10 @@ function* findProbes(meshes, bones) {
     yield;
   }
   // And her underside every 2 cm from her throat to her rump, where a stair's edge may touch her between two of those, and
-  // her soles every centimetre: bent at the toes, their lowest point is another one.
+  // her soles and her tail's underside every centimetre: bent, their lowest point is another one.
   const under = new Map();
-  for (const [b, list] of near.entries()) if (/^(hips|spine|chest|neck|paw|foot)/.test(bones[b].name)) for (let i = 0; i < list.length; i += 2) {
-    const m = meshes[list[i]], v = list[i + 1], { x, y, z } = _v.fromBufferAttribute(m.geometry.attributes.position, v).applyMatrix4(m.bindMatrix), slice = /^[pf]/.test(bones[b].name) ? `${b} ${Math.round(x / 0.01)} ${Math.round(z / 0.01)}` : Math.round(z / 0.02);
+  for (const [b, list] of near.entries()) if (/^(hips|spine|chest|neck|paw|foot|tail)/.test(bones[b].name)) for (let i = 0; i < list.length; i += 2) {
+    const m = meshes[list[i]], v = list[i + 1], { x, y, z } = _v.fromBufferAttribute(m.geometry.attributes.position, v).applyMatrix4(m.bindMatrix), slice = /^[pf]/.test(bones[b].name) ? `${b} ${Math.round(x / 0.01)} ${Math.round(z / 0.01)}` : /^t/.test(bones[b].name) ? `${b} ${Math.round(z / 0.01)}` : Math.round(z / 0.02);
     if (!(under.get(slice)?.y <= y)) under.set(slice, { y, pick: [m, v, b] });
   }
   for (const { pick } of under.values()) picked.push(pick);
@@ -348,22 +348,24 @@ function* makePetBody(kind, gltf, book) {
     return lo;
   }
   // Her tail lies on the floor (its height `floor` under the middle, rising ahead by `slope`), never in it: each bone
-  // that would go under tips up just enough, and the rest of the tail keeps its line. On stairs `rim(along)` is that floor.
+  // that would go under tips up just enough, and the rest of the tail keeps its line. On stairs `rim(along)` is that floor;
+  // `lies(x, z)`: what is higher there, a rug she stands beside or astride.
   const _root = [0, 0, 0], lines = tails.map(() => [0, 0, 0]), lens = tails.map(() => 0.03), tailDid = makeTail(tails.length);
   const tailBones = tails.map((n, k) => ({ b: bone(n), i: at[n], own: [...probes.owner.keys()].filter(j => probes.owner[j] === at[n] || probes.owner[j] === at[tails[k + 1]]) }));
-  function tailOn(floor, root, fx, fz, slope, rim = null) {
+  function tailOn(floor, root, fx, fz, slope, rim = null, lies = null) {
     for (let k = 0; k < tailBones.length; k++) {
       const { b, i, own } = tailBones[k], next = tailBones[k + 1]?.b;
       _v.setFromMatrixPosition(b.matrixWorld);
       if (next) _y.setFromMatrixPosition(next.matrixWorld).sub(_v); else _y.setFromMatrixColumn(b.matrixWorld, 1).setLength(0.03);
       const len = _y.length(), flat = Math.hypot(_y.x, _y.z); if (flat < 1e-4) continue;
       let up = 0;
+      const bed = lies ? Math.max(lies(_v.x, _v.z), lies(_v.x + _y.x, _v.z + _y.z)) : -Infinity;
       for (const j of own) {
         const p = probe(j), t = ((p[0] - _v.x) * _y.x + (p[1] - _v.y) * _y.y + (p[2] - _v.z) * _y.z) / (len * len);
         // What is just past the end of this bone goes with it, the rest of that bone by itself.
-        if (t <= 0.3 || (t > 1.25 && probes.owner[j] !== i)) continue;
+        if (t <= 0.3 || (t > 1.6 && probes.owner[j] !== i)) continue;
         const along = (p[0] - root.x) * fx + (p[2] - root.z) * fz;
-        up = Math.max(up, ((rim ? rim(along) : floor + slope * along) - p[1]) / Math.min(1, t));
+        up = Math.max(up, (Math.max(bed, rim ? rim(along) : floor + slope * along) - p[1]) / Math.min(1, t));
       }
       if (up < 1e-4) continue;
       _x.set(-_y.z / flat, 0, _y.x / flat);
@@ -515,7 +517,7 @@ function* makePetBody(kind, gltf, book) {
     if (lo < floor) { lean.position.y += floor - lo; a.root.updateMatrixWorld(true); skinning(); }
     // Twice: what one bone's tip leaves in the floor (half over on her side, in the air) the second look finds.
     if (g.perched) tailDown(g.hips, g.aside, g.perched);
-    if (!banked) for (let n = 2; n--;) tailOn(floor - g.below, root, fx, fz, flies ? 0 : slope, rim);
+    if (!banked) for (let n = 2; n--;) tailOn(floor - g.below, root, fx, fz, flies ? 0 : slope, rim, flies || rim ? null : (x, z) => groundAt(x, z, base + 0.03));
     if (!banked) tailPast(g.solid, dt);
     // Each planted paw on the floor under it: the leg reaches (two bones), the paw keeps its own turn. A paw half
     // planted (between two clips) comes down only partway, but never stays under the floor.
@@ -531,9 +533,11 @@ function* makePetBody(kind, gltf, book) {
       } else { o.held = false; o.x *= letGo; o.z *= letGo; o.yaw *= letGo; }
       if (!walks) { p.x = vT.x + o.x; p.z = vT.z + o.z; p.y = base + under[l]; p.down = true; p.full = 0; }
       const share = walks ? 1 : P[l];
-      if (share < 0.02 && Math.abs(o.x) + Math.abs(o.z) < 0.0005) continue;
+      // Not planted over a level floor, the body's own height keeps a paw out of it; over a rug's edge its own floor does.
+      const uneven = !walks && under[l] > fit.lift + slope * ((vT.x - root.x) * fx + (vT.z - root.z) * fz) + 0.001;
+      if (share < 0.02 && !uneven && Math.abs(o.x) + Math.abs(o.z) < 0.0005) continue;
       // On something small, her chest and her hips tipped up as she sits there, her paws lie level all the same.
-      const flat = walks ? g.perched : 0, gap = base + under[l] - (flat ? (vT.y - L.ball) * flat : 0) - (flat < 1 ? lowest(L.paw, root, 0, 0, 0) * (1 - flat) : 0), d = gap > 0 && share > 0.5 ? gap : gap * share;
+      const flat = walks ? g.perched : 0, gap = base + under[l] - (flat ? (vT.y - L.ball) * flat : 0) - (flat < 1 ? lowest(L.paw, root, 0, 0, 0) * (1 - flat) : 0), d = gap > 0 && (share > 0.5 || uneven) ? gap : gap * share;
       vA.setFromMatrixPosition(L.upper.matrixWorld); vK.setFromMatrixPosition(L.lower.matrixWorld); vC.setFromMatrixPosition(L.meta.matrixWorld);
       // The paw turned to lie as it was set down, the wrist going round over it.
       qTurn.setFromAxisAngle(Y, o.yaw);

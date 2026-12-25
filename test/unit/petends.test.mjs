@@ -33,7 +33,8 @@ async function trot(S, who, from, to, speed, way = nav.path(from, to)) {
   return { secs: S.t - t, slide: worst[`${who} slide`], floor: worst[`${who} floor`], jolt: worst[`${who} jolt`] };
 }
 // No joint's step changes by more than this from one frame to the next; in a run over level floor it is 55.
-const JOLT = 70, WAYS = [['jessi', 0.6, [17.12, 10.2, 0.3], [18.52, 9.57, 0.3]], ['jessi', 1.3, [16.9, 10.98, 0.3], [18.9, 13.07, 0]], ['jessi', 1.3, [19.89, 10.21, 0.15], [17.49, 11.49, 0.3]], ['jessi', 2.6, [19.48, 12.4, 0.15], [15.95, 10.75, 0]], ['pishi', 1.3, [17.12, 10.2, 0.3], [18.52, 9.57, 0.3]], ['pishi', 2.6, [17.12, 10.2, 0.3], [18.52, 9.57, 0.3]]];
+const JOLT = 70, WAYS = [['jessi', 0.6, [17.12, 10.2, 0.3], [18.52, 9.57, 0.3]], ['jessi', 1.3, [16.9, 10.98, 0.3], [18.9, 13.07, 0]], ['jessi', 1.3, [19.89, 10.21, 0.15], [17.49, 11.49, 0.3]], ['jessi', 2.6, [19.48, 12.4, 0.15], [15.95, 10.75, 0]], ['pishi', 1.3, [17.12, 10.2, 0.3], [18.52, 9.57, 0.3]], ['pishi', 2.6, [17.12, 10.2, 0.3], [18.52, 9.57, 0.3]],
+  ['pishi', 2.6, [19.5, 10.4, 0.3], [17.91, 9.75, 0.3]], ['pishi', 0.6, [18.71, 9.39, 0.15], [20.86, 11.92, 0]], ['jessi', 1.3, [19.5, 10.4, 0.3], [17.91, 9.75, 0.3]]];
 test('round and over the piano\'s round step at any pace: no paw drops off it in a frame, and no spring or edge throws her body up', { skip }, async () => {
   const S = await house([2, 2, 0], { ...PARKED, jessi: [[2, 13, 0], 'sniff'] });
   for (const [who, speed, from, to] of WAYS) { S.lay(who === 'jessi' ? 'pishi' : 'jessi', who === 'jessi' ? [14.5, 4, 0.45] : [2, 13, 0], who === 'jessi' ? 'sit' : 'sniff'); const { jolt } = await trot(S, who, from, to, speed); assert.ok(jolt.mm <= JOLT, `${who} at ${speed} from ${from} to ${to}: ${say(jolt)}`); }
@@ -82,6 +83,16 @@ test('Jessi trots over the edge of the lounge\'s rug and of the doormat, her paw
   for (const [from, to] of [[[6.6, 9.7, -0.45], [3.2, 13, -0.45]], [[1.4, 0.4, 0], [4, 1, 0]], [[4, 1, 0], [1.4, 0.4, 0]]]) { const { floor } = await trot(S, 'jessi', from, to, 1.1); assert.ok(!floor || floor.mm <= MOST, `floor ${say(floor)}`); }
   S.close();
 });
+test('over a rug\'s edge she stretches, and Pishi turns about, with no paw and no tail in it', { skip }, async () => {
+  const S = await house([20, 3, 0.45], { ...PARKED, jessi: [[2, 13, 0], 'sniff'] });
+  for (const [who, x, y] of [['jessi', 6, 12.2], ['jessi', 6.2, 12], ['pishi', 6, 12.2], ['pishi', 6.2, 12]]) {
+    const a = S.C[who]; S.lay(who === 'jessi' ? 'pishi' : 'jessi', who === 'jessi' ? [14.5, 4, 0.45] : [2, 13, 0], who === 'jessi' ? 'sit' : 'sniff');
+    S.put(who, [x, y, groundAt(x, -y, -0.4)], { state: who === 'pishi' ? 'sit' : 'sniff' }); a.facing = -Math.PI / 2; S.C.moves.stand(a); S.see = null; await S.until(0.8, () => { S.C.moves.rest(a, 'stand'); a.timer = 99; return false; });
+    const worst = S.watch(); let over = false; S.C.moves.play(a, 'stretch', { then: () => { over = true; } });
+    await S.until(14, () => { a.timer = 99; S.C.moves.rest(a, 'stand'); return over; }); assert.ok(over, `${who} never did it`); assert.ok(!(worst[`${who} floor`]?.mm > MOST), `${who} at ${x}, ${y}: ${say(worst[`${who} floor`])}`);
+  }
+  S.lay('jessi', [2, 13, 0], 'sniff'); const { floor } = await trot(S, 'pishi', [5.21, 12.88, -0.45], [6.99, 9.7, -0.45], 1.1, [[5.21, 12.88, -0.45], [6.99, 9.7, -0.45]]); S.close(); assert.ok(!(floor?.mm > MOST), say(floor));
+});
 test('their tag cut short as I sit down: she pulls up, and no paw of hers slides', { skip }, async () => {
   for (const [seed, secs] of [[2, 6.1], [5, 9.4], [7, 11.6]]) {
     const S = await house([11.5, 12, 0], { bh22: [[10.6, 9, 0], 'pause'], pishi: [[3, 13, 0], 'sit'], jessi: [[8.2, 9, -0.45], 'sniff'] }, seed), { C, ctx } = S; await S.until(3);
@@ -110,6 +121,24 @@ test('thrown for her in the middle of it, she stops with the ball at her mouth a
     assert.ok(await S.until(12, () => of.m.clip?.name === 'pickup' && of.m.clip.t > 0), 'she never came to it'); S.close();
     const far = Math.hypot(S.ball.position.x - of.pos.x, S.ball.position.z - of.pos.z);
     assert.ok(Math.abs(far - MOUTH.pickup[1]) < 0.03, `she stands ${far.toFixed(3)} m from it`); assert.ok(!(worst['ball in Jessi']?.mm > MOST), say(worst['ball in Jessi']));
+  }
+});
+test('BH-22 goes round the ball to come behind it, and a ball that rolls against its side comes back off it', { skip }, async () => {
+  for (const bot of [[14, 11.15, 0], [14.1, 10.8, 0]]) {
+    const S = await house([8, 11, -0.45], { bh22: [bot, 'pause'], pishi: [[3, 13, 0], 'sit'], jessi: [[15.6, 11, 0], 'sniff'] }); await S.until(1); S.ball.visible = true; S.ball.position.set(13, 0.032, -11);
+    const worst = S.watch(); S.C.start('ballgame'); assert.ok(await S.until(25, () => S.C.bh22.vacuum.k > 0.9), 'it never came behind it'); S.close(); assert.ok(!(worst['ball in BH-22']?.mm > MOST), `from ${bot}: ${say(worst['ball in BH-22'])}`);
+  }
+  // Rolled off by Jessi's paw as she walks into it.
+  const S = await house([8, 11, -0.45], { bh22: [[13.68, 10.55, 0], 'pause'], pishi: [[3, 13, 0], 'sit'], jessi: [[12, 11, 0], 'sniff'] }), { C } = S; await S.until(1, () => { C.bh22.timer = 99; return false; });
+  S.ball.visible = true; S.ball.position.set(13, 0.032, -10.98); const worst = S.watch(); Object.assign(C.jessi, { speed: 1.1, route: [new S.T.Vector3(14.6, 0, -11)], then: null, state: 'wander' });
+  await S.until(2.5, () => { C.bh22.timer = 99; return false; }); S.close(); assert.ok(S.ball.position.x > 13.3, 'she never touched it'); assert.ok(!(worst['ball in BH-22']?.mm > MOST), say(worst['ball in BH-22']));
+});
+// Failed while the throw came down on her, and while she stood waiting in the ball's way.
+test('thrown for her from close by, whichever way she stands, the ball keeps out of her and she brings it', { skip }, async () => {
+  for (const [me, at, bot, look, face, seed] of [[[15.277, 10.417, 0], [14.887, 12.062, 0], [14.114, 12.608, 0], -3.625, 5.822, 737771], [[13.573, 12.597, 0], [15.007, 12.684, 0], [13.978, 11.913, 0], 1.705, 0.661, 607572], [[14.239, 11.656, 0], [15.329, 9.591, 0], [14.767, 12.204, 0], 0.148, 3.842, 10081]]) {
+    const S = await house(me, { bh22: [bot, 'pause'], pishi: [[3, 13, 0], 'sit'], jessi: [at, 'sniff'] }, seed), { C, ctx } = S, a = C.jessi; C.bh22.timer = 99; a.facing = face; C.moves.stand(a); await S.until(1);
+    S.facing = ctx.facing = look; const worst = S.watch(); assert.ok(C.start('j_fetch')); const had = await S.until(14, () => a.carry); S.close();
+    assert.ok(had, 'she never had it'); assert.ok(!(worst['ball in Jessi']?.mm > MOST), `from ${me}: ${say(worst['ball in Jessi'])}`);
   }
 });
 test('BH-22 comes for her where she sits with her back to it: her tail goes round it', { skip }, async () => {
@@ -177,6 +206,11 @@ test('on her ride she purrs', { skip }, async () => {
   assert.ok(S.C.start('ride')); const purrs = await S.until(60, () => S.said.some(s => JSON.stringify(s).includes('prrr'))); S.close(); assert.ok(purrs, JSON.stringify(S.said));
 });
 const PLACES = [[[10.33, 11.45, 0], [7.57, 5.92, 0]], [[10.2, 11.28, 0], [8.23, 6.34, 0]], [[10.63, 12.17, 0], [8.5, 5.55, 0]]];
+test('Pishi springs up on BH-22, and her tail stays out of the floor', { skip }, async () => {
+  const S = await house([17.5, 9, 0], { bh22: [[8, 6, 0], 'pause'], pishi: [[10.6, 11.6, 0], 'sit'], jessi: [[13.6, 13.4, 0], 'sniff'] }, 7, 240), { C } = S; await S.until(3); assert.ok(C.start('ride')); assert.ok(await S.until(40, () => C.pishi.hop), 'she never jumped');
+  // Looked at twice a frame, 240 frames a second: her skin is read every second look, and this lasts 10 ms.
+  const worst = S.watch(), { see } = S; S.see = t => { see(t); see(t); }; assert.ok(await S.until(6, () => C.pishi.riding), 'she never got up'); S.close(); assert.ok(!(worst['pishi floor']?.mm > MOST), say(worst['pishi floor']));
+});
 test('she takes her place behind BH-22 for her ride without going into it', { skip }, async () => {
   const deep = [];
   for (const [her, it] of PLACES) {

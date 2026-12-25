@@ -374,6 +374,22 @@ test('about to be walked into she steps out of the way; walked up to and stopped
   const up = among('pishi', 0.6, [me(0, -2, 0, 1.4)]); up.a.m.wait = null; up.a.touch = true; up.go(3); assert.ok(Math.hypot(up.a.pos.x, up.a.pos.z) < 0.01);
 });
 
+// Failed while her way round me, or her waiting for me, was no longer taken for her way out of mine.
+test('up from where she sat and out of my way, a clip or a turn still to do, and I step before her again: she does it all the same', () => {
+  const lost = [];
+  for (const kind of ['pishi', 'jessi']) for (const what of ['clip', 'turn']) for (const [ahead, v] of [[0, 0], [0.5, 0.5], [0.8, 1], [1.2, 1.4]]) {
+    const o = me(0, -9, 0, 0), { a, moves, go } = among(kind, 0.6, [o]), told = { then: () => { done = true; } }; let done = false; a.facing = 0.4; a.m.clips = { stretch: { frames: 30, at: 'stand' } };
+    moves.rest(a, 'sit'); go(2); Object.assign(o, { z: -1.6, vz: 1.4 });
+    go(3, () => a.route.length); if (what === 'clip') moves.play(a, 'stretch', told); else moves.face(a, a.facing + 1.2, told.then);
+    go(3, () => a.m.mode === 'walk' && a.m.v > 0.15); assert.equal(a.route.length, 1);
+    const [to] = a.route, l = Math.hypot(to.x - a.pos.x, to.z - a.pos.z), ux = (to.x - a.pos.x) / l, uz = (to.z - a.pos.z) / l;
+    Object.assign(o, { x: to.x + ux * ahead, z: to.z + uz * ahead, vx: -ux * v, vz: -uz * v });
+    go(1.5, () => done); o.vx = o.vz = 0; o.x += 9; go(12, () => done);
+    if (!done) lost.push(`${kind} ${what} ${ahead} ${v}`);
+  }
+  assert.deepEqual(lost, []);
+});
+
 test('Pishi and Jessi pass each other, head on and across', () => {
   for (const [from, to] of [[[0, 4, Math.PI], [0, 0]], [[-2, 2, Math.PI / 2], [2, 2]]]) {
     const moves = makeMoves({ groundAt: flat }), a = pet(), b = pet(...from); moves.join(a, 'pishi'); moves.join(b, 'jessi'); a.speed = b.speed = 0.7;

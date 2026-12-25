@@ -194,23 +194,23 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
   // been given something else to do in the meantime. From the cat tree's pocket, which the walk grid cannot plan from,
   // Pishi first walks straight out through the gap.
   // `on`: more points to walk straight on to from there, in the same go; `reach`: BH-22's way ends that near; `exact`: a pet
-  // stops just there, not at the middle of the way finder's cell round it.
-  function goTo(a, target, then, { on = [], reach = 0, exact = false } = {}) {
+  // stops just there, not at the middle of the way finder's cell round it; `past`: places BH-22's way goes round (discs).
+  function goTo(a, target, then, { on = [], reach = 0, exact = false, past = [] } = {}) {
     if (a === pishi && a.onFloor && !a.hop && inPocket(tb(a.pos))) {
       const epoch = ++a.epoch;
       a.pending = null; a.route = [b2t(...TREE.gap), b2t(...TREE.reach)];
       a.then = () => { if (a.epoch === epoch) plan(a, target, then, on, 0, exact); };
       return;
     }
-    plan(a, target, then, on, reach, exact);
+    plan(a, target, then, on, reach, exact, past);
   }
   // Everyone's ways keep off the floors' edges; BH-22's go round my room too, and end beside it when that is where they lead.
-  function plan(a, target, then, on = [], reach = 0, exact = false) {
+  function plan(a, target, then, on = [], reach = 0, exact = false, past = []) {
     a.route = []; a.hop = null; a.then = null;
     const epoch = ++a.epoch;
     a.pending = true;
-    if (a === r2) Object.assign(r2, { goal: target, reach, aside: false, detour: false, lost: null });
-    findPath(tb(a.pos), target, a === r2 ? { avoid: discs(room), reach, rim: RIM } : { rim: RIM }).then(p => {
+    if (a === r2) Object.assign(r2, { goal: target, reach, past, aside: false, detour: false, lost: null });
+    findPath(tb(a.pos), target, a === r2 ? { avoid: [...discs(room), ...past], reach, rim: RIM } : { rim: RIM }).then(p => {
       if (a.epoch !== epoch) return;
       a.pending = null;
       if (!p) { then?.(false); return; }
@@ -219,11 +219,11 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
       if (!a.route.length) { a.then = null; then?.(true); }
     });
   }
-  function hop(a, to, then, dur = 0.45, h = 0.22, next = []) {
+  function hop(a, to, then, next = []) {
     a.epoch++;
     moves.jump(a, to, then, next);
   }
-  const hops = (a, [to, ...next], then) => hop(a, to, then, 0.45, 0.22, next);
+  const hops = (a, [to, ...next], then) => hop(a, to, then, next);
   function wait(a, sec, fn) { waits.push({ a, epoch: a.epoch, at: now + sec, fn }); }
   function turn(a, dx, dz, dt, k = 10) {
     if (Math.abs(dx) + Math.abs(dz) < 1e-5) return;
@@ -282,7 +282,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
   const WAIT = 0.6, GIVE_UP = 8;
   // Standing at something that only works from there (still rolling to it, it makes way as ever).
   const POSED = ['dock', 'fanOn', 'dance', 'pen', 'water', 'scope', 'petted', 'play', 'startle'], posed = () => (POSED.includes(r2.state) || (r2.state === 'greet' && r2.docked)) && !r2.route.length;
-  Object.assign(r2, { goal: null, reach: 0, aside: false, detour: false, lost: null, held: 0, pushed: 0, asking: false, askAt: 0 });
+  Object.assign(r2, { goal: null, reach: 0, past: [], aside: false, detour: false, lost: null, held: 0, pushed: 0, asking: false, askAt: 0 });
   // The last bit of an errand, straight on where the walk grid does not go. `then(false)`: I never made way.
   function lastLeg(points, then) { r2.goal = r2.lost = null; r2.aside = r2.detour = false; r2.route = points; r2.then = then; }
   function ask(to, opts, then) {
@@ -301,7 +301,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
       r2.held = 0; r2.route = []; r2.then = r2.lost = null;
       then?.(false);
     } else if (r2.lost || (r2.held > WAIT && r2.goal)) {
-      ask(r2.goal || r2.lost, { avoid: discs(room), reach: r2.goal ? r2.reach : 0 }, way => {
+      ask(r2.goal || r2.lost, { avoid: [...discs(room), ...r2.past], reach: r2.goal ? r2.reach : 0 }, way => {
         if (!r2.route.length || !(way.length || r2.lost)) return;
         r2.route = r2.goal ? (way.length ? way : [r2.pos.clone()]) : [...way, ...r2.route];
         r2.lost = null; r2.detour = true;
@@ -932,13 +932,13 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
     hop(jessi, b2t(...bedFloor), () => {
       jessi.onFloor = true; jessi.pos.y = groundAt(jessi.pos.x, jessi.pos.z, 0.1);
       if (as === 'waking') perform('stretch', null, { then }); else then();
-    }, 0.4, 0.15);
+    });
   }
   function jessiNext(ctx) {
     if ((jessi.stops = (jessi.stops ?? 3) - 1) < 0) {
       jessi.stops = 2 + Math.floor(rnd(0, 3));
       jessi.state = 'tobed';
-      goTo(jessi, bedFloor, ok => ok ? hop(jessi, bed, lieDown, 0.4, 0.15) : (jessi.state = 'sniff', jessi.timer = 2));
+      goTo(jessi, bedFloor, ok => ok ? hop(jessi, bed, lieDown) : (jessi.state = 'sniff', jessi.timer = 2));
       return;
     }
     // Now and then she decides to follow you around for a while.
@@ -950,9 +950,12 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
   // Fetch: the ball's whole way is known as it leaves my hand (pure/jessi.js), so she runs to where it will lie, takes it
   // in her mouth, brings it back to my feet and bows for another go.
   const under = (x, z, y) => groundAt(x, z, y + 0.2), gridOf = p => [p[0], -p[2], under(p[0], p[2], p[1])], clearOf = (a, b) => clear(gridOf(a), gridOf(b));
-  const spotAt = (to, gap) => { const p = besideOf(to.toArray(), jessi.pos.toArray(), gap, clearOf); return p && [p[0], -p[2], jessi.pos.y]; };
+  const spotAt = (to, gap, also = () => true) => { const p = besideOf(to.toArray(), jessi.pos.toArray(), gap, (a, b) => clearOf(a, b) && also(a)); return p && [p[0], -p[2], jessi.pos.y]; };
+  // How far q is from the middle of a pet standing at p and facing (x, z), that reaches from `back` to `front` of it.
+  const besideHer = (p, [x, z], q, back, front) => { const k = Math.max(back, Math.min(front, (q[0] - p.x) * x + (q[2] - p.z) * z)); return Math.hypot(q[0] - p.x - x * k, q[2] - p.z - z * k); };
   function throwBall(ctx) {
-    const at = aim([ctx.player.x, ctx.player.y + 1.1, ctx.player.z], ctx.facing, under, (a, b) => clearOf(a, b) && inLoft({ z: a[2] }) === inLoft({ z: b[2] }));
+    const from = [ctx.player.x, ctx.player.y + 1.1, ctx.player.z], free = (a, b) => clearOf(a, b) && inLoft({ z: a[2] }) === inLoft({ z: b[2] }), by = p => p[1] - r2.pos.y > 0.45 || Math.hypot(p[0] - r2.pos.x, p[2] - r2.pos.z) > 0.22, past = p => [jessi, pishi].every(a => p[1] - a.pos.y > 0.45 || besideHer(a.pos, [Math.sin(a.facing), Math.cos(a.facing)], p, -0.25, 0.3) > 0.16);
+    const at = aim(from, ctx.facing, under, (a, b) => free(a, b) && [a, b].every(p => by(p) && past(p))) || aim(from, ctx.facing, under, free);
     if (!at) { toast('No room to throw here.'); return false; }
     stopJessi(); letGo();
     flight = { at, t: 0 }; ball.visible = true; ballGone = 0;
@@ -965,7 +968,12 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
     return true;
   }
   function chase(lies) {
-    const spot = spotAt(lies, MOUTH.pickup[1]);
+    // Come there before the ball, she stands where it does not roll through her, if there is such a place.
+    const at = flight.at, tick = secsOf(at) / Math.max(1, at.length - 1), past = p => {
+      const x = lies.x - p[0], z = lies.z - p[2], l = Math.hypot(x, z), first = flight.t + 0.7 + Math.hypot(p[0] - jessi.pos.x, p[2] - jessi.pos.z) / 2.6;
+      return at.every((q, k) => k === at.length - 1 || k * tick < first || q[1] > lies.y + 0.3 || besideHer({ x: p[0], z: p[2] }, [x / l, z / l], q, -0.2, 0.12) > 0.115);
+    };
+    const spot = spotAt(lies, MOUTH.pickup[1], past) || spotAt(lies, MOUTH.pickup[1]);
     jessi.speed = 2.6;
     const lost = () => { jessi.state = 'sniff'; jessi.timer = 2; jessi.speed = jessi.base; ballGone = now + 1; };
     if (!spot) { lost(); return; }
@@ -1005,6 +1013,9 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
     if (!flight) return;
     wayAt(flight.at, flight.t += dt, ballAt);
     V.copy(ball.position); ball.position.fromArray(ballAt); V.subVectors(ball.position, V).setY(0);
+    // Off BH-22's side it comes back a little.
+    const x = ballAt[0] - r2.pos.x, z = ballAt[2] - r2.pos.z;
+    if (jessi.state !== 'fetch' && ballAt[1] < r2.pos.y + 0.3 && Math.hypot(x, z) < 0.18 && V.x * x + V.z * z < 0) { ball.position.sub(V); flight = { at: fly(ball.position.toArray(), [V.x / dt * -0.3, 0, V.z / dt * -0.3], under), t: 0 }; return; }
     // Its seam goes round as it rolls; thrown hard it would only flicker.
     const far = V.length();
     if (far > 1e-5) ball.rotateOnWorldAxis(V.set(V.z, 0, -V.x).divideScalar(far), Math.min(far / BALL_R, 30 * dt));
@@ -1347,7 +1358,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
   // The quiet ones, for the tests.
   const QUIET = {
     stretch: cat.clips.stretch, sunnap: cat.sunNap,
-    nap: () => { stopJessi(); jessi.state = 'tobed'; goTo(jessi, bedFloor, ok => ok && hop(jessi, bed, lieDown, 0.4, 0.15)); },
+    nap: () => { stopJessi(); jessi.state = 'tobed'; goTo(jessi, bedFloor, ok => ok && hop(jessi, bed, lieDown)); },
     tilt: () => tilt(),
     wag: () => welcome(),
     j_door: () => welcome('you are home!'),
