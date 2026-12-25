@@ -4,7 +4,7 @@ import math
 import bpy
 from lib.core import zone, box, cyl, sphere, plane, tube, prism, collider, point, screen, interact, seat, wallspot, char_light, area, lamp, potted, principled, META
 from zones.layout import DAIS, DAIS_Z, W
-from zones import corner
+from zones import corner, piano_looks
 
 
 def grand_outline(cx, cy, s=1.0):
@@ -117,3 +117,5 @@ def build(M, E, G):
         char_light('point', '#ffb070', 1.4, (RX, RY - 0.6, 1.2), 3.5)
         point('platter', (RX - 0.24, RY, 0.72))
         META['looks'] += [[px, py - 0.9, z + 0.75], [RX - 0.24, RY, 0.72], [W - 0.04, 10.15, 1.6]]
+        if piano_looks.LOOK:
+            piano_looks.swap(M, E, px, py, z)
