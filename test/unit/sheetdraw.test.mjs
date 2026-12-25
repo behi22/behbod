@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { drawSide } from '../../web/src/sheetdraw.js';
+import { drawSide, drawFront, FRONT } from '../../web/src/sheetdraw.js';
+import { SONGS } from '../../web/src/audio/pure/songs.js';
 import { score } from '../../web/src/pure/sheet.js';
 
 // A stand-in for a canvas that keeps every drawing call, so the ties can be read back from what a page draws.
@@ -63,4 +64,18 @@ test('bars written under an 8va are drawn an octave down, and only those', () =>
   assert.equal(two.signs, 2, 'marked again on the second line');
   assert.deepEqual(two.ys.slice(0, 2), [104 + 24.5, 104]);
   assert.equal(heads(3).signs, 0);
+});
+
+test('the first page of every song, as it stands to be picked, holds its lines on the page, each staff line on one row of pixels', () => {
+  for (const { id } of SONGS) for (const width of [96, 300, 380, 433, 577, 920]) {
+    const { g, calls } = recorder(), sc = score(id), n = Math.min(sc.pages.length, sc.pages.length > 7 ? 5 : 7);
+    drawFront(g, sc, width);
+    const by = calls.filter(([k]) => k === 'scale').reduce((a, [, [x]]) => a * x, 1);
+    const lines = calls.filter(([k, a]) => k === 'fillRect' && a[2] * by > width * 0.8 && a[3] < 2).map(([, a]) => (a[1] + a[3] / 2) * by);
+    assert.equal(lines.length, n * 10, `${id} at ${width}: ${n} lines of two staves`);
+    if (width >= 300) for (const y of lines) assert.ok(Math.abs((y % 1) - 0.5) < 1e-6, `${id} at ${width}: a staff line at ${y}`);
+    const tall = (width * FRONT.h) / FRONT.w;
+    assert.ok(Math.min(...lines) > tall * 0.17 && Math.max(...lines) < tall * 0.95, `${id} at ${width}: from ${Math.min(...lines)} to ${Math.max(...lines)} of ${tall}`);
+    for (let i = 10; i < lines.length; i += 10) assert.ok(lines[i] - lines[i - 1] > 4 * (lines[1] - lines[0]), `${id} at ${width}: the lines stand clear of each other`);
+  }
 });

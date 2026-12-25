@@ -1,0 +1,24 @@
+// Picking a song without the page: where each one stands round the chosen one, where a key takes you, and the figures
+// a record and its words are made from.
+
+// How far song `i` of `n` stands from the chosen one, `cur`: they go round in a ring, the smaller half on the left.
+export function placeOf(i, cur, n) {
+  const left = Math.floor((n - 1) / 2);
+  return ((i - cur + n + left) % n) - left;
+}
+
+// The song a key moves to, or null for a key the choice leaves alone.
+export function keyTo(cur, key, n) {
+  const to = { ArrowLeft: cur + n - 1, ArrowRight: cur + 1, Home: 0, End: n - 1 }[key];
+  return to === undefined ? null : to % n;
+}
+
+export const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+// How loud each of `bins` equal parts of a song is, 0 to 1 with the loudest at 1: a record's grooves are cut by it.
+export function loudness({ notes, duration }, bins) {
+  const out = new Array(bins).fill(0);
+  for (const n of notes) out[Math.min(bins - 1, Math.floor((n.t / duration) * bins))] += n.vel;
+  const most = Math.max(...out);
+  return out.map(v => v / most);
+}

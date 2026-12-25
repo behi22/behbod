@@ -253,6 +253,35 @@ export function drawSpread(g, sc, left, right) {
   drawSide(g, sc, right, 'right');
 }
 
+// A song's first page as it was printed, tall and whole, `width` pixels across, for picking the song: each line holds
+// what a page of the open book holds. Up to seven lines fit on one page, a longer song starts with five.
+export const FRONT = { w: 620, h: 877 };
+export function drawFront(g, sc, width) {
+  const { w, h } = FRONT, n = sc.pages.length, lines = sc.pages.slice(0, n > 7 ? 5 : n), side = 46, top = 168;
+  // A longer song is set smaller. A staff space is a whole number of pixels and every staff line falls on one row of
+  // them, so the lines are all as dark as each other (not on a page the size of a stamp, whose lines are finer than that).
+  const px = width / w, set = Math.max(4.6, 6.4 - 0.2 * n) * px, whole = v => (set < 2 ? v : Math.round(v));
+  // Never so large that the lines come within four spaces of each other.
+  const most = ((h - 64 - top) * px) / (8 + sc.gap + (lines.length - 1) * (12 + sc.gap)), space = whole(set) > most ? Math.floor(most) : whole(set), k = space / px / S, snug = { ...sc, gap: whole(sc.gap * space) / space };
+  const tall = (8 + sc.gap) * S * k, step = lines.length > 1 ? Math.min((h - 64 - top - tall) / (lines.length - 1), tall + 17 * S * k) : 0;
+  g.save();
+  g.scale(px, px);
+  g.fillStyle = PAPER; g.fillRect(0, 0, w, h);
+  g.fillStyle = INK; g.strokeStyle = INK; g.lineCap = 'round'; g.lineJoin = 'round'; g.textBaseline = 'alphabetic';
+  g.textAlign = 'center'; g.font = `700 31px ${SERIF}`; g.fillText(sc.heading, w / 2, sc.native ? 58 : 70);
+  if (sc.native) { g.font = "500 21px 'Noto Nastaliq Urdu', 'Times New Roman', serif"; g.direction = 'rtl'; g.fillText(sc.native, w / 2, 98); g.direction = 'ltr'; }
+  const [by, arranged] = sc.composer.split(', arranged');
+  g.textAlign = 'right'; g.font = `15px ${SERIF}`; g.fillText(by, w - side, arranged ? 116 : 122);
+  if (arranged) { g.font = `italic 12.5px ${SERIF}`; g.fillText('arranged' + arranged, w - side, 134); }
+  g.textAlign = 'left'; g.font = `700 italic 13.5px ${SERIF}`; g.fillText(sc.marking, side + 14, 138);
+  g.scale(k, k);
+  lines.forEach(({ from, to }, i) => {
+    const y = (Math.round((top + i * step) * px) + 0.5) / px / k;
+    for (const t of system(g, snug, (side + 8) / k, (w - side) / k, y, from, to, !i)) tie(g, t.x, t.end + 0.7 * S, t.y, t.dir);
+  });
+  g.restore();
+}
+
 // What the desk shows now (the piano changes it as songs play); panels.js draws the desk's canvas from it.
 export const sheetState = { song: 'gymnopedie', left: 0, right: 1 };
 export function drawSheet(g) {

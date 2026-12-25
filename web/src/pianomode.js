@@ -1,8 +1,9 @@
 // Sitting at the piano: the keyboard plays it (A W S E D F T G Y H U J K O L P ;, Z and X shift the octave), the
 // keys on screen light up and can be tapped. Each song has two ways: Learn (the next keys glow gold and wait for you)
 // and Play for me (it plays on, with BH-22 on the duet, even after you stand up and walk off). N shows the note names
-// on the keys.
+// on the keys. With a `look`, the songs are picked from records or sheet music in a view of their own (songpick.js).
 import { octaveFor } from './audio/pure/notes.js';
+import { clock } from './pure/songpick.js';
 
 const CSS = `
 .pm { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 30; width: min(760px, calc(100vw - 32px));
@@ -20,12 +21,24 @@ const CSS = `
 .pm-w.next { background: #f5c451; box-shadow: inset 0 -6px 0 #d69a1e; } .pm-b.next { background: #c48f1c; }
 .pm-song { display: inline-flex; gap: 4px; align-items: center; margin-right: 6px; } .pm-song b { font-weight: 600; color: #e8edf5; margin-right: 2px; }
 .pm-msg { color: #f5c451; }
+.pm-pick { flex-wrap: nowrap; gap: 14px; }
+.pm .pm-choose { flex: none; display: inline-flex; align-items: center; gap: 9px; padding: 8px 14px 8px 10px; font-weight: 700; color: #f1f5fb; border-color: rgba(62,230,196,.55); }
+.pm .pm-choose:hover { background: rgba(62,230,196,.14); }
+.pm-choose kbd { font: 700 11px/1 ui-monospace, Menlo, Consolas, monospace; color: #3ee6c4; border: 1.5px solid #3ee6c4; border-radius: 6px; padding: 4px 6px; }
+.pm-now { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 11px; }
+.pm-now[hidden] { display: none; }
+.pm-pic { flex: none; position: relative; width: 44px; height: 44px; display: grid; place-items: center; }
+.pm-pic .sp-disc { inset: 0; box-shadow: 0 0 0 1px rgba(255,255,255,.22); } .pm-pic .sp-page { width: 31px; height: 44px; }
+.pm-song-at { flex: 1 1 auto; min-width: 0; }
+.pm-name { display: flex; justify-content: space-between; gap: 12px; white-space: nowrap; color: #e8edf5; } .pm-name b { font-weight: 700; } .pm-name span { color: #aab3c3; font-variant-numeric: tabular-nums; }
+.pm-bar { height: 3px; margin-top: 7px; border-radius: 2px; background: rgba(255,255,255,.18); overflow: hidden; } .pm-bar i { display: block; height: 100%; width: 0; background: #3ee6c4; }
 .pm-w span { position: absolute; bottom: 4px; left: 0; right: 0; text-align: center; color: #6a6f78; font-size: 10px; }
 .pm-n { display: none; position: absolute; left: 0; right: 0; text-align: center; font-style: normal; font-weight: 700; pointer-events: none; }
 .pm-keys.names .pm-n { display: block; }
 .pm-w .pm-n { bottom: 19px; color: #2a2e36; font-size: 11px; }
 .pm-b .pm-n { bottom: 5px; color: #d8dee9; font-size: 9px; font-weight: 600; }
-@media (max-width: 560px) { .pm-keys.names .pm-b .pm-n { display: none; } .pm-w .pm-n { font-size: 10px; bottom: 18px; } }
+@media (max-width: 560px) { .pm-pick { flex-wrap: wrap; justify-content: space-between; } .pm-now { order: 1; flex-basis: 100%; }
+  .pm-keys.names .pm-b .pm-n { display: none; } .pm-w .pm-n { font-size: 10px; bottom: 18px; } }
 `;
 const LO = 48, HI = 84, BLACK = new Set([1, 3, 6, 8, 10]);
 const LABELS = ['A', 'W', 'S', 'E', 'D', 'F', 'T', 'G', 'Y', 'H', 'U', 'J', 'K', 'O', 'L', 'P', ';'];
@@ -33,10 +46,11 @@ const NAMES = ['C', 'C\u266f', 'D', 'D\u266f', 'E', 'F', 'F\u266f', 'G', 'G\u266
 // The Cs carry their octave (C4 is middle C), so the names also say where you are on the keyboard.
 export const noteName = m => NAMES[m % 12] + (m % 12 === 0 ? Math.floor(m / 12) - 1 : '');
 
-export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, store = null }) {
+export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, store = null, look = null, panels = null }) {
   if (!document.getElementById('pm-css')) { const s = document.createElement('style'); s.id = 'pm-css'; s.textContent = CSS; document.head.append(s); }
   let el = null, keys = {}, duet = true, active = false, lesson = null, hint = null, board = null, struck = -1e9, lessons = 0;
   let names = store?.get('loft.notenames') === '1', namesBtn = null;
+  let art = null, coming = null, now = null, beat = 0, pickedAt = Math.max(0, piano.songs.findIndex(s => s.id === 'golden-dreams'));
   function showNames() {
     board?.classList.toggle('names', names);
     namesBtn?.setAttribute('aria-pressed', String(names));
@@ -53,9 +67,10 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, stor
     const row = document.createElement('div'); row.className = 'pm-row';
     hint = document.createElement('span'); hint.className = 'grow'; hint.textContent = 'Play with the keys shown, Z and X for the octave';
     row.append(hint);
-    const songs = document.createElement('div'); songs.className = 'pm-row';
+    const songs = document.createElement('div'); songs.className = look ? 'pm-row pm-pick' : 'pm-row';
     const button = (label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', fn); return b; };
-    for (const s of piano.songs) {
+    if (look) pickRow(songs, button);
+    else for (const s of piano.songs) {
       const g = document.createElement('span'); g.className = 'pm-song';
       const name = document.createElement('b'); name.textContent = s.title.replace(/ No\. 1$/, '');
       g.append(name, button('Learn', () => learn(s)), button('Play for me', () => playFor(s)));
@@ -68,7 +83,7 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, stor
     const up = document.createElement('button'); up.type = 'button'; up.textContent = 'Stand up';
     up.addEventListener('click', () => onExit());
     row.append(d, stop, up);
-    const tools = document.createElement('div'); tools.className = 'pm-row';
+    const tools = look ? songs : document.createElement('div'); tools.className ||= 'pm-row';
     namesBtn = button('Note names', toggleNames); namesBtn.title = 'Show the note names on the keys (N)'; namesBtn.setAttribute('aria-keyshortcuts', 'N');
     tools.append(namesBtn);
     board = document.createElement('div'); board.className = 'pm-keys';
@@ -98,6 +113,36 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, stor
     labels();
     showNames();
     if (lesson) showStep();
+  }
+  // The way to the songs, and beside it the one on now: its record or its first page, and how far in it is.
+  function pickRow(row, button) {
+    const open = button('Choose a song', choose);
+    open.className = 'pm-choose';
+    if (!matchMedia('(pointer: coarse)').matches) { const k = document.createElement('kbd'); k.textContent = 'Enter'; open.prepend(k); }
+    now = document.createElement('div'); now.className = 'pm-now'; now.hidden = true;
+    now.innerHTML = '<div class="pm-pic"></div><div class="pm-song-at"><div class="pm-name"><b></b><span></span></div><div class="pm-bar"><i></i></div></div>';
+    row.append(open, now);
+    coming ||= import('./songpick.js').then(m => { art = m; m.warm(look); showNow(); }).catch(e => { coming = null; console.warn('[loft] songs:', e.message); });
+    beat = setInterval(showNow, 250);
+  }
+  function showNow() {
+    if (!art || !now) return;
+    const on = piano.song || lesson;
+    now.hidden = !on;
+    if (!on) return;
+    const { heading, seconds } = art.songFacts(on.id), done = lesson ? lesson.i / lesson.steps.length : Math.min(1, Math.max(0, on.at) / seconds);
+    if (now.dataset.id !== on.id) { now.dataset.id = on.id; now.querySelector('.pm-pic').replaceChildren(art.thumb(look, on.id)); now.querySelector('b').textContent = heading; }
+    now.querySelector('.sp-disc')?.classList.toggle('turning', !lesson);
+    now.querySelector('span').textContent = lesson ? `${lesson.i + 1} of ${lesson.steps.length}` : `${clock(Math.min(seconds, Math.max(0, on.at)))} / ${clock(seconds)}`;
+    now.querySelector('i').style.width = `${(done * 100).toFixed(1)}%`;
+  }
+  async function choose() {
+    await coming;
+    if (!art || !active || panels().open) return;
+    const back = () => panels().close(), of = id => piano.songs.find(s => s.id === id);
+    const flow = art.songPick({ look, start: pickedAt, playing: piano.song?.id, onBack: back,
+      onListen: id => { back(); playFor(of(id)); showNow(); }, onLearn: id => { back(); learn(of(id)); showNow(); } });
+    panels().show(look === 'vinyl' ? 'Choose a record' : 'Choose the music', () => flow.nodes, 'songs', () => { pickedAt = flow.at; flow.stop(); }, flow.key);
   }
   // Nothing plays for a visitor who keeps the sound off: they are told, and it does not count as played.
   function playFor(s) {
@@ -144,7 +189,7 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, stor
     get active() { return active; },
     enter() { if (active) return; active = true; build(); },
     // A song set playing keeps going after you stand up; a lesson ends with you.
-    exit() { if (!active) return; active = false; lesson = null; el?.remove(); el = board = namesBtn = null; },
+    exit() { if (!active) return; active = false; lesson = null; clearInterval(beat); el?.remove(); el = board = namesBtn = now = null; },
     // The lesson under way, for the sheet music: the song, which lesson, and where its next step is in the song.
     get lesson() { return lesson ? { id: lesson.id, run: lesson.run, at: lesson.steps[lesson.i].t, live: false } : null; },
     // When you last struck a key yourself (performance.now()), played or tapped.
@@ -154,6 +199,8 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, stor
       if (e.code === 'KeyZ' || e.code === 'KeyX') { piano.keyToMidi(e); labels(); return true; }
       // With Ctrl, Cmd or Alt held the key is the browser's (its zoom, a new window), not the piano's.
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        // On a button Enter presses it.
+        if (look && e.key === 'Enter' && !el.contains(document.activeElement)) { if (!e.repeat) choose(); return true; }
         if (e.code === 'KeyN') { if (!e.repeat) toggleNames(); return true; }
       }
       const m = piano.keyToMidi(e);
