@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 // Nothing dead in web/: every JS file is loaded by something, every export is used somewhere, and every asset is named.
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const SKIP = /(^|\/)(node_modules|test-output|_downloads|build|\.git)(\/|$)/;
+const SKIP = /(^|\/)(node_modules|test-output|_downloads|build|vendor|\.git)(\/|$)/;
 const ALL = readdirSync(ROOT, { recursive: true }).map(f => f.replaceAll('\\', '/')).filter(f => !SKIP.test(f));
 const CODE = ALL.filter(f => /^(web|test|blender)\/.*\.(m?js|cjs|html)$/.test(f) || f === 'serve.js');
 const MODULES = CODE.filter(f => f.startsWith('web/') && f.endsWith('.js'));

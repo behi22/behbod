@@ -1,25 +1,13 @@
-import { readdirSync, readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
-import { pathToFileURL } from 'node:url';
-import { tmpdir } from 'node:os';
 import { makeCollision } from '../../web/src/pure/collide.js';
 import { makeNav } from '../../web/src/pure/nav.js';
 import { turnTick } from '../../web/src/pure/steps.js';
 
 // The house's own code with nobody watching: my figure and the pets as the page moves them, their real bodies and clips,
 // a frame at a time as fast as they can be worked out. Only what draws (pictures, shaders, the post effects) is nothing.
-// three.js is the page's own, fetched once and kept beside the temporary files; without it and without a net: null.
-const web = new URL('../../web/', import.meta.url), src = new URL('src/', web), html = readFileSync(new URL('index.html', web), 'utf8');
-const [, base] = html.match(/"three": "(https:[^"]+?\/)build\/three\.module\.js"/), kept = `${tmpdir()}/behbod-${base.match(/three@[\d.]+/)[0]}/`;
-const FILES = { three: 'build/three.module.js', ...Object.fromEntries(['loaders/GLTFLoader', 'utils/BufferGeometryUtils', 'libs/meshopt_decoder.module', 'geometries/RoundedBoxGeometry'].map(f => [`three/addons/${f}.js`, `examples/jsm/${f}.js`])) };
-async function three() {
-  for (const f of Object.values(FILES)) if (!existsSync(kept + f)) {
-    const r = await fetch(base + f).catch(() => null);
-    if (!r?.ok) return false;
-    mkdirSync(kept + f.replace(/\/[^/]*$/, ''), { recursive: true }); writeFileSync(kept + f, Buffer.from(await r.arrayBuffer()));
-  }
-  return true;
-}
+const web = new URL('../../web/', import.meta.url), src = new URL('src/', web), engine = new URL('vendor/three/', web);
+const FILES = { three: 'three.module.js', ...Object.fromEntries(['loaders/GLTFLoader', 'utils/BufferGeometryUtils', 'libs/meshopt_decoder.module', 'geometries/RoundedBoxGeometry'].map(f => [`three/addons/${f}.js`, `addons/${f}.js`])) };
 const nothing = `export const any = () => { const own = {}; return new Proxy(function () {}, {
   get: (o, k) => (k in own ? own[k] : k === Symbol.toPrimitive ? () => 0 : k === Symbol.iterator ? function* () {} : k === 'then' ? undefined : (own[k] = any())),
   set: (o, k, v) => { own[k] = v; return true; }, apply: () => any(), construct: () => any() }); };`;
@@ -27,11 +15,10 @@ const nothing = `export const any = () => { const own = {}; return new Proxy(fun
 const BLANK = { 'model.js': "import { read } from 'stage:'; export const loadModel = read;", 'whiskers.js': 'export const softWhiskers = () => {};', 'tennisball.js': "import { Group } from 'three'; export const tennisBall = async () => new Group();" };
 
 export async function openStage() {
-  if (!await three()) return null;
   const names = new Set(); for (const f of readdirSync(src, { recursive: true }).filter(f => f.endsWith('.js'))) for (const [, all] of readFileSync(new URL(f.replaceAll('\\', '/'), src), 'utf8').matchAll(/import \{([^}]*)\} from '(?:postprocessing|three\/)/g)) for (const n of all.split(',')) names.add(n.trim().split(' ')[0]);
   let read = null;
   registerHooks({
-    resolve: (s, c, next) => (FILES[s] ? { url: pathToFileURL(kept + FILES[s]).href, format: 'module', shortCircuit: true } : s === 'stage:' || /^(three\/|postprocessing)/.test(s) ? { url: s === 'stage:' ? s : 'nothing:', format: 'module', shortCircuit: true } : next(s, c)),
+    resolve: (s, c, next) => (FILES[s] ? { url: new URL(FILES[s], engine).href, format: 'module', shortCircuit: true } : s === 'stage:' || /^(three\/|postprocessing)/.test(s) ? { url: s === 'stage:' ? s : 'nothing:', format: 'module', shortCircuit: true } : next(s, c)),
     load: (url, c, next) => {
       const blank = Object.keys(BLANK).find(f => url === new URL(f, src).href), code = url === 'stage:' ? 'export const read = u => globalThis.__read(u);' : url === 'nothing:' ? nothing + [...names].map(n => `export const ${n} = any();`).join('\n') : blank && BLANK[blank];
       return code ? { format: 'module', shortCircuit: true, source: code } : next(url, c);
