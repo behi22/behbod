@@ -105,7 +105,7 @@ def build(M, E, G):
         wallspot('umbrella_hook', 's', UMBRELLA_HOOK[0] - 0.02, UMBRELLA_HOOK[0] + 0.02, UMBRELLA_HOOK[1] - 0.02, UMBRELLA_HOOK[1] + 0.04)
         props.shoe_bench(M, 0.35, 1.55, SOFT)
         collider('shoe_bench', (0.35, 0.0, -1), (1.55, 0.38, 0.45))
-        seat('shoe_bench', 'Sit on the bench', (0.95, 0.95, 0), (0.95, 0.20, 0.45), 90, 'bench')
+        seat('shoe_bench', 'Sit on the bench', (0.95, 0.95, 0), (0.83, 0.22, 0.45), 90, 'bench')
         # The mailbox, centred on the wall between the door's casing and the corner.
         mx = (fb + DOOR_CASING + ENTRY_WALL_X - 0.075) / 2
         md = props.wall_mailbox(M, mx, 1.2)

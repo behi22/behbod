@@ -14,6 +14,8 @@ async function open(b, q, view = { viewport: { width: 1366, height: 768 } }) {
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
   await p.addInitScript(() => { if (window.top !== window) return; window.__lt = []; new PerformanceObserver(l => { for (const e of l.getEntries()) window.__lt.push([e.startTime, e.duration]); }).observe({ type: 'longtask' }); });
+  // Shaders built inside a drawn frame, which hold it. Those built ahead, behind the scenes, hold nothing.
+  await p.addInitScript(() => { Error.stackTraceLimit = 60; window.__late = []; const G = WebGL2RenderingContext.prototype, link = G.linkProgram; G.linkProgram = function (g) { const s = new Error().stack; if (!/WebGLRenderer\.compile/.test(s)) __late.push(s.split('\n').slice(6, 12).join(' ')); return link.call(this, g); }; });
   await p.goto(`${BASE}/?q=${q}`);
   await p.waitForFunction(() => window.__loft, null, { timeout: 120000 });
   await p.waitForTimeout(1500);
@@ -31,16 +33,16 @@ const quiet = async p => {
   try {
     for (const q of ['ultra', 'low']) {
       const { p, errs } = await open(b, q);
-      const before = await p.evaluate(() => __loft.renderer.info.programs.length);
+      await p.evaluate(() => { __late.length = 0; });
       let live = false;
       for (const [x, y, z, yaw] of TOUR) {
         await p.evaluate(([v, yw]) => { __loft.pos.set(v.x, v.y + 0.05, v.z); __loft.yaw = yw; }, [b2t(x, y, z), yaw]);
         await p.waitForTimeout(1200);
         live = (await p.evaluate(() => __loft.wall.live)) || live;
       }
-      const built = await p.evaluate(() => __loft.renderer.info.programs.length) - before;
+      const late = await p.evaluate(() => __late);
       check(`${q}: the walk passes the screening wall while its loops play`, live);
-      check(`${q}: shaders built on a walk round the house, after the page opened`, built === 0, `${built}`);
+      check(`${q}: on a walk round the house no shader is built inside a frame`, late.length === 0, `${late.length} ${late.slice(0, 2).join(' | ')}`);
       check(`${q}: no error`, errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();
     }

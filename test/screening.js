@@ -40,7 +40,7 @@ const frames = p => p.evaluate(() => new Promise(r => {
   R.render = function (s, c) { if (c === __loft.camera) n++; return draw.apply(this, arguments); };
   setTimeout(() => { R.render = draw; r(n); }, 1000);
 }));
-const tiles = p => p.evaluate(() => [...document.querySelectorAll('.scr-tile')].map(t => { const v = t.querySelector('video'); return { title: t.textContent, muted: v.muted, playing: !v.paused && v.currentTime > 0.3 }; }));
+const tiles = p => p.evaluate(() => [...document.querySelectorAll('.scr-tile')].map(t => { const v = t.querySelector('video'); return { title: t.textContent, muted: v.muted, playing: !v.paused && v.readyState > 2 && v.currentTime > 0.3 }; }));
 const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png` }); };
 const lineAt = (p, f) => p.evaluate(f => { const r = document.querySelector('.scr-play .track').getBoundingClientRect(); return { x: r.left + r.width * f, y: r.top + r.height / 2 }; }, f);
 // Where each part of the player sits and how it is drawn, to hold the view after full screen against the one before.
@@ -86,9 +86,19 @@ async function computer() {
   check('nobody watching: the wall plays the loops, silently, one after another', live && turned, `on ${first}, then ${await p.evaluate(() => __loft.wall.at)}`);
   check("the room draws while you walk, the house's sound on", (await frames(p)) > 5 && (await p.evaluate(() => __loft.houseGain)) > 0.5);
 
+  // Each film's second when it is first seen in the picker.
+  await p.evaluate(() => {
+    const first = window.__first = new Map();
+    const look = () => { for (const v of document.querySelectorAll('.scr video')) if (!first.has(v) && v.isConnected && getComputedStyle(v).visibility !== 'hidden') first.set(v, v.currentTime); if (first.size < 4) requestAnimationFrame(look); };
+    look();
+  });
   await p.keyboard.press('KeyE');
   const opened = await until(p, () => __loft.screening.view === 'pick', null, 5000);
-  await until(p, () => [...document.querySelectorAll('.scr-tile video')].every(v => !v.paused && v.currentTime > 0.3), null, 15000);
+  await until(p, () => [...document.querySelectorAll('.scr-tile video')].every(v => !v.paused && v.readyState > 2 && v.currentTime > 0.3), null, 15000);
+  await until(p, () => __first.size === 4, null, 8000);
+  // Regression: every loop began at its dark first frame, so a picture stood there, went black, and came back.
+  const seen = await p.evaluate(async () => { const { FILMS } = await import('/src/pure/screening.js'); return [...__first].map(([v, t]) => [v.src.match(/loop-(\w+)/)[1], +t.toFixed(2), FILMS.find(f => v.src.includes(f.id)).still]); });
+  check('a film first shows at the moment its still picture was taken, never at its dark start', seen.length === 4 && seen.every(([, t, still]) => t >= still - 0.05), JSON.stringify(seen));
   const t0 = await tiles(p);
   const head = await p.evaluate(() => document.querySelector('.scr-head h2')?.textContent);
   check('E opens the picker, titled Watch, three squares each playing its loop with no sound', opened && head === 'Watch' && t0.map(t => t.title).join() === 'My Story,Meet Bex,Paradox' && t0.every(t => t.muted && t.playing), JSON.stringify(t0));
@@ -266,7 +276,7 @@ async function phone() {
   await p.evaluate(v => { __loft.pos.set(v.x, v.y + 0.05, v.z); __loft.yaw = -Math.PI / 2; }, SPOT);
   await p.waitForTimeout(800);
   await p.evaluate(() => __loft.act('video0'));
-  await until(p, () => [...document.querySelectorAll('.scr-tile video')].every(v => !v.paused && v.currentTime > 0.3), null, 15000);
+  await until(p, () => [...document.querySelectorAll('.scr-tile video')].every(v => !v.paused && v.readyState > 2 && v.currentTime > 0.3), null, 15000);
   const t0 = await tiles(p), wide = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
   const sub = await p.evaluate(() => { const e = document.querySelector('.scr-head .sub'), r = e.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth && e.textContent; });
   check('phone: the picker fits, its line shows under Watch, three squares playing with no sound', t0.length === 3 && t0.every(t => t.muted && t.playing) && wide && sub === 'Pick one to watch from the start', JSON.stringify([t0.map(t => t.playing), sub]));

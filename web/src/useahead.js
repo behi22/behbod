@@ -10,18 +10,26 @@ import { STALE } from './pure/rebuild.js';
 // Asking whether a program linked waits until the card has built it, and three waits only for the program each
 // material was last asked for (a material drawn meanwhile, like my hoodie, moves that on to another): in the background
 // each program is waited for between frames until it is built, then used.
+// A mirror or a screen drawn in the moment the context is lost asks for the logs too, and the throw kept the house from ever
+// opening: they are read only while the context is there.
+export function logsWhileThere(renderer) {
+  const gl = renderer.getContext();
+  let on = renderer.debug.checkShaderErrors;
+  Object.defineProperty(renderer.debug, 'checkShaderErrors', { get: () => on && !gl.isContextLost(), set: v => { on = v; } });
+}
 const moment = () => new Promise(done => setTimeout(done, 10));
 export async function useAhead(renderer, materials, { logs = false, rest = null, stale = () => false, told = () => {} } = {}) {
   const programs = new Set();
   let done = 0;
   for (const m of materials) for (const p of renderer.properties.get(m)?.programs?.values() || []) programs.add(p);
-  const gl = renderer.getContext(), checks = renderer.debug.checkShaderErrors;
+  const gl = renderer.getContext();
   const built = renderer.extensions?.has('KHR_parallel_shader_compile') ? renderer.extensions.get('KHR_parallel_shader_compile').COMPLETION_STATUS_KHR : null;
   const use = p => {
     if (stale()) throw STALE;
     if (gl.isContextLost()) return;
     if (logs) { p.getUniforms(); return; }
     if (!gl.getProgramParameter(p.program, gl.LINK_STATUS)) return;
+    const checks = renderer.debug.checkShaderErrors;
     renderer.debug.checkShaderErrors = false;
     try { p.getUniforms(); } finally { renderer.debug.checkShaderErrors = checks; }
   };

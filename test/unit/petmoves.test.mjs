@@ -40,6 +40,21 @@ test('a route becomes one smooth way: it sets off as she faces, ends where it wa
   }
 });
 
+// Regression: called to my hand half a metre away, Pishi now and then walked a whole circle first, two metres of it: she
+// had passed her place by a finger's breadth. That is rare, so the ways lie close together here.
+test('on a short way she never walks a whole circle: a tighter turn, or a turn on the spot', () => {
+  const a = P(), b = P();
+  let none = 0, all = 0;
+  for (const r of [0.28, 0.32, 0.36]) for (let d = 0.2; d < 0.6; d += 0.01) for (let th = 0; th <= 3.1; th += 0.02) {
+    const path = [1, 0.7, 0.45, 0.3].map(f => () => smoothPath([{ x: 0, z: d }], { x: 0, z: 0, th, k: 0 }, Math.max(0.12, r * f))).reduce((got, make) => got || make(), null);
+    all++;
+    if (!path) { none++; continue; }
+    let turned = 0;
+    for (let s = 0.02; s <= path.length; s += 0.02) { path.at(s - 0.02, a); path.at(s, b); turned += Math.abs(b.th - a.th); }
+    assert.ok(turned < th + Math.PI, `${d.toFixed(2)} m, turned ${th.toFixed(2)}: ${turned.toFixed(1)} rad on ${path.length.toFixed(2)} m`);
+  }
+  assert.ok(none < all * 0.03, `${none} of ${all} ways need a turn on the spot`);
+});
 test('speed falls into a bend and to nothing at the end, and climbs again no faster than it could brake', () => {
   const path = smoothPath([{ x: 0, z: 1 }, { x: 1, z: 1 }], { x: 0, z: 0, th: 0, k: 0 }, 0.2), v = speedOn(path, 2, 2, 1.5), s = {};
   let bend = 0, k = 0; for (let d = 0; d < path.length; d += 0.02) { path.at(d, s); if (Math.abs(s.k) > k) { k = Math.abs(s.k); bend = d; } }

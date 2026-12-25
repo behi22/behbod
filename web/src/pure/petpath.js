@@ -11,7 +11,7 @@ const TAIL = 0.4;
 // `points` [{ x, z }...] walked from { x, z, th, k } (where she is, her heading and how tightly she is already
 // turning), turning no tighter than `radius` metres. Steers for a point a little ahead on the straight route, so it
 // swings wide or cuts in as an animal does. Null when the end cannot be met that way (too tight a turn for the room
-// there is before it).
+// there is before it): right round and off the other way is as far as she goes about, never a whole circle.
 export function smoothPath(points, from, radius, behind = null) {
   const P = [{ x: from.x, z: from.z }, ...points], at = [0];
   for (let i = 1; i < P.length; i++) at.push(at[i - 1] + Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z));
@@ -26,7 +26,7 @@ export function smoothPath(points, from, radius, behind = null) {
   };
   const xs = [from.x], zs = [from.z], ths = [from.th], ks = [from.k || 0], ahead = Math.max(0.2, radius * 1.1), most = 1 / radius, ease = most / 0.14 * STEP;
   let x = from.x, z = from.z, th = from.th, k = from.k || 0, u = 0;
-  const aim = { x: 0, z: 0 }, q = { x: 0, z: 0 }, limit = Math.ceil((total + 4 * Math.PI * radius) / STEP);
+  const aim = { x: 0, z: 0 }, q = { x: 0, z: 0 }, limit = Math.ceil((total + 1.5 * Math.PI * radius) / STEP);
   for (let n = 0; ; n++) {
     if (n > limit) return null;
     // How far along the route she is: the nearest point of it just ahead of the last one.

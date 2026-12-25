@@ -16,7 +16,7 @@ import { KINDS, HZ, REPLAY_SLOW, makeRecorder, makeFilm, replayPlan, weekKey } f
 import { glidePath, glideAt, pathLength, pathTurn, glideTime, ease, inGoal } from './pure/glide.js';
 import { keepAcross, clearOf, clearGlide } from './pure/keepview.js';
 import { weekSave } from '../weeksave.js';
-import { useAhead } from '../useahead.js';
+import { logsWhileThere, useAhead } from '../useahead.js';
 import { inSlices, breathe } from '../pure/slices.js';
 import { makeReplayHud } from './matchscreens.js';
 import { goalCard } from './pure/screens.js';
@@ -162,6 +162,7 @@ function kitFor(kits, team, keeper) {
 // My head goes on the player I am: our keeper in goal, our 22 when I play the whole team (and in the house's replay).
 async function makeArena(stage, canvas, { phone, kits, progress, keeper = false }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !phone, powerPreference: 'high-performance' });
+  logsWhileThere(renderer);
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, phone ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;

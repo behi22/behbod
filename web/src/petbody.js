@@ -250,6 +250,8 @@ function* makePetBody(kind, gltf, book) {
   const S = { sinkHips: 0, sinkChest: 0, over: [0, 0], onEdges: 0, going: 0 }, clear = [0, 0];
   // Each paw's way off the clip's own place, across the floor and round: held while the paw is down, let go in the air.
   const off = legs.map(() => ({ x: 0, z: 0, yaw: 0, held: false, hx: 0, hz: 0 }));
+  // After a time without a pose she may be somewhere else: her paws are set down anew where she is.
+  const pawsAnew = () => { for (const o of off) { o.held = false; o.x = o.z = o.yaw = 0; } };
 
   // One frame: the pose from the behaviour's numbers (a is the resident), then the ground pass;
   // groundAt(x, z, feet) reads the floor plan.
@@ -619,5 +621,5 @@ function* makePetBody(kind, gltf, book) {
   const lowestNow = () => { skinning(); return lowest(every, null, 0, 0, 0); };
   // Whether a tap lands on her: asked of the light copy, posed on the same bones and seven times quicker to go through.
   const touched = ray => ray.intersectObjects(small, false).length > 0;
-  return { group: lean, meshes, mouth, pose, lips, still, touched, bones, bone, feel, lowest: lowestNow, get breath() { return alive.breath; } };
+  return { group: lean, meshes, mouth, pose, pawsAnew, lips, still, touched, bones, bone, feel, lowest: lowestNow, get breath() { return alive.breath; } };
 }

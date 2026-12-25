@@ -9,6 +9,7 @@ test('the three films, in order, each with its words and where it plays from', (
     assert.ok(!/[\u2013\u2014]/.test(f.title + f.kind + f.line), 'no long dashes in ' + f.id);
     assert.equal(loopOf(f.id), `assets/screening/loop-${f.id}.mp4`);
     assert.equal(stillOf(f.id), `assets/screening/loop-${f.id}.jpg`);
+    assert.ok(f.still > 0.5 && f.still < 7, 'the still is from inside the loop, not from its dark ends: ' + f.id);
   }
   assert.equal(srcFor(FILMS[0], false), 'assets/film/home-film-wide.mp4');
   assert.equal(srcFor(FILMS[0], true), 'assets/film/home-film-tall.mp4');
