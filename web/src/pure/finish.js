@@ -77,8 +77,11 @@ export function makeMap(name, scale = 1) {
 }
 
 // The shell's own measures (blender/zones/layout.py and shell.py), in three's axes (x east, y up, z = -north): the
-// loft, the ceiling and the mezzanine's floor and underside, the two partitions under it, and the three beams.
-export const SHELL = { W: 22, D: 15, H: 6.5, MEZZ_Z: 3.0, MEZZ_UNDER: 2.75, ENTRY_WALL_X: 5.0, PARTITION_X: 11.2, BEAMS: [6.5, 9.0, 13.0], BEAM_DEPTH: 0.32, BEAM_HALF: 0.1 };
+// loft, the ceiling and the mezzanine's floor and underside, the two partitions under it, the three beams, and the sunken
+// lounge (west, south, east, north, its floor, and the hall floor's plate over its walls).
+export const SHELL = { W: 22, D: 15, H: 6.5, MEZZ_Z: 3.0, MEZZ_UNDER: 2.75, ENTRY_WALL_X: 5.0, PARTITION_X: 11.2, BEAMS: [6.5, 9.0, 13.0], BEAM_DEPTH: 0.32, BEAM_HALF: 0.1, PIT: [2.4, 7, 9.8, 13.6], PIT_Z: -0.45, PLATE: 0.03 };
+// The lounge's wall boards: how wide each stands, and how dark the 3 mm gap between two of them is.
+export const BOARD = { W: 0.1, GAP: 0.003, DARK: 0.45 };
 // How each finish tints the baked colour it lies on, so the light stays as baked: oak a touch warmer than the floor
 // was, the ceiling's slats warm wood over what was a dark grey.
 export const TINT = { oak: [1.05, 1.0, 0.92], plaster: [1, 1, 1], brick: [1, 1, 1], slats: [3.1, 2.15, 1.45], walnut: [1, 1, 1] };
