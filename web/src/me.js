@@ -91,7 +91,7 @@ function sitClips(anims, info) {
   }
   const out = [];
   for (const [fam, p] of Object.entries(info.families)) {
-    // To a counter or keys my hands go over the edge and down onto it, and off it the same way: never through it.
+    // To each seat my arms take a way of their own, and back up the same way, so my hands go through nothing.
     const over = p.over;
     out.push(clip(`Sit_${fam}_Enter`, [[info.stand, 0], ...(p.mid ? [[p.mid, 0.45]] : []), [p.sat, 1]], over && [[info.stand, 0], ...over, [p.sat, 1]]));
     out.push(clip(`Sit_${fam}_Exit`, [[p.sat, 0], ...(p.mid ? [[p.mid, 0.55]] : []), [info.stand, 1]], over && [[p.sat, 0], ...over.map(([frame, t]) => [frame, 1 - t]).reverse(), [info.stand, 1]]));
