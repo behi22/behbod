@@ -144,3 +144,8 @@ test('from close under the wall of the pit they go their way by the steps, never
     assert.ok(air[id] < 0.1, `${id} from ${at}: ${air[id].toFixed(2)} s off the floor`);
   }
 });
+
+test('a speech bubble stands nearer to the eye than my hand: the engine still has the line that is changed for it', () => {
+  const [, line] = readFileSync('web/src/creatures.js', 'utf8').match(/vertexShader\.replace\('([^']+)'/), engine = readFileSync('web/vendor/three/three.module.js', 'utf8'), at = engine.indexOf('uniform float rotation;\\nuniform vec2 center;');
+  assert.ok(at > 0 && engine.slice(at, at + 1500).includes(line), line);
+});

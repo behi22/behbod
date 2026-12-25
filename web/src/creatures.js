@@ -87,6 +87,8 @@ function bubble(parent, y, camera) {
   const g = penOf(c), tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  // Half a metre nearer to the eye than it is, so that my hand on a pet does not cover its words; a wall still does.
+  sp.material.onBeforeCompile = o => { o.vertexShader = o.vertexShader.replace('gl_Position = projectionMatrix * mvPosition;', 'gl_Position = projectionMatrix * mvPosition; vec2 nearer = (projectionMatrix * vec4(mvPosition.xy, min(mvPosition.z + 0.5, -0.1), 1.0)).zw; gl_Position.z = nearer.x / nearer.y * gl_Position.w;'); };
   sp.scale.set(0.5, 0.22, 1); sp.position.y = y; sp.visible = false; sp.renderOrder = 6;
   parent.add(sp);
   let until = 0;
