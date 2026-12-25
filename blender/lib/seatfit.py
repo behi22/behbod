@@ -46,12 +46,12 @@ def _inside(tree, p):
 
 
 def measure(root, interact):
+    furniture = [o for o in bpy.data.objects if o.type == 'MESH']
     bpy.ops.import_scene.gltf(filepath=root + '/web/assets/behbod_v3.glb')
     arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
     arm.rotation_mode = 'XYZ'
     body = [o for o in bpy.data.objects if o.type == 'MESH' and o.name.startswith('V3_') and not o.name.startswith(SKIP)
             and not (o.name.startswith('V3_head_') and o.name != 'V3_head_void') and not (o.name.startswith('V3_hood_') and o.name != 'V3_hood_up')]
-    furniture = [o for o in bpy.data.objects if o.type == 'MESH' and not o.name.startswith('V3_')]
     chair = S.pose_from_action(arm, 'Sitting_Idle_Loop')
     dg = bpy.context.evaluated_depsgraph_get()
     trees = {}

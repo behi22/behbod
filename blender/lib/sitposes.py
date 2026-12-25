@@ -9,7 +9,7 @@ room measurements are divided by SCALE.
 """
 import bpy, math
 from mathutils import Vector, Matrix, Quaternion
-from .rests import RESTS
+from .rests import RESTS, WAYS
 
 SCALE = 0.9
 CONTACT = 0.065   # the hip joint sits this far above the seat surface, in the room
@@ -21,7 +21,8 @@ def m(v):
 
 # Every measurement in room metres. hip_back: how far the hips sit behind the point between the feet (the character's
 # origin). feet: (forward of the origin, height) of the ankles. lean: degrees the back leans back (negative: forward).
-# hands: where the hands rest. mid: the in-between pose when sitting down ('chair', 'crouch' or None).
+# hands: where the hands rest. mid: the in-between pose when sitting down ('chair', 'crouch' or None; a seat in rests.py's
+# WAYS has a way of its own instead).
 FAMILIES = {
     # Sofas and armchairs 0.50 m high, measured from the cushion's top; the hips sit 2.5 cm up so the thighs rest on
     # the cushion instead of in it, the knees just past its front edge. The shins are too short to reach the floor
@@ -30,8 +31,8 @@ FAMILIES = {
     'lounge':  dict(seat=0.41, hip_back=0.28, lean=16, feet=(0.18, 0.076), spread=0.12, hands='lap', head=-8, mid='chair'),
     'bench':   dict(seat=0.45, hip_back=0.26, lean=-3, feet=(0.06, 0.076), spread=0.12, hands='knees', head=-4, mid='chair'),
     # Bean bags: the hips sink about 9 cm into the bag, the knees up over its front, the feet on the floor beyond it.
-    'low':     dict(seat=0.32, hip_back=0.30, lean=22, feet=(0.36, 0.076), spread=0.15, hands='belly', head=-12, mid='crouch', knees_up=True),
-    'cross':   dict(seat=0.14, hip_back=0.10, lean=-4, feet=(0.16, 0.06), spread=-0.10, hands='knees', head=-6, mid='crouch', cross=True),
+    'low':     dict(seat=0.32, hip_back=0.30, lean=22, feet=(0.36, 0.076), spread=0.15, hands='belly', head=-12, mid=None, knees_up=True),
+    'cross':   dict(seat=0.14, hip_back=0.10, lean=-4, feet=(0.16, 0.06), spread=-0.10, hands='knees', head=-6, mid=None, cross=True),
     'stool':   dict(seat=0.77, hip_back=0.10, lean=-6, feet=(0.10, 0.33), spread=0.10, hands='counter', head=-4, mid=None),
     # The egg chair: sat low in its bowl near the lip, the legs hanging down over it, the head well under the shell's top.
     'egg':     dict(seat=0.60, hip_back=0.12, lean=14, feet=(0.28, 0.24), toes=50, spread=0.12, hands='knees', head=-8, mid=None),
@@ -40,7 +41,7 @@ FAMILIES = {
     'recline': dict(seat=0.42, hip_back=0.32, lean=46, feet=(0.24, 0.076), spread=0.14, hands='belly', head=-22, mid='chair'),
     'piano':   dict(seat=0.57, hip_back=0.30, lean=-7, feet=(0.12, 0.076), spread=0.13, hands='keys', head=-12, mid='chair'),
     # The window seat: back against the pillows on the glass, knees up, feet on the cushion.
-    'nook':    dict(seat=0.53, hip_back=0.14, lean=14, feet=(0.06, 0.60), spread=0.10, hands='knees', head=-8, mid='chair', knees_up=True),
+    'nook':    dict(seat=0.53, hip_back=0.14, lean=14, feet=(0.06, 0.60), spread=0.10, hands='knees', head=-8, mid=None, knees_up=True),
     # The lounge's sofa and armchairs, sized to the character: a cushion 0.45 m high and 0.47 m deep to the back cushions,
     # the hips 3 cm over it and back against them, the knees just past the front edge, the feet flat on the rug.
     'couch':   dict(seat=0.48, hip_back=0.28, lean=18, feet=(0.16, 0.076), spread=0.12, hands='lap', head=-8, mid='chair'),
@@ -53,6 +54,7 @@ FAMILIES = {
 for _fam in FAMILIES:
     FAMILIES[_fam]['rest'] = RESTS[_fam]
 DIGITS = ('thumb', 'index', 'middle', 'ring', 'pinky')
+WAY_STEPS = 16
 
 
 def _update():
@@ -171,14 +173,89 @@ def ease(u):
     return 4 * u ** 3 if u < 0.5 else 1 - (2 - 2 * u) ** 3 / 2
 
 
-def way_over(arm, rest, body):
+def through(keys, t):
+    """A line through (part of the way, value) keys that is still at both ends and never turns back between two of them
+    (Fritsch and Carlson)."""
+    h = [b[0] - a[0] for a, b in zip(keys, keys[1:])]
+    s = [(b[1] - a[1]) / w for a, b, w in zip(keys, keys[1:], h)]
+    slope = [0.0] * len(keys)
+    for i in range(1, len(keys) - 1):
+        if s[i - 1] * s[i] > 0:
+            a, b = 2 * h[i] + h[i - 1], h[i] + 2 * h[i - 1]
+            slope[i] = (a + b) / (a / s[i - 1] + b / s[i])
+    i = max(k for k in range(len(h)) if keys[k][0] <= t)
+    u = (t - keys[i][0]) / h[i]
+    return (keys[i][1] * (1 + 2 * u) * (1 - u) ** 2 + slope[i] * h[i] * u * (1 - u) ** 2
+            + keys[i + 1][1] * u * u * (3 - 2 * u) + slope[i + 1] * h[i] * u * u * (u - 1))
+
+
+def tip(arm, name, deg):
+    """A bone tipped ahead by `deg` where it is."""
+    pb = _pb(arm, name)
+    M = pb.matrix.copy()
+    R = (Matrix.Rotation(math.radians(deg), 3, 'X') @ M.to_3x3()).to_4x4()
+    R.translation = M.translation
+    pb.matrix = R
+    _update()
+
+
+def knee_way(arm, side):
+    """The way a knee points, off the line from the hip to the ankle."""
+    hip, knee, ankle = (head(arm, f'{b}_{side}') for b in ('thigh', 'calf', 'foot'))
+    line = (ankle - hip).normalized()
+    return ((knee - hip) - line * (knee - hip).dot(line)).normalized()
+
+
+def body_way(arm, stand, sat, rows):
+    """His body from standing to sat by the rows of WAYS, as (pose, part of the way), close enough together to be played in
+    straight lines."""
+    ends = []
+    for pose in (stand, sat):
+        apply(arm, pose)
+        ends.append({'hip': head(arm, 'pelvis'),
+                     'ankle': {s: head(arm, f'foot_{s}') for s in 'lr'}, 'knee': {s: knee_way(arm, s) for s in 'lr'},
+                     'shoe': {b: _pb(arm, b).matrix.to_quaternion() for s in 'lr' for b in (f'foot_{s}', f'ball_{s}')}})
+    a, b = ends
+    out = [(stand, 0)]
+    for n in range(1, WAY_STEPS):
+        t = n / WAY_STEPS
+
+        def by(col, first=0.0, last=0.0):
+            return through([(0, first), *((r[0], r[col]) for r in rows if r[col] is not None), (1, last)], t)
+
+        gone = by(7, 0, 1)
+        mix = mixed(stand, sat, gone)
+        apply(arm, {k: stand[k] if is_arm(k) else mix[k] for k in mix})
+        pel = _pb(arm, 'pelvis')
+        M = pel.matrix.copy()
+        M.translation = Vector((a['hip'].x + (b['hip'].x - a['hip'].x) * gone, -m(by(1, -a['hip'].y * SCALE, -b['hip'].y * SCALE)), m(by(2, a['hip'].z * SCALE, b['hip'].z * SCALE))))
+        pel.matrix = M
+        _update()
+        lean, hang = by(5), by(6)
+        for bone, k in (('pelvis', 0.6), ('spine_02', 0.4), ('neck_01', -0.6)):
+            tip(arm, bone, lean * k)
+        for s in 'lr':
+            p, q = a['ankle'][s], b['ankle'][s]
+            foot = Vector((p.x + (q.x - p.x) * gone, -m(by(3, -p.y * SCALE, -q.y * SCALE)), m(by(4, p.z * SCALE, q.z * SCALE))))
+            two_bone(arm, f'thigh_{s}', f'calf_{s}', foot, a['knee'][s].lerp(b['knee'][s], gone))
+            for bone in (f'foot_{s}', f'ball_{s}'):
+                R = a['shoe'][bone].slerp(b['shoe'][bone], gone).to_matrix().to_4x4()
+                R.translation = _pb(arm, bone).matrix.translation
+                _pb(arm, bone).matrix = R
+                _update()
+                tip(arm, bone, hang)
+        out.append((capture(arm), t))
+    return [*out, (sat, 1)]
+
+
+def way_over(arm, rest, body, soft):
     """The poses that bring the hands there and not through anything, as (part of the way, pose), each on the body as it is at
-    that moment: `body`, its poses on the way down as (pose, part of the way)."""
+    that moment: `body`, its poses on the way down as (pose, part of the way), `soft` how it goes from one to the next."""
     out = []
     for t, rows in rest['over']:
         k = max(i for i in range(len(body) - 1) if body[i][1] <= t)
         (a, ta), (b, tb) = body[k], body[k + 1]
-        pose, sat = mixed(a, b, ease((t - ta) / (tb - ta))), body[-1][0]
+        pose, sat = mixed(a, b, soft((t - ta) / (tb - ta))), body[-1][0]
         apply(arm, {n: sat[n] if is_arm(n) else pose[n] for n in pose})
         for side in 'lr':
             lay_arm(arm, side, **rows[side])
@@ -374,9 +451,16 @@ def add_sitting(arm, out_json=None):
         frames[fam] = {'sat': f, 'a': f + 1, 'b': f + 2, 'mid': {'chair': 2, 'crouch': 3}.get(spec['mid'])}
         f += 3
     for fam, spec in FAMILIES.items():
-        mid = [({'chair': chair, 'crouch': crouch}[spec['mid']], 0.45)] if spec['mid'] else []
+        sat = dict(keys)[frames[fam]['sat']]
+        if fam in WAYS:
+            body, soft = body_way(arm, stand, sat, WAYS[fam]), lambda u: u
+            frames[fam]['way'] = [[f + i, t] for i, (_, t) in enumerate(body[1:-1])]
+            keys += [(f + i, pose) for i, (pose, _) in enumerate(body[1:-1])]
+            f += len(body) - 2
+        else:
+            body, soft = [(stand, 0), *([({'chair': chair, 'crouch': crouch}[spec['mid']], 0.45)] if spec['mid'] else []), (sat, 1)], ease
         frames[fam]['over'] = []
-        for t, pose in way_over(arm, spec['rest'], [(stand, 0), *mid, (dict(keys)[frames[fam]['sat']], 1)]):
+        for t, pose in way_over(arm, spec['rest'], body, soft):
             keys.append((f, pose))
             frames[fam]['over'].append([f, t])
             f += 1
