@@ -58,15 +58,12 @@ const ART = {
       if (i % 2) { g.lineWidth = 4; g.beginPath(); g.moveTo(-18, -18); g.lineTo(18, 18); g.moveTo(18, -18); g.lineTo(-18, 18); g.stroke(); } else { g.beginPath(); g.ellipse(0, 9, 12, 15, 0, 0, TAU); g.fill(); g.fillRect(-2.4, -26, 4.8, 24); g.fillRect(-6, -28, 12, 6); g.fillStyle = i === 4 ? P.a : P.ink; disc(g, 0, 8, 3.4); }
       g.restore(); }
   },
-  // A dark sun with its light bent round it, and a dial that runs slower the nearer one is.
-  interstellar(g, P, r) {
-    const cy = 512; for (let i = 0; i < 260; i++) { g.fillStyle = rgba(P.ink, 0.2 + r.next() * 0.7); disc(g, X0 + r.next() * (W - X0), 244 + r.next() * 530, 0.5 + r.next() ** 6 * 2.4); }
-    for (let i = 0; i < 60; i++) { const a = (i / 60) * TAU - Math.PI / 2, long = i % 5 ? 9 : 22; g.strokeStyle = rgba(P.ink, i % 5 ? 0.45 : 0.9); g.lineWidth = i % 5 ? 1.2 : 2.6; g.beginPath(); g.moveTo(CX + Math.cos(a) * 246, cy + Math.sin(a) * 246); g.lineTo(CX + Math.cos(a) * (246 - long), cy + Math.sin(a) * (246 - long)); g.stroke(); }
-    const halo = g.createRadialGradient(CX, cy, 84, CX, cy, 190); halo.addColorStop(0, rgba(P.a, 0.85)); halo.addColorStop(0.35, rgba(P.a, 0.24)); halo.addColorStop(1, rgba(P.a, 0)); g.fillStyle = halo; disc(g, CX, cy, 190);
-    const band = front => { for (let i = 0; i < 26; i++) { const R = 118 + i * 3.5; g.strokeStyle = rgba(i % 4 === 1 ? P.b : i % 3 ? P.ink : P.a, 0.95 - i * 0.026); g.lineWidth = 1.7; g.beginPath(); g.ellipse(CX, cy + 4, R, R * 0.13, -0.09, front ? 0 : Math.PI, front ? Math.PI : TAU); g.stroke(); } };
-    band(false); g.fillStyle = P.c; disc(g, CX, cy, 92); g.strokeStyle = P.ink; for (let i = 0; i < 7; i++) { g.globalAlpha = 1 - i * 0.13; ring(g, CX, cy, 95 + i * 3.6, 1.8); } g.globalAlpha = 1; band(true);
-    // Someone small, a long way out.
-    g.strokeStyle = P.b; ring(g, 508, 330, 11, 3); g.fillStyle = P.b; for (let i = 0; i < 6; i++) disc(g, 508 + Math.cos(i * TAU / 6) * 11, 330 + Math.sin(i * TAU / 6) * 11, 3.2); g.lineWidth = 1.4; g.beginPath(); g.moveTo(497, 330); g.lineTo(519, 330); g.stroke();
+  // Mountains over the water at night, the lights at their feet drawn long on it.
+  'north-shore-lights'(g, P, r) {
+    const sea = 590; sky(g, P, 236, sea, P.b, 0.45); for (let i = 0; i < 120; i++) { g.fillStyle = rgba(P.ink, 0.2 + r.next() * 0.7); disc(g, X0 + r.next() * (W - X0), 244 + r.next() * 190, 0.5 + r.next() ** 5 * 1.8); }
+    for (const [h, k, f] of [[214, 0.4, 0.9], [150, 0.7, 1.7], [84, 1, 2.6]]) { const top = i => sea - h * (0.45 + 0.55 * Math.abs(Math.sin(i * 0.11 * f + h) * Math.cos(i * 0.043 * f + 1))); g.fillStyle = rgba(P.c, k); g.beginPath(); g.moveTo(X0, sea); for (let i = 0; i <= 60; i++) g.lineTo(X0 + (i / 60) * (W - X0), top(i)); g.lineTo(W, sea); g.closePath(); g.fill(); if (h > 200) { g.strokeStyle = rgba(P.ink, 0.75); g.lineWidth = 2.4; g.beginPath(); for (let i = 0; i <= 60; i++) g[i ? 'lineTo' : 'moveTo'](X0 + (i / 60) * (W - X0), top(i)); g.stroke(); } }
+    g.fillStyle = rgba(P.c, 0.9); g.fillRect(X0, sea, W - X0, 196);
+    for (let i = 0; i < 64; i++) { const x = X0 + 8 + (i / 63) * (W - X0 - 16) + (r.next() - 0.5) * 7, c = i % 4 === 0 ? P.a : i % 7 === 0 ? P.b : P.ink, y = sea - 5 - r.next() * 26, l = 40 + r.next() * 130; g.fillStyle = c; disc(g, x, y, 1.7 + r.next() * 2.4); const d = g.createLinearGradient(0, sea, 0, sea + l); d.addColorStop(0, rgba(c, 0.8)); d.addColorStop(1, rgba(c, 0)); g.strokeStyle = d; g.lineWidth = 2.6; g.beginPath(); for (let k = 0; k <= 12; k++) g[k ? 'lineTo' : 'moveTo'](x + Math.sin(k * 1.9 + i) * 2.4, sea + 3 + (k / 12) * l); g.stroke(); }
   },
   // The steps of a slow dance, as the old lesson sheets drew them, until one pair of feet walks off.
   careless(g, P) {
@@ -132,14 +129,14 @@ const ART = {
     g.restore(); g.fillStyle = P.c; g.beginPath(); g.roundRect(CX - 200, cy - 74, 400, 88, 18); g.fill(); g.lineCap = 'butt'; for (let j = -18; j <= 18; j++) { g.strokeStyle = rgba(P.ink, 0.5); g.lineWidth = 4.6; g.beginPath(); g.moveTo(CX + j * 10.8, cy - 68); g.quadraticCurveTo(CX + j * 11.1, cy - 30, CX + j * 10.8, cy + 8); g.stroke(); }
     g.fillStyle = P.a; g.fillRect(CX + 92, cy - 52, 50, 42); g.strokeStyle = P.bg; g.lineWidth = 1.6; g.setLineDash([4, 3]); g.strokeRect(CX + 96, cy - 48, 42, 34); g.setLineDash([]); g.fillStyle = P.bg; for (const [x, y] of [[108, -36], [126, -36]]) disc(g, CX + x, cy + y, 2.6); g.lineWidth = 2; g.beginPath(); g.arc(CX + 117, cy - 32, 8, 0.3, Math.PI - 0.3); g.stroke();
   },
-  // A rope pulled from both sides, down to its last threads.
-  apologize(g, P, r) {
-    g.save(); g.beginPath(); g.rect(X0, 236, W - X0, 550); g.clip(); g.translate(CX, 510); g.rotate(-1.22); g.translate(-CX, -492);
-    const strand = (x0, y0, y1, w, tw) => { const n = Math.round((y1 - y0) / tw); g.fillStyle = P.ink; g.fillRect(x0 - w / 2 + 3, y0, w - 6, y1 - y0); for (let i = 0; i < n; i++) { const y = y0 + i * tw; g.fillStyle = i % 3 === 1 ? P.a : P.ink; g.beginPath(); g.moveTo(x0 - w / 2, y + tw * 0.9); g.bezierCurveTo(x0 - w / 2 - 5, y + tw * 0.2, x0 + w * 0.1, y + tw * 0.35, x0 + w / 2, y - tw * 0.55); g.bezierCurveTo(x0 + w / 2 + 6, y + tw * 0.2, x0, y + tw * 0.9, x0 - w / 2, y + tw * 0.9); g.fill(); g.strokeStyle = P.bg; g.lineWidth = 2.2; g.stroke(); g.lineWidth = 0.9; g.strokeStyle = rgba(P.bg, 0.5); for (const q of [0.3, 0.6]) { g.beginPath(); g.moveTo(x0 - w * 0.4, y + tw * (0.75 - q * 0.3)); g.quadraticCurveTo(x0, y + tw * (0.7 - q), x0 + w * 0.42, y - tw * (q - 0.15)); g.stroke(); } } };
-    strand(CX, 28, 418, 58, 26); strand(CX, 566, 956, 58, 26);
-    g.lineCap = 'round'; for (let i = 0; i < 40; i++) { const x = CX - 26 + r.next() * 52, up = i % 2, y = up ? 410 : 574, d = up ? 1 : -1, l = 26 + r.next() * 58, sw = (x - CX) * (1.1 + r.next()) + (r.next() - 0.5) * 34; g.strokeStyle = i % 4 ? P.ink : P.a; g.lineWidth = 2 + r.next() * 2; g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x, y + d * l * 0.5, x + sw * 0.5, y + d * l * 0.7, x + sw, y + d * l); g.stroke(); }
-    for (const [x, c] of [[-6, P.a], [4, P.ink], [9, P.b]]) { g.strokeStyle = c; g.lineWidth = 2.6; g.beginPath(); g.moveTo(CX + x, 408); g.bezierCurveTo(CX + x * 2.4, 460, CX - x * 1.8, 520, CX + x, 580); g.stroke(); }
-    g.restore();
+  // A small boat at rest off the shore, rain on the water all round it.
+  'rain-on-the-bay'(g, P, r) {
+    const sea = 520; sky(g, P, 236, sea, P.b, 0.4);
+    for (const [y, h, k] of [[sea, 128, 0.3], [sea, 78, 0.55]]) { g.fillStyle = rgba(P.c, k); g.beginPath(); g.moveTo(X0, y); for (let i = 0; i <= 24; i++) g.lineTo(X0 + (i / 24) * (W - X0), y - h * (0.35 + 0.65 * Math.abs(Math.sin(i * 0.37 + h)))); g.lineTo(W, y); g.closePath(); g.fill(); }
+    g.fillStyle = rgba(P.c, 0.85); g.fillRect(X0, sea, W - X0, 266);
+    for (let i = 0; i < 46; i++) { const k = r.next(), y = sea + 14 + k * 236, w = 10 + k * 46, x = X0 + 20 + r.next() * (W - X0 - 40); g.strokeStyle = rgba(i % 5 ? P.ink : P.a, 0.25 + k * 0.5); for (const q of [1, 0.55]) { g.beginPath(); g.ellipse(x, y, w * q, w * q * 0.24, 0, 0, TAU); g.lineWidth = 1 + k; g.stroke(); } }
+    g.fillStyle = P.ink; path(g, [[222, 604], [438, 604], [404, 648], [252, 648]], true); g.fill(); g.fillStyle = P.a; g.fillRect(228, 604, 204, 9); g.strokeStyle = P.ink; g.lineWidth = 5; g.beginPath(); g.moveTo(326, 604); g.lineTo(326, 372); g.stroke(); g.fillStyle = P.b; path(g, [[334, 384], [334, 584], [428, 584]], true); g.fill(); g.fillStyle = rgba(P.ink, 0.9); path(g, [[318, 404], [318, 584], [240, 584]], true); g.fill();
+    g.strokeStyle = rgba(P.ink, 0.4); g.lineCap = 'round'; for (let i = 0; i < 150; i++) { const x = X0 + r.next() * (W - X0), y = 240 + r.next() * 500, l = 14 + r.next() * 26; g.lineWidth = 0.8 + r.next(); g.beginPath(); g.moveTo(x, y); g.lineTo(x - l * 0.22, y + l); g.stroke(); }
   },
   // Morning through a tall window, crossing an empty room.
   daylight(g, P, r) {
@@ -175,18 +172,12 @@ const ART = {
     g.strokeStyle = rgba(P.ink, 0.3); g.lineWidth = 1.2; for (let i = 0; i < 7; i++) { const y = 734 + i * 7; g.beginPath(); g.moveTo(X0 + 20 + i * 30, y); g.lineTo(W - 30 - i * 44, y); g.stroke(); }
     g.fillStyle = rgba(P.b, 0.9); for (const [x, y, w] of [[96, 372, 120], [150, 392, 150], [430, 618, 130], [398, 636, 110]]) { g.beginPath(); g.roundRect(x, y, w, 11, 6); g.fill(); }
   },
-  // Seven flames, and the one light they make together.
-  seven(g, P, r) {
-    const cy = 440, N = 7, at = (i, R, q = 0) => [CX + Math.cos(-Math.PI / 2 + ((i + q) / N) * TAU) * R, cy + Math.sin(-Math.PI / 2 + ((i + q) / N) * TAU) * R];
-    const l = g.createRadialGradient(CX, cy, 6, CX, cy, 300); l.addColorStop(0, rgba(P.ink, 0.95)); l.addColorStop(0.16, rgba(P.a, 0.55)); l.addColorStop(1, rgba(P.a, 0)); g.fillStyle = l; g.fillRect(X0, 236, W - X0, 540);
-    for (let i = 0; i < N; i++) { g.fillStyle = rgba(P.ink, 0.13); path(g, [[CX, cy], at(i, 520, -0.12), at(i, 520, 0.12)], true); g.fill(); g.fillStyle = rgba(P.ink, 0.2); path(g, [[CX, cy], at(i, 430, -0.045), at(i, 430, 0.045)], true); g.fill(); }
-    // The star the seven draw, in one line.
-    g.strokeStyle = P.ink; g.lineWidth = 3; path(g, Array.from({ length: N }, (_, k) => at((k * 3) % N, 156)), true); g.stroke(); g.lineWidth = 1.2; ring(g, CX, cy, 156, 1.4); ring(g, CX, cy, 170, 3); for (let i = 0; i < 84; i++) { const a = (i / 84) * TAU; g.fillStyle = i % 12 ? rgba(P.ink, 0.6) : P.a; disc(g, CX + Math.cos(a - Math.PI / 2) * 180, cy + Math.sin(a - Math.PI / 2) * 180, i % 12 ? 1.4 : 4); }
-    g.fillStyle = P.ink; disc(g, CX, cy, 25); g.fillStyle = P.bg; disc(g, CX, cy, 17); g.fillStyle = P.a; disc(g, CX, cy, 9);
-    // The candles, the tallest in the middle.
-    for (let i = 0; i < N; i++) { const x = CX + (i - 3) * 70, h = 104 - Math.abs(i - 3) * 19 + r.next() * 8, y = 776; g.fillStyle = P.ink; g.fillRect(x - 15, y - h, 30, h); g.fillStyle = rgba(P.bg, 0.24); g.fillRect(x + 4, y - h, 11, h); g.fillStyle = P.ink; g.beginPath(); g.ellipse(x, y - h, 15, 4.5, 0, 0, TAU); g.fill(); for (const [q, d] of [[-10, 24], [7, 38]]) { g.beginPath(); g.roundRect(x + q - 3.5, y - h, 7, d, 4); g.fill(); }
-      g.strokeStyle = P.bg; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y - h); g.lineTo(x + 1, y - h - 11); g.stroke(); const f = g.createRadialGradient(x, y - h - 24, 2, x, y - h - 24, 42); f.addColorStop(0, rgba(P.b, 0.75)); f.addColorStop(1, rgba(P.b, 0)); g.fillStyle = f; disc(g, x, y - h - 24, 42);
-      g.fillStyle = P.b; g.beginPath(); g.moveTo(x, y - h - 52); g.bezierCurveTo(x + 4, y - h - 36, x + 12, y - h - 28, x + 10, y - h - 16); g.arc(x, y - h - 16, 10, 0, Math.PI); g.bezierCurveTo(x - 12, y - h - 28, x - 4, y - h - 36, x, y - h - 52); g.fill(); g.fillStyle = P.ink; g.beginPath(); g.ellipse(x, y - h - 14, 4.4, 9, 0, 0, TAU); g.fill(); }
+  // The line a skater leaves on the ice, turning in three, with snow coming down.
+  'winter-waltz'(g, P, r) {
+    const l = g.createRadialGradient(CX, 520, 20, CX, 520, 300); l.addColorStop(0, rgba(P.b, 0.5)); l.addColorStop(1, rgba(P.b, 0)); g.fillStyle = l; g.fillRect(X0, 236, W - X0, 550);
+    const at = (t, k) => [CX + Math.cos(t) * (150 + 74 * Math.cos(3 * t)) * k, 520 + Math.sin(t) * (150 + 74 * Math.cos(3 * t)) * k];
+    for (const [k, w, c] of [[1.04, 1.4, rgba(P.ink, 0.5)], [1, 4.4, P.ink], [0.72, 2.6, P.a], [0.46, 1.8, rgba(P.ink, 0.7)], [0.24, 1.4, P.a]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); for (let i = 0; i <= 240; i++) g[i ? 'lineTo' : 'moveTo'](...at((i / 240) * TAU, k)); g.closePath(); g.stroke(); }
+    for (let i = 0; i < 70; i++) { const s = i < 14 ? 7 + r.next() * 8 : 0, x = X0 + 14 + r.next() * (W - X0 - 28), y = 250 + r.next() * 520; if (!s) { g.fillStyle = rgba(P.ink, 0.35 + r.next() * 0.6); disc(g, x, y, 1 + r.next() * 2.4); continue; } g.strokeStyle = P.ink; g.lineWidth = 1.6; for (let q = 0; q < 6; q++) { const a = (q / 6) * TAU; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * s, y + Math.sin(a) * s); for (const d of [-0.5, 0.5]) { g.moveTo(x + Math.cos(a) * s * 0.6, y + Math.sin(a) * s * 0.6); g.lineTo(x + Math.cos(a + d) * s * 0.95, y + Math.sin(a + d) * s * 0.95); } g.stroke(); } }
   },
   // A telephone off the hook, its cord all over the page.
   hotline(g, P) {
@@ -200,8 +191,8 @@ const ART = {
 };
 // Which cloth of its world each book is bound in, and the title as it is set, line by line.
 const BOOK = {
-  'golden-dreams': [1, 'Golden', 'Dreams'], experience: [0, 'Experience'], witcher: [3, 'Toss a Coin', 'to Your', 'Witcher'], interstellar: [3, 'Interstellar'], careless: [2, 'Careless', 'Whisper'], wheresmylove: [0, "Where's", 'My Love'],
-  mind: [2, 'Where Is', 'My Mind'], 'clair-de-lune': [1, 'Clair', 'de Lune'], 'fur-elise': [0, 'F\u00fcr Elise'], beanie: [2, 'Beanie'], apologize: [3, 'Apologize'], daylight: [1, 'On the Nature', 'of Daylight'], idea10: [2, 'Idea 10'], idea22: [0, 'Idea 22'], idea1: [1, 'Idea 1'], hotline: [3, 'Hotline', 'Bling'], seven: [1, 'Light of', 'the Seven'],
+  'golden-dreams': [1, 'Golden', 'Dreams'], experience: [0, 'Experience'], witcher: [3, 'Toss a Coin', 'to Your', 'Witcher'], 'north-shore-lights': [3, 'North Shore', 'Lights'], careless: [2, 'Careless', 'Whisper'], wheresmylove: [0, "Where's", 'My Love'],
+  mind: [2, 'Where Is', 'My Mind'], 'clair-de-lune': [1, 'Clair', 'de Lune'], 'fur-elise': [0, 'F\u00fcr Elise'], beanie: [2, 'Beanie'], 'rain-on-the-bay': [3, 'Rain on', 'the Bay'], daylight: [1, 'On the Nature', 'of Daylight'], idea10: [2, 'Idea 10'], idea22: [0, 'Idea 22'], idea1: [1, 'Idea 1'], hotline: [3, 'Hotline', 'Bling'], 'winter-waltz': [1, 'Winter', 'Waltz'],
 };
 
 let weave = null;

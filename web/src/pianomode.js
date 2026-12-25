@@ -7,6 +7,7 @@ import { LOW, HIGH, saidName } from './pure/pianokeys.js';
 import { makeLesson, PARTS, stepsOf } from './pure/lesson.js';
 import { makeRecording, asSong } from './pure/recording.js';
 import { DEFAULTS, WORLDS, HEARTS, WAYS, choose } from './pure/pianolooks.js';
+import { makeShuffle } from './pure/shuffle.js';
 import { SONGS } from './audio/pure/songs.js';
 import { settle } from './pace.js';
 import { makePianoScreen, makeSongChip } from './pianoscreen.js';
@@ -14,17 +15,17 @@ import { makeFall } from './pianofall.js';
 import { makePages } from './pianopages.js';
 import { songBooks, bookThumb, warmBooks } from './songbooks.js';
 
-const RATES = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5], KEPT = 'loft.piano.mine', FALL = 3.2, REST = 3500;
+const RATES = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5], KEPT = 'loft.piano.mine', FALL = 3.2, REST = 3500, BREATH = 2500;
 
 export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, toast = () => {}, store = null, panels = null, lights = null, coarse = false, soundOn = () => true, host = document.body, params = null }) {
   const get = k => params?.get(k) ?? null;
   let look = choose(get), records = null, active = false, screen = null, stage = null, mode = 'free', shown = 0;
   let song = null, rest = 0, rate = 1, loop = null, loopFrom = null, duet = false, names = store?.get('loft.notenames') === '1';
   let lesson = null, part = 'tune', hands = 1, waits = true, held = true, by = coarse ? 'pointer' : 'letters', struck = -1e9, moved = 0, lessons = 0, foot = false, asked = '';
-  let recording = null, mine = null, middle = 64, own = [], ownFrom = 0, ownRun = 0, trail = [], plugged = false, ports = null;
+  let shuffle = makeShuffle(SONGS.map(s => s.id)), coming = 0, recording = null, mine = null, middle = 64, own = [], ownFrom = 0, ownRun = 0, trail = [], plugged = false, ports = null;
   const down = new Map(), real = new Map(), letterKeys = piano.keymap;
   try { mine = asSong(JSON.parse(store?.get(KEPT) || 'null')); } catch { /* not one */ }
-  const chip = makeSongChip({ host, stop: () => { piano.fadeSong(0.8); chip.show(null); } });
+  const chip = makeSongChip({ host, stop: () => { wait(); piano.fadeSong(0.8); chip.show(null); } });
   const secs = () => performance.now() / 1000, finders = new WeakMap(), colours = () => WORLDS[look.world];
   const find = d => { let f = finders.get(d); if (!f) finders.set(d, f = finder(d.notes, n => Math.max(0.06, n.hold - 0.04))); return f; };
   const data = () => (song ? songData(song === 'mine' ? mine : song, duet && mode === 'listen') : null);
@@ -64,12 +65,20 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, toas
   const at = () => (lesson ? lesson.at : piano.song ? piano.song.at : rest);
   const playing = () => (lesson ? !held : piano.playing);
   function partsOf(d) { const sizes = new Map(PARTS.map(p => [p, stepsOf(d.notes, p).reduce((n, s) => n + s.notes.length, 0)])); return PARTS.filter(p => sizes.get(p) && !(p === 'tune' && sizes.get('tune') === sizes.get('right'))); }
-  function letGo() { if (lesson) rest = lesson.at; else if (piano.song) rest = piano.song.at; piano.stopSong(); lesson = null; pedal(false); trail = []; }
+  // One song after another until told to stop: a breath after the last note, the next begins, sitting there or gone.
+  function wait(then) { clearTimeout(coming); coming = then ? setTimeout(() => { coming = 0; then(); }, BREATH) : 0; }
+  function another() {
+    if (!soundOn()) { chip.show(null); return; }
+    song = shuffle.after(song); rest = 0; loop = loopFrom = null;
+    listen(0); if (!active) chip.show(data().title);
+  }
+  function letGo() { wait(); if (lesson) rest = lesson.at; else if (piano.song) rest = piano.song.at; piano.stopSong(); lesson = null; pedal(false); trail = []; }
   function listen(from = rest) {
     const d = data(); if (!d) return;
+    wait();
     if (!soundOn()) { onSilent(); say(); return; }
     if (from >= d.duration - 0.1) from = 0;
-    if (piano.playSong(song === 'mine' ? mine : song, { duet, from, rate, loop, onEnd: ({ completed }) => { if (completed) { rest = 0; if (active) say(); else chip.show(null); } } })) onPlay();
+    if (piano.playSong(song === 'mine' ? mine : song, { duet, from, rate, loop, onEnd: ({ completed }) => { if (!completed) return; rest = 0; if (song !== 'mine') wait(another); if (active) say(); else if (!coming) chip.show(null); } })) onPlay();
     say();
   }
   // What of a step you can get at, as you are playing now; the letters and the small keyboard go where the step is.
@@ -231,7 +240,7 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, toas
     async ahead() { await this.warm(); await rehearse(); },
     enter() {
       if (active) return;
-      active = true; shown = 0; moved = performance.now(); chip.show(null);
+      wait(); active = true; shown = 0; moved = performance.now(); chip.show(null);
       const loud = parseFloat(store?.get('loft.piano.loud')); if (loud >= 0) piano.setLevel(loud);
       // Back at the piano with the song still playing, it is shown.
       if (piano.song) mode = 'listen'; else { mode = 'free'; song = null; rest = 0; }
@@ -241,10 +250,10 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, toas
     exit(keep = false) {
       if (!active) return;
       letAll(); lesson = null; pedal(false); trail = []; if (recording) record();
-      if (piano.playing && keep) chip.show(data().title); else piano.fadeSong();
+      if ((piano.playing || coming) && keep) chip.show(data().title); else { wait(); piano.fadeSong(); }
       active = false; mode = 'free'; shut();
     },
-    stopSong() { piano.fadeSong(0.8); chip.show(null); }, get left() { return chip.on; },
+    stopSong() { wait(); piano.fadeSong(0.8); chip.show(null); }, get left() { return chip.on; },
     // For the sheet music on the piano's desk: the song on now or the lesson under way, when it is one of the songs.
     get sheet() { const d = lesson?.data || piano.song?.data || (mode === 'free' ? null : data()); if (!d || d.from === mine) return null; return lesson ? { id: d.id, run: lesson.run, at: lesson.at, live: false } : piano.song ? { ...piano.song, live: true } : null; },
     // Where on the keyboard the playing is, in metres from its middle.

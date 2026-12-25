@@ -91,23 +91,23 @@ const RUN = {
     await p.keyboard.press('Enter');
     await until(p, () => document.querySelector('.pn-books')); await p.waitForTimeout(900); await shot(p, 'books');
     const at = await p.evaluate(() => { const R = document.querySelector('.pn-books'); return { parts: [...R.querySelectorAll('h4')].map(h => [h.textContent, h.nextSibling.children.length]), title: R.querySelector('h3').textContent, by: R.querySelector('.bk-info p').textContent, persian: /[\u0600-\u06ff]/.test(R.textContent), ribbons: R.querySelectorAll('.bk-rib').length, up: R.querySelector('.up').textContent }; });
-    check("books: Behbod's five favorites on a shelf of their own, twelve others; the name in English, with who wrote it", JSON.stringify(at.parts) === '[["Behbod\'s favorites",5],["All the others",12]]' && at.title === 'Golden Dreams' && /Javad Maroufi.*Arranged by Behbod/.test(at.by) && !at.persian && at.ribbons === 5 && at.up === 'EscBack', JSON.stringify(at));
+    check("books: Behbod's four favorites on a shelf of their own, thirteen others; the name in English, with who wrote it", JSON.stringify(at.parts) === '[["Behbod\'s favorites",4],["All the others",13]]' && at.title === 'Golden Dreams' && /Javad Maroufi.*Arranged by Behbod/.test(at.by) && !at.persian && at.ribbons === 4 && at.up === 'EscBack', JSON.stringify(at));
     const seen = []; for (let i = 0; i < 17; i++) { await p.keyboard.press('ArrowRight'); seen.push(await p.evaluate(() => [document.querySelector('.bk-info h3').textContent, document.querySelector('.bk-info b').textContent])); }
     check('books: the arrows go round all seventeen and home again, each with who wrote it', new Set(seen.map(s => s[0])).size === 17 && seen.at(-1)[0] === 'Golden Dreams' && seen.every(s => s[1].length > 5), JSON.stringify(seen.at(-1)));
     // The ring on the open book's top edge, the E just over it.
     await p.waitForTimeout(800);
     const mark = await p.evaluate(() => { const q = document.querySelector('.bk .prompt').getBoundingClientRect(), o = document.querySelector('.bk .pring').getBoundingClientRect(), t = document.querySelector('.bk-item.on .bk-board').getBoundingClientRect(); return [o.x + 6 - (t.x + t.width / 2), o.y + 6 - t.y, o.y - q.bottom]; });
     check('books: the ring is on the top edge of the open book, the E just over it', Math.abs(mark[0]) < 3 && Math.abs(mark[1]) < 3 && mark[2] > 0 && mark[2] < 40, JSON.stringify(mark));
-    await p.locator('.bk-row button[aria-label="Interstellar"]').click(); await p.keyboard.press('KeyE'); await p.waitForTimeout(300);
-    const shut = await p.evaluate(() => [!!document.querySelector('.pn-books'), document.querySelectorAll('.bk-act button').length, __loft.audio.piano.playing]);
-    check('books: one whose song is not in does not open and offers nothing to press', shut.join() === 'true,0,false', JSON.stringify(shut));
+    await p.locator('.bk-row button[aria-label="North Shore Lights"]').click(); await p.waitForTimeout(300);
+    const own = await p.evaluate(() => [document.querySelector('.bk-info p').textContent, document.querySelectorAll('.bk-act button').length, document.querySelectorAll('.bk-item.plays').length]);
+    check('books: every one of the seventeen can be heard and learned, his own pieces under his own name', /Behbod/.test(own[0]) && !/arranged/i.test(own[0]) && own[1] === 2 && own[2] === 17, JSON.stringify(own));
     const tabs = []; for (let i = 0; i < 20; i++) { await p.keyboard.press('Tab'); tabs.push(await p.evaluate(() => (document.activeElement.closest('.pn-books') ? 1 : 0))); }
     await p.keyboard.press('Escape');
     check('books: Tab stays in the menu, Esc goes back to the piano, still seated', tabs.every(Boolean) && await p.evaluate(() => !document.querySelector('.pn') && __loft.mode === 'sit'));
     await ctx.close();
     const site = await sit(b, DESK, '');
     await site.p.keyboard.press('Enter'); await until(site.p, () => document.querySelector('.pn-books'));
-    check('books: on the site only the songs that play are on the shelves', (await site.p.evaluate(() => [...document.querySelectorAll('.bk-row button')].map(e => e.getAttribute('aria-label')).join())) === 'Golden Dreams,Clair de Lune,Für Elise');
+    check('books: on the site all seventeen are on the shelves, his favorites first', await site.p.evaluate(() => { const L = [...document.querySelectorAll('.bk-row button')].map(e => e.getAttribute('aria-label')); return L.length === 17 && L.slice(0, 4).join() === 'Golden Dreams,Clair de Lune,On the Nature of Daylight,Idea 10'; }));
     check('books: no page errors', !errs.length && !site.errs.length, [...errs, ...site.errs].slice(0, 3).join(' | ')); await site.ctx.close();
   },
   async listen(b) {
@@ -165,6 +165,22 @@ const RUN = {
     const left = await p.evaluate(() => { const c = document.querySelector('.pc-chip'), r = c?.getBoundingClientRect(); return { on: __loft.audio.piano.playing, says: c?.textContent, in: !!r && r.right <= innerWidth && r.top > document.getElementById('snd').getBoundingClientRect().bottom, sheet: __piano.sheet.state.song }; });
     await shot(p, 'left');
     check('stand: the second choice leaves it playing, and the house says what plays with a Stop', music && left.on && left.says === 'Golden DreamsStop' && left.in && left.sheet === 'golden-dreams', JSON.stringify(left));
+    // To the end of a song and into the next, whoever is there to hear it.
+    const over = async () => { const was = await p.evaluate(() => { const s = __loft.audio.piano.song; __loft.audio.piano.seek(s.data.duration - 0.6); return s.id; }), quiet = await until(p, () => !__loft.audio.piano.song, null, 9000); return { was, quiet }; };
+    const next = async was => ((await until(p, w => __loft.audio.piano.playing && __loft.audio.piano.song.id !== w, was, 6000)) ? p.evaluate(() => ({ id: __loft.audio.piano.song.id, title: __loft.audio.piano.song.data.title, says: document.querySelector('.pc-chip')?.textContent, lit: document.querySelector('.ps') ? __loft.pianoMode.state.song : null })) : null);
+    await p.evaluate(() => { const A = __loft.audio, duck = A.duckMusic; window.__house = 0; A.duckMusic = (level, ...rest) => { if (level > 0) window.__house++; return duck(level, ...rest); }; });
+    const one = await over(), two = await next(one.was);
+    check('stand: left playing, another song follows the last one, and the house says which', one.quiet && two && two.id !== one.was && two.says === `${two.title}Stop`, JSON.stringify({ one, two }));
+    check('stand: between the two the house keeps its own music down', await p.evaluate(() => __house === 0));
+    await over(); await p.waitForTimeout(500); await p.keyboard.press('KeyP'); await p.waitForTimeout(3500);
+    check('stand: stopped between two songs, no other begins', await p.evaluate(() => !__loft.audio.piano.song && !document.querySelector('.pc-chip')));
+    await p.evaluate(() => __loft.act('piano')); await until(p, () => __loft.mode === 'sit' && document.querySelector('.ps')); await p.waitForTimeout(1600);
+    await take(p, 'golden-dreams', 'listen'); await until(p, () => __loft.audio.piano.playing); await p.waitForTimeout(400);
+    const here = await over(), after = await next(here.was);
+    check('listen: sitting there it goes on to another song too, and shows it', here.quiet && after && after.lit === after.id && after.id !== 'golden-dreams', JSON.stringify({ here, after }));
+    await over(); await button(p, 'Free play').click(); await p.waitForTimeout(3500);
+    check('listen: gone back to free play between two songs, none begins', await p.evaluate(() => !__loft.audio.piano.song && __loft.pianoMode.state.mode === 'free'));
+    await take(p, 'golden-dreams', 'listen'); await until(p, () => __loft.audio.piano.playing); await button(p, 'Leave it playing').click(); await until(p, () => __loft.mode === 'walk'); await p.waitForTimeout(900);
     await p.keyboard.press('KeyP');
     check('stand: P stops it from anywhere', await until(p, () => !__loft.audio.piano.song && !document.querySelector('.pc-chip'), null, 4000));
     check('stand: no page errors', !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();

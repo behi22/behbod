@@ -3,6 +3,20 @@ import { GOLDEN_DREAMS } from './goldendreams.js';
 import { BOOKS } from './books.js';
 import { clairDeLune } from './played/clair-de-lune.js';
 import { furElise } from './played/fur-elise.js';
+import { idea10 } from './played/idea10.js';
+import { idea22 } from './played/idea22.js';
+import { idea1 } from './played/idea1.js';
+import { mind } from './played/mind.js';
+import { careless } from './played/careless.js';
+import { hotline } from './played/hotline.js';
+import { witcher } from './played/witcher.js';
+import { wheresmylove } from './played/wheresmylove.js';
+import { beanie } from './played/beanie.js';
+import { daylight } from './played/daylight.js';
+import { experience } from './played/experience.js';
+import { rainOnTheBay } from './played/rain-on-the-bay.js';
+import { northShoreLights } from './played/north-shore-lights.js';
+import { winterWaltz } from './played/winter-waltz.js';
 
 // The songs that play. Golden Dreams is written out: `parts` is the written music, the tune (`lead`), what goes on around it
 // on the same staff (`fill`) and the left hand (any other name), and `take` the playing, every note with its own time and
@@ -14,6 +28,20 @@ import { furElise } from './played/fur-elise.js';
 // Both: `marking`, the tempo word as printed, and `meter`. `duet`: between which bars BH-22 plays the tune along, an octave
 // up, how loud, and from which key up.
 const PLAYED = {
+  'winter-waltz': { meter: [3, 4], keys: [[0, -2]], ...winterWaltz },
+  'north-shore-lights': { meter: [7, 8], keys: [[0, 2]], ...northShoreLights },
+  'rain-on-the-bay': { meter: [4, 4], keys: [[0, -1]], ...rainOnTheBay },
+  experience: { meter: [4, 4], keys: [[0, 3]], ...experience },
+  daylight: { meter: [4, 4], keys: [[0, -5]], ...daylight },
+  beanie: { meter: [3, 4], keys: [[0, 4]], ...beanie },
+  wheresmylove: { meter: [4, 4], keys: [[0, -5]], ...wheresmylove },
+  witcher: { meter: [4, 4], keys: [[0, -5]], ...witcher },
+  hotline: { meter: [4, 4], keys: [[0, 0]], ...hotline },
+  careless: { meter: [4, 4], keys: [[0, -3]], ...careless },
+  mind: { meter: [4, 4], keys: [[0, 4]], ...mind },
+  idea1: { meter: [3, 4], keys: [[0, -3]], ...idea1 },
+  idea22: { meter: [3, 4], keys: [[0, 5]], ...idea22 },
+  idea10: { meter: [3, 4], keys: [[0, -2]], ...idea10 },
   'fur-elise': { meter: [3, 8], marking: 'Poco moto', flat: [10], duet: { bars: [[7.6, 16], [35.6, 44], [72.6, 80]], vel: 0.36, above: 69 }, ...furElise },
   'clair-de-lune': { meter: [9, 8], marking: 'Andante très expressif', keys: [[0, -5], [36, 4], [42, -5]], ...clairDeLune },
   'golden-dreams': {
