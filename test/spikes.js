@@ -65,9 +65,9 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       check('standing at the start, the TV\'s match is repainted while in sight (repaints a second)', sent / secs > 5, (sent / secs).toFixed(1));
       const withUp = med(timed.filter(f => f.up).map(f => f.gpu)), without = med(timed.filter(f => !f.up).map(f => f.gpu));
       check('a repaint costs the graphics card no more than 3 ms over a frame without one (median ms, with and without)', withUp - without < 3, `${withUp.toFixed(1)} and ${without.toFixed(1)}`);
-      // The three frames after each repaint, against the rest.
-      const after = new Set();
-      timed.forEach((f, k) => { if (f.up) for (let j = k; j <= k + 3 && j < timed.length; j++) after.add(j); });
+      // The three frames after each repaint, against the rest (fewer where frames come so slowly that three leave no rest).
+      const behind = n => { const s = new Set(); timed.forEach((f, k) => { if (f.up) for (let j = k; j <= k + n && j < timed.length; j++) s.add(j); }); return s; };
+      const after = [3, 2, 1, 0].map(behind).find(s => timed.length - s.size >= 20) || behind(0);
       const p90 = xs => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length * 0.9)]; };
       const near = p90(timed.filter((f, k) => after.has(k)).map(f => f.dt)), rest = p90(timed.filter((f, k) => !after.has(k)).map(f => f.dt));
       check('the frames right after a repaint are no slower than the rest (90th percentile ms, after and rest)', near < rest + 8, `${near.toFixed(1)} and ${rest.toFixed(1)}`);

@@ -21,7 +21,7 @@ const SCREENS = {
   scope: { name: 'the telescope', at: 'telescope', go: act('telescope'), up: () => __loft.mode === 'scope' && __loft.scope.kitReady, rest: 3000 },
   arcade: { name: 'the arcade', at: 'arcade', go: act('arcade'), up: () => !!document.querySelector('.g-pick'), rest: 2000 },
   chess: { name: 'chess', most: 125, at: 'holochess', go: act('holochess'), up: () => !!document.querySelector('.g-ch-pick'), rest: 2000 },
-  nard: { name: 'backgammon', at: 'backgammon', go: act('backgammon'), up: () => !!document.querySelector('.g-bgx-pick'), rest: 2500 },
+  nard: { name: 'backgammon', at: 'backgammon', go: act('backgammon'), up: () => !!document.querySelector('.g-bgx-pick'), rest: 2500, most: 75 },
   play: { name: "backgammon's play button", from: 'nard', go: press('.g-bgx-pick .g-main'), up: () => document.querySelector('.g-bgx').dataset.phase === 'open', rest: 2500 },
   albums: { name: 'the album wall', at: 'albums', go: act('albums'), up: () => true, rest: 2000 },
   films: { name: "the films' corner", most: 75, late: true, at: 'video0', go: act('video0'), up: () => document.querySelectorAll('.scr-tile').length === 3, rest: 3500 },

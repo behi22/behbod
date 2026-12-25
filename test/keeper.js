@@ -484,7 +484,8 @@ const STUDIO_FLOOR = [19.2, 1.7, 0.45];
       const { ctx, p, errs } = await open(b, DESK);
       const early = await p.evaluate(() => __keeper.weekSave.stats);
       check("the house's match for the week does not start while the house opens", !early.started && !early.done, JSON.stringify(early));
-      await p.waitForFunction(() => __keeper.weekSave.stats.done, null, { timeout: 120000, polling: 500 });
+      // Here frames come one right after the other, so it gets its one slice a second, and the match has some 200.
+      await p.waitForFunction(() => __keeper.weekSave.stats.done, null, { timeout: 300000, polling: 500 });
       const st = await p.evaluate(() => __keeper.weekSave.stats);
       check('later it is played out in spare moments, never more than a few ms at a time', st.done && st.slowest < 6 && st.clock > 0 && /^\d{4}-W\d{2}$/.test(st.week), JSON.stringify(st));
       await p.evaluate(() => __loft.act('tv'));
