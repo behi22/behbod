@@ -5,7 +5,9 @@ blender -b --factory-startup -P blender/build_world.py              (full qualit
 blender -b --factory-startup -P blender/build_world.py -- mid      (half the full bake's size and samples: enough to judge a look)
 blender -b --factory-startup -P blender/build_world.py -- reuse     (finish and export the last full bake again)
 blender -b --factory-startup -P blender/build_world.py -- reuse only=shell   (finish and export just these again from their saved bakes)
+blender -b --factory-startup -P blender/build_world.py -- reuse only=shell box=-0.1,1,5,0.1,3.6,6   (bake just the faces that reach into that box again, in Blender's metres, into the saved bake)
 blender -b --factory-startup -P blender/build_world.py -- only=gallery,shell   (bake just these zones; the rest stay as they are)
+blender -b --factory-startup -P blender/build_world.py -- rugs cpu=12   (the light on each rug, about a quarter of an hour; only=rug_lounge,kilim for some)
 blender -b --factory-startup -P blender/build_world.py -- meta  (only write web/assets/world.json, for the layout checks)
 blender -b --factory-startup -P blender/build_world.py -- only=studio cpu=8   (bake on 8 processor cores instead of the graphics chip)
 blender -b --factory-startup -P blender/build_world.py -- sealed  (check that no ray gets through the walls, ceiling or floor; no bake)
@@ -49,5 +51,17 @@ if 'sealed' in ARGS:
     from lib import sealed
     from zones.layout import W, D, H, WALL
     sys.exit(0 if sealed.report(sealed.leaks(W, D, H, WALL)) else 1)
+if not ONLY or ONLY & {'lounge', 'lounge_soft', 'rug_lounge'}:
+    # What an ordinary day has on the coffee table, for the shade it throws; its own light is build_feasts.py's.
+    from feasts.bake import stand_by
+    stand_by('everyday', 'shelf')
+# The Persian wall pieces shade and light the rooms they hang in; their own light is baked by blender/build_persia.py.
+from lib import wallpieces
+wallpieces.hang()
+BOX = next((tuple(float(v) for v in a[4:].split(',')) for a in ARGS if a.startswith('box=')), None)
 CPU = next((int(a[4:]) for a in ARGS if a.startswith('cpu=')), 0)
-bake.build_all(ROOT, draft='draft' in ARGS, exposure=EXPOSURE, reuse='reuse' in ARGS, only=ONLY, cpu=CPU, mid='mid' in ARGS)
+if 'rugs' in ARGS:
+    from lib import ruglight
+    ruglight.bake(ROOT, ONLY, CPU)
+    sys.exit(0)
+bake.build_all(ROOT, draft='draft' in ARGS, exposure=EXPOSURE, reuse='reuse' in ARGS, only=ONLY, cpu=CPU, mid='mid' in ARGS, box=BOX)

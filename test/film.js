@@ -28,7 +28,7 @@ const state = p => p.evaluate(() => {
   const pic = { top: top + bar, bottom: top + h - bar }, skip = box.querySelector('.i-skip'), load = document.getElementById('loading');
   const rect = el => (el && !el.closest('[hidden]') && el.getClientRects().length ? el.getBoundingClientRect() : null);
   const off = el => { const q = rect(el); return !q || q.top >= pic.bottom - 1 || q.bottom <= pic.top + 1; };
-  return { src: v.currentSrc || v.src, t: v.currentTime, muted: v.muted, controls: v.controls, note: box.querySelector('.film-note')?.textContent || '',
+  return { src: v.currentSrc || v.src, t: v.currentTime, muted: v.askedMuted, controls: v.controls, note: box.querySelector('.film-note')?.textContent || '',
     fits: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5, fill: Math.max(w / innerWidth, h / innerHeight),
     ratio: w / h, label: skip?.textContent || '', gain: window.__loft?.houseGain ?? null, scene: document.querySelector('.i-end') ? 'end' : 'film',
     clear: off(skip) && off(load.querySelector('.i-gauge')) && off(load.querySelector('.i-bh')) && off(load.querySelector('.say')), over: load.classList.contains('over'), loadShown: getComputedStyle(load).display !== 'none' };
@@ -54,7 +54,7 @@ async function chrome() {
       gauge: !!document.querySelector('#loading .i-gauge .i-bh svg'), wide: document.documentElement.scrollWidth <= innerWidth }));
     check(`${tag}: the door draws the house, offers the story and shows the loading line`, door.press === (opts.hasTouch ? 'TAP TO START' : 'PRESS ANY KEY') && door.paths === 14 && door.gauge && door.wide, JSON.stringify(door));
     await p.waitForFunction(() => document.querySelector('#film.ready') && document.querySelector('#enter.ready') && document.querySelector('#enter').getAttribute('aria-disabled') === 'false', null, { timeout: 90000 });
-    if (opts.hasTouch) await p.tap('#film'); else await p.keyboard.press('k');
+    if (opts.hasTouch) await p.tap('#film'); else await p.keyboard.press(' ');
     const played = await playing(p);
     let s = await state(p);
     check(`${tag}: ${opts.hasTouch ? 'a tap' : 'any key'} plays the ${cut} cut at the door`, played && s && s.src.endsWith(`home-film-${cut}.mp4`), s && `${s.src.split('/').pop()} at ${s.t.toFixed(1)} s`);
@@ -62,11 +62,16 @@ async function chrome() {
     check(`${tag}: the house is silent while it plays`, s && s.gain === 0, s && `gain ${s.gain}`);
     check(`${tag}: it says how to skip it`, s && s.label === (opts.hasTouch ? 'Hold to skip' : 'Hold SPACE to skip'), s && s.label);
     check(`${tag}: the loading line, BH-22 and the skip ring stay off the picture`, s && s.over && s.clear, JSON.stringify(s && { over: s.over, clear: s.clear }));
-    // The room stops drawing while it plays.
-    const f0 = await p.evaluate(() => __loft.renderer.info.render.frame);
-    await p.waitForTimeout(1000);
-    const f1 = await p.evaluate(() => __loft.renderer.info.render.frame);
+    // The room stops drawing while it plays; things that come late are made ready behind it, a frame each.
+    let f0, f1;
+    for (let i = 0; i < 12 && (f0 === undefined || f1 !== f0); i++) {
+      f0 = await p.evaluate(() => __loft.renderer.info.render.frame);
+      await p.waitForTimeout(1000);
+      f1 = await p.evaluate(() => __loft.renderer.info.render.frame);
+    }
     check(`${tag}: the room stops drawing behind the story`, f1 === f0, `${f1 - f0} frames in a second`);
+    // How high I get from here on: the Space that played the story once made me jump as it ended.
+    await p.evaluate(() => { const L = __loft; window.__rise = [L.pos.y, L.pos.y]; (function look() { __rise = [Math.min(__rise[0], L.pos.y), Math.max(__rise[1], L.pos.y)]; requestAnimationFrame(look); })(); });
     // A short press never skips; a held one does, and you are in with the house's sound back.
     if (opts.hasTouch) {
       await p.tap('.video.film');
@@ -82,6 +87,8 @@ async function chrome() {
     await p.waitForTimeout(1500);
     const inn = await inside(p);
     check(`${tag}: holding skips it and lets you in, sound back on`, !inn.film && inn.gate && inn.gain > 0.8 && inn.mode === 'walk', JSON.stringify(inn));
+    const rise = await p.evaluate(() => __rise[1] - __rise[0]);
+    check(`${tag}: and I stand at the door, no jump`, rise < 0.1, `${rise.toFixed(3)} m`);
     // Regression: the faded door's buttons stayed clickable (and reachable by Tab) in the middle of the screen all visit.
     const doorAfter = await p.evaluate(() => [...document.querySelectorAll('#gate button')].map(b => {
       const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
@@ -216,7 +223,7 @@ async function ending() {
   // wait out the story, and with it skipped are all painted before the house is shown, so its first look has them.
   const big = await p.evaluate(() => {
     const T = __loft.screens.textures, map = n => __loft.scene.getObjectByName(n)?.material?.map?.image;
-    const pics = { view: T.backdrop.image, neon: T.neon.image, mat: T.mat.image, postit: T.postit.image, kit: T.jersey.image, stickers: map('laptop_stickers'), miniature: map('miniature_picture') };
+    const pics = { view: T.backdrop.image, neon: T.neon.image, mat: T.mat.image, postit: T.postit.image, kit: T.jersey.image, stickers: map('laptop_stickers') };
     return Object.fromEntries(Object.entries(pics).map(([k, c]) => [k, c ? { w: c.width, when: [...(window.__painted.get(c) || [])], sent: window.__sent.get(c) || [] } : null]));
   });
   check('ending: the biggest pictures wait out the story, and skipped, are all painted before the house is shown',

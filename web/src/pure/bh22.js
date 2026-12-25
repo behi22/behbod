@@ -1,3 +1,8 @@
+// Where BH-22's parts turn when it stands, as blender/build_bh22.py built them (metres; x to its left, y up, z ahead; the
+// leg on its left, the other is its mirror). The eyes, the antenna's bulb and the glass of tea on its head are measured
+// from the dome.
+export const JOINTS = { dome: 0.17, eye: [0, 0.075, 0.0725], tip: [0.066, 0.206, -0.01], hip: [0.062, 0.158, 0], cup: [-0.03, 0.1472, 0], knee: [0.064, 0.1025, -0.014], axle: [0.064, 0.045, 0.004], wheel: [0.083, 0.045, 0.004] };
+
 // BH-22's moods show in its eyes: hearts when it is fond of someone, happy arcs when something good happens, x x when it
 // is knocked about or loses. `colour` (linear, as bright as the eyes glow) is null where the eyes keep their colour.
 export const MOODS = {

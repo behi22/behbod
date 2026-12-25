@@ -96,15 +96,23 @@ test('settings mark the current choice of each option', () => {
   assert.deepEqual(on, [['high'], ['on'], ['down'], ['party'], ['gold'], ['plain']]);
 });
 
+// Regression: the button only said "change it", so a press that had just woken the sound turned it off again.
+test('the sound buttons ask for the opposite of what they say', () => {
+  for (const app of ['settings', 'music']) for (const sound of [true, false]) {
+    const acts = rows(app, { records: [{ id: 'a', title: 'A' }], sound }).flatMap(x => x.pills || []).filter(p => /^(sound )?(on|off)$/i.test(p.label));
+    assert.deepEqual(acts.map(p => [p.on, p.act]), [[sound, sound ? 'sound:off' : 'sound:on']], app);
+  }
+});
+
 test('an action keeps the colons in its argument', () => {
   assert.deepEqual(parseAct('link:https://github.com/behi22'), { kind: 'link', arg: 'https://github.com/behi22' });
-  assert.deepEqual(parseAct('sound'), { kind: 'sound', arg: '' });
+  assert.deepEqual(parseAct('newtab'), { kind: 'newtab', arg: '' });
 });
 
 test('every window lays its rows out inside itself, with no text running under a button', async () => {
   const { layout, textWidth, appById } = await import('../../web/src/pure/desktop.js');
   const records = [
-    { id: 'lofi', title: 'Night Shift', mood: 'Chill lo-fi hip hop: dusty drums, warm Rhodes chords, vinyl crackle' },
+    { id: 'lofi', title: 'Night Shift', mood: 'Chill lo-fi hip hop: dusty drums and warm Rhodes chords' },
     { id: 'synth', title: 'Lions Gate', mood: 'Synthwave night drive: arpeggios, pads, gated snare' },
     { id: 'persian', title: 'Dastgah', mood: 'Persian-inspired: santur in Shur over tombak and a soft drone' },
     { id: 'piano', title: 'Rain Piano', mood: 'Soft solo piano' },

@@ -3,16 +3,18 @@ shelf, the Shahnameh and the khatam box, bean bags and an arc lamp; the dressing
 mirror and the unlocks on their stands; the collection cabinet and a cushion nook at the east end; hanging plants on
 the glass rail; a kilim on the west wall over the reading nook."""
 import math
-from lib.core import zone, box, cyl, sphere, plane, tube, collider, point, screen, interact, seat, rug, wallspot, char_light, area, lamp, potted, tilt_obj, META
-from zones.layout import MEZZ_Z, MEZZ
+from lib.core import zone, box, cyl, sphere, plane, tube, collider, screen, interact, seat, rug, on_rug, hanging, wallspot, char_light, area, lamp, tilt_obj, META
+from zones.layout import MEZZ_Z
 
 
 def build(M, E, G):
-    with zone('mezz', px=2048):
+    # The house's many small lamps leave more grain than the few before them did: four times the samples.
+    with zone('mezz', px=2048, samples=4):
         z = MEZZ_Z
-        # Reading loft: a rug, two bean bags, an arc lamp, the lectern with the story book, the trophy shelf.
-        rug('rug_mezz', (3.3, 2.3, z), M['rug'], r=1.25)
+        # Reading loft: the Gabbeh, two bean bags, an arc lamp, the lectern with the story book, the trophy shelf.
+        rug('rug_mezz', (3.2, 2.49, z), (0.225, 0.105, 0.063), size=(3.0288, 2.0496), curl=(-1, -1))
         for i, (bx, by, m) in enumerate(((2.45, 3.25, 'beanbag'), (4.2, 3.35, 'cushion_teal'))):
+            on_rug(bx, by, z, 0.3)
             sphere(f'mezz_bean{i}', 0.4, (bx, by, z + 0.19), M[m], sub=3, scale=(1, 1.05, 0.5))
             sphere(f'mezz_bean{i}_dent', 0.26, (bx + 0.02, by + 0.05, z + 0.34), M[m], sub=3, scale=(1, 1, 0.35))
             collider(f'mezz_bean{i}', (bx - 0.4, by - 0.42, z - 1), (bx + 0.4, by + 0.42, z + 0.38))
@@ -31,8 +33,9 @@ def build(M, E, G):
         collider('lectern', (3.35, 1.0, z - 1), (3.85, 1.4, z + 1.05))
         interact('book', 'Read the story', (3.6, 1.95, z), r=0.5)
         box('trophy_shelf', (2.4, 0.32, 1.6), (3.2, 0.16, z + 0.8), M['walnut'], bevel=0.008)
+        # The boards stand 4 mm proud of the case's front, never in its plane.
         for k in range(3):
-            box(f'trophy_board{k}', (2.36, 0.3, 0.02), (3.2, 0.17, z + 0.2 + k * 0.5), M['black'])
+            box(f'trophy_board{k}', (2.36, 0.3, 0.02), (3.2, 0.174, z + 0.2 + k * 0.5), M['black'])
         for k, zz in enumerate((0.68, 1.18, 1.58)):
             box(f'trophy_led{k}', (2.3, 0.01, 0.008), (3.2, 0.31, z + zz), E['warm_soft'], kind='emit')
         for i, (tx, tz, kind) in enumerate(((2.2, 0.21, 'cup'), (2.7, 0.21, 'ball'), (3.3, 0.21, 'cup'), (3.9, 0.21, 'medal'),
@@ -114,19 +117,23 @@ def build(M, E, G):
                 tube(f'rail_vine{i}_{k}', [(x + math.cos(a) * 0.1, 4.62 + math.sin(a) * 0.1, z + 0.86), (x + math.cos(a) * 0.16, 4.64 + math.sin(a) * 0.14, z + 0.5), (x + math.cos(a) * 0.12, 4.7 + math.sin(a) * 0.1, z + 0.1 - (k % 3) * 0.25)], 0.012, M['leaf2' if k % 2 else 'leaf'])
         # A woven kilim behind the reading nook, on a walnut rod, with a small brass picture light over it.
         KY, KZ, KW, KH = 2.3, z + 1.66, 1.9, 1.3
-        plane('screen_kilim', KW, KH, (0.024, KY, KZ), M['paper'], '+X')
-        screen('kilim', (0.024, KY, KZ), KW, KH, normal='+X')
+        RX, RZ, RR = 0.05, KZ + KH / 2 + 0.02, 0.014
+        hanging('kilim', (0.047, KY, z + 1.683), KW, 1.255, (0.19, 0.09, 0.07), rod=(RX, RZ, RR))
         wallspot('kilim', 'w_mezz', KY - KW / 2 - 0.1, KY + KW / 2 + 0.1, KZ - KH / 2, KZ + KH / 2 + 0.3)
-        cyl('kilim_rod', 0.014, KW + 0.14, (0.05, KY, KZ + KH / 2 + 0.02), M['walnut'], axis='Y', seg=12)
+        cyl('kilim_rod', RR, KW + 0.14, (RX, KY, RZ), M['walnut'], axis='Y', seg=12)
         for sy in (-1, 1):
-            sphere(f'kilim_rod_end{sy}', 0.022, (0.05, KY + sy * (KW / 2 + 0.08), KZ + KH / 2 + 0.02), M['brass'], sub=1)
-            box(f'kilim_bracket{sy}', (0.05, 0.012, 0.03), (0.025, KY + sy * (KW / 2 + 0.03), KZ + KH / 2 + 0.02), M['brass'])
+            sphere(f'kilim_rod_end{sy}', 0.022, (RX, KY + sy * (KW / 2 + 0.08), RZ), M['brass'], sub=1)
+            box(f'kilim_bracket{sy}', (0.05, 0.012, 0.03), (0.025, KY + sy * (KW / 2 + 0.03), RZ), M['brass'])
         box('kilim_light_arm', (0.16, 0.012, 0.012), (0.08, KY, KZ + KH / 2 + 0.2), M['brass'])
         box('kilim_light', (0.05, 0.7, 0.03), (0.16, KY, KZ + KH / 2 + 0.19), M['brass'], bevel=0.006)
         box('kilim_light_glow', (0.03, 0.66, 0.004), (0.16, KY, KZ + KH / 2 + 0.173), E['warm_soft'], kind='emit')
 
         lamp('L_arc', 120, (2.95, 1.65, z + 1.8), (1.0, 0.75, 0.45))
-        area('L_kilim', 55, (0.65, 0.06), (0.22, 2.3, z + 2.5), (0, math.radians(35), 0), (1.0, 0.8, 0.55))
+        # Right under its lamp, along it, down over the kilim. On the wall so near a lamp would be a hard bright strip, finer
+        # than the wall's light map can hold: the wall has a wide soft light of its own instead.
+        k = area('L_kilim', 22, (0.03, 0.64), (0.16, KY, KZ + KH / 2 + 0.168), (0, math.radians(-5), 0), (1.0, 0.8, 0.55))
+        k.data.spread, k['not_in'] = math.radians(150), 'shell'
+        area('L_kilim_wall', 5, (0.3, 0.9), (0.42, KY, KZ + KH / 2 + 0.09), (0, math.radians(90), 0), (1.0, 0.8, 0.55))['zone'] = 'shell'
         lamp('L_dressing', 70, (6.8, 1.8, z + 2.7), (1.0, 0.85, 0.7))
         lamp('L_collection', 50, (10.1, 0.8, z + 2.2), (1.0, 0.85, 0.7))
         char_light('point', '#ffc08a', 2.0, (3.2, 2.0, z + 2.0), 4.5)

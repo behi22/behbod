@@ -1,0 +1,168 @@
+// The storybook's painting: it stands large on one side of the screen (across the top on a tall one), drifts slowly in
+// and out, and melts into its own blurred, darkened continuation under the words. A new one crossfades in.
+import { frame } from './pure/storyframe.js';
+import { picFile } from './pure/storybook.js';
+
+export const FADE = 720;
+export const STAY = 350;
+const LEG = 26000, LATE = 250, APART = 240;
+export const STAGE_CSS = `
+.sbk-stage, .sbk-pic, .sbk-pic canvas { position: absolute; inset: 0; }
+.sbk-stage { overflow: hidden; background: var(--tone); }
+.sbk-pic { opacity: 0; transition: opacity var(--fade); }
+.sbk-pic.on { opacity: 1; }
+.sbk-pic canvas { width: 100%; height: 100%; }
+.sbk-wash { position: absolute; inset: 0; pointer-events: none; }
+.sbk-pan { position: absolute; left: 0; top: 0; box-sizing: border-box; border: 0 solid transparent; transform-origin: 0 0; will-change: transform; }
+.sbk-pan img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.sbk-pan img.sharp { opacity: 0; transition: opacity .45s ease-out; }
+.sbk-pan img.sharp.on { opacity: 1; }
+`;
+const el = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+
+// A soft ramp from nothing to full, so the edge of the painting is never a line.
+const RAMP = [[0, 0], [0.14, 0.04], [0.3, 0.18], [0.5, 0.5], [0.7, 0.82], [0.86, 0.96], [1, 1]];
+const melt = (dir, len) => `linear-gradient(${dir}, ${RAMP.map(([t, a]) => `rgba(0,0,0,${a}) ${(len * t).toFixed(1)}px`).join(', ')})`;
+function setMask(node, list) {
+  node.style.webkitMaskImage = node.style.maskImage = list.join(', ') || 'none';
+  // Repeated, a mask's far end shows as a line along an edge that falls between two pixels.
+  node.style.webkitMaskRepeat = node.style.maskRepeat = 'no-repeat';
+  if (list.length > 1) { node.style.webkitMaskComposite = 'source-in'; node.style.maskComposite = 'intersect'; }
+}
+const SHADE = 0.76, NEAR = 0.3, DEEP = 0.95;
+
+// The painting carried on past its own edges as in a mirror, far out of focus (drawn tiny and grown in steps) and
+// shaded, so from the painting to the words it only ever gets darker. `gap`: where the words end, where a painting
+// that stands clear of them begins, and how far apart those are: its light runs out from one to the other.
+function extend(canvas, img, tone, W, H, p, w, h, gap) {
+  const step = (src, cw, ch) => { const c = el('canvas'); c.width = cw; c.height = ch; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, cw, ch); return c; };
+  const tw = 20, th = Math.max(8, Math.round(tw * H / W)), first = el('canvas'), k = tw / W;
+  first.width = tw; first.height = th;
+  const g = first.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  const small = step(img, Math.max(4, Math.round(w * k)), Math.max(4, Math.round(h * k)));
+  for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
+    const x = (p.x + i * w) * k, y = (p.y + j * h) * k;
+    if (x > tw || y > th || x + w * k < 0 || y + h * k < 0) continue;
+    g.save(); g.translate(x + (i % 2 ? w * k : 0), y + (j % 2 ? h * k : 0)); g.scale(i % 2 ? -1 : 1, j % 2 ? -1 : 1); g.drawImage(small, 0, 0, w * k, h * k); g.restore();
+  }
+  // Four copies half a pixel apart at each doubling, so no step of it shows as a band.
+  let c = first;
+  for (let n = 0; n < 5; n++) {
+    const d = el('canvas'), q = d.getContext('2d');
+    d.width = c.width * 2; d.height = c.height * 2; q.imageSmoothingQuality = 'high';
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([dx, dy], i) => { q.globalAlpha = 1 / (i + 1); q.drawImage(c, dx - 1, dy - 1, d.width + 2, d.height + 2); });
+    c = d;
+  }
+  canvas.width = c.width; canvas.height = c.height;
+  const o = canvas.getContext('2d');
+  o.drawImage(c, 0, 0);
+  o.fillStyle = tone;
+  if (gap) {
+    const [from, to, far] = [gap[0] * c.width / W, gap[1] * c.width / W, Math.min(1, gap[2] / (W * 0.1))], near = SHADE + (NEAR - SHADE) * far, deep = SHADE + (DEEP - SHADE) * far;
+    const hex = a => tone + Math.round(a * 255).toString(16).padStart(2, '0'), g = o.createLinearGradient(from, 0, to, 0);
+    for (let i = 0; i <= 8; i++) { const t = i / 8; g.addColorStop(t, hex(deep + (near - deep) * t * t * (3 - 2 * t))); }
+    o.fillStyle = g;
+  } else o.globalAlpha = SHADE;
+  o.fillRect(0, 0, c.width, c.height);
+}
+
+export function makeStage() {
+  const root = el('div', 'sbk-stage'), kept = new Map(), figs = new Set();
+  let cur = null, view = null, token = 0, since = 0, asked = 0, frames = new Map();
+  root.setAttribute('role', 'img');
+
+  // A picture fetched once and, a sharp one, decoded; the last few stay ready. A small one is drawn as it comes: on a
+  // busy machine a decode() waits its turn behind the sharp ones.
+  const bring = (img, src) => new Promise((ok, no) => { img.onload = () => ok(img); img.onerror = no; img.decoding = 'sync'; img.src = src; });
+  function load(src, small = false) {
+    if (!kept.has(src)) {
+      const img = new Image();
+      if (!small) { img.decoding = 'async'; img.src = src; }
+      kept.set(src, { img, ready: small ? bring(img, src) : img.decode().then(() => img) });
+      kept.get(src).ready.catch(() => kept.delete(src));
+      if (kept.size > 24) kept.delete(kept.keys().next().value);
+    }
+    return kept.get(src).ready;
+  }
+  // Taken off, its drift ends too: one without an end holds its painting for good.
+  const off = fig => { fig.move?.cancel(); fig.node.remove(); figs.delete(fig); };
+  const framed = pic => { if (!frames.has(pic)) frames.set(pic, frame(pic, view)); return frames.get(pic); };
+  const sharpFor = pic => picFile(pic, Math.max(pic.w, pic.h) * framed(pic).to.k * Math.min(devicePixelRatio || 1, 2));
+
+  function lay(fig) {
+    const { pic } = fig, f = framed(pic), { W, full } = view;
+    fig.node.style.setProperty('--bar', `${view.bar}px`);
+    fig.pan.style.width = `${f.w}px`; fig.pan.style.height = `${f.h}px`;
+    // On an edge that melts away the painting stops just short of its box, whose last pixel two masks can leave showing.
+    fig.pan.style.borderWidth = ['t', 'r', 'b', 'l'].map(e => (f.bare[e] ? '2px' : '0')).join(' ');
+    const at = p => `translate3d(${p.x.toFixed(2)}px, ${p.y.toFixed(2)}px, 0) scale(${(p.k / f.to.k).toFixed(5)})`;
+    const t = fig.move?.currentTime ?? 0;
+    fig.move?.cancel();
+    fig.pan.style.transform = at(f.from);
+    if (!still.matches) {
+      fig.move = fig.pan.animate([{ transform: at(f.from) }, { transform: at(f.to) }], { duration: LEG, direction: 'alternate', iterations: Infinity, easing: 'cubic-bezier(.45, 0, .55, 1)' });
+      fig.move.currentTime = t;
+    }
+    setMask(fig.pan, [f.bare.l && melt('to right', view.meltX), f.bare.r && melt('to left', view.meltX * (view.side ? 0.5 : 1)), f.bare.t && melt('to bottom', view.meltY), f.bare.b && melt('to top', view.meltY)].filter(Boolean));
+    const start = f.from.x + view.meltX * 0.6, gap = view.side && start > view.clear[0] ? [view.clear[0] - view.meltX * 0.5, start, start - view.clear[0]] : null;
+    if (fig.tile.naturalWidth) extend(fig.ext, fig.tile, pic.tone, W, full, f.from, pic.w * f.from.k, pic.h * f.from.k, gap);
+  }
+
+  return {
+    root,
+    // view: storyframe.js's, and how long an edge takes to melt each way, made for `pic`: another painting still on the
+    // screen is about to fade, and stays where it is.
+    layout(pic, v) { view = v; frames = new Map(); if (cur?.pic === pic && pic) { lay(cur); if (cur.src !== sharpFor(pic)) sharpen(cur); } },
+    show(pic) {
+      // Asked for again, also while it is still on its way: nothing to do.
+      if (cur && cur.pic === pic) return;
+      const mine = ++token, old = [...figs], drop = () => setTimeout(() => old.forEach(off), FADE + 60), hide = () => old.forEach(o => o.node.classList.remove('on'));
+      root.style.setProperty('--tone', pic?.tone || '#14161c');
+      root.setAttribute('aria-label', pic?.what || '');
+      cur = null;
+      if (!pic) { hide(); drop(); return; }
+      const fig = { pic, node: el('div', 'sbk-pic'), ext: el('canvas'), pan: el('div', 'sbk-pan'), tile: el('img'), move: null, src: '' };
+      fig.tile.alt = ''; fig.tile.draggable = false;
+      // Its colour and the shade under the words are its own, so all of it comes in one fade.
+      fig.node.style.setProperty('--tone', pic.tone);
+      fig.pan.append(fig.tile); fig.node.append(fig.ext, fig.pan, el('div', 'sbk-wash'));
+      cur = fig; figs.add(fig);
+      const up = () => {
+        if (mine !== token) return;
+        // Turned faster than this, the paintings do not pile up: only the last one asked for comes.
+        const wait = since + APART - performance.now();
+        if (wait > 0) { setTimeout(up, wait); return; }
+        since = performance.now();
+        lay(fig); root.append(fig.node); void fig.node.offsetWidth; fig.node.classList.add('on'); drop();
+      };
+      // The small one is all but always here already; the sharp one takes its place the moment it is decoded.
+      const small = picFile(pic, 0);
+      load(small, true).then(() => bring(fig.tile, small)).then(up, () => { if (mine === token) { hide(); drop(); } });
+      // Going by quickly, the sharp one is only fetched for where I stop.
+      const quick = performance.now() - asked < STAY;
+      asked = performance.now();
+      if (quick) setTimeout(() => { if (cur === fig) sharpen(fig); }, STAY); else sharpen(fig);
+      // Slow in coming, it leaves its own dark colour behind the new words, not the painting before it.
+      setTimeout(() => { if (mine === token && !fig.node.isConnected) hide(); }, LATE);
+    },
+    // Fetches pictures ahead, so turning to one never waits: some small, one sharp.
+    small(pics) { pics.forEach(p => load(picFile(p, 0), true).catch(() => {})); },
+    sharp(pic) { load(sharpFor(pic)).catch(() => {}); },
+    stop() { token++; cur = null; kept.clear(); figs.forEach(off); },
+  };
+  function sharpen(fig) {
+    const src = fig.src = sharpFor(fig.pic);
+    load(src).then(() => {
+      if (cur !== fig || fig.src !== src) return;
+      const img = el('img', 'sharp');
+      img.alt = ''; img.draggable = false; img.src = src;
+      return img.decode().then(() => {
+        const was = [...fig.pan.querySelectorAll('.sharp')];
+        fig.pan.append(img); void img.offsetWidth; img.classList.add('on');
+        setTimeout(() => was.forEach(w => w.remove()), 500);
+      });
+    }).catch(() => {});
+  }
+}

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { b2t } from './engine.js';
 import { GAMES, SHELF, shelfSlots } from './pure/shelf.js';
 import { paintSpine, coverStep, coverReady, fontsReady } from './covers.js';
+import { paused } from './pure/slices.js';
 
 // The texture: the spines side by side, each SW by SH (13 by 213 mm at about 3.6 px a mm), and a column of flat colours
 // for the other faces: each case's plastic top and its sides, and the bookends' steel.
@@ -16,7 +17,8 @@ const STEEL = 20;
 const SLICE = 4, NEAR = 5;
 
 export function makeGameShelf(scene, { adopt = () => {}, renderer = null } = {}) {
-  const later = typeof requestIdleCallback === 'function' ? f => requestIdleCallback(f, { timeout: 1500 }) : f => setTimeout(() => f({ timeRemaining: () => SLICE }), 200);
+  const idle = typeof requestIdleCallback === 'function' ? f => requestIdleCallback(f, { timeout: 1500 }) : f => setTimeout(() => f({ timeRemaining: () => SLICE }), 200);
+  const later = f => idle(left => { const until = paused(); if (until) until.then(() => later(f)); else f(left); });
   const slots = shelfSlots();
   const canvas = document.createElement('canvas');
   canvas.width = AW; canvas.height = AH;

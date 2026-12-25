@@ -34,7 +34,9 @@ FAMILIES = {
     'stool':   dict(seat=0.77, hip_back=0.10, lean=-6, feet=(0.10, 0.33), spread=0.10, hands='counter', head=-4, mid=None),
     # The egg chair: sat low in its bowl near the lip, the legs hanging down over it, the head well under the shell's top.
     'egg':     dict(seat=0.60, hip_back=0.12, lean=14, feet=(0.28, 0.24), toes=50, spread=0.12, hands='knees', head=-8, mid=None),
-    'recline': dict(seat=0.40, hip_back=0.32, lean=38, feet=(0.34, 0.076), spread=0.14, hands='belly', head=-22, mid='chair'),
+    # The balcony's low deck chairs: the hips far enough forward that the knees clear the front board and the shins hang free
+    # of it, the shoulders back against the chair's back.
+    'recline': dict(seat=0.42, hip_back=0.32, lean=46, feet=(0.24, 0.076), spread=0.14, hands='belly', head=-22, mid='chair'),
     'piano':   dict(seat=0.57, hip_back=0.30, lean=-7, feet=(0.12, 0.076), spread=0.13, hands='keys', head=-12, mid='chair'),
     # The window seat: back against the pillows on the glass, knees up, feet on the cushion.
     'nook':    dict(seat=0.53, hip_back=0.14, lean=14, feet=(0.06, 0.60), spread=0.10, hands='knees', head=-8, mid='chair', knees_up=True),
@@ -102,6 +104,47 @@ def two_bone(arm, upper, lower, target, pole):
     aim(arm, upper, up_dir)
     joint = head(arm, lower)
     aim(arm, lower, (a + dn * dist) - joint)
+
+
+def room(x, y, z):
+    """A way in the page's axes (x to his left, y up, z ahead) in the character's."""
+    return Vector((x, -z, y))
+
+
+def _palm(arm, side):
+    """The way the palm faces, in the hand bone's own axes."""
+    bones = arm.data.bones
+    across = bones[f'hand_{side}'].matrix_local.to_3x3().inverted() @ (bones[f'ring_01_{side}'].head_local - bones[f'index_01_{side}'].head_local)
+    across.y = 0
+    return Vector((0, 1, 0)).cross(across.normalized()) * (1 if side == 'r' else -1)
+
+
+def bend(arm, bone, side, rad, on_top=False):
+    """A finger bone bent toward the palm by `rad` from how it is made, or `on_top` of how it is."""
+    bones = arm.data.bones
+    M = bones[bone].matrix_local.to_3x3()
+    y, palm = M @ Vector((0, 1, 0)), bones[f'hand_{side}'].matrix_local.to_3x3() @ _palm(arm, side)
+    pb = _pb(arm, bone)
+    pb.rotation_mode = 'QUATERNION'
+    q = Quaternion(M.inverted() @ y.cross(palm - y * palm.dot(y)).normalized(), rad)
+    pb.rotation_quaternion = pb.rotation_quaternion @ q if on_top else q
+
+
+def turn_forearm(arm, side, rad):
+    """The forearm turned about its length, the hand staying as it is."""
+    low, hand = f'lowerarm_{side}', f'hand_{side}'
+    held = _pb(arm, hand).matrix.copy()
+    M = _pb(arm, low).matrix.copy()
+    R = (Quaternion((head(arm, hand) - head(arm, low)).normalized(), rad).to_matrix() @ M.to_3x3()).to_4x4()
+    R.translation = M.translation
+    _pb(arm, low).matrix = R
+    _update()
+    _pb(arm, hand).matrix = held
+    _update()
+
+
+def is_arm(name):
+    return name.startswith(('clavicle_', 'upperarm_', 'lowerarm_', 'hand_', 'index_', 'middle_', 'ring_', 'pinky_', 'thumb_'))
 
 
 def leaned(deg):

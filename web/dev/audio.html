@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Loft Audio Bench</title>
+<base href="../">
 <link rel="icon" href="data:,">
 <style>
   :root { --bg: #14161a; --panel: #1d2026; --ink: #e8e6e1; --dim: #9a978f; --accent: #e0a458; --on: #6fc3a0; }
@@ -33,7 +34,7 @@
 </head>
 <body>
 <h1>Loft audio bench</h1>
-<p style="color: var(--dim); margin: 0">Every sound here is synthesised live. The first click starts the audio context. Piano keys: A W S E D F T G Y H U J K, Z and X shift the octave, hold Shift for the sustain pedal.</p>
+<p style="color: var(--dim); margin: 0">Every sound here is the house's own. The first click starts the audio context. Piano keys: A W S E D F T G Y H U J K, Z and X shift the octave, hold Shift for the sustain pedal.</p>
 
 <section>
   <h2>Records</h2>
@@ -56,7 +57,14 @@
 </section>
 
 <section>
-  <h2>Ambience</h2>
+  <h2>Pets, the fan and the treat jar</h2>
+  <p style="color: var(--dim); margin: 0">Recordings, one button per moment, heard from the position picked above. Each play differs a little.</p>
+  <div id="pets"></div>
+  <pre id="made"></pre>
+</section>
+
+<section>
+  <h2>Background</h2>
   <div class="row" id="amb"></div>
 </section>
 
@@ -66,14 +74,14 @@
 </section>
 
 <script type="module">
-import { Sound } from '../sound.js';
-import { makeAudio } from '../src/audio/index.js';
-import { makeEngine, makeClock, stats } from '../src/audio/core.js';
-import { offlineRecord, sequence } from '../src/audio/music.js';
-import { pianoVoice } from '../src/audio/synths.js';
-import { makeSfx } from '../src/audio/sfx.js';
-import { makeAmbience } from '../src/audio/ambience.js';
-import { RECORDS } from '../src/audio/pure/records.js';
+import { Sound } from './sound.js';
+import { makeAudio } from './src/audio/index.js';
+import { makeEngine, makeClock, stats } from './src/audio/core.js';
+import { offlineRecord, sequence } from './src/audio/music.js';
+import { pianoVoice } from './src/audio/synths.js';
+import { makeSfx } from './src/audio/sfx.js';
+import { SOUNDS as BACKGROUND } from './src/audio/pure/background.js';
+import { RECORDS } from './src/audio/pure/records.js';
 
 const $ = id => document.getElementById(id);
 const sound = new Sound();
@@ -136,18 +144,41 @@ const pos = () => posVal();
 const fx = [
   ['BH-22 happy', () => audio.sfx.bh22('happy', pos())], ['curious', () => audio.sfx.bh22('curious', pos())], ['sad', () => audio.sfx.bh22('sad', pos())], ['alert', () => audio.sfx.bh22('alert', pos())],
   ...['hello', 'Behbod', 'oh no', 'yay', 'follow me'].map(w => ['"' + w + '"', () => audio.sfx.bh22Word(w, pos())]),
-  ['mouse', () => audio.sfx.mouse(pos())], ['meow', () => audio.sfx.meow(pos())], ['woof', () => audio.sfx.woof(pos())], ['pant', () => audio.sfx.pant(pos())],
   ['glass door', () => audio.sfx.door('glass', pos())], ['bookcase', () => audio.sfx.door('bookcase', pos())], ['wardrobe', () => audio.sfx.door('wardrobe', pos())],
   ['ball kick', () => audio.sfx.kick(pos())], ['target hit', () => audio.sfx.hit(pos())], ['miss', () => audio.sfx.miss(pos())],
   ['achievement', () => audio.sfx.achievement(pos())], ['DEPLOY', () => audio.sfx.deploy(pos())], ['click', () => audio.sfx.click(pos())], ['holo blip', () => audio.sfx.blip(pos())], ['pour tea', () => audio.sfx.pour(pos())],
 ];
 for (const [t, f] of fx) btn($('fx'), t, f);
-for (const name of ['purr', 'printer']) { let on = false; btn($('fx'), name + ' loop', b => { on = !on; audio.sfx[name](on, pos()); b.classList.toggle('on', on); }); }
 
-for (const name of ['rain', 'fire', 'city', 'waves', 'wind']) {
+const PETS = {
+  Pishi: [
+    ['finishes a treat', s => s.pishi('treat', pos())], ['hops off the seat I want', s => s.pishi('seat', pos())], ['after pushing the pen off the desk', s => s.pishi('pen', pos())],
+    ['sees birds at the window', s => s.pishi('birds', pos())], ['Jessi comes too close', s => s.pishi('hiss', pos())],
+    ['purrs when petted', s => s.purr(pos())], ['purrs on my lap (new)', s => s.purr(pos(), 8)], ['purrs kneading her blanket (new)', s => s.purr(pos(), 6)],
+  ],
+  Jessi: [
+    ['answers BH-22', s => s.jessi('hello', pos())], ['I throw her ball', s => s.jessi('throw', pos())], ['drops the ball at my feet', s => s.jessi('drop', pos())],
+    ['starts a trick', s => s.jessi('trick', pos())], ['finishes a trick', s => s.jessi('done', pos())], ['hears the treat jar', s => s.jessi('jar', pos())],
+    ['finishes her biscuit', s => s.jessi('biscuit', pos())], ['brings her rope toy', s => s.jessi('toy', pos())], ['caught her tail', s => s.jessi('tail', pos())],
+    ['I come back after a while', s => s.jessi('welcome', pos())], ['howls with the piano', s => s.howl(pos())], ['begs at the tea bar', s => s.jessi('beg', pos())],
+    ['meets me at the front door (new)', s => s.jessi('door', pos())], ['plays tag with BH-22 (new)', s => s.jessi('tag', pos())], ['BH-22 brings her ball (new)', s => s.jessi('ball', pos())],
+  ],
+  'BH-22 and the house': [
+    ['BH-22 switches the desk fan on', s => s.fan(pos())], ['the pen lands on the floor', s => s.pen('floor', pos())], ['the pen lands back on the desk', s => s.pen('desk', pos())],
+    ['the treat jar is shaken', s => s.rattle(pos())],
+  ],
+};
+for (const [who, moments] of Object.entries(PETS)) {
+  const row = document.createElement('div'), name = document.createElement('label');
+  row.className = 'row'; name.textContent = who; row.append(name); $('pets').append(row);
+  for (const [t, f] of moments) btn(row, t, () => f(audio.sfx));
+}
+
+const heard = {};
+for (const name of Object.keys(BACKGROUND)) {
   const l = document.createElement('label'), r = document.createElement('input');
   r.type = 'range'; r.min = 0; r.max = 1; r.step = 0.01; r.value = 0;
-  r.oninput = () => { sound.start(); audio.ambience.set(name, +r.value); };
+  r.oninput = () => { sound.start(); heard[name] = +r.value; };
   l.append(name + ' ', r); $('amb').append(l);
 }
 
@@ -155,8 +186,10 @@ audio.setListener([0, 1, 0], [0, 0, -1]);
 let last = performance.now();
 (function frame(t) {
   audio.tick((t - last) / 1000); last = t;
+  audio.background.hear(heard, 0, false);
   $('lvl').style.width = (audio.music.level() * 100).toFixed(1) + '%';
   $('now').textContent = audio.music.current ? 'Playing ' + audio.music.current + ', beats ' + beats : '';
+  $('made').textContent = sound.on ? audio.sfx.residentsMade().length + ' recordings in' : '';
   $('stats').textContent = JSON.stringify({ ...stats, songNotes, litKeys: lit, ctx: sound.ctx ? sound.ctx.state : 'not started' });
   requestAnimationFrame(frame);
 })(last);
@@ -206,14 +239,14 @@ function pitch(buf, from = 0.08, len = 0.25) {
   const a = r[lag - 1], b = r[lag], c = r[lag + 1], shift = (a - c) / (2 * (a - 2 * b + c) || 1);
   return sr / (lag + shift);
 }
-const fakeEnv = e => ({ sound: { on: true }, eng: () => e, ready: () => e, clock: makeClock() });
+const fakeEnv = e => ({ sound: { on: true }, eng: () => e, ready: () => e, awake: () => e, clock: makeClock() });
 
 window.audioCheck = {
-  async records(seconds, noCrackle = false) {
+  async records(seconds) {
     const out = [];
     for (const r of RECORDS) {
       const seq = sequence(r.id), secs = seconds || seq.duration, t0 = performance.now();
-      const buf = await offline(secs, (e, ctx) => { const rec = offlineRecord(e, r.id, { crackle: !noCrackle }); rec.window(0, 0.5); for (let t = 0.25; t < secs; t += 0.25) ctx.suspend(t).then(() => { rec.window(t + 0.25, t + 0.5); ctx.resume(); }); });
+      const buf = await offline(secs, (e, ctx) => { const rec = offlineRecord(e, r.id); rec.window(0, 0.5); for (let t = 0.25; t < secs; t += 0.25) ctx.suspend(t).then(() => { rec.window(t + 0.25, t + 0.5); ctx.resume(); }); });
       out.push({ id: r.id, bpm: r.bpm, seconds: +secs.toFixed(1), renderMs: Math.round(performance.now() - t0), beatsInLoop: seq.bars * seq.beatsPerBar, expectedBeat: +seq.beatDur.toFixed(3), ...beatPeriod(buf, seq.beatDur), ...measure(buf) });
     }
     return out;
@@ -230,22 +263,13 @@ window.audioCheck = {
   async sfx() {
     const calls = [['bh22 happy', s => s.bh22('happy')], ['bh22 curious', s => s.bh22('curious')], ['bh22 sad', s => s.bh22('sad')], ['bh22 alert', s => s.bh22('alert')],
       ...['hello', 'Behbod', 'oh no', 'yay', 'follow me'].map(w => ['word ' + w, s => s.bh22Word(w)]),
-      ['mouse', s => s.mouse()], ['meow', s => s.meow()], ['woof', s => s.woof()], ['pant', s => s.pant()],
       ['door glass', s => s.door('glass')], ['door bookcase', s => s.door('bookcase')], ['door wardrobe', s => s.door('wardrobe')],
       ['kick', s => s.kick()], ['hit', s => s.hit()], ['miss', s => s.miss()], ['achievement', s => s.achievement()], ['deploy', s => s.deploy()],
-      ['click', s => s.click()], ['blip', s => s.blip()], ['pour', s => s.pour()], ['purr', s => s.purr(true)], ['printer', s => s.printer(true)],
-      ['meow at 10 m', s => s.meow([0, 0, -10])], ['meow 4 m left', s => s.meow([-4, 0, 0])], ['meow 4 m right', s => s.meow([4, 0, 0])]];
+      ['click', s => s.click()], ['blip', s => s.blip()], ['pour', s => s.pour()],
+      ['hello at 10 m', s => s.bh22Word('hello', [0, 0, -10])], ['hello 4 m left', s => s.bh22Word('hello', [-4, 0, 0])], ['hello 4 m right', s => s.bh22Word('hello', [4, 0, 0])]];
     const out = [];
     for (const [name, f] of calls) {
       const buf = await offline(3.2, e => { e.ctx.listener.positionX && (e.ctx.listener.positionX.value = 0); f(makeSfx(fakeEnv(e))); });
-      out.push({ name, ...measure(buf) });
-    }
-    return out;
-  },
-  async ambience() {
-    const out = [];
-    for (const name of ['rain', 'fire', 'city', 'waves', 'wind']) {
-      const buf = await offline(4, e => makeAmbience(fakeEnv(e)).set(name, 1));
       out.push({ name, ...measure(buf) });
     }
     return out;

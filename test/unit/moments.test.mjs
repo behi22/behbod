@@ -23,11 +23,11 @@ test('one showy moment at a time, then a calm gap before the next', () => {
 
 test('each moment has its own cooldown, counted from when it started', () => {
   const m = makeMoments({ start: -1e9 });
-  assert.ok(m.start('chatter', 0));
-  m.end('chatter', 5);
-  assert.equal(m.ready('chatter', 5 + GAP), false);
-  assert.equal(m.ready('chatter', MOMENTS.chatter.cool - 0.01), false);
-  assert.equal(m.ready('chatter', MOMENTS.chatter.cool), true);
+  assert.ok(m.start('birds', 0));
+  m.end('birds', 5);
+  assert.equal(m.ready('birds', 5 + GAP), false);
+  assert.equal(m.ready('birds', MOMENTS.birds.cool - 0.01), false);
+  assert.equal(m.ready('birds', MOMENTS.birds.cool), true);
   assert.equal(m.ready('keywalk', 5 + GAP), true, 'another one only waits for the gap');
 });
 
@@ -106,8 +106,8 @@ test('picking by weight, with a boost', () => {
   for (let i = 0; i < n; i++) if (pickMoment(['zoomies', 'keywalk'], MOMENTS, rand(), { zoomies: 4 }) === 'zoomies') late++;
   assert.ok(late / n > share + 0.2, 'zoomies more likely when boosted');
   assert.equal(pickMoment([], MOMENTS, 0.5), null);
-  assert.equal(pickMoment(['keys', 'howl'], MOMENTS, 0.5), null, 'none of these has a weight');
-  assert.equal(pickMoment(['keys', 'tail'], MOMENTS, 0.999999), 'tail');
+  assert.equal(pickMoment(['nudge', 'howl'], MOMENTS, 0.5), null, 'none of these has a weight');
+  assert.equal(pickMoment(['nudge', 'tail'], MOMENTS, 0.999999), 'tail');
 });
 
 test('zoomies late at night by Vancouver time, BH-22 low on power through the night', () => {

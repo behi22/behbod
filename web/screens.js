@@ -8,8 +8,9 @@ import { makeDeskGames } from './src/deskgames.js';
 import { ferdowsiLines } from './src/pure/shahnameh.js';
 import { nowruzLines } from './src/pure/nowruz.js';
 import { WALLPAPERS } from './src/pure/desktop.js';
-import { newReader, readerGo, readerLayout } from './src/pure/reader.js';
-import { paintStory, paintWallpaper } from './src/shah/scenes.js';
+import { newReader, readerGo, readerLayout, DESK_U } from './src/pure/reader.js';
+import { picFile } from './src/pure/storybook.js';
+import { drawReader, measure, whenFonts, wallOf, WALL_SHADE } from './src/readerview.js';
 import { helloWorld } from './src/pure/hello.js';
 import { newHistory, remember, browse } from './src/pure/history.js';
 import { suggest, ghost as ghostOf, newFill, step as fillStep } from './src/pure/autofill.js';
@@ -77,20 +78,20 @@ export function makeCanvases(meta, opts = {}) {
   let fill = newFill();
   const desk = { st: newDesktop(), ctx: { wallpaper: loadWallpaper() }, notes: loadNotes(), calc: newCalc(), browser: newBrowser(), reader: newReader(), sfx: null, dirty: true, drawn: -1, listeners: [] };
   const changed = () => { desk.dirty = true; for (const f of desk.listeners) f(); };
-  // Painted once and kept: each is many shapes, and the monitor repaints every second.
-  let wall = null, pic = null;
-  const wallpaper = () => {
-    const id = desk.ctx.wallpaper;
-    if (!WALLPAPERS.includes(id)) return null;
-    if (wall?.id !== id) { const c = document.createElement('canvas'); c.width = DW; c.height = DH; paintWallpaper(c.getContext('2d'), id, DW, DH); wall = { id, c, url: null }; }
-    return wall;
-  };
-  const storyPic = (id, w, h) => {
-    const key = `${id} ${w} ${h}`;
-    if (pic?.key !== key) { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); paintStory(c.getContext('2d'), id, c.width, c.height); pic = { key, c }; }
-    return pic.c;
-  };
-  document.fonts?.load("500 40px 'Noto Nastaliq Urdu'", 'زال و سیمرغ').then(() => { pic = null; changed(); }).catch(() => {});
+  // The paintings the monitor shows, fetched when first drawn; the ones not drawn for longest are let go.
+  const pics = new Map(), KEPT = 18;
+  function picture(src) {
+    const had = pics.get(src), p = had || { im: null };
+    pics.delete(src); pics.set(src, p);
+    if (!had) {
+      const im = new Image();
+      im.src = src;
+      im.decode().then(() => { p.im = im; desk.dirty = true; }).catch(() => {});
+      if (pics.size > KEPT) pics.delete(pics.keys().next().value);
+    }
+    return p.im;
+  }
+  whenFonts(() => changed());
   // The games keep their best scores in the visitor's own browser; the sounds arrive once the house's audio exists.
   const local = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* this visit only */ } } };
   const gameSfx = Object.fromEntries(['click', 'blip', 'miss', 'hit'].map(n => [n, () => desk.sfx?.[n]?.()]));
@@ -229,9 +230,8 @@ export function makeCanvases(meta, opts = {}) {
         drawBits(g, L);
       }
     } else if (w.app === 'shahnameh') {
-      const L = readerLayout(w, desk.reader), P = L.pic;
-      g.drawImage(storyPic(L.story, P.w, P.h), P.x, P.y, P.w, P.h);
-      drawBits(g, L);
+      const box = { x: w.x, y: w.y + TITLE, w: w.w, h: w.h - TITLE };
+      drawReader(g, box, readerLayout(box, desk.reader, { u: DESK_U, measure }), desk.reader, picture);
     } else drawBits(g, layout(w, appRows(w.app, desk.ctx)));
     g.restore();
     g.strokeStyle = focused ? 'rgba(62,230,196,.55)' : STYLE.edge; g.lineWidth = focused ? 1.5 : 1;
@@ -240,9 +240,14 @@ export function makeCanvases(meta, opts = {}) {
   function drawDesktop() {
     const { g, c, t } = S.main;
     g.textAlign = 'left'; g.textBaseline = 'alphabetic';
-    const wp = wallpaper();
-    if (wp) g.drawImage(wp.c, 0, 0, c.width, c.height);
-    else {
+    const wall = wallOf(desk.ctx.wallpaper, c.width, c.height);
+    if (wall) {
+      const { pic, at } = wall, im = picture(picFile(pic, Math.max(at.w, at.h))), s = g.createLinearGradient(0, 0, 0, c.height);
+      g.fillStyle = pic.tone; g.fillRect(0, 0, c.width, c.height);
+      if (im) g.drawImage(im, at.x, at.y, at.w, at.h);
+      for (const [k, v] of WALL_SHADE) s.addColorStop(k, v);
+      g.fillStyle = s; g.fillRect(0, 0, c.width, c.height);
+    } else {
       g.fillStyle = '#070b11'; g.fillRect(0, 0, c.width, c.height);
       const grd = g.createLinearGradient(0, 0, c.width, c.height);
       grd.addColorStop(0, 'rgba(62,230,196,.09)'); grd.addColorStop(0.55, 'rgba(40,60,120,.05)'); grd.addColorStop(1, 'rgba(120,80,255,.10)');
@@ -427,13 +432,9 @@ export function makeCanvases(meta, opts = {}) {
         if (desk.ctx.wallpaper !== id) { desk.ctx.wallpaper = id; saveWallpaper(id); changed(); }
         return true;
       },
-      // The wallpaper as a picture the seated view can put behind its windows (made once per wallpaper), or null.
-      wallpaperURL() { const wp = wallpaper(); if (!wp) return null; wp.url ||= wp.c.toDataURL('image/jpeg', 0.9); return wp.url; },
       get reader() { return desk.reader; },
       readerGo(act) { const ok = readerGo(desk.reader, act); if (ok) changed(); return ok; },
     },
-    // Letters typed by something other than me (Pishi on the keyboard), on their own line so mine stay intact.
-    type(text) { keepOpen(desk.st, 'terminal'); say('$ ' + text.slice(0, 40), `command not found: ${text.slice(0, 40)}  (that was Pishi)`); },
     // Lines from the house into the terminal as it stands (the DEPLOY button's, while the terminal is open).
     print: (...lines) => say(...lines),
     // Commands the rest of the loft adds: fn(say, argument).

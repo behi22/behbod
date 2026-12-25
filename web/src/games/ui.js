@@ -9,6 +9,11 @@ const CSS = `
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
 .g-overlay.g-on { opacity: 1; }
 .g-overlay:focus { outline: none; }
+/* A game on a table in the house: the house shows through, its own buttons out of the way. */
+.g-overlay.g-room { background: transparent; }
+.g-room .g-head { position: relative; z-index: 2; background: rgba(5,7,11,.8); }
+body:has(.g-room) .hud, body:has(.g-room) .hud * { visibility: hidden !important; }
+.g-waiting { margin: auto auto 40px; padding: 8px 18px; border-radius: 99px; background: rgba(8,12,18,.88); border: 1px solid rgba(62,230,196,.45); animation: g-fade .3s backwards; }
 .g-overlay *, .g-overlay *::before, .g-overlay *::after { box-sizing: border-box; }
 .g-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid rgba(62,230,196,.16); }
 .g-title { font-weight: 700; letter-spacing: .16em; color: ${ACCENT}; white-space: nowrap; font-size: 13px; }
@@ -75,6 +80,12 @@ export function h(tag, attrs = {}, ...kids) {
 }
 
 export const button = (text, onclick, cls = '') => h('button', { class: `g-btn ${cls}`.trim(), type: 'button', text, onclick });
+
+// What a game shows while it is fetched and built, if that takes longer than `after` seconds, and if it cannot be: one line.
+export function waiting(text, after) {
+  const el = h('p', { class: 'g-waiting', role: 'status', text, style: `animation-delay: ${after}s` });
+  return { el, fail(why = 'This game could not load. Close it and try again.') { el.textContent = why; el.style.animation = 'none'; } };
+}
 
 // Sizes a canvas to its box at the screen's pixel density; returns the drawing size in CSS pixels.
 export function fit(canvas, w, h) {

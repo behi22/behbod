@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TIERS, tierStep, refreshFrom, effectsOf } from '../../web/src/pure/tier.js';
+import { TIERS, tierStep, refreshFrom, effectsOf, samplesOf } from '../../web/src/pure/tier.js';
 
 // Regression: ultra and high share every effect, yet each switch between them rebuilt and recompiled the whole effects
 // chain, a 75 to 165 ms freeze at 1440x900 on a 2x screen, the switch this automatic quality makes most.
@@ -324,4 +324,29 @@ test('each tier names its set of effects; ultra and high share one, every other 
   assert.equal(new Set(sets).size, 3);
   assert.equal(effectsOf('low'), 'none');
   assert.equal(effectsOf('nope'), null);
+});
+
+// A chain's picture is made for its number of samples, so a tier with another number cannot share it.
+test('the number of samples is part of a set of effects', () => {
+  const own = TIERS.high.samples;
+  try {
+    TIERS.high.samples = own === 2 ? 4 : 2;
+    assert.notEqual(effectsOf('high'), effectsOf('ultra'));
+    TIERS.high.samples = 0;
+    assert.notEqual(effectsOf('high'), effectsOf('ultra'));
+  } finally { TIERS.high.samples = own; }
+  assert.equal(effectsOf('high'), effectsOf('ultra'));
+});
+
+test('a card takes the samples a tier wants, or the most it can under that, or none', () => {
+  assert.equal(samplesOf(4, new Int32Array([8, 4, 2])), 4);
+  assert.equal(samplesOf(4, new Int32Array([2])), 2);
+  assert.equal(samplesOf(4, new Int32Array([])), 0);
+  assert.equal(samplesOf(4, null), 4);
+  assert.equal(samplesOf(undefined, new Int32Array([8, 4, 2])), 0);
+  assert.equal(samplesOf(undefined, null), 0);
+  // A laptop's fine screen at its full sharpness, that screen a step down, and a big plain one.
+  const all = new Int32Array([8, 4, 2]);
+  assert.deepEqual([[2880, 1800], [2160, 1350], [2560, 1440]].map(([w, h]) => samplesOf(4, all, w * h)), [2, 4, 4]);
+  assert.equal(samplesOf(4, null, 2880 * 1800), 2);
 });

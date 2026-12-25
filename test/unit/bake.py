@@ -1,0 +1,143 @@
+"""Runs blender/lib/bake.py on small made-up meshes without Blender and prints what came out of it, for bake.test.mjs.
+python bake.py <blender folder>          the light map finished, the faces put in order, the model written
+python bake.py <blender folder> names    every name the Blender sources use and nothing gives them"""
+import ast, builtins, functools, glob, inspect, json, os, random, struct, symtable, sys, tempfile, types
+from unittest.mock import MagicMock
+import numpy as np
+sys.dont_write_bytecode = True
+SRC = sys.argv[1].replace(os.sep, '/').rstrip('/')
+S = types.SimpleNamespace
+
+
+def lost_names():
+    @functools.cache
+    def read(path):
+        code = open(path, encoding='utf-8').read()
+        return symtable.symtable(code, path, 'exec'), [n for n in ast.walk(ast.parse(code)) if isinstance(n, ast.ImportFrom)]
+
+    @functools.cache
+    def given(path):
+        table, imports = read(path)
+        names = {s.get_name() for s in table.get_symbols() if s.is_assigned() or s.is_imported() or s.is_namespace()} | set(made(table))
+        return names.union(*(given(source(n, path)) for n in imports if n.names[0].name == '*' and source(n, path)))
+
+    def made(t):
+        # What a function gives the file with `global x`.
+        yield from (s.get_name() for s in t.get_symbols() if s.is_declared_global() and s.is_assigned())
+        for c in t.get_children():
+            yield from made(c)
+
+    def source(n, path):
+        # The file a `from x import y` reads, when it is one of ours.
+        base = SRC if not n.level else path.rsplit('/', n.level)[0]
+        at = '/'.join([base, *(n.module or '').split('.')]).rstrip('/')
+        return next((f for f in (at + '.py', at + '/__init__.py') if os.path.isfile(f)), None)
+
+    def used(t):
+        yield from (s.get_name() for s in t.get_symbols() if s.is_referenced() and (s.is_global() or t.get_type() == 'module'))
+        for c in t.get_children():
+            yield from used(c)
+    lost = []
+    for path in sorted(p.replace(os.sep, '/') for p in glob.glob(f'{SRC}/**/*.py', recursive=True)):
+        if '/build/' in path:
+            continue
+        table, imports = read(path)
+        lost += [f'{path[len(SRC) + 1:]}: {n}' for n in sorted(set(used(table)) - given(path) - set(dir(builtins)) - {'__file__'})]
+        for n in imports:
+            if n.names[0].name != '*' and (f := source(n, path)):
+                has = given(f)
+                lost += [f'{path[len(SRC) + 1:]}: {a.name} from {f[len(SRC) + 1:]}' for a in n.names if a.name not in has and not os.path.exists(f'{os.path.dirname(f)}/{a.name}.py')]
+    return lost
+
+
+if 'names' in sys.argv:
+    print(json.dumps(lost_names()))
+    sys.exit(0)
+for name in ('bpy', 'bmesh', 'mathutils', 'mathutils.bvhtree', 'mathutils.geometry', 'mathutils.noise'):
+    sys.modules[name] = MagicMock()
+sys.path.insert(0, SRC)
+from lib import bake
+SIZE, GONE = 64, tempfile.TemporaryDirectory()
+TMP = GONE.name
+
+
+class Row(list):
+    """A Blender list: read whole into an array, or one by one."""
+
+    def foreach_get(self, what, into):
+        into[:] = np.array([getattr(i, what) if hasattr(i, what) else i[what] for i in self]).ravel()
+
+
+# In the light map: a lit wall, a strip of the same wall 0.4 texels wide by itself, a white thing with light five times too bright.
+QUADS = [('wall', (4, 12, 30, 28), 0.4), ('wall', (4, 44.55, 30, 44.95), None), ('rm_white', (36, 36, 60, 60), 5.0)]
+
+
+def finished(run):
+    loops, tris, polys, known = [], [], [], {}
+    for name, (x0, y0, x1, y1), _ in QUADS:
+        first = len(loops)
+        for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
+            # In the house the strip hangs on the wall's lower edge: the same two corners, at another place in the map.
+            v = known.setdefault((x, 12 if y == 44.95 else y), len(known))
+            loops.append(S(vertex_index=v, uv=(x / SIZE, y / SIZE)))
+        m = ['wall', 'rm_white'].index(name)
+        polys.append(S(material_index=m, loop_indices=range(first, first + 4)))
+        tris += [S(loops=[first + i for i in t], vertices=[loops[first + i].vertex_index for i in t], material_index=m) for t in ((0, 1, 2), (0, 2, 3))]
+    px = np.zeros((SIZE, SIZE, 4), np.float32)
+    for _, (x0, y0, x1, y1), light in QUADS:
+        if light:
+            px[y0:y1, x0:x1] = (light, light, light, 1)
+    me = S(loop_triangles=Row(tris), loops=loops, uv_layers={'Lightmap': S(data=Row(loops))}, polygons=polys, calc_loop_triangles=lambda: None, materials=MagicMock())
+    raw = S(size=(SIZE, SIZE), pixels=S(foreach_get=lambda into: into.__setitem__(slice(None), px.ravel())))
+    bake.GROUPS['t'] = dict(object=S(data=me, material_slots=[S(material=S(name=n)) for n in ('wall', 'rm_white')]), raw=raw)
+    out = {}
+    bake.bpy.data.images.new = lambda *a, **k: MagicMock(pixels=S(foreach_set=lambda v: out.update(px=np.array(v).reshape(SIZE, SIZE, -1))))
+    run()
+    return dict(wall=float(out['px'][20, 15, 0]), strip=float(out['px'][44, 6:28, 0].min()), white=float(out['px'][48, 48, 0]))
+
+
+def ordered(seed):
+    """The faces as join() hands them back, given in another order each time, as Blender gives a cut solid's."""
+    faces = [S(verts=[S(index=i) for i in v], material_index=m, index=0) for v, m in (((3, 1, 2), 0), ((0, 1, 2), 1), ((0, 1, 2), 0), ((7, 4, 5), 0), ((2, 1, 9), 1))]
+    random.Random(seed).shuffle(faces)
+    out = []
+
+    class Faces(list):
+        def sort(self):
+            super().sort(key=lambda f: f.index)
+    bm = MagicMock(faces=Faces(faces), to_mesh=lambda me: out.extend((sorted(v.index for v in f.verts), f.material_index) for f in bm.faces))
+    bake.bmesh.new = lambda: bm
+    bake.own_charts = lambda me: None
+    bake.GROUPS['t'] = dict(baked=[MagicMock()], gap=0, px=64)
+    bake.join('t')
+    return out
+
+
+def written():
+    """The model as export() leaves it, with what it asked of Blender's exporter, which here writes one triangle with its normals."""
+    asked, zero = {}, struct.pack('<9f', *[0] * 9)
+    model = dict(asset=dict(version='2.0'), scene=0, scenes=[dict(nodes=[0])], nodes=[dict(mesh=0, name='t_baked')], materials=[dict(name='M_t_baked')],
+                 meshes=[dict(primitives=[dict(material=0, attributes=dict(POSITION=0, NORMAL=1))])], buffers=[dict(byteLength=72)],
+                 accessors=[dict(bufferView=i, componentType=5126, count=3, type='VEC3') for i in (0, 1)], bufferViews=[dict(buffer=0, byteOffset=36 * i, byteLength=36) for i in (0, 1)])
+
+    def gltf(filepath, **how):
+        asked.update(how)
+        js = json.dumps(model).encode(); js += b' ' * (-len(js) % 4)
+        with open(filepath, 'wb') as f:
+            f.write(struct.pack('<III', 0x46546C67, 2, 28 + len(js) + 72) + struct.pack('<II', len(js), 0x4E4F534A) + js + struct.pack('<II', 72, 0x004E4942) + zero * 2)
+    bake.bpy.ops.export_scene.gltf = gltf
+    bake.GROUPS['t'] = dict(object=MagicMock(), emit=[], glass=[])
+    with open(f'{TMP}/t_raw.json', 'w') as f:
+        json.dump(dict(layout='', px=SIZE, samples=1), f)
+    # The merged house gives export() the folder of the raw bakes as well.
+    bake.export(*('t', TMP, TMP)[:len(inspect.signature(bake.export).parameters)])
+    b = open(f'{TMP}/t.glb', 'rb').read()
+    j = json.loads(b[20:20 + struct.unpack_from('<I', b, 12)[0]])
+    return dict(has=sorted(j['meshes'][0]['primitives'][0]['attributes']), quality=asked.get('export_image_quality'))
+
+
+real, sys.stdout = sys.stdout, sys.stderr
+got = dict(finish=finished(lambda: bake.finish('t', 1.0, TMP)), lit=finished(lambda: bake.finish_lit('t', TMP)), order=[ordered(s) for s in range(4)], model=written(),
+           off={z: [l['name'] for l in bake.shut_lights([dict(name='lamp'), dict(name='mine', zone='shell'), dict(name='hard', not_in='shell')], z)] for z in ('shell', 'mezz')})
+sys.stdout = real
+print(json.dumps(got))

@@ -1,16 +1,16 @@
-// The lounge's half of R4 in a real Chrome: the khatam on the backgammon boards, the fire, the game shelf and its covers, the
+// The lounge's half of R4 in a real Chrome: the fire, the game shelf and its covers, the
 // Shahnameh on the mezzanine opening the reader, and the project frames up the stairs, at a desk and on phones; and the
 // couch backs, the video corner's club chair arms, the floor by the arc lamp and the pit's step strips drawn clean, with
 // nothing flickering.
 //   LOFT_URL=http://127.0.0.1:8823 node test/lounge.js [outdir] [parts]
-// Parts: covers, khatam, game, fire, holo, shelf, reader, frames, clean, phone, and inlay and smooth (they time the page: run
-// them alone, under `timing`).
+// Parts: covers, fire, holo, shelf, reader, frames, clean, phone, and smooth (it times the page: run it alone, under
+// `timing`).
 const fs = require('fs'), path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
 const OUT = process.argv[2] || 'test-output/lounge';
-const ONLY = process.argv[3] || 'covers,khatam,game,fire,holo,shelf,reader,frames,clean,phone';
+const ONLY = process.argv[3] || 'covers,fire,holo,shelf,reader,frames,clean,phone';
 fs.mkdirSync(OUT, { recursive: true });
 const want = part => ONLY === 'all' || ONLY.split(',').includes(part);
 const b2t = (x, y, z) => ({ x, y: z, z: -y });
@@ -115,17 +115,42 @@ const sweep = (p, e0, e1, a0, a1, regions, n = 24) => p.evaluate(async ([e0, e1,
   }
   return out;
 }, [e0, e1, a0, a1, regions, n]);
-// How many pixels of a canvas (or a part of it) are near each of the khatam's materials.
-const MATS = { bone: [236, 226, 200], brass: [201, 162, 78], green: [47, 106, 76] };
-const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
-  const c = typeof sel === 'string' ? document.querySelector(sel) : __loft.screens.textures[sel.texture].image;
-  if (!c) return null;
-  const [x, y, w, h] = rect || [0, 0, c.width, c.height];
-  const d = c.getContext('2d').getImageData(x, y, w, h).data, n = {};
-  for (const k of Object.keys(mats)) n[k] = 0;
-  for (let i = 0; i < d.length; i += 4) for (const [k, m] of Object.entries(mats)) if (Math.abs(d[i] - m[0]) + Math.abs(d[i + 1] - m[1]) + Math.abs(d[i + 2] - m[2]) < 40) n[k]++;
-  return { ...n, all: w * h, size: [c.width, c.height] };
-}, [sel, rect, MATS]);
+// Points along a light line, a few millimetres in front of it: straight from `a` to `b`, or round a ring.
+const run = (a, b) => Array.from({ length: 80 }, (_, k) => a.map((v, i) => v + (b[i] - v) * (k + 0.5) / 80));
+const arc = (cx, cy, r, z, a0, a1) => Array.from({ length: 80 }, (_, k) => { const a = (a0 + (a1 - a0) * (k + 0.5) / 80) * Math.PI / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a), z]; });
+// How much of each light line in `list` is lit on the screen, seen from `n` places between e0 and e1: every point along
+// it that nothing stands in front of has a bright pixel on it, or the line is broken there. And how many of the points
+// hidden by the step or platform they belong to have a bright pixel on them or just above: there the line pokes over it.
+const lines = (p, e0, e1, at, list, n = 6) => p.evaluate(async ([e0, e1, at, list, n]) => {
+  const L = __loft, r = L.renderer, THREE = await import('three'), W = 1280, H = 800, gl = r.getContext();
+  const c = L.camera.clone(); c.fov = 60; c.aspect = W / H; c.updateProjectionMatrix();
+  const pr = r.getPixelRatio(), size = r.getSize(new THREE.Vector2()), vis = L.me.root.visible, rgb = new Uint8Array(W * H * 4), rc = new THREE.Raycaster(), v = new THREE.Vector3();
+  const solid = []; L.scene.traverse(o => { if (o.isMesh && !o.isSkinnedMesh && o.visible && ![].concat(o.material).some(m => m.transparent) && /_baked$/.test(o.name)) solid.push(o); });
+  r.setPixelRatio(1); r.setSize(W, H, false); L.me.root.visible = false;
+  const out = list.map(() => []);
+  try {
+    for (let f = 0; f < n; f++) {
+      const e = e0.map((x, i) => x + (e1[i] - x) * f / (n - 1));
+      c.position.set(e[0], e[2], -e[1]); c.lookAt(at[0], at[2], -at[1]); c.updateMatrixWorld();
+      r.setRenderTarget(null); r.render(L.scene, c); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, rgb);
+      list.forEach((line, i) => {
+        let seen = 0, lit = 0, behind = 0, through = 0;
+        for (const [x, y, z] of line) {
+          v.set(x, z, -y);
+          const d = v.distanceTo(c.position);
+          rc.set(c.position, v.clone().sub(c.position).normalize()); rc.far = d - 0.01;
+          v.project(c);
+          const u = Math.floor((v.x + 1) / 2 * W), w = Math.floor((v.y + 1) / 2 * H);
+          if (Math.abs(v.x) > 0.99 || Math.abs(v.y) > 0.98) continue;
+          const hit = rc.intersectObjects(solid, false)[0], bright = up => { for (let q = -1; q <= up; q++) { const m = ((w + q) * W + u) * 4; if (0.2126 * rgb[m] + 0.7152 * rgb[m + 1] + 0.0722 * rgb[m + 2] > 200) return 1; } return 0; };
+          if (!hit) { seen++; lit += bright(1); } else if (hit.point.y < z + 0.2) { behind++; through += bright(4); }
+        }
+        out[i].push([seen, lit, behind, through]);
+      });
+    }
+  } finally { L.me.root.visible = vis; r.setPixelRatio(pr); r.setSize(size.x, size.y, false); }
+  return out;
+}, [e0, e1, at, list, n]);
 
 (async () => {
   const b = await launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
@@ -178,114 +203,6 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       check('painting the twenty covers reads nothing back from the graphics card', readbacks === 0, `${readbacks} readbacks`);
       check('covers: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();
-    }
-
-    if (want('khatam')) {
-      const { p, errs } = await open(b, DESK);
-      const fetched = () => p.evaluate(() => performance.getEntriesByType('resource').find(e => /\/src\/khatam\.js/.test(e.name))?.startTime ?? null);
-      check('the khatam board is not drawn while the house loads', (await fetched()) === null);
-      await p.evaluate(() => { window.__boardCanvas = __loft.screens.textures.backgammon.image; });
-      // Painted a step at a time, it goes on the table in one go when whole: wait for green in its frame.
-      await p.waitForFunction(() => { const d = __loft.screens.textures.backgammon.image.getContext('2d').getImageData(0, 0, 920, 26).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 47) + Math.abs(d[i + 1] - 106) + Math.abs(d[i + 2] - 76) < 40) n++; return n > 200; }, null, { timeout: 30000, polling: 100 });
-      const up = await p.evaluate(() => window.__up), at = await fetched();
-      check('the khatam is fetched a few seconds after the house is up, not with it', at - up > 2500, `${Math.round(at - up)} ms after`);
-      const band = await materials(p, { texture: 'backgammon' }, [0, 0, 920, 26]), bar = await materials(p, { texture: 'backgammon' }, [444, 26, 32, 588]);
-      const field = await materials(p, { texture: 'backgammon' }, [60, 300, 300, 40]);
-      check('the balcony board is drawn at 2 px to the mm', band?.size.join('x') === '920x640', band?.size.join('x'));
-      check('its frame is khatam: bone, brass and green pieces in the band', band.bone > band.all * 0.06 && band.brass > band.all * 0.03 && band.green > band.all * 0.02, JSON.stringify(band));
-      check('so is the bar down its middle', bar.bone > bar.all * 0.06 && bar.brass > bar.all * 0.03 && bar.green > bar.all * 0.02, JSON.stringify(bar));
-      check('the fields between the points stay plain walnut', field.bone === 0 && field.green === 0, JSON.stringify(field));
-      // Painted into the table's own canvas, so whatever sends that canvas to the graphics card sends the khatam.
-      check('the khatam is painted into the table\'s own canvas', await p.evaluate(() => __loft.screens.textures.backgammon.image === window.__boardCanvas));
-      const onCard = await p.evaluate(async () => {
-        const THREE = await import('three'), r = __loft.renderer, t = __loft.screens.textures.backgammon;
-        const target = new THREE.WebGLRenderTarget(920, 640), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), scene = new THREE.Scene();
-        target.texture.colorSpace = THREE.SRGBColorSpace;
-        const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: t, toneMapped: false }));
-        scene.add(quad);
-        const was = r.getRenderTarget();
-        r.setRenderTarget(target); r.render(scene, cam); r.setRenderTarget(was);
-        const d = new Uint8Array(920 * 640 * 4);
-        r.readRenderTargetPixels(target, 0, 0, 920, 640, d);
-        target.dispose(); quad.geometry.dispose(); quad.material.dispose();
-        let green = 0;
-        for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 47) + Math.abs(d[i + 1] - 106) + Math.abs(d[i + 2] - 76) < 40) green++;
-        return green;
-      });
-      check('and the graphics card holds it: green pieces in the table\'s picture', onCard > 1500, `${onCard} green`);
-      await standAt(p, [15.7, 16.05, 0], [15, 16.6]);
-      await p.waitForTimeout(1200);
-      await p.screenshot({ path: path.join(OUT, 'board-stand.png') });
-      await shot(p, 'board-close', [15.0, 16.12, 1.25], [15.0, 16.6, 0.8]);
-      await shot(p, 'board-corner', [15.12, 16.44, 0.97], [15.2, 16.72, 0.8], 960, 600, 40);
-      check('khatam: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
-      await p.close();
-    }
-
-    if (want('inlay')) {
-      // The balcony board is inlaid a few steps at a time: in quiet moments on his laptop at ultra, where the graphics
-      // card is busiest, and on a phone 4x slower, and on timers on that phone with no requestIdleCallback and in
-      // WebKit at phone size, as in Safari. Each slice that paints it is timed in the page, and in Chrome a trace times
-      // the page's other tasks from the first slice until 300 ms after the board is on the table, leaving out the
-      // house's frames and its own quiet-moment work. The WebKit
-      // leg runs Safari's engine at all (errors, slices): earlier versions pass it too. WebKit at ultra is left out:
-      // under Playwright it draws the house at about 12 frames a second and its slices wait on those frames, main's
-      // too. Failed before: the strips were filled from tiles on the graphics card and the last step waited for them,
-      // 35 to 66 ms at ultra; then a worker fetched the tiles and its shutting down held the page 12 to 22 ms; then,
-      // with no requestIdleCallback, a slice came only once a second and the board took 13 s against main's 10.
-      const timeInlay = () => {
-        window.__inlay = [];
-        // The slices that paint (not the one that loads the module), whether they come as idle callbacks or as timers.
-        const wrap = cb => (typeof cb !== 'function' || !/steps\.next\(\)\.done/.test(String(cb)) ? cb : function (...a) {
-          const t = performance.now();
-          console.timeStamp?.('inlay step');
-          try { return cb.apply(this, a); } finally { window.__inlay.push({ at: t, ms: +(performance.now() - t).toFixed(1), paint: !/import\(/.test(String(cb)) }); }
-        });
-        const ric = window.requestIdleCallback, st = window.setTimeout;
-        if (ric) window.requestIdleCallback = (cb, o) => ric.call(window, wrap(cb), o);
-        window.setTimeout = (cb, ...a) => st.call(window, wrap(cb), ...a);
-      };
-      // The longest task on the page's main thread while the board is inlaid, other than its own slices (timed in the
-      // page), the house's frames and its other idle callbacks, with what ran in it.
-      const longest = trace => {
-        const ev = JSON.parse(trace.toString()).traceEvents, marks = ev.filter(e => e.name === 'TimeStamp' && e.args?.data?.message === 'inlay step');
-        if (!marks.length) return null;
-        const own = e => e.pid === marks[0].pid && e.tid === marks[0].tid && e.ph === 'X', inside = (t, e) => e.ts >= t.ts && e.ts <= t.ts + t.dur;
-        const tasks = ev.filter(e => own(e) && /RunTask$/.test(e.name)), slices = tasks.filter(t => marks.some(m => inside(t, m)));
-        if (!slices.length) return null;
-        const from = marks[0].ts, to = Math.max(...slices.map(t => t.ts + t.dur)) + 300e3;
-        const near = e => e.ts + (e.dur || 0) >= from && e.ts <= to;
-        const calls = ev.filter(e => own(e) && near(e) && /^(FireAnimationFrame|FireIdleCallback|TimerFire|EventDispatch|FunctionCall|v8\.evaluateModule)$/.test(e.name));
-        const worst = tasks.filter(near).filter(t => !slices.includes(t) && !calls.some(e => /^Fire/.test(e.name) && inside(t, e))).sort((a, b) => b.dur - a.dur)[0];
-        return worst ? { ms: +(worst.dur / 1000).toFixed(1), what: calls.find(e => inside(worst, e))?.name || 'no script' } : { ms: 0, what: 'none' };
-      };
-      const ULTRA = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }, noIdle = () => { delete window.requestIdleCallback; window.requestIdleCallback = undefined; };
-      let wk = null;
-      // Main paints the board on timers in 9.7 s from its first one; the bound for that path is a little over it. With no
-      // idle callbacks the house's own background work runs on timers too, so the trace is read only where they exist.
-      for (const [name, webkit, opts, q, cpu, limit, bound, init] of [['his laptop at ultra', false, ULTRA, 'ultra', 1, 10, 0, null],
-        ['a phone 4x slower', false, UPRIGHT, 'medium', 4, 16.7, 0, null], ['a phone 4x slower with no requestIdleCallback', false, UPRIGHT, 'medium', 4, 0, 11, noIdle],
-        ['WebKit at phone size', true, UPRIGHT, 'medium', 1, 0, 11, null]]) {
-        const p = await (webkit ? (wk ||= await launch(pw.webkit)) : b).newPage(opts), errs = [];
-        watch(p, errs);
-        await p.addInitScript(timeInlay);
-        if (init) await p.addInitScript(init);
-        if (cpu > 1) await (await p.context().newCDPSession(p)).send('Emulation.setCPUThrottlingRate', { rate: cpu });
-        await p.goto(`${BASE}/?auto&matchday=off&q=${q}`);
-        await p.waitForFunction(() => window.__loft && __loft.renderer.info.render.calls > 0, null, { timeout: 300000 });
-        if (limit) await b.startTracing(p, { categories: ['toplevel', 'devtools.timeline'] });
-        const inlaid = await p.waitForFunction(() => { const d = __loft.screens.textures.backgammon.image.getContext('2d').getImageData(0, 0, 920, 26).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 47) + Math.abs(d[i + 1] - 106) + Math.abs(d[i + 2] - 76) < 40) n++; return n > 200; }, null, { timeout: 90000, polling: 200 }).then(() => true, () => false);
-        await p.waitForTimeout(400);
-        const task = limit ? longest(await b.stopTracing()) : null, slices = await p.evaluate(() => window.__inlay.slice());
-        const paints = slices.filter(s => s.paint).length, most = Math.max(...slices.map(s => s.ms));
-        const took = slices.length ? +((slices.at(-1).at + slices.at(-1).ms - slices[0].at) / 1000).toFixed(1) : 0;
-        check(`${name}: the board is inlaid in a few slices, each under a 60 Hz frame (16.7 ms)`, inlaid && paints >= 2 && most < 16.7, `${paints} slices that paint, the longest ${most} ms; on the table ${took} s after the first`);
-        if (bound) check(`${name}: and on the table within ${bound} s of the first slice`, inlaid && took < bound, `${took} s`);
-        if (limit) check(`${name}: no other task it causes holds the page over ${limit} ms`, !!task && task.ms < limit, task ? `the longest task ${task.ms} ms (${task.what})` : 'no slices in the trace');
-        check(`inlay, ${name}: no error`, errs.length === 0, errs.slice(0, 3).join(' | '));
-        await p.close();
-      }
-      await wk?.close();
     }
 
     if (want('fire')) {
@@ -401,8 +318,8 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
         const ready = () => p.evaluate(async () => { const [c, s] = await Promise.all([import('./src/covers.js'), import('./src/pure/shelf.js')]); return s.GAMES.filter(g => c.coverReady(g)).length; });
         check('far from the shelf, no cover is drawn yet', (await ready()) === 0, `${await ready()} drawn`);
         await standAt(p, SHELF.spot);
-        // Only in quiet moments, so on a busy machine as slowly as one cover each 1.5 s.
-        await p.waitForFunction(async () => { const [c, s] = await Promise.all([import('./src/covers.js'), import('./src/pure/shelf.js')]); return s.GAMES.every(g => c.coverReady(g)); }, null, { timeout: 35000, polling: 250 }).catch(() => {});
+        // Only in quiet moments, so on a busy machine as slowly as half a cover each 1.5 s.
+        await p.waitForFunction(async () => { const [c, s] = await Promise.all([import('./src/covers.js'), import('./src/pure/shelf.js')]); return s.GAMES.every(g => c.coverReady(g)); }, null, { timeout: 75000, polling: 250 }).catch(() => {});
         check('walking up to it draws all twenty covers ahead, in quiet moments', (await ready()) === 20, `${await ready()} drawn`);
         { const said = await promptIs(p, 'Look at my games'); check('by the shelf: E offers the games', said === 'Look at my games', said); }
         const before = await p.evaluate(() => __loft.pos.toArray());
@@ -443,19 +360,6 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       await p.close();
     }
 
-    if (want('game')) {
-      const { p, errs } = await open(b, DESK);
-      await standAt(p, [15, 15.65, 0]);
-      await p.keyboard.press('KeyE');
-      await p.waitForSelector('.g-bg-board canvas', { timeout: 20000 });
-      await p.waitForTimeout(700);
-      const m = await materials(p, '.g-bg-board canvas');
-      check('the game board is inlaid with khatam (bone, brass and green pieces)', m && m.green > 300 && m.brass > 300, JSON.stringify(m));
-      await p.screenshot({ path: path.join(OUT, 'game-desk.png') });
-      check('game: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
-      await p.close();
-    }
-
     if (want('reader')) {
       const { p, errs } = await open(b, DESK);
       await standAt(p, BOOK.spot, BOOK.at);
@@ -465,19 +369,41 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       await p.keyboard.press('KeyE'); await p.waitForTimeout(500);
       const r = await p.evaluate(() => {
         const box = document.querySelector('.pn');
-        return box && { title: box.querySelector('h2').firstChild.nodeValue, tabs: [...box.querySelectorAll('.lp-tabs button')].map(b => b.textContent), on: box.querySelector('.lp-tabs button.on')?.textContent, story: box.querySelector('.lp-text h3 span')?.textContent, fa: box.querySelector('.lp-fa')?.textContent, paras: box.querySelectorAll('.lp-text p').length, pic: box.querySelector('canvas.lp-pic')?.getAttribute('aria-label') };
+        return box && { title: box.querySelector('h2').firstChild.nodeValue, part: box.querySelector('.rd h3')?.textContent, fa: box.querySelector('.rd [lang=fa]')?.textContent, words: box.querySelector('.rd p.rd-t')?.textContent.length, where: box.querySelector('[data-id=where]')?.textContent };
       });
-      check('E opens the reader at the story the computer last showed', r?.title === 'SHAHNAMEH' && r.tabs.join() === 'Zal,Seven Labours,Siavash,Sohrab' && r.on === 'Seven Labours' && r.story === 'The Seven Labours of Rostam' && r.paras === 4 && /Rakhsh/.test(r.pic), JSON.stringify(r));
-      const lit = () => p.evaluate(() => { const c = document.querySelector('.pn canvas.lp-pic'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 16) if (d[i] + d[i + 1] + d[i + 2] > 150) n++; return n; });
-      check('its picture is painted', (await lit()) > 2000, `${await lit()}`);
+      check('E opens the reader at the story the computer last showed', r?.title === 'SHAHNAMEH' && r.part === 'A foolish king' && r.fa === 'هفت\u200cخوان رستم' && r.words > 100 && r.where === 'Part 1 of 10', JSON.stringify(r));
+      const painting = () => p.waitForFunction(() => { const i = document.querySelector('.pn .rd-pic[data-main] img'); return i?.complete && i.naturalWidth > 300 && i.classList.contains('here'); }, null, { timeout: 10000 }).then(() => true, () => false);
+      check('its painting is up', await painting());
       await p.screenshot({ path: path.join(OUT, 'reader-desk.png') });
-      await p.click('.pn .lp-tabs button:text-is("Siavash")'); await p.waitForTimeout(400);
-      const s = await p.evaluate(() => [document.querySelector('.pn .lp-text h3 span')?.textContent, __loft.screens.desktop.reader.story, document.querySelector('.pn .lp-tabs button.on')?.getAttribute('aria-pressed')]);
-      check('a tab turns to that story, on the computer too', s[0] === 'Siavash and the Fire' && s[1] === 'siavash' && s[2] === 'true', s.join(' | '));
-      check('and its picture is painted', (await lit()) > 2000);
+      await p.click('.pn .rd [data-act="contents"]'); await p.waitForTimeout(400);
+      const all = await p.evaluate(() => { const f = document.querySelector('.pn .rd-flow').getBoundingClientRect(); return [document.querySelectorAll('.pn .rd-card').length, [...document.querySelectorAll('.pn .rd-card')].every(c => { const x = c.getBoundingClientRect(); return x.left >= f.left && x.right <= f.right; })]; });
+      await p.click('.pn .rd-card[data-act="read:siavash"]'); await p.waitForTimeout(400);
+      const s = await p.evaluate(() => [document.querySelector('.pn .rd h3')?.textContent, __loft.screens.desktop.reader.story]);
+      check('from all fourteen another opens, on the computer too', all.join() === '14,true' && s[0] === 'The prince' && s[1] === 'siavash', `${all.join()} | ${s.join(' | ')}`);
+      check('and its painting is up', await painting());
+      // Enter held down on a focused button, as a keyboard repeats it, presses it once.
+      const enter = async times => {
+        for (let i = 0; i < times; i++) { await p.keyboard.down('Enter'); await p.waitForTimeout(40); }
+        await p.keyboard.up('Enter'); await p.waitForTimeout(200);
+        return p.evaluate(() => { const r = __loft.screens.desktop.reader; return `${r.story} ${r.part}`; });
+      };
+      await p.focus('.pn .rd .rd-go');
+      const pages = [await enter(8)];
+      await p.focus('.pn .rd [data-act="contents"]');
+      pages.push(await enter(8), await enter(1));
+      check('Enter held on Next turns one page, held on All stories stays with them, and pressed again opens the one it left', pages.join() === 'siavash 1,null 0,siavash 0', pages.join());
+      // The keys, and Tab round its own buttons.
+      await p.keyboard.press('ArrowRight'); await p.waitForTimeout(300);
+      const turned = await p.evaluate(() => __loft.screens.desktop.reader.part);
+      const on = () => p.evaluate(() => document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent), tabbed = [await on()];
+      for (let i = 0; i < 3; i++) { await p.keyboard.press('Tab'); tabbed.push(await on()); }
+      check('the right arrow turns the part, Tab reaches its buttons', turned === 1 && tabbed.join() === 'All stories,Back: The prince,Next part: The king can’t decide,Part 1: The prince', `${turned} | ${tabbed.join(' | ')}`);
+      await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+      const back = await p.evaluate(() => [document.querySelectorAll('.pn .rd-card').length, document.activeElement?.dataset.act]);
+      check('Esc in a story goes back to all fourteen, on the one it left', back.join() === '14,read:siavash', back.join());
       await p.keyboard.press('Escape'); await p.waitForTimeout(300);
       const after = await p.evaluate(() => [__loft.pos.toArray(), __loft.mode, !!document.querySelector('.pn')]);
-      check('Esc closes it and I am still at the table', !after[2] && after[1] === 'walk' && after[0].every((v, i) => Math.abs(v - before[i]) < 0.02), JSON.stringify(after));
+      check('Esc there closes it and I am still at the table', !after[2] && after[1] === 'walk' && after[0].every((v, i) => Math.abs(v - before[i]) < 0.02), JSON.stringify(after));
       // From across the mezzanine, a click on the book walks there and opens it.
       await standAt(p, [3.2, 2.6, 3.0], BOOK.at);
       await p.waitForTimeout(1200);
@@ -485,6 +411,10 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       await p.mouse.click(at.x, at.y);
       await p.waitForFunction(() => document.querySelector('.pn h2')?.firstChild?.nodeValue === 'SHAHNAMEH', null, { timeout: 15000 }).catch(() => {});
       check('a click on the book walks me over and opens the reader', (await panel(p))?.title === 'SHAHNAMEH', JSON.stringify(at));
+      // By keyboard too: Enter on Close is Close's, not the reader's.
+      await p.keyboard.press('ArrowRight'); await p.focus('.pn .pn-box h2 button'); await p.keyboard.press('Enter'); await p.waitForTimeout(300);
+      check('Enter on Close closes it', !(await panel(p)));
+      await p.keyboard.press('KeyE'); await p.waitForTimeout(500);
       await p.click('.pn .pn-box h2 button'); await p.waitForTimeout(300);
       check('Close closes it', !(await panel(p)));
       await shot(p, 'book-close', [5.45, 2.2, 3.95], [5.02, 2.7, 3.45], 960, 600, 45);
@@ -589,10 +519,34 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       const glow = pool[0].mean / pool[1].mean;
       check('the floor round the arc lamp keeps its warm pool', pool.every(f => f.n > 100) && pool[0].mean >= POOL_LIT && glow > POOL,
         `against the floor 2 m west ${glow.toFixed(2)} (${pool.map(f => `${f.mean.toFixed(1)} over ${f.n} points`).join(', ')})`);
+      // Each strip but a millimetre above and below and a centimetre at its ends, whose pixels the screen blends with the step.
       const steps = await sweep(p, [7.0, 9.3, 1.3], [7.0, 11.3, 1.3], [9.6, 9.8, -0.15], [9.6, 10.8, -0.15], [
-        [[9.7855, 9.7985], [8.85, 11.75], [-0.0255, -0.0145]], [[9.4855, 9.4985], [8.85, 11.75], [-0.1755, -0.1645]], [[9.1855, 9.1985], [8.85, 11.75], [-0.3255, -0.3145]]]);
-      check('the top step strip shows whole and lit in every frame, as thick as the one below it', steps.every(([top, mid]) => top.n > 0 && top.lit >= 0.95 * top.n && top.lit >= 0.6 * mid.lit),
+        [[9.7785, 9.7805], [8.87, 11.73], [-0.0225, -0.0165]], [[9.4965, 9.4985], [8.87, 11.73], [-0.1725, -0.1665]], [[9.1965, 9.1985], [8.87, 11.73], [-0.3225, -0.3165]]]);
+      check('the top step strip shows whole and lit in every frame, as thick as the one below it', steps.every(([top, mid]) => top.n > 0 && top.lit >= 0.99 * top.n && top.lit >= 0.6 * mid.lit),
         `top lit px ${Math.min(...steps.map(s => s[0].lit))} to ${Math.max(...steps.map(s => s[0].lit))}, below ${Math.min(...steps.map(s => s[1].lit))} to ${Math.max(...steps.map(s => s[1].lit))}`);
+      const PIT = [[9.775, -0.0195], [9.493, -0.1695], [9.193, -0.3195]].map(([x, z]) => run([x, 8.86, z], [x, 11.74, z]));
+      const STAIRS = [1, 5, 9, 13].map(i => run([0.22, 8.345 - 0.24 * i, 0.1225 + 0.1875 * i], [1.28, 8.345 - 0.24 * i, 0.1225 + 0.1875 * i]));
+      const DAIS = [[2.01, 0.135], [1.61, 0.285]].map(([r, z]) => arc(18.3, 11, r, z, 185, 265));
+      const STUDIO = [[6.016, 0.13], [5.766, 0.28]].map(([y, z]) => run([15.07, y, z], [16.93, y, z]));
+      const SKY = [run([17.33, 11.985, 7.096], [19.27, 11.985, 7.096]), run([19.285, 10.03, 7.096], [19.285, 11.97, 7.096])];
+      for (const [what, name, list, at, e0, e1] of [
+        ["the pit's three light lines", 'the library', PIT, [9.6, 10.3, -0.15], [6.6, 4.4, 1.65], [7.8, 5.4, 1.65]],
+        ["the pit's three light lines", 'the far side of the pit', PIT, [9.6, 10.3, -0.15], [0.9, 9.4, 1.65], [0.9, 11.2, 1.65]],
+        ["the pit's three light lines", 'the mezzanine', PIT, [9.6, 10.3, -0.15], [2.4, 2.8, 4.65], [3.4, 2.8, 4.65]],
+        ["the pit's three light lines", "the mezzanine's east end", PIT, [9.6, 10.3, -0.15], [7.0, 4.15, 4.62], [8.1, 4.15, 4.62]],
+        ["the stairs' light lines", 'the pit', STAIRS, [0.75, 6.4, 1.4], [2.2, 13.6, 1.65], [3.4, 12.2, 1.65]],
+        ["the piano platform's two light lines", 'the lounge', DAIS, [18.0, 10.6, 0.2], [9.6, 6.4, 1.65], [11.2, 8.2, 1.65]],
+        ["the studio steps' two light lines", 'the pit', STUDIO, [16, 6, 0.2], [9.8, 7.4, 1.65], [11.0, 8.2, 1.65]],
+        ["the light line under the mezzanine", 'the glass wall', [run([0.15, 4.477, 2.7385], [11.05, 4.477, 2.7385])], [5.6, 4.5, 2.6], [5.0, 13.6, 1.65], [8.0, 12.6, 1.65]],
+        ["two sides of the skylight's light line", 'the lounge', SKY, [18.3, 11, 6.6], [10.8, 7.2, 1.65], [12.4, 8.4, 1.65]],
+      ]) {
+        const got = await lines(p, e0, e1, at, list);
+        // One point may fall on the very edge of something in front of the line.
+        const least = got.map(fr => Math.min(...fr.filter(([seen]) => seen > 10).map(([seen, lit]) => Math.min(lit + 1, seen) / seen)));
+        check(`${what} ${list.length > 1 ? 'are' : 'is'} whole from ${name}, not a row of dots`, got.some(fr => fr.some(([seen]) => seen > 40)) && least.every(v => v === Infinity || v > 0.97), least.map(v => v.toFixed(2)).join(' '));
+      }
+      const far = (await lines(p, [9.0, 6.2, 1.62], [11.0, 7.8, 1.62], [18.3, 11, 0.15], [[2.01, 0.135], [1.61, 0.285]].map(([r, z]) => arc(18.3, 11, r, z, -40, 80)))).flat();
+      check('the far side of the piano platform hides its light lines, no dots along its edge', far.every(([, , behind, through]) => behind > 40 && through === 0), far.map(([, , behind, through]) => `${through} of ${behind}`).join(' '));
       check('clean: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();
     }
@@ -618,7 +572,7 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
     }
 
     if (want('smooth')) {
-      // Frame times while the shelf and the board are built behind the scenes, and while each thing opens. A computer
+      // Frame times while the shelf and the backgammon set are put in behind the scenes, and while each thing opens. A computer
       // fetches the range 12 s after you come in and builds it behind the scenes, with long frames of its own, so the
       // openings are timed once it is built, after the house's own story book has opened twice (a visit's first panel
       // costs extra wherever it is). With a slowed processor (SMOOTH_CPU=4) the house alone has long frames, so the
@@ -627,23 +581,12 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       const cpu = Number(process.env.SMOOTH_CPU || 1), slow = cpu > 1 ? ` (processor ${cpu}x slower)` : '';
       if (cpu > 1) await (await p.context().newCDPSession(p)).send('Emulation.setCPUThrottlingRate', { rate: cpu });
       await p.evaluate(() => { window.__frames = []; let last = performance.now(); const f = t => { window.__frames.push(t - last); last = t; requestAnimationFrame(f); }; requestAnimationFrame(f); });
-      await p.waitForFunction(() => { const d = __loft.screens.textures.backgammon.image.getContext('2d').getImageData(0, 0, 920, 26).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 47) + Math.abs(d[i + 1] - 106) + Math.abs(d[i + 2] - 76) < 40) n++; return n > 200 && !!__loft.scene.getObjectByName('game_shelf'); }, null, { timeout: 60000, polling: 250 });
+      await p.waitForFunction(() => window.__nard?.set, null, { timeout: 60000 });
       await p.waitForTimeout(1500);
       const build = await p.evaluate(() => { const f = window.__frames.slice(5); window.__frames = []; return [Math.max(...f), f.filter(x => x > 33).length, f.length]; });
       const said = `worst ${build[0].toFixed(1)} ms, ${build[1]} of ${build[2]} over 33 ms`;
-      if (cpu > 1) console.log(`building the shelf and the board behind the scenes${slow}: ${said}`);
-      else check('building the shelf and the board behind the scenes: no frame over 50 ms', build[0] < 50, said);
-      // The khatam's own cost in the game: its four strips at the board's sizes, drawn on a scratch canvas.
-      const strips = await p.evaluate(async () => {
-        const K = await import('./src/khatam.js'), c = document.createElement('canvas');
-        c.width = 900; c.height = 660;
-        const g = c.getContext('2d'), t0 = performance.now();
-        for (const x of [0, 400, 820]) K.bar(g, x, 0, 18, 660);
-        K.bar(g, 380, 20, 26, 620);
-        return performance.now() - t0;
-      });
-      if (cpu > 1) console.log(`the game board's khatam strips${slow}: ${strips.toFixed(1)} ms`);
-      else check('the four khatam strips of the game board cost under 8 ms to draw', strips < 8, `${strips.toFixed(1)} ms`);
+      if (cpu > 1) console.log(`putting in the shelf and the backgammon set behind the scenes${slow}: ${said}`);
+      else check('putting in the shelf and the backgammon set behind the scenes: no frame over 50 ms', build[0] < 50, said);
       await p.evaluate(() => __loft.range.load());
       await p.waitForFunction(() => __loft.range.ready, null, { timeout: 90000 });
       await p.waitForTimeout(3000);
@@ -654,8 +597,7 @@ const materials = (p, sel, rect) => p.evaluate(([sel, rect, mats]) => {
       for (const [spot, key] of [[SHELF.spot, 'games'], [BOOK.spot, 'reader'], [[0.75, 6.42, 1.5], 'projects'], [[15, 15.65, 0], 'the backgammon game']]) {
         await standAt(p, spot); await p.waitForTimeout(2500);
         const worst = await opening(() => p.keyboard.press('KeyE'));
-        // The game itself costs about 100 ms to open on main too, so only its khatam strips are judged, above.
-        if (cpu > 1 || key === 'the backgammon game') console.log(`opening ${key}${slow}: worst frame ${worst.toFixed(1)} ms`);
+        if (cpu > 1) console.log(`opening ${key}${slow}: worst frame ${worst.toFixed(1)} ms`);
         else check(`opening ${key}: no frame over 50 ms`, worst < 50, `${worst.toFixed(1)} ms`);
       }
       check(`smooth${slow}: no error`, errs.length === 0, errs.slice(0, 3).join(' | '));

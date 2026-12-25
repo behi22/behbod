@@ -5,7 +5,7 @@ import { b2t } from './engine.js';
 import { onSwitch } from './pure/lamps.js';
 import { BANDS, settle, follow, kicked, fade, pulse, lively, goalStart, goalView, unseen } from './pure/leds.js';
 import { stripViz } from './stripviz.js';
-import { swim, reach } from './pure/fish.js';
+import { makeLightLines } from './lightlines.js';
 import { fanSpin, pressDepth, FAN_FROM_DEPLOY } from './pure/desk.js';
 
 const EMISSIVE = { E_purple: [0.55, 0.15, 1.0, 3.2], E_teal: [0.1, 0.9, 0.8, 3.0], E_warm: [1.0, 0.62, 0.3, 2.6], E_onair: [1.0, 0.1, 0.07, 3.0],
@@ -16,6 +16,22 @@ const EMISSIVE = { E_purple: [0.55, 0.15, 1.0, 3.2], E_teal: [0.1, 0.9, 0.8, 3.0
 const DIM = new Set(['paper', 'oak', 'white', 'felt', 'kit_white']);
 const isScreen = n => n.startsWith('screen_') || n === 'backdrop' || n === 'postit' || n === 'onair' || n === 'desk_mat' || n === 'neon';
 const screenKey = n => (n === 'desk_mat' ? 'mat' : n.replace('screen_', '').replace(/_b$/, ''));
+
+// The mirror's plain glass, for when it is not live: a tint over what is behind it, the lamps' glint and the haze. The
+// model's own glass sees through itself (`transmission`), and for one such pane three draws the whole house again.
+function paneMaterial(tint) {
+  const m = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.02, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ConstantColorFactor });
+  const middle = new THREE.Vector3();
+  m.onBeforeRender = (renderer, scene, camera, geometry, pane) => {
+    if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+    const deep = middle.copy(geometry.boundingSphere.center).applyMatrix4(pane.modelViewMatrix).z;
+    m.blendColor.copy(tint).multiplyScalar(0.95);
+    // Straight to the screen, colours mix as the screen shows them.
+    if (!renderer.getRenderTarget()) m.blendColor.convertLinearToSRGB();
+    m.blendColor.multiplyScalar(Math.exp(-((scene.fog.density * deep) ** 2)));
+  };
+  return m;
+}
 
 // Lava lamp glass: slow rising and sinking wax blobs.
 function lavaMaterial(o) {
@@ -86,7 +102,7 @@ function mergeByColour(parent, meshes, place) {
   return { merged: out, rest };
 }
 
-// Turns a set of loose meshes into one group pivoting about a point, so a door or a ship moves as one piece, with
+// Turns a set of loose meshes into one group pivoting about a point, so a door moves as one piece, with
 // the pieces that share a colour merged inside it.
 function gather(scene, meshes, pivot) {
   const g = new THREE.Group();
@@ -96,6 +112,17 @@ function gather(scene, meshes, pivot) {
   for (const m of meshes) { m.updateMatrixWorld(); const w = m.matrixWorld.clone(); g.add(m); m.matrix.copy(w).premultiply(toLocal); m.matrix.decompose(m.position, m.quaternion, m.scale); }
   mergeByColour(g, meshes.filter(m => !m.name.startsWith('screen_')), o => { o.updateMatrix(); return o.matrix; });
   return g;
+}
+
+// A piece that is in the house's file once and stands in many places: drawn at every spot in one go. Each spot is its
+// place and scale, `from` where the one in the file stands (Blender axes).
+function everywhere(o, { from, at }) {
+  const all = new THREE.InstancedMesh(o.geometry, o.material, at.length), off = new THREE.Matrix4().setPosition(b2t(...from).negate());
+  at.forEach(([x, y, z, k], i) => all.setMatrixAt(i, new THREE.Matrix4().makeScale(k, k, k).setPosition(b2t(x, y, z)).multiply(off)));
+  all.name = o.name;
+  o.parent.add(all);
+  o.removeFromParent();
+  return all;
 }
 
 // The zones' baked geometry plus everything lit or moved at runtime.
@@ -117,16 +144,15 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
         o.material = lavaMaterial(o);
         lavas.push(o);
       } else if (name === 'mirror') {
+        o.material = paneMaterial(m.color);
         mirrorMesh = o;
       } else if (isScreen(name)) {
         const key = screenKey(name);
-        const k = name === 'postit' ? 0.95 : name === 'backdrop' ? 1 : name === 'desk_mat' || name === 'screen_kilim' ? 0.62 : name === 'neon' ? 1.7 : DIM.has(m.name) ? 0.8 : 1.25;
+        const k = name === 'postit' ? 0.95 : name === 'backdrop' ? 1 : name === 'desk_mat' ? 0.62 : name === 'neon' ? 1.7 : DIM.has(m.name) ? 0.8 : 1.25;
         o.material = new THREE.MeshBasicMaterial({ map: screens.textures[key] || null, color: new THREE.Color(k, k, k), fog: name !== 'backdrop' });
         if (!screens.textures[key]) console.warn('[loft] no canvas for screen', key);
         if (name === 'onair') o.material.color.setScalar(2.2);
         if (k > 1) o.material.userData.lamp = 'glow';
-        // The kilim's fringe hangs below its weave: the gaps between the threads show the wall, not black.
-        if (name === 'screen_kilim') o.material.alphaTest = 0.5;
       } else if (m.name?.startsWith('G_')) {
         const water = name === 'aqua_water';
         // One pass: a flat tint looks the same either way round, and two passes re-pick its shader twice a frame.
@@ -147,7 +173,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
         o.material = new THREE.MeshBasicMaterial({ color: 0x0a0a0c });
         clockHands[name] = o;
       } else {
-        // Loose pieces that move (doors, ships, BH-22) aren't baked, so give them a little lift.
+        // Loose pieces that move (doors, BH-22) aren't baked, so give them a little lift.
         o.material = new THREE.MeshBasicMaterial({ color: (m.color || new THREE.Color(0.2, 0.2, 0.2)).clone().multiplyScalar(0.55), fog: true });
       }
       // Each PC light remembers which RGB channel it follows, a (purple), b (teal) or c (the coolant), and how strong it is.
@@ -158,7 +184,9 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
       if (/^(screen_(main|code|top|contrib|loss|pishi|laptop|timer)|kb_|monitor|mini_case|desk_mat|mouse)/.test(name)) deskThings.push(o);
     });
   }
+  for (const o of loose.filter(o => /^downlight_(baked|lens)$/.test(o.name))) loose.splice(loose.indexOf(o), 1, everywhere(o, meta.downlights));
   const named = prefix => loose.filter(o => o.name.startsWith(prefix));
+  makeLightLines(scene, loose);
 
   // Lights only touch the character; the loft's light is baked.
   let rgbLight = null;
@@ -251,29 +279,17 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
     // Doors start shut and solid, as the collision starts; onDoor fires only when that changes.
     doors[d.id] = { ...d, group: gather(scene, parts, b2t(...pivot)), home: b2t(...pivot), open: false, k: 0, solid: true };
   }
-  // The X-wing and TIE chase each other round the void, the record spins, the gull and BH-22 idle.
-  const F = meta.fighters;
-  let fighters = F ? { x: gather(scene, named('ship_xwing'), b2t(...F.xwing)), t: gather(scene, named('ship_tie'), b2t(...F.tie)), ...F } : null;
+  // The record spins, the gull and BH-22 idle.
   const platter = named('platter').concat(named('record'), named('screen_nowplaying'));
   const spin = platter.length && meta.points.platter ? gather(scene, platter, b2t(...meta.points.platter)) : null;
   const gull = meta.points.gull ? gather(scene, named('gull_'), b2t(...meta.points.gull)) : null;
   // The 3D printer's moving parts, which the printer module drives.
   const printParts = { head: named('printer_head')[0], gantry: named('printer_gantry')[0], bed: named('printer_bed')[0] };
-  // The piano lamp's bulb (where its warm glow goes) and the metronome's arm (it swings) are kept out of the merge; the
-  // sheet music's turning page copies the desk sheet's look.
-  const pianoParts = { lamp: named('pianolamp_glow')[0], arm: named('metronome_arm')[0], sheet: named('screen_sheet')[0] };
+  // The piano lamp's bulb (where its warm glow goes) is kept out of the merge; the sheet music's turning page copies the
+  // desk sheet's look.
+  const pianoParts = { lamp: named('pianolamp_glow')[0], sheet: named('screen_sheet')[0] };
   const wardrobeDoors = named('wardrobe_door').concat(named('wardrobe_handle')).map(o => ({ o, x: o.position.x, side: o.name.endsWith('-1') ? -1 : 1 }));
   let wardrobeOpen = 0, wardrobeK = 0;
-  // Each fish turns about its own middle (its pieces come placed in the room, about the room's origin), and swims only
-  // as far as keeps it inside the water.
-  const water = named('aqua_water')[0];
-  const tank = water ? new THREE.Box3().setFromObject(water) : null;
-  const fish = named('fish').map((o, i) => {
-    o.geometry.computeBoundingBox();
-    const c = o.geometry.boundingBox.getCenter(new THREE.Vector3()), half = (o.geometry.boundingBox.max.x - o.geometry.boundingBox.min.x) / 2;
-    o.geometry.translate(-c.x, -c.y, -c.z); o.position.add(c);
-    return { o, x: o.position.x, z: o.position.z, ph: i * 1.7, amp: tank ? reach(o.position.x, half, tank.min.x, tank.max.x) : 0.25 };
-  });
   const fire = emits.E_fire || [];
   // Unlocks wait dimmed on their stands until earned.
   const unlockParts = (meta.unlocks || []).map(u => ({ id: u.id, parts: named(u.parts).filter(o => o.material.color).map(o => [o, o.material.color.clone()]) }));
@@ -309,7 +325,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
   const buckets = new Map();
   for (const o of loose) {
     const m = o.material;
-    if (!o.parent || o.name.endsWith('_baked') || isScreen(o.name) || !m.isMeshBasicMaterial || m.map || m.transparent || pinned(o) || /^(unlock_|fish)/.test(o.name)) continue;
+    if (!o.parent || o.isInstancedMesh || o.name.endsWith('_baked') || isScreen(o.name) || !m.isMeshBasicMaterial || m.map || m.transparent || pinned(o) || /^unlock_/.test(o.name)) continue;
     const k = m.color.getHexString() + (m.fog ? 'f' : '') + (m.userData.lamp || '');
     if (!buckets.has(k)) buckets.set(k, []);
     buckets.get(k).push(o);
@@ -322,11 +338,11 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
   }
   // Nothing in the baked zones moves except the pieces listed here, so every other matrix is worked out once instead of
   // every frame (walking the scene graph was a steady few percent of each frame on a slow machine).
-  const moving = new Set([...Object.values(printParts), ...wardrobeDoors.map(w => w.o), ...fish.map(f => f.o), ...(aria.eyes || []), aria.tip,
+  const moving = new Set([...Object.values(printParts), ...wardrobeDoors.map(w => w.o), ...(aria.eyes || []), aria.tip,
     ...Object.values(clockHands), deployBtn].filter(Boolean));
   const freeze = o => { if (moving.has(o)) return; o.updateMatrix(); o.matrixAutoUpdate = false; };
   for (const z of zones) z.traverse(freeze);
-  for (const o of scene.children) if (o.name.startsWith('merged_')) freeze(o);
+  for (const o of scene.children) if (/^(merged_|light_lines)/.test(o.name)) freeze(o);
 
   // Small, subtle reflections: the studio floor mirrors only the bright things (screens, LEDs, lamps), softly.
   let floorGloss = null;
@@ -412,22 +428,9 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
     const f = 0.85 + 0.15 * Math.sin(t * 7.3) * Math.sin(t * 3.1 + 1);
     for (const m of fire) m.color.setRGB(1.0 * 3.4 * f, 0.45 * 3.4 * f, 0.12 * 3.4 * f);
     if (spin && spinning) spin.rotation.y -= dt * 3.49;
-    if (fighters) {
-      const c = b2t(...fighters.center), mid = (fighters.z1 + fighters.z0) / 2, amp = (fighters.z1 - fighters.z0) / 2;
-      for (const [g, lag] of [[fighters.x, 0], [fighters.t, 0.9]]) {
-        const a = t * 0.35 - lag;
-        const p = new THREE.Vector3(c.x + Math.cos(a) * fighters.rx, mid + Math.sin(a * 2) * amp * 0.6, c.z + Math.sin(a) * fighters.ry);
-        const ahead = new THREE.Vector3(c.x + Math.cos(a + 0.05) * fighters.rx, mid + Math.sin((a + 0.05) * 2) * amp * 0.6, c.z + Math.sin(a + 0.05) * fighters.ry);
-        g.position.copy(p);
-        g.lookAt(ahead);
-        g.rotateY(-Math.PI / 2);
-        g.rotateX(Math.sin(a) * 0.5);
-      }
-    }
     if (gull) { gull.rotation.y = Math.sin(t * 0.3) * 0.6; gull.position.y = b2t(...meta.points.gull).y + Math.abs(Math.sin(t * 0.8)) * 0.01; }
     wardrobeK += ((wardrobeOpen > t ? 1 : 0) - wardrobeK) * Math.min(1, dt * 3);
     for (const w of wardrobeDoors) w.o.position.x = w.x + w.side * wardrobeK * 0.45;
-    for (const q of fish) { const f = swim(t, q.ph, q.amp); q.o.position.x = q.x + f.dx; q.o.position.z = q.z + f.dz; q.o.rotation.y = f.yaw; }
     for (const d of Object.values(doors)) {
       // An automatic door opens for me and for the residents (BH-22 on a tea run, Jessi following me out).
       if (d.auto && player) d.open = player.distanceTo(d.home) < d.auto || others.some(p => p.distanceTo(d.home) < d.auto);
@@ -490,8 +493,6 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
     fanAt: cage?.position.clone() || null,
     get deploying() { return deployUntil > 0; },
     setRecord(on) { spinning = on; },
-    // The fleet (src/fleet.js) replaces the two baked ships.
-    retireFighters() { if (fighters) { fighters.x.visible = false; fighters.t.visible = false; fighters = null; } },
     // Daylight through the glass lifts the baked light a little and cools it; at night the bake shows as it is.
     daylight(k) {
       if (Math.abs(k - dayK) < 0.02) return;

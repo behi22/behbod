@@ -188,12 +188,12 @@ async function wardrobePhone(b, opts, label) {
 }
 
 // ---------- the calculator ----------
-// The keys as laid out (desktop pixels, from their style) and as seen (CSS pixels on the screen).
+// The keys as laid out (desktop pixels, whole ones, from their style: a new Chrome measures a hundredth of one otherwise) and as seen (CSS pixels on the screen).
 const keys = p => p.evaluate(() => [...document.querySelectorAll('.dt-win[data-app="calc"] .dt-key')].map(k => {
   const r = k.getBoundingClientRect();
   return { label: k.getAttribute('aria-label'), style: [k.style.left, k.style.top, k.style.width, k.style.height].join(' '), x: r.left, y: r.top, w: r.width, h: r.height };
 }));
-const sig = ks => { let h = 2166136261; for (const c of ks.map(k => k.style).join(';')) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h.toString(16); };
+const sig = ks => { let h = 2166136261; for (const c of ks.map(k => k.style.replace(/[\d.]+/g, v => Math.round(v))).join(';')) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h.toString(16); };
 async function atCalc(b, opts) {
   const { ctx, p, errs } = await open(b, opts);
   await p.evaluate(() => __loft.useDesk());
@@ -206,7 +206,7 @@ async function atCalc(b, opts) {
   return { ctx, p, errs };
 }
 // Pinned before the change: the computer's and the upright phone's calculator are laid out exactly as they were.
-const BEFORE = { desk: process.env.CALC_DESK || '83ba8f9d', upright: process.env.CALC_UPRIGHT || '8975349f' };
+const BEFORE = { desk: process.env.CALC_DESK || 'cfa59569', upright: process.env.CALC_UPRIGHT || 'bbbc3c1d' };
 async function calc(b) {
   for (const [label, opts, pin] of [['desktop', DESK, BEFORE.desk], ['phone upright', UPRIGHT, BEFORE.upright]]) {
     const { ctx, p, errs } = await atCalc(b, opts);

@@ -7,7 +7,7 @@ import bpy, bmesh, math, random
 from contextlib import contextmanager
 from mathutils import Vector, Matrix, Euler
 
-META = {'zones': [], 'colliders': [], 'floors': [], 'screens': {}, 'points': {}, 'leds': [], 'clocks': {}, 'interact': [], 'lights': [], 'looks': [], 'spots': {}, 'rugs': [], 'walls': []}
+META = {'zones': [], 'colliders': [], 'floors': [], 'screens': {}, 'points': {}, 'leds': [], 'clocks': {}, 'interact': [], 'lights': [], 'looks': [], 'spots': {}, 'rugs': [], 'hangings': {}, 'walls': []}
 GROUPS = {}
 # Surfaces baked as one material but shown darker, per channel, so the light they bounce onto the room stays the same.
 # The mezzanine's boards bake as oak and show as the dark wood of the version he liked.
@@ -17,17 +17,20 @@ GROUPS = {}
 SHADE = {'oak_mezz': (0.093, 0.082, 0.047), 'keycap': (0.15, 0.15, 0.15), 'kb_body': (0.08, 0.08, 0.08), 'wrist_pad': (0.12, 0.12, 0.12),
          'mini_case': (0.1, 0.1, 0.1), 'sticky_pad': (0.14, 0.14, 0.14),
          'alu': (0.4, 0.4, 0.4), 'pc_case_rear': (0.5, 0.5, 0.5)}
+# Whites that stand right in a lamp's light and burn out: bake.knee() bends what is over the first number.
+KNEE = {'rm_white': (0.6, 0.3)}
 _zone = [None]
 _off = [Vector()]
 
 
 @contextmanager
-def zone(zid, px=2048, lit=False, samples=1):
+def zone(zid, px=2048, lit=False, samples=1, gap=0):
     # lit: the bake holds the light alone and is saved beside the model; the surfaces keep their own materials, which
     # the page lights itself. Such a zone is fetched after the house, not with it. samples: a multiple of the usual
-    # bake samples, for zones whose broad plain surfaces show the grain.
+    # bake samples, for zones whose broad plain surfaces show the grain. gap: texels to keep between the pieces of a small
+    # light map, or a lit one runs over into its neighbours.
     if zid not in GROUPS:
-        GROUPS[zid] = {'baked': [], 'emit': [], 'glass': [], 'px': px, 'lit': lit, 'samples': samples}
+        GROUPS[zid] = {'baked': [], 'emit': [], 'glass': [], 'guest': [], 'px': px, 'lit': lit, 'samples': samples, 'gap': gap}
         META['zones'].append({'id': zid, 'glb': f'zones/{zid}.glb', **({'lit': True, 'light': f'zones/{zid}_light.webp'} if lit else {})})
     prev = _zone[0]
     _zone[0] = zid
@@ -80,7 +83,7 @@ def node_mat(name, build):
     return m
 
 
-def wood_floor(nt, b, c1=(0.20, 0.105, 0.055), c2=(0.15, 0.075, 0.04)):
+def wood_floor(nt, b, c1=(0.20, 0.105, 0.055), c2=(0.15, 0.075, 0.04), joint=0.004):
     n = nt.nodes
     tc = n.new('ShaderNodeTexCoord')
     mp = n.new('ShaderNodeMapping')
@@ -88,7 +91,7 @@ def wood_floor(nt, b, c1=(0.20, 0.105, 0.055), c2=(0.15, 0.075, 0.04)):
     nt.links.new(tc.outputs['Object'], mp.inputs['Vector'])
     br = n.new('ShaderNodeTexBrick')
     br.inputs['Scale'].default_value = 1.0
-    br.inputs['Mortar Size'].default_value = 0.004
+    br.inputs['Mortar Size'].default_value = joint
     br.inputs['Brick Width'].default_value = 1.4
     br.inputs['Row Height'].default_value = 0.18
     br.offset = 0.37
@@ -109,42 +112,6 @@ def wood_floor(nt, b, c1=(0.20, 0.105, 0.055), c2=(0.15, 0.075, 0.04)):
     nt.links.new(wv.outputs['Color'], mix.inputs['B'])
     nt.links.new(mix.outputs['Result'], b.inputs['Base Color'])
     b.inputs['Roughness'].default_value = 0.45
-
-
-def persian_rug(palette):
-    def build(nt, b):
-        n = nt.nodes
-        tc = n.new('ShaderNodeTexCoord')
-        sep = n.new('ShaderNodeSeparateXYZ')
-        nt.links.new(tc.outputs['Generated'], sep.inputs['Vector'])
-        # Border rings and a medallion from the distance to the rug centre.
-        sx = n.new('ShaderNodeMath'); sx.operation = 'SUBTRACT'; sx.inputs[1].default_value = 0.5
-        sy = n.new('ShaderNodeMath'); sy.operation = 'SUBTRACT'; sy.inputs[1].default_value = 0.5
-        nt.links.new(sep.outputs['X'], sx.inputs[0]); nt.links.new(sep.outputs['Y'], sy.inputs[0])
-        cmb = n.new('ShaderNodeCombineXYZ')
-        nt.links.new(sx.outputs[0], cmb.inputs['X']); nt.links.new(sy.outputs[0], cmb.inputs['Y'])
-        ln = n.new('ShaderNodeVectorMath'); ln.operation = 'LENGTH'
-        nt.links.new(cmb.outputs[0], ln.inputs[0])
-        ramp = n.new('ShaderNodeValToRGB')
-        nt.links.new(ln.outputs['Value'], ramp.inputs['Fac'])
-        els = ramp.color_ramp.elements
-        gold, red, navy = palette
-        els[0].position, els[0].color = 0.0, (*gold, 1)
-        els[1].position, els[1].color = 0.1, (*red, 1)
-        for pos, c in ((0.16, navy), (0.2, red), (0.37, red), (0.39, gold), (0.42, navy), (0.47, navy), (0.48, gold), (0.5, red)):
-            e = els.new(pos)
-            e.color = (*c, 1)
-        ramp.color_ramp.interpolation = 'CONSTANT'
-        vor = n.new('ShaderNodeTexVoronoi')
-        vor.inputs['Scale'].default_value = 26
-        nt.links.new(tc.outputs['Generated'], vor.inputs['Vector'])
-        mix = n.new('ShaderNodeMix'); mix.data_type = 'RGBA'; mix.blend_type = 'OVERLAY'
-        mix.inputs['Factor'].default_value = 0.25
-        nt.links.new(ramp.outputs['Color'], mix.inputs['A'])
-        nt.links.new(vor.outputs['Color'], mix.inputs['B'])
-        nt.links.new(mix.outputs['Result'], b.inputs['Base Color'])
-        b.inputs['Roughness'].default_value = 0.95
-    return build
 
 
 def noisy(color, scale=8, amount=0.12, rough=0.8):
@@ -206,8 +173,6 @@ def make_materials():
         'floor_dark': node_mat('floor_dark', lambda nt, b: wood_floor(nt, b, (0.11, 0.06, 0.035), (0.085, 0.045, 0.03))),
         'concrete': node_mat('concrete', noisy((0.3, 0.3, 0.31), 6, 0.25, 0.85)),
         'deck': node_mat('deck', lambda nt, b: wood_floor(nt, b, (0.26, 0.17, 0.1), (0.22, 0.14, 0.08))),
-        'rug': node_mat('rug', persian_rug(((0.62, 0.42, 0.18), (0.28, 0.035, 0.04), (0.06, 0.07, 0.16)))),
-        'rug_blue': node_mat('rug_blue', persian_rug(((0.7, 0.6, 0.45), (0.05, 0.12, 0.3), (0.35, 0.05, 0.06)))),
         'wall': node_mat('wall', noisy((0.42, 0.4, 0.37), 14, 0.15, 0.9)),
         'wall_dark': node_mat('wall_dark', noisy((0.08, 0.085, 0.1), 14, 0.15, 0.9)),
         'brick': node_mat('brick', noisy((0.28, 0.12, 0.08), 40, 0.35, 0.95)),
@@ -481,17 +446,64 @@ def collider(name, mn, mx, structure=False):
     META['colliders'].append({'name': name, 'min': L(mn), 'max': L(mx), 'kind': 'structure' if structure else 'solid'})
 
 
-def rug(name, loc, mat, r=None, size=None):
-    # A rug lies flat on one floor; the layout check makes sure it never runs over a step or an edge.
+def disc_rects(r, gap):
+    # Rectangles about its middle that fill a round thing, as (half width, half depth), every corner on its edge: each next
+    # one as much flatter and wider as leaves the edge at most `gap` past the notch between the two.
+    k = 1 - gap / r
+    t = math.acos(k)
+    while True:
+        x, y = r * math.sin(t), r * math.cos(t)
+        yield x, y
+        if x >= k * r:
+            return
+        t = math.acos(math.sqrt(max(0.0, k * k - math.sin(t) ** 2)))
+
+
+RUG_CURL = {'up': 0.007, 'reach': 0.26}      # a corner that never lay flat: how high, and how far in it reaches
+RUG_LIGHT = 0.1       # the picture of the light on a rug (lib/ruglight.py) reaches this far past its edge, for the fringe
+
+
+def lit_box(*box):
+    return [round(v + (RUG_LIGHT if i > 1 else -RUG_LIGHT), 4) for i, v in enumerate(box)]
+
+
+def rug(name, loc, color, r=None, size=None, thick=0.012, curl=None):
+    # A rug or a mat lies flat on one floor (the layout check makes sure it never runs over a step or an edge), and on the
+    # page its top is the ground there. The page weaves it (web/src/rugs.js); here it is a guest that shades the floor and
+    # throws its own colour (`color`, its average) back into the room, and goes into no zone's bake or model. `curl`: which
+    # corner never lay flat, (1 east or -1 west, 1 north or -1 south).
     x, y, z = loc
+    m = principled(name, color, 1.0)
     if r:
-        cyl(name, r, 0.012, (x, y, z + 0.006), mat, seg=72)
-        lo, hi = (x - r, y - r), (x + r, y + r)
+        cyl(name, r, thick, (x, y, z + thick / 2), m, seg=96, kind='guest')
+        size = (2 * r, 2 * r)
     else:
-        box(name, (size[0], size[1], 0.012), (x, y, z + 0.006), mat)
-        lo, hi = (x - size[0] / 2, y - size[1] / 2), (x + size[0] / 2, y + size[1] / 2)
-    a, b = P((*lo, z)), P((*hi, z))
-    META['rugs'].append({'name': name, 'min': [round(a.x, 4), round(a.y, 4)], 'max': [round(b.x, 4), round(b.y, 4)], 'z': round(a.z, 4)})
+        box(name, (*size, thick), (x, y, z + thick / 2), m, kind='guest')
+    a, b = P((x - size[0] / 2, y - size[1] / 2, z)), P((x + size[0] / 2, y + size[1] / 2, z))
+    META['rugs'].append({'name': name, 'min': [round(a.x, 4), round(a.y, 4)], 'max': [round(b.x, 4), round(b.y, 4)], 'z': round(a.z, 4), 'thick': thick, **({'r': r} if r else {}), 'color': list(color),
+                         **({'lift': {'at': [round((b if curl[0] > 0 else a).x, 4), round((b if curl[1] > 0 else a).y, 4)], **RUG_CURL}} if curl else {}),
+                         'feet': [], 'light': lit_box(a.x, a.y, b.x, b.y)})
+
+
+def on_rug(x, y, z, r=0.03):
+    # What stands at (x, y) on the floor `z` stands this much higher when a rug lies there, and the rug lies flat under it.
+    p = P((x, y, z))
+    for g in META['rugs']:
+        cx, cy = (g['min'][0] + g['max'][0]) / 2, (g['min'][1] + g['max'][1]) / 2
+        inside = math.hypot(p.x - cx, p.y - cy) < g['r'] if 'r' in g else g['min'][0] < p.x < g['max'][0] and g['min'][1] < p.y < g['max'][1]
+        if inside and abs(g['z'] - p.z) < 0.01:
+            g['feet'].append([round(p.x, 3), round(p.y, 3), r])
+            return g['thick']
+    return 0.0
+
+
+def hanging(name, loc, w, h, color, rod):
+    # Cloth on the west wall of a room, facing it: a guest like a rug. `loc` is its middle; `rod` (x, z, radius) what it hangs from.
+    x, y, z = loc
+    box(name, (0.004, w, h), (x + 0.002, y, z), principled(f'hanging_{name}', color, 1.0), kind='guest')
+    p = P(loc)
+    META['hangings'][name] = {'center': L(loc), 'w': w, 'h': h, 'color': list(color), 'rod': {'up': round(rod[1] - z - h / 2, 4), 'out': round(rod[0] - x, 4), 'r': rod[2]},
+                              'light': lit_box(p.y - w / 2, p.z - h / 2, p.y + w / 2, p.z + h / 2)}
 
 
 def wallspot(name, wall, u0, u1, z0, z1):

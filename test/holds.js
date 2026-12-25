@@ -111,7 +111,9 @@ const HELD = [
   ['my games', p => panel('.pn.pn-games .gf-info h3')(p, 'game_shelf')],
   ['the chess plaque card', p => panel('.plq-back')(p, 'plaque_chess')],
   ['holochess', p => panel('.g-overlay')(p, 'holochess')],
-  ['backgammon', p => panel('.g-overlay')(p, 'backgammon')],
+  // The house's own renderer draws the board: held once it stands, the levels' three small pictures are drawn and the room
+  // behind has gone soft, which takes a moment.
+  ['backgammon', async p => { await act(p, 'backgammon'); const up = await until(p, () => document.querySelectorAll('.g-bgx:not(.g-wait) .g-bgx-fig.g-in').length === 3, null, 60000); await p.waitForTimeout(1000); return up; }],
   ['the arcade menu', p => panel('.g-overlay .g-menu')(p, 'arcade')],
   ['Striker 22, the shootout', p => arcade(p, 1, 'STRIKER 22')],
   ['Skills Shooter', p => arcade(p, 0, 'SKILLS SHOOTER')],
@@ -228,6 +230,11 @@ const HELD = [
     await shut(p);
     await p.setViewportSize({ width: 1280, height: 800 });
     check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
+    // One fault, thrown by the pets' own frame: the house draws on after it.
+    await p.evaluate(() => { const C = __loft.creatures, tick = C.tick; C.tick = () => { C.tick = tick; throw new Error('one bad frame'); }; });
+    await p.waitForTimeout(500);
+    const onward = await drawn(p);
+    check('a fault in one frame costs that frame, not the house', errs.length === 1 && /one bad frame/.test(errs[0]) && onward.frames > 5, `${errs.length} errors, ${JSON.stringify(onward)}`);
     await ctx.close();
   } catch (e) { check('ran to the end', false, e.message.split('\n')[0]); } finally { await b.close(); }
   console.log(rows.join('\n'));

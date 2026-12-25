@@ -5,11 +5,12 @@ import * as Y from './synths.js';
 import { toBands } from '../pure/leds.js';
 
 const PLAY = { lkick: D.lkick, lsnare: D.lsnare, lhat: D.lhat, rim: D.rim, skick: D.skick, gsnare: D.gsnare, shat: D.shat, sohat: D.sohat, tom: D.tom, bak: D.bak, tik: D.tik, rhodes: Y.rhodes, keys: Y.keys, lbass: Y.lbass, sbass: Y.sbass, pad: Y.pad, arp: Y.arp, lead: Y.lead, santur: Y.santur, drone: Y.drone, piano: Y.piano };
+// `gain`: what each record needs so that all four play equally loud.
 const FX = {
-  'night-shift': { gain: 0.8, reverb: 0.16, crackle: 0.5, lofi: true },
-  'lions-gate': { gain: 0.7, reverb: 0.28, crackle: 0.12, delay: 0.75 },
-  dastgah: { gain: 1.5, reverb: 0.34, crackle: 0.14 },
-  'rain-piano': { gain: 2, reverb: 0.4, crackle: 0.16 },
+  'night-shift': { gain: 0.45, reverb: 0.16, lofi: true },
+  'lions-gate': { gain: 0.48, reverb: 0.28, delay: 0.75 },
+  dastgah: { gain: 1.5, reverb: 0.34 },
+  'rain-piano': { gain: 2, reverb: 0.4 },
 };
 
 const seqs = new Map();
@@ -19,7 +20,7 @@ export const sequence = id => {
 };
 
 // The per-record chain: instruments feed `in`, everything leaves through `fade` so a crossfade moves it all.
-function chain(e, id, t0, { crackle = true } = {}) {
+function chain(e, id, t0) {
   const ctx = e.ctx, fx = FX[id], seq = sequence(id), nodes = [], srcs = [];
   const n = x => (nodes.push(x), x);
   const fade = n(ctx.createGain());
@@ -27,7 +28,7 @@ function chain(e, id, t0, { crackle = true } = {}) {
   fade.connect(e.musicIn);
   const send = n(ctx.createGain());
   send.gain.value = fx.reverb;
-  fade.connect(send).connect(e.reverbIn);
+  fade.connect(send).connect(e.musicSend);
   let input = fade, delay = null;
   if (fx.lofi) {
     const lp = n(ctx.createBiquadFilter());
@@ -47,10 +48,6 @@ function chain(e, id, t0, { crackle = true } = {}) {
     damp.connect(wet).connect(fade);
     delay = dl;
   }
-  const cr = ctx.createBufferSource(), cg = n(ctx.createGain());
-  cr.buffer = e.texture('crackle'); cr.loop = true; cg.gain.value = crackle ? fx.crackle : 0;
-  cr.connect(cg).connect(fade);
-  nodes.push(cr); srcs.push(cr);
   for (const s of srcs) s.start(t0);
   return {
     in: input, delay, fade, gain: fx.gain,
@@ -61,22 +58,18 @@ function chain(e, id, t0, { crackle = true } = {}) {
   };
 }
 
+// The needle's soft touch as it is set down and lifted.
 function needle(e, t, lift = false) {
   const S = shot(e, e.musicIn);
   const o = S.osc('sine', lift ? 90 : 55), g = S.gain();
   o.connect(g).connect(S.out);
   perc(g.gain, t, lift ? 0.08 : 0.35, 0.002, lift ? 0.05 : 0.16);
-  const c = S.buffer(e.texture('crackle'), true), cg = S.gain(), hp = S.filt('highpass', 900);
-  c.connect(hp).connect(cg).connect(S.out);
-  cg.gain.setValueAtTime(0, t);
-  cg.gain.linearRampToValueAtTime(lift ? 0.4 : 1.2, t + 0.01);
-  cg.gain.setTargetAtTime(0, t + 0.08, lift ? 0.05 : 0.18);
-  S.play(t, t + (lift ? 0.3 : 0.9));
+  S.play(t, t + 0.3);
 }
 
 // For an OfflineAudioContext: call window(from, to) from suspend points, the way the live clock schedules ahead.
-export function offlineRecord(e, id, opts) {
-  const seq = sequence(id), P = chain(e, id, 0, opts);
+export function offlineRecord(e, id) {
+  const seq = sequence(id), P = chain(e, id, 0);
   P.fade.gain.value = P.gain;
   return {
     seq,
@@ -138,6 +131,8 @@ export function makeMusic(env) {
   return {
     records: RECORDS.map(({ id, title, mood }) => ({ id, title, mood })),
     get current() { return current ? current.id : null; },
+    // The record's seconds a beat, and how far into one it is.
+    get beat() { if (!current) return null; const secs = current.seq.beatDur, k = (env.eng().ctx.currentTime - current.start) / secs; return { secs, ahead: k - Math.floor(k) }; },
     play(id) {
       const e = env.eng();
       if (!e || !FX[id]) return false;

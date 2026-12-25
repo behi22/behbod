@@ -9,7 +9,8 @@ TOP = 0.95
 
 def build(M, E, G):
     IX0, IY0, IX1, IY1 = TEABAR
-    with zone('teabar', px=2048):
+    # The house's many small lamps leave more grain than the few before them did: four times the samples.
+    with zone('teabar', px=2048, samples=4):
         cx, cy = (IX0 + IX1) / 2, (IY0 + IY1) / 2
         box('island_base', (IX1 - IX0 - 0.1, IY1 - IY0 - 0.1, TOP - 0.05), (cx, cy, (TOP - 0.05) / 2), M['walnut'], bevel=0.01)
         box('island_tiles', (IX1 - IX0 - 0.14, 0.02, TOP - 0.2), (cx, IY0 + 0.04, (TOP - 0.05) / 2 + 0.05), M['tile'])

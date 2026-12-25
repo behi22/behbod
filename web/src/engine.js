@@ -1,10 +1,13 @@
 import * as THREE from 'three';
-import { EffectComposer, RenderPass, Pass, EffectPass, Effect, EffectAttribute, BloomEffect, SMAAEffect, VignetteEffect, NoiseEffect, BlendFunction } from 'postprocessing';
-import { TIERS, TIER_ORDER, effectsOf, ratioOf } from './pure/tier.js';
+import { EffectComposer, RenderPass, Pass, EffectPass, Effect, EffectAttribute, BloomEffect, VignetteEffect, NoiseEffect, BlendFunction } from 'postprocessing';
+import { TIERS, TIER_ORDER, effectsOf, ratioOf, samplesOf } from './pure/tier.js';
 import { makeRebuilder, STALE } from './pure/rebuild.js';
 import { inSlices, breathe as breath } from './pure/slices.js';
 import { useAhead } from './useahead.js';
 import { usePictures } from './canvastex.js';
+
+// Colours per corner are read inside their piece: with several samples a dot, one read past its edge is a white dot.
+for (const part of ['color_pars_vertex', 'color_pars_fragment']) THREE.ShaderChunk[part] = THREE.ShaderChunk[part].replaceAll('varying ', 'centroid varying ');
 
 export { TIERS };
 
@@ -38,14 +41,19 @@ const MOSAIC_FS = `uniform vec2 centre, centre2, drift; uniform float radius, ra
     outputColor = vec4(col, inputColor.a);
   }`;
 
+// How dark the picture's corners go.
+const VIGNETTE = 0.55, GRAIN = 0.35;
 export function makeEngine(canvas, coarse) {
-  // Phones skip post effects, so they get cheap hardware antialiasing instead.
+  // The low quality has no effects chain to smooth edges in, so a phone's canvas does it.
   // alpha: the live video plays in a page layer under the canvas, seen through a see-through hole in the picture.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: coarse, powerPreference: 'high-performance', stencil: false, alpha: true });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.info.autoReset = false;
   usePictures(renderer);
+  // What the card can draw into, asked once: the page waits at such a question until the card has caught up.
+  const gl = renderer.getContext(), fine = ['EXT_color_buffer_float', 'EXT_color_buffer_half_float'].some(x => renderer.extensions.has(x));
+  const allowed = gl.getInternalformatParameter(gl.RENDERBUFFER, fine ? gl.RGBA16F : gl.SRGB8_ALPHA8, gl.SAMPLES);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0a0f1c);
   scene.fog = new THREE.FogExp2(0x0a0f1c, 0.05);
@@ -55,7 +63,7 @@ export function makeEngine(canvas, coarse) {
   const onTier = [], layers = [];
   let composer = null, tier = TIERS.medium, wanted = null, chains = null, bg = null, bgOn = true;
   // A new size wipes the picture; it stays wiped until the next draw.
-  let cleared = false;
+  let cleared = false, sizedAt = 0;
 
   // The world outside the glass is its own scene with its own far-reaching camera, drawn first; the loft goes on top.
   // Layers are scenes of their own drawn with it. One marked `under` (the range's rooms) goes in before the loft and
@@ -99,15 +107,18 @@ export function makeEngine(canvas, coarse) {
   // The effects chain for a tier: its passes made and their shaders written, nothing drawn yet.
   function makeChain(t) {
     if (!t.post) return null;
-    const c = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType });
+    const c = new EffectComposer(renderer, { frameBufferType: fine ? THREE.HalfFloatType : THREE.UnsignedByteType });
+    // Only the picture that things are drawn into needs its edges smoothed and a depth, and nobody reads that depth.
+    c.fit = () => { const { x, y } = renderer.getDrawingBufferSize(new THREE.Vector2()); c.inputBuffer.samples = samplesOf(t.samples, allowed, x * y); };
+    c.fit();
+    c.inputBuffer.resolveDepthBuffer = c.outputBuffer.depthBuffer = false;
     if (bg) c.addPass(new BackgroundPass());
     else { c.addPass(new RenderPass(scene, camera)); c.addPass(new LayersPass()); }
     c.addPass(new EffectPass(camera, new Effect('Mosaic', MOSAIC_FS, { attributes: EffectAttribute.CONVOLUTION, uniforms: new Map(Object.entries(mosaicU)) })));
     const fx = [];
     if (t.bloom) fx.push(new BloomEffect({ luminanceThreshold: 0.82, luminanceSmoothing: 0.25, intensity: 1.15, mipmapBlur: true, radius: 0.72 }));
-    fx.push(new VignetteEffect({ offset: 0.32, darkness: 0.55 }));
-    if (t.grain) { const n = new NoiseEffect({ blendFunction: BlendFunction.SOFT_LIGHT, premultiply: true }); n.blendMode.opacity.value = 0.35; fx.push(n); }
-    if (t.smaa) fx.push(new SMAAEffect());
+    fx.push(c.vignette = new VignetteEffect({ offset: 0.32, darkness: VIGNETTE }));
+    if (t.grain) { fx.push(c.grain = new NoiseEffect({ blendFunction: BlendFunction.SOFT_LIGHT, premultiply: true })); c.grain.blendMode.opacity.value = GRAIN; }
     c.addPass(new EffectPass(camera, ...fx));
     return c;
   }
@@ -117,26 +128,24 @@ export function makeEngine(canvas, coarse) {
     resize();
   }
   // Every shader of a chain built off the frame, a slice at a time, both ways it may draw (into a picture, and to the
-  // screen for its last pass), and every picture it draws into or reads made on the graphics card, so its first frame
-  // has nothing left to build.
+  // screen for its last pass), and every picture it draws into made on the graphics card, so its first frame has
+  // nothing left to build.
   async function readyChain(c, stale) {
     if (!c || !renderer.compileAsync) return;
-    const mats = new Set(), targets = new Set(), pictures = new Set(), seen = new Set();
+    const mats = new Set(), targets = new Set([c.inputBuffer, c.outputBuffer]), seen = new Set();
     const look = (o, depth) => {
       if (!o || typeof o !== 'object' || seen.has(o) || depth > 5) return;
       seen.add(o);
-      if (o.isMaterial) { mats.add(o); for (const u of Object.values(o.uniforms || {})) if (u?.value?.isTexture && !u.value.isRenderTargetTexture && u.value.image) pictures.add(u.value); return; }
+      if (o.isMaterial) { mats.add(o); return; }
       if (o.isMesh) { for (const m of [].concat(o.material || [])) look(m, depth + 1); return; }
       if (o.isRenderTarget || o.isWebGLRenderTarget) { targets.add(o); return; }
-      if (o.isTexture) { if (!o.isRenderTargetTexture && o.image) pictures.add(o); return; }
-      if (o.isWebGLRenderer || o.isObject3D || o.isBufferGeometry) return;
+      if (o.isTexture || o.isWebGLRenderer || o.isObject3D || o.isBufferGeometry) return;
       for (const v of Object.values(o)) look(v, depth + 1);
     };
     for (const p of c.passes) look(p, 0);
     // Only a pass that draws to the screen needs its shader built that way too; all draw into pictures.
     const toScreen = new Set(c.passes.filter(p => p.renderToScreen && p.fullscreenMaterial).map(p => p.fullscreenMaterial));
     await inSlices([...targets], t => { if (stale()) throw STALE; renderer.initRenderTarget(t); }, { rest: breath });
-    await inSlices([...pictures], t => { if (stale()) throw STALE; renderer.initTexture(t); }, { rest: breath });
     const tri = new THREE.BufferGeometry(), flat = new THREE.OrthographicCamera(), picture = new THREE.WebGLRenderTarget(1, 1);
     tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     tri.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
@@ -178,7 +187,9 @@ export function makeEngine(canvas, coarse) {
   function resize() {
     const w = innerWidth, h = innerHeight;
     renderer.setSize(w, h, false);
+    composer?.fit();
     composer?.setSize(w, h);
+    sizedAt = renderer.getPixelRatio();
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     cleared = true;
@@ -190,43 +201,49 @@ export function makeEngine(canvas, coarse) {
     for (const f of onTier) f(name);
     wanted = name;
     apply(name);
-    if (!chains) {
-      buildPost();
-      chains = makeRebuilder({ current: effectsOf(name), build: buildChain, swap: swapChain, discard: made => made.forEach(c => c?.dispose()), onError: e => console.warn('[engine] the effects could not be built', e) });
-      return;
-    }
+    if (!chains) return buildNow();
     resize();
     chains.want(effectsOf(name));
   }
+  function buildNow() {
+    chains?.stop();
+    buildPost();
+    chains = makeRebuilder({ current: effectsOf(wanted), build: buildChain, swap: swapChain, discard: made => made.forEach(c => c?.dispose()), onError: e => console.warn('[engine] the effects could not be built', e) });
+  }
+  // A lost graphics card takes the shaders of a half-built set with it, and that build would wait for them for ever.
+  canvas.addEventListener('webglcontextrestored', () => { if (chains && chains.current !== chains.target) buildNow(); });
   function render(dt) {
     cleared = false;
     if (composer) composer.render(dt);
     else if (bg) drawScenes(null);
     else { renderer.render(scene, camera); if (layers.some(l => l.on())) { renderer.autoClear = false; drawLayers(); renderer.autoClear = true; } }
   }
+  // How much of the dark corners and of the grain there is (0 to 1): numbers in the shader, so nothing is rebuilt.
+  function finish(much) { if (composer) { composer.vignette.darkness = VIGNETTE * much; if (composer.grain) composer.grain.blendMode.opacity.value = GRAIN * much; } }
+  // The canvas sharper than the quality has it, while a game is drawn over the room's last picture (null: as it was). The
+  // effects keep their size, so nothing is made anew for them.
+  function sharpen(ratio) {
+    const own = ratioOf(wanted, devicePixelRatio), to = Math.max(own, ratio || 0);
+    if (to !== renderer.getPixelRatio()) { renderer.setPixelRatio(to); cleared = !ratio; }
+    if (!ratio && sizedAt !== own) resize();
+  }
   // A scene drawn with the loft each frame while `on()` says so. under: before the loft, sharing its depth;
   // clearDepth: start from a fresh depth (the gun in the hand never pokes through a wall); camera: its own, or the loft's.
   function addLayer(layer) { layers.push({ on: () => true, ...layer }); return layer; }
   function setBackground(outside) { bg = outside; scene.background = null; buildPost(); }
-  // Two kinds of shader three's compile leaves for the first frame (or reflection) to build, holding the page while it
-  // does: the back of see-through glass, drawn into the picture behind it, and things cut by their own planes (the
-  // print), built for the planes of whatever was drawn last. A draw of nothing with as many planes sets that count.
+  // The shaders three's compile leaves for the first frame (or reflection) to build, holding the page while it does:
+  // those of things cut by their own planes (the print), built for the planes of whatever was drawn last. A draw of
+  // nothing with as many planes sets that count.
   async function readyMissed(picture) {
-    const backs = new Map(), cut = new Map();
+    const cut = new Map();
     scene.traverse(o => {
       for (const m of [].concat(o.material || [])) {
-        if (m.transmission > 0 && m.side === THREE.DoubleSide) backs.set(o, m);
         if (renderer.localClippingEnabled && m.clippingPlanes?.length && !m.clipIntersection) cut.set(o, m);
       }
     });
     const was = renderer.getRenderTarget(), planes = renderer.clippingPlanes, jobs = [], nothing = new THREE.Scene();
     const planesTo = p => { renderer.clippingPlanes = p; renderer.setRenderTarget(picture); renderer.render(nothing, camera); renderer.clippingPlanes = planes; };
     try {
-      for (const [o, m] of backs) {
-        renderer.setRenderTarget(picture);
-        m.side = THREE.BackSide; m.needsUpdate = true;
-        try { jobs.push(renderer.compileAsync(o, camera, scene)); } finally { m.side = THREE.DoubleSide; m.needsUpdate = true; }
-      }
       for (const [o, m] of cut) {
         planesTo([...planes, ...m.clippingPlanes]);
         for (const target of [null, picture]) { renderer.setRenderTarget(target); jobs.push(renderer.compileAsync(o, camera, scene)); }
@@ -296,7 +313,7 @@ export function makeEngine(canvas, coarse) {
   addEventListener('resize', resize);
   // Sized now, before the loading screen moves: the first resize waits for the graphics card to catch up.
   resize();
-  return { renderer, scene, camera, mosaicU, setTier, resize, render, setBackground, warmUp, addLayer, onTier: f => onTier.push(f),
+  return { renderer, scene, camera, mosaicU, setTier, resize, render, finish, sharpen, setBackground, warmUp, addLayer, onTier: f => onTier.push(f),
     // The world outside is not drawn while nothing of it can be seen (at the range's firing line).
     showBackground(on) { bgOn = on; }, get tier() { return tier; }, get cleared() { return cleared; } };
 }

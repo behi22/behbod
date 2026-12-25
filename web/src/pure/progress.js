@@ -10,6 +10,7 @@ export const ACHIEVEMENTS = {
   deploy: 'Hit DEPLOY', tea: 'Had a glass of tea', seat: 'Took a seat', pishi: 'Petted Pishi', jessi: 'Played fetch with Jessi',
   bh22: 'Said hi to BH-22', chess: 'Beat the holochess bot', backgammon: 'Won at backgammon', striker: 'Won a shootout',
   goal: 'Scored at the mini goal', range: 'Earned a star at the range', heads: 'Tried every head', vault: 'Opened the secret room',
+  tales: 'The Book of Kings',
 };
 // What the range unlocks besides its guns: the keeper kit for a star on the walkers' stage, the gold colourway for
 // three stars on any stage, the red visor and the secret room for three stars on every stage on Hard. The red visor

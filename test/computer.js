@@ -196,8 +196,11 @@ window.__probe = (async () => {
   const switched = await p.evaluate(() => [document.querySelector('.dt-frame iframe')?.src, document.querySelectorAll('.dt-frame iframe').length, document.querySelector('.dt-win[data-app="browser"] .dt-pill.on')?.textContent]);
   check('the site buttons switch the page', switched[0] === 'https://behi22.github.io/profile-art/' && switched[1] === 1 && switched[2] === 'Profile art', switched.join(' | ') + ' ' + await state());
   // While a window is dragged the page cannot take the pointer (a drag let go over it must still end on the desktop).
+  // The whoami typed above earned an achievement, and its card lies over the window's bar for a few seconds first.
   await p.click('.dt-icon[aria-label="Open Terminal"]');
-  await p.waitForSelector('.dt-win.focus[data-app="terminal"]'); await p.waitForTimeout(100);
+  await p.waitForSelector('.dt-win.focus[data-app="terminal"]');
+  await p.waitForFunction(() => !document.querySelector('.nt.in'), null, { timeout: 15000 });
+  await p.waitForTimeout(100);
   const tt = await p.locator('.dt-win.focus[data-app="terminal"] .dt-title span').boundingBox();
   await p.mouse.move(tt.x + tt.width + 40, tt.y + tt.height / 2); await p.mouse.down();
   await p.mouse.move(tt.x + tt.width + 120, tt.y + tt.height / 2 + 30, { steps: 4 });

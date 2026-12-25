@@ -11,6 +11,6 @@ onmessage = e => {
       open: makeNav(m.meta, { off: n => n === 'slider_slide' || n === 'secret_door' }),
     };
   } else if (m.type === 'path') {
-    postMessage({ id: m.id, path: navs ? navs[m.which].path(m.from, m.to) : null });
+    postMessage({ id: m.id, path: navs ? navs[m.which].path(m.from, m.to, m.opts) : null });
   }
 };

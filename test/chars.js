@@ -43,9 +43,12 @@ async function stand(p, at, { south = false, turn = 0, dist = 3.3 } = {}) {
 }
 // The pose held still (and the head looking straight ahead), so two pictures differ only by the mosaic.
 const freeze = (p, on) => p.evaluate(on => {
-  const m = __loft.me;
-  if (on) { m.__thaw = { animate: m.animate, lookAround: m.lookAround }; const a = m.animate; m.animate = () => a(0, 0, false); m.lookAround = () => {}; }
-  else if (m.__thaw) { Object.assign(m, m.__thaw); delete m.__thaw; }
+  const m = __loft.me, I = window.__idle;
+  if (on) {
+    m.__thaw = { animate: m.animate, lookAround: m.lookAround }; const a = m.animate; m.animate = () => a(0, 0, false); m.lookAround = () => {};
+    // How I stand, breathe and blink, left alone.
+    if (I) { const { under, over } = I; I.__thaw = { under, over }; I.under = (dt, ...r) => under(0, ...r); I.over = (dt, ...r) => over(0, ...r); }
+  } else if (m.__thaw) { Object.assign(m, m.__thaw); delete m.__thaw; if (I) { Object.assign(I, I.__thaw); delete I.__thaw; } }
 }, on);
 const mosaicOff = (p, off) => p.evaluate(off => {
   const m = __loft.me;

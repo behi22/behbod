@@ -1,6 +1,7 @@
 // The lane at the top left where every message comes in: a line draws down the screen's edge, the words slide out of
 // it, and the line shrinks as the message runs out. Hover one on a computer and it waits.
 import { noteOf, overflow } from './pure/notes.js';
+import { fontsListed } from './fonts.js';
 
 const ICON = {
   ach: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
@@ -64,7 +65,7 @@ export function makeNotes({ lane, live, liveNote = live }) {
     // While the house loads under the welcome screen: the title font fetched and one card of each kind laid out out of
     // sight, so the first real message (the welcome achievement, as the house appears) has nothing left to load.
     warm() {
-      document.fonts?.load("800 17px 'Archivo'").catch(() => {});
+      fontsListed().then(() => document.fonts?.load("800 17px 'Archivo'")).catch(() => {});
       const box = document.createElement('div');
       box.className = 'lane-warm';
       for (const n of [{ kind: 'ach', title: 'Welcome home', count: 1, of: 21 }, { kind: 'unl', title: 'The gold colorway', sub: 'Wear it' }, 'BH-22: hello', { kind: 'note', eyebrow: 'Quality', title: 'Lowered', sub: 'Settings' }]) {

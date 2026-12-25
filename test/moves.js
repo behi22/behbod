@@ -335,44 +335,43 @@ async function jump(p, label) {
 async function runJump(p, label) {
   await standAt(p, [11.5, 11, 0], 0, 1200);
   const r = await p.evaluate(() => new Promise(res => {
-    const L = __loft, m = L.me, s = L.sound, burst = s.burst, look = m.lookAround, t0 = performance.now(), log = [];
+    const L = __loft, m = L.me, F = L.audio.feet, own = { ...F }, look = m.lookAround, t0 = performance.now(), log = [];
     let step = 0;
-    // A walking footstep lasts 0.09 s, the landing's thud is the low 180 Hz one.
-    s.burst = function (freq, q, dur, ...rest) { log.push({ t: performance.now() - t0, kind: freq === 180 ? 'land' : dur === 0.09 ? 'step' : 'other', shot: m.oneShot?.getClip().name || null }); return burst.call(this, freq, q, dur, ...rest); };
+    for (const kind of ['step', 'jump', 'land']) F[kind] = (...a) => { log.push({ t: performance.now() - t0, kind, shot: m.oneShot?.getClip().name || null }); return own[kind](...a); };
     m.lookAround = (...a) => {
       look(...a);
       const t = performance.now() - t0;
       if (step === 0) { L.keys.add('KeyW'); L.keys.add('ShiftLeft'); step = 1; }
       if (step === 1 && t > 1800) { L.keys.add('Space'); step = 2; }
       if (step === 2 && t > 4200) { L.keys.delete('KeyW'); L.keys.delete('ShiftLeft'); step = 3; }
-      if (t > 4600) { m.lookAround = look; s.burst = burst; L.keys.delete('KeyW'); L.keys.delete('ShiftLeft'); res(log); }
+      if (t > 4600) { m.lookAround = look; Object.assign(F, own); L.keys.delete('KeyW'); L.keys.delete('ShiftLeft'); res(log); }
     };
   }));
-  const land = r.find(x => x.kind === 'land'), jumpAt = r.find(x => x.t > 1800 && x.kind === 'other')?.t ?? 1800;
+  const land = r.find(x => x.kind === 'land'), jumpAt = r.find(x => x.t > 1800 && x.kind === 'jump')?.t ?? 1800;
   const inJump = r.filter(x => x.kind === 'step' && /^Jump_/.test(x.shot || ''));
   const after = land ? r.filter(x => x.kind === 'step' && x.t > land.t) : [];
   const firstAfter = after[0] ? after[0].t - land.t : null;
   check(`${label}: a running jump makes no footstep in the air or while landing, one thud on landing, and the run's steps come back after`, r.filter(x => x.t < jumpAt && x.kind === 'step').length > 3 && !!land && !inJump.length && after.length >= 3 && firstAfter > 150, `${inJump.length} steps in the jump (${inJump.map(x => x.shot).join(' ')}), the first step ${firstAfter === null ? 'never' : Math.round(firstAfter) + ' ms'} after the thud, ${after.length} steps after`);
 }
 
-// ---------- the idle fidget: walking off ends it, and the steps start with the walk ----------
+// ---------- an idle movement: walking off ends it, and the steps start with the walk ----------
 async function fidget(p, label) {
   await standAt(p, [11.5, 11, 0], 0, 1200);
   const r = await p.evaluate(() => new Promise(res => {
-    const L = __loft, m = L.me, s = L.sound, burst = s.burst, look = m.lookAround, t0 = performance.now(), steps = [];
+    const L = __loft, m = L.me, F = L.audio.feet, own = F.step, look = m.lookAround, t0 = performance.now(), steps = [];
     let step = 0, still = null;
-    s.burst = function (freq, q, dur, ...rest) { if (dur === 0.09) steps.push(performance.now() - t0); return burst.call(this, freq, q, dur, ...rest); };
+    F.step = (...a) => { steps.push(performance.now() - t0); return own(...a); };
     m.lookAround = (...a) => {
       look(...a);
       const t = performance.now() - t0;
-      if (step === 0) { m.playOnce('Interact'); step = 1; }
-      if (step === 1 && t > 300) { L.keys.add('KeyW'); step = 2; }
-      if (step === 2 && t > 650) { still = m.oneShot?.getClip().name || null; step = 3; }
-      if (t > 2000) { m.lookAround = look; s.burst = burst; L.keys.delete('KeyW'); res({ long: m.acts.Interact.getClip().duration, still, steps }); }
+      if (step === 0) { __idle.start('stretch'); step = 1; }
+      if (step === 1 && t > 1300) { L.keys.add('KeyW'); step = 2; }
+      if (step === 2 && t > 1650) { still = __idle.now; step = 3; }
+      if (t > 3000) { m.lookAround = look; F.step = own; L.keys.delete('KeyW'); res({ still, steps }); }
     };
   }));
-  const first = r.steps.find(t => t > 300);
-  check(`${label}: walking off during the idle fidget ends it, and the footsteps start with the walk`, r.still === null && first !== undefined && first - 300 < 1000 && r.steps.length >= 2, `fidget ${r.long.toFixed(2)} s long, still playing 350 ms into the walk: ${r.still}, first step ${first === undefined ? 'never' : Math.round(first - 300) + ' ms'} after W, ${r.steps.length} steps`);
+  const first = r.steps.find(t => t > 1300);
+  check(`${label}: walking off during an idle movement ends it, and the footsteps start with the walk`, r.still === null && first !== undefined && first - 1300 < 1000 && r.steps.length >= 2, `still playing 350 ms into the walk: ${r.still}, first step ${first === undefined ? 'never' : Math.round(first - 1300) + ' ms'} after W, ${r.steps.length} steps`);
 }
 
 // ---------- the face blur stays on my head while the hips drop on the stairs ----------
@@ -438,6 +437,9 @@ async function timing(b) {
       await turn(d.p, 'desktop');
       await stop(d.p, 'desktop');
       await jump(d.p, 'desktop');
+      // My steps keep time on the sound's own clock: there are none to count with the sound off, as this page begins.
+      await d.p.click('#snd');
+      await d.p.waitForFunction(() => __loft.sound.ctx?.state === 'running', null, { timeout: 15000 });
       await runJump(d.p, 'desktop');
       await fidget(d.p, 'desktop');
       await blur(d.p, 'desktop', 1280 / 720);

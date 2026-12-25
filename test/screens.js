@@ -33,8 +33,8 @@ async function open(b, opts, { q = opts.isMobile ? 'medium' : 'high', graph = 'f
   if (graph !== null) await ctx.route(GRAPH, r => { asked.push(performance.now()); return graph === 'fail' ? r.abort('failed') : r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: typeof graph === 'string' ? graph : JSON.stringify(graph) }); });
   const p = await ctx.newPage(), errs = [];
   watch(p, errs);
-  // The room as it is on any day: on a Real Madrid game day the studio turns white and gold a few seconds in.
-  await p.goto(`${BASE}/?auto&matchday=off&q=${q}`);
+  // The room as it is on any day: on a Real Madrid game day or a holiday (Yalda, Christmas) the studio's strips change colour.
+  await p.goto(`${BASE}/?auto&matchday=off&holiday=none&q=${q}`);
   await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
   await p.waitForTimeout(800);
   return { ctx, p, errs, asked };
@@ -60,6 +60,7 @@ const shades = p => p.evaluate(() => {
 
 (async () => {
   const L = await import('../web/src/pure/lamps.js');
+  const { PEN } = await import('../web/src/pure/residents.js');
   const b = await launch(pw.chromium, CHROME);
   try {
     // ---------- Up and Down through earlier commands, at a keyboard and in the phone's command box ----------
@@ -277,29 +278,26 @@ const shades = p => p.evaluate(() => {
       check('turned away, or across the house, it draws nothing', t1.shots === t0.shots && f1.shots === f0.shots, JSON.stringify({ t0: t0.shots, t1: t1.shots, f0: f0.shots, f1: f1.shots }));
       await atDesk();
       // Pishi put at each place she goes: the camera that sees her, her in the middle of its picture with nothing in between,
-      // the picture lit, and the right words. Her last place is the keyboard, with me sitting at the desk, as when she walks on it.
+      // the picture lit, and the right words. Her last place is the desk, with me sitting at it, as when she knocks the pen off.
       // Graphics programs built inside the cam's own draws are counted (the house builds others of its own as it loads).
       await p.evaluate(() => {
         const R = __loft.renderer, render = R.render;
         window.__camBuilt = 0;
         R.render = function (s, c) { if (c !== __pishiCam.eye) return render.call(this, s, c); const n = R.info.programs.length, r = render.call(this, s, c); __camBuilt += R.info.programs.length - n; return r; };
       });
+      // Her body comes in some seconds after the house: until then nothing of her is drawn.
+      await p.waitForFunction(() => __loft.creatures.pishi.here, null, { timeout: 60000 });
       const places = [['window sill', 'window', [5.4, 14.7, 0.53], 'watching outside'], ['cat tree', 'treesit', [0.88, 14.2, 1.225], 'hiding up high'], ['perch by the fire', 'perch', [0.7, 10.6, 3.08], 'asleep'],
         ['lounge', 'sit', [7, 10.2, -0.45], 'sitting'], ['lounge', 'sit', [3.0, 13.0, 0], 'sitting'], ['tea bar', 'sit', [11.5, 11.0, 0], 'sitting'],
         ['tea bar', 'sit', [10.6, 11.6, 0], 'sitting'], ['hall', 'sit', [6.6, 6.4, 0], 'sitting'], ['tea bar', 'sit', [14.0, 10.5, 0], 'sitting'],
-        ['desk', 'keys', 'keyboard', 'walking on the keyboard']];
+        ['desk', 'knock', PEN.sit, 'knocking a pen off the desk']];
       for (const [where, state, at, doing] of places) {
-        if (at === 'keyboard') { await p.evaluate(() => __loft.useDesk()); await p.waitForFunction(() => document.querySelector('.dt.on'), null, { timeout: 15000 }); await p.waitForTimeout(800); }
+        if (state === 'knock') { await p.evaluate(() => __loft.useDesk()); await p.waitForFunction(() => document.querySelector('.dt.on'), null, { timeout: 15000 }); await p.waitForTimeout(800); }
         const r = await p.evaluate(async ([state, at]) => {
           const THREE = await import('three');
           const c = __loft.creatures.pishi;
-          if (at === 'keyboard') {
-            const box = new THREE.Box3();
-            for (const o of __loft.world.deskThings) if (/^kb_/.test(o.name)) box.expandByObject(o);
-            at = [(box.min.x + box.max.x) / 2, -(box.min.z + 0.1), box.max.y + 0.005];
-          }
           c.route = []; c.hop = null; c.then = null; c.pending = null; c.epoch++; c.moving = false; c.groomUntil = 0;
-          c.pos.set(at[0], at[2], -at[1]); c.state = state; c.timer = 999; c.keyAt = 999; c.onFloor = false;
+          c.pos.set(at[0], at[2], -at[1]); c.state = state; c.timer = 999; c.onFloor = false;
           await new Promise(r => setTimeout(r, 1300));
           // Sitting, she may start grooming in any frame: that is undone and all of it read at once, before another frame.
           c.groomUntil = 0;

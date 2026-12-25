@@ -533,7 +533,7 @@ export function makeRange({ engine, camera, meta, canvas, coarse, visible, sfx, 
       lookAt.copy(camera.position).add(v1.set(0, 0, -3).applyQuaternion(camera.quaternion));
     },
     tick(dt, t) {
-      if (!display && loadout && visible()) dressRoom();
+      if (!display && room && visible()) dressRoom();
       if (bench?.open) { bench.tick(dt); return; }
       if (!gun) return;
       // Out of the range, what was left in the air still lands.

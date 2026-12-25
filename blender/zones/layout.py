@@ -31,6 +31,9 @@ SKYLIGHT = (17.3, 10.0, 19.3, 12.0)
 TEABAR = (13.0, 7.4, 16.5, 8.3)
 SLIDING_DOOR = (10.2, 12.2)
 BALCONY = (3.0, 15.0, 19.0, 18.0)
+# The backgammon set on it: the table's middle, how far each chair's middle is from that (west and east), and the stand of
+# its plaque by the railing, whose plate looks this way (degrees from east).
+NARD, NARD_CHAIR, NARD_STAND, NARD_TURN = (15.0, 16.6), 0.885, (13.72, 17.36), 212
 # The range behind the south wall: its rooms' inside (west, the hall's far wall, east, the back of the house wall).
 # The loadout room runs from the house wall to the bench across the firing line and has a low ceiling; the hall beyond
 # the bench is higher; the tunnel for the long shots goes on south from the hall's far wall.

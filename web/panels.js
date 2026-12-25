@@ -19,65 +19,6 @@ function text(g, s, x, y, px, col, weight = 400, font = MONO, align = 'left') {
   g.font = `${weight} ${px}px ${font}`; g.fillStyle = col; g.textAlign = align; g.fillText(s, x, y);
 }
 
-// A woven kilim, 1 px to a millimetre: a madder field with three stepped medallions, an indigo border of zigzags, an
-// ochre guard stripe, rows that shift a little in shade like hand-dyed wool, and a fringe along the bottom.
-function drawKilim(g, c) {
-  const W = c.width, H = c.height, F = 46, r = seeded(31);
-  const RED = [142, 43, 32], INDIGO = [35, 48, 79], IVORY = [233, 223, 201], OCHRE = [196, 138, 44], BROWN = [52, 30, 22], TEAL = [47, 107, 102];
-  const rgb = (k, v = 1) => `rgb(${k.map(x => Math.round(Math.min(255, x * v))).join(',')})`;
-  g.clearRect(0, 0, W, H);
-  const B = H - F;
-  // The field, a weft row at a time, each row a touch lighter or darker.
-  for (let y = 0; y < B; y += 5) { g.fillStyle = rgb(RED, 0.92 + r() * 0.14 + (Math.floor(y / 180) % 2) * 0.04); g.fillRect(0, y, W, 5); }
-  const box = (x, y, w, h, k, v = 1) => { g.fillStyle = rgb(k, v); g.fillRect(x, y, w, h); };
-  // Border: indigo with ivory zigzags, then an ochre stripe with small brown squares.
-  const BW = 70;
-  for (const [x, y, w, h] of [[0, 0, W, BW], [0, B - BW, W, BW], [0, 0, BW, B], [W - BW, 0, BW, B]]) box(x, y, w, h, INDIGO);
-  g.fillStyle = rgb(IVORY);
-  const zig = (x0, y0, len, horiz) => {
-    g.beginPath();
-    for (let t = 0; t <= len; t += 40) {
-      const a = (t / 40) % 2 ? 18 : -18;
-      if (horiz) g.lineTo(x0 + t, y0 + a); else g.lineTo(x0 + a, y0 + t);
-    }
-    g.lineWidth = 9; g.strokeStyle = rgb(IVORY); g.stroke();
-  };
-  zig(BW, BW / 2, W - 2 * BW, true); zig(BW, B - BW / 2, W - 2 * BW, true); zig(BW / 2, BW, B - 2 * BW, false); zig(W - BW / 2, BW, B - 2 * BW, false);
-  const GW = 18, gx = BW, gy = BW;
-  for (const [x, y, w, h] of [[gx, gy, W - 2 * gx, GW], [gx, B - gy - GW, W - 2 * gx, GW], [gx, gy, GW, B - 2 * gy], [W - gx - GW, gy, GW, B - 2 * gy]]) box(x, y, w, h, OCHRE);
-  for (let x = gx + 10; x < W - gx - 10; x += 34) { box(x, gy + 5, 8, 8, BROWN); box(x, B - gy - GW + 5, 8, 8, BROWN); }
-  for (let y = gy + 10; y < B - gy - 10; y += 34) { box(gx + 5, y, 8, 8, BROWN); box(W - gx - GW + 5, y, 8, 8, BROWN); }
-  // Three stepped medallions: diamonds inside diamonds, a weft row at a time, so the edges step like real weaving.
-  const cy = B / 2, step = 20, rings = [[300, INDIGO], [250, IVORY], [210, OCHRE], [165, INDIGO], [120, IVORY], [80, TEAL], [40, IVORY]];
-  for (const cx of [W * 0.25, W * 0.5, W * 0.75]) {
-    const scale = cx === W * 0.5 ? 1 : 0.86;
-    for (const [R0, col] of rings) {
-      const R = Math.round(R0 * scale / step) * step;
-      for (let y = -R; y < R; y += step) {
-        const hw = (R - Math.abs(y + step / 2)) * 0.72;
-        if (hw > 0) box(cx - hw, cy + y, hw * 2, step, col, 0.95 + r() * 0.1);
-      }
-    }
-    box(cx - 5, cy - 26, 10, 52, BROWN); box(cx - 26, cy - 5, 52, 10, BROWN);
-  }
-  // Small hooked motifs in the field between the medallions, top and bottom.
-  for (const fx of [W * 0.375, W * 0.625]) for (const fy of [B * 0.27, B * 0.73]) {
-    for (let k = -2; k <= 2; k++) box(fx - 6 + k * 22, fy - 6, 12, 12, k % 2 ? IVORY : OCHRE);
-    box(fx - 2, fy - 34, 4, 68, BROWN);
-  }
-  // Wool: fine speckle and the faint lines of the warp.
-  for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '255,245,230' : '20,10,6'},${0.03 + r() * 0.05})`; g.fillRect(r() * W, r() * B, 2 + r() * 3, 1 + r() * 2); }
-  g.fillStyle = 'rgba(0,0,0,0.035)';
-  for (let x = 0; x < W; x += 6) g.fillRect(x, 0, 1, B);
-  // The fringe: knotted warp ends hanging below.
-  for (let x = 8; x < W - 6; x += 7) {
-    const len = F * (0.72 + r() * 0.26), w = (r() - 0.5) * 4;
-    g.strokeStyle = rgb(IVORY, 0.86 + r() * 0.12); g.lineWidth = 2.4;
-    g.beginPath(); g.moveTo(x, B - 2); g.quadraticCurveTo(x + w, B + len / 2, x + w * 1.6, B + len); g.stroke();
-  }
-  for (let x = 14; x < W - 10; x += 28) box(x - 6, B - 4, 12, 7, IVORY, 0.82);
-}
-
 // A small framed photo on the studio shelf: the North Shore mountains over the water at dusk, in a white mat.
 function drawShelfPhoto(g, c) {
   const W = c.width, H = c.height, m = 26, r = seeded(9);
@@ -226,25 +167,6 @@ export function makePanels(surface, ctx) {
   // The keeper kit you unlock, framed (framedkit.js).
   add('jersey', 720, 920, g => drawFramedKit(g, 720, 920));
 
-  // The welcome mat: a line from Mr. Robot, turned to read for a visitor inside, looking back at the door.
-  add('doormat', 960, 540, g => {
-    // Coir in a basket weave: blocks of fibres running one way, then the other, each fibre its own shade.
-    g.fillStyle = '#2f2216'; g.fillRect(0, 0, 960, 540);
-    const C = 24, tone = (i, k) => 52 + ((i * 7919 + k * 104729) % 23);
-    for (let cy = 0; cy < 540; cy += C) for (let cx = 0; cx < 960; cx += C) {
-      const across = ((cx + cy) / C) % 2 === 0;
-      for (let f = 0; f < 6; f++) {
-        const t = tone(cx + f * 13, cy + f * 31);
-        g.fillStyle = `rgb(${t + 26},${t},${Math.round(t * 0.62)})`;
-        if (across) g.fillRect(cx + 1, cy + 1 + f * 4, C - 2, 3); else g.fillRect(cx + 1 + f * 4, cy + 1, 3, C - 2);
-      }
-    }
-    g.strokeStyle = 'rgba(12,8,4,0.85)'; g.lineWidth = 22; g.strokeRect(11, 11, 938, 518);
-    g.save(); g.translate(960, 540); g.rotate(Math.PI);
-    text(g, 'are you a 1 or a 0?', 480, 300, 72, '#d9c7a3', 700, MONO, 'center');
-    g.restore();
-  });
-
   // The mailbox's brass plate.
   add('mailbox', 680, 224, g => {
     const grd = g.createLinearGradient(0, 0, 0, 224);
@@ -382,8 +304,7 @@ export function makePanels(surface, ctx) {
     for (let i = 0; i < 12; i++) { g.fillStyle = '#c8bca2'; g.fillRect(410, 60 + i * 34, i % 4 === 3 ? 180 : 300, 4); }
   });
 
-  // The kilim behind the mezzanine's reading nook, and the photo on the studio's floating shelf.
-  add('kilim', 1500, 1040, drawKilim);
+  // The photo on the studio's floating shelf.
   add('shelf_photo', 320, 440, drawShelfPhoto);
 
   // The sheet music on the piano: the song it is open at, two pages, and the leaf src/sheetmusic.js turns as it plays.
@@ -442,53 +363,6 @@ export function makePanels(surface, ctx) {
       text(g, label, 130, 64, 18, got ? '#ffe9a8' : '#9be3ff', 400, MONO, 'center');
     });
   }
-  // The board on the balcony table, 2 px to the mm: plain at first, then inlaid in khatam a few steps at a time in the
-  // page's quiet moments once the house has been up a few seconds, and put on the table in one go when it is whole.
-  let inlaid = false, khatamAt = 0;
-  add('backgammon', 920, 640, g => {
-    if (inlaid) return;
-    g.save(); g.scale(2, 2);
-    g.fillStyle = '#5a3a1e'; g.fillRect(0, 0, 460, 320);
-    for (let i = 0; i < 12; i++) {
-      const x = 14 + i * 36 + (i >= 6 ? 12 : 0);
-      for (const top of [true, false]) { g.fillStyle = (i + (top ? 0 : 1)) % 2 ? '#e8dcc0' : '#8b1e1e'; g.beginPath(); g.moveTo(x, top ? 8 : 312); g.lineTo(x + 32, top ? 8 : 312); g.lineTo(x + 16, top ? 140 : 180); g.fill(); }
-    }
-    g.fillStyle = '#3a2412'; g.fillRect(224, 0, 12, 320);
-    g.restore();
-  });
-  const later = typeof requestIdleCallback === 'function' ? f => requestIdleCallback(f, { timeout: 2500 }) : f => setTimeout(f, 1200);
-  live.push({ every: 0, last: 0, f(now) {
-    if (khatamAt === Infinity) return;
-    khatamAt ||= now + 3000;
-    if (now < khatamAt) return;
-    khatamAt = Infinity;
-    later(() => import('./src/khatam.js').then(m => {
-      // On the processor, so each step's drawing is done in its own quiet moment, not saved up for the upload.
-      const c = document.createElement('canvas');
-      c.width = 920; c.height = 640;
-      const g = c.getContext('2d', { willReadFrequently: true }), steps = m.nardSteps(g, 2);
-      let done = false, read = true;
-      // Steps for what a quiet moment has left, 4 to 8 ms, for 4 ms when none has come for a second, and for 4 ms every
-      // quarter of a second in a browser with no quiet moments to offer (Safari): a slow phone gets the board in good time.
-      const next = () => (typeof requestIdleCallback === 'function' ? requestIdleCallback(step, { timeout: 1000 }) : setTimeout(step, 250));
-      const step = deadline => {
-        const until = performance.now() + (deadline && !deadline.didTimeout ? Math.min(8, Math.max(4, deadline.timeRemaining())) : 4);
-        do {
-          done = steps.next().done;
-          // A canvas keeps its drawing to do until it is read: one pixel read after each step makes its drawing land now.
-          // A read over 10 ms is waiting for drawing done in another process (WebKit), where reading buys nothing: stop.
-          if (read) { const t = performance.now(); g.getImageData(0, 0, 1, 1); read = performance.now() - t < 10; }
-        } while (!done && performance.now() < until);
-        if (!done || performance.now() >= until) { next(); return; }
-        // Copied into the table's own canvas, the one its picture is sent from, so the scratch canvas can go.
-        inlaid = true;
-        S.backgammon.g.drawImage(c, 0, 0);
-        S.backgammon.t.needsUpdate = true;
-      };
-      next();
-    }).catch(e => console.warn('[loft] the khatam board could not be drawn', e)));
-  } });
-
   // The project frames up the stairs.
   (ctx.projects || []).forEach((name, i) => { const [line, kind] = PROJECTS[name] || ['', 'grid']; add(`proj${i}`, 600, 450, () => drawProject(S[`proj${i}`], name, line, kind)); });
 

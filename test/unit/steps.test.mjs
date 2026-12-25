@@ -200,3 +200,12 @@ test('nothing new is made per frame: the turn and the standing feet answer in th
   for (let i = 0; i < 90; i++) { const r = s.tick(DT, body(i * 0.04, 0, 0, 2.4), REST, 1); same = same && r === first && r.feet === first.feet && r.landed === first.landed; }
   assert.ok(same);
 });
+
+test('let go in the middle of a turn he stands quite still within a second', () => {
+  for (const hz of [30, 60, 144]) {
+    let facing = 0, spin = 0, t = 0;
+    const go = (want, secs) => { for (const end = t + secs; t < end; t += 1 / hz) ({ facing, spin } = turnTick(facing, spin, want, 0, 1 / hz)); };
+    go(2.5, 0.25); assert.ok(Math.abs(spin) > 1 && facing < 2.4, 'in the middle of it');
+    go(null, 1); assert.equal(spin, 0, `${hz} a second`);
+  }
+});

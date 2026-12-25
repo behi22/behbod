@@ -6,11 +6,14 @@ import { livePicture } from './canvastex.js';
 import { prepare, readyBlur } from './range/room.js';
 import { whenIdle } from './pure/slices.js';
 import { settle } from './pace.js';
+import { softShadow } from './softshadow.js';
+import { underShoe } from './pure/shade.js';
+import { kneelClips } from './kneel.js';
 
 const HEADS = { hood: ['V3_head_void'], tv: ['V3_head_tv', 'V3_head_tv_neck'], visor: ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], emoji: ['V3_head_emoji'], mosaic: ['V3_head_toy', 'V3_head_toy_neck'] };
 // His picked proportions: 90% height overall and the head at 90%.
 const HEIGHT = 0.9, HEAD_SIZE = 0.9;
-const ONCE = ['Jump_Start', 'Jump_Land', 'Sitting_Enter', 'Sitting_Exit', 'Interact', 'Roll'];
+const ONCE = ['Jump_Start', 'Jump_Land', 'Sitting_Enter', 'Sitting_Exit', 'Roll'];
 // Gold: a polished gold finish (his pick) on any part that wears it, suited to what it is: cloth keeps its weave under
 // a sheen, leather and the shoes shine more, the watch case and the headphones are metal. [metalness, roughness].
 const GOLD_FINISH = { cloth: [0.85, 0.28], leather: [1, 0.16], metal: [1, 0.1] };
@@ -51,14 +54,6 @@ export async function readyGold(renderer) {
   await readyBlur(renderer, pm, studio().image.width / 4, 'equirect');
   await settle();
   readyStudio(renderer, pm);
-}
-
-function radialShadow() {
-  const c = document.createElement('canvas'); c.width = c.height = 128;
-  const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 4, 64, 64, 64);
-  gr.addColorStop(0, 'rgba(0,0,0,.7)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
-  return new THREE.CanvasTexture(c);
 }
 
 // The sitting styles' motions, built from the single poses in the SitPoses clip (blender/lib/sitposes.py): sitting
@@ -229,10 +224,11 @@ export function makeMe(scene, gltf, opts) {
   // Moves: a blended locomotion layer plus one-shots on top.
   const mixer = new THREE.AnimationMixer(root);
   const acts = {};
-  const clips = [...gltf.animations.filter(c => c.name !== 'SitPoses'), ...sitClips(gltf.animations, opts.sitposes)];
+  const clips = [...gltf.animations.filter(c => c.name !== 'SitPoses'), ...sitClips(gltf.animations, opts.sitposes), ...kneelClips(root, bones, gltf.animations)];
   for (const c of clips) { acts[c.name] = mixer.clipAction(c); acts[c.name].play(); acts[c.name].setEffectiveWeight(0); }
   for (const n of ONCE) if (acts[n]) { acts[n].setLoop(THREE.LoopOnce, 1); acts[n].clampWhenFinished = true; }
   for (const n of Object.keys(acts)) if (/^Sit_\w+_(Enter|Exit)$/.test(n)) { acts[n].setLoop(THREE.LoopOnce, 1); acts[n].clampWhenFinished = true; }
+  for (const a of Object.values(acts)) if (a.getClip().name.startsWith('Kneel_')) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
   for (const [n] of [...LOCO, ...CROUCH]) if (STRIDE[n] && acts[n]) acts[n].timeScale = 0;
   const weight = new Map(Object.values(acts).map(a => [a, 0]));
   let phase = 0, layer = 1, oneShot = null, oneShotEnd = 0, crouchK = 0;
@@ -244,12 +240,24 @@ export function makeMe(scene, gltf, opts) {
     oneShot = a;
     oneShotEnd = hold ? Infinity : performance.now() + (cut > 0 ? cut * 1000 : a.getClip().duration * 1000 / a.timeScale - 120);
   }
+  // Down on my knees (`to`: Floor or Seat, pure/kneel.js) and up again (null); at once if I walk off.
+  let knees = null;
+  function kneel(to, off) {
+    if (knees && oneShot !== knees) knees = null;
+    if (to && !knees) { knees = acts['Kneel_' + to] || null; if (knees) { knees.timeScale = 1; playOnce('Kneel_' + to, true); } } else if (!to && knees) {
+      if (off) oneShotEnd = 0;
+      else { knees.paused = false; knees.timeScale = -1; oneShotEnd = performance.now() + Math.max(0, knees.time * 1000 - 120); }
+      knees = null;
+    }
+  }
   function holdPose(name) { const a = acts[name]; if (!a || oneShot === a) return; a.reset().play(); oneShot = a; oneShotEnd = Infinity; }
+  // `crouching`: true, or how far down (0 to 1).
   function animate(dt, speed, crouching) {
     const now = performance.now();
     if (oneShot && now > oneShotEnd) oneShot = null;
     layer += ((oneShot ? 0 : 1) - layer) * Math.min(1, dt * 9);
-    crouchK += ((crouching ? 1 : 0) - crouchK) * Math.min(1, dt * 8);
+    // On my knees I am down already: a crouch on top of that would put my feet in the floor.
+    crouchK += ((knees ? 0 : +crouching) - crouchK) * Math.min(1, dt * 8);
     phase += dt * strideRate(speed);
     const stand = blendWeights(LOCO, speed), low = blendWeights(CROUCH, Math.min(speed, 1.2));
     const target = new Map();
@@ -272,23 +280,34 @@ export function makeMe(scene, gltf, opts) {
     if (bones.Head && headRest) bones.Head.scale.copy(headRest).multiplyScalar(HEAD_SIZE);
   }
 
-  const blob = new THREE.Mesh(new THREE.CircleGeometry(0.42, 32), new THREE.MeshBasicMaterial({ map: radialShadow(), transparent: true, depthWrite: false, opacity: 0.75 }));
-  blob.rotation.x = -Math.PI / 2;
-  blob.renderOrder = 1;
-  scene.add(blob);
-  function placeBlob(groundAt) {
-    blob.position.set(root.position.x, groundAt(root.position.x, root.position.z, root.position.y + 0.05) + 0.012, root.position.z);
-    blob.scale.setScalar(1 - Math.min(0.5, (root.position.y - blob.position.y) * 0.6));
+  // My shadow: a faint wide one under me, and a darker one under each shoe that goes as the shoe lifts.
+  const SHOE = 0.28, DARK = 0.85;
+  const under = softShadow(0.45, 0.5), shoes = ['l', 'r'].map(k => ({ foot: bones['foot_' + k], ball: bones['ball_' + k], shade: softShadow(SHOE, DARK) }));
+  scene.add(under, ...shoes.map(s => s.shade));
+  const heel = new THREE.Vector3(), toe = new THREE.Vector3();
+  function placeShadow(groundAt) {
+    const at = root.position;
+    under.position.set(at.x, groundAt(at.x, at.z, at.y + 0.05, 0.45) + 0.012, at.z);
+    under.visible = root.visible;
+    under.scale.setScalar(1 - Math.min(0.5, (at.y - under.position.y) * 0.6));
+    for (const { foot, ball, shade } of shoes) {
+      foot.getWorldPosition(heel); ball.getWorldPosition(toe);
+      const x = (heel.x + toe.x) / 2, z = (heel.z + toe.z) / 2, y = groundAt(x, z, heel.y, SHOE);
+      shade.position.set(x, y + 0.012, z);
+      shade.rotation.z = Math.atan2(heel.x - toe.x, heel.z - toe.z); shade.scale.x = 0.62;
+      shade.material.opacity = DARK * underShoe(heel.y - y);
+      shade.visible = root.visible && shade.material.opacity > 0;
+    }
   }
 
   const headPos = new THREE.Vector3();
   function headNow() { bones.Head.getWorldPosition(headPos); return headPos.clone().add(new THREE.Vector3(0, 0.12 * HEIGHT * HEAD_SIZE, 0)); }
   const headRest = bones.Head?.scale.clone();
 
-  // My head turns toward things I pass, and wanders a little when I stand still.
+  // My head turns toward things I pass; standing still, see idle/index.js.
   const lookQ = new THREE.Quaternion(), qTmp = new THREE.Quaternion(), qParent = new THREE.Quaternion(), qWorld = new THREE.Quaternion();
   let lookYaw = 0, lookPitch = 0;
-  function lookAround(dt, idle, facing, active, looks) {
+  function lookAround(dt, facing, active, looks) {
     const h = bones.Head;
     if (!h || !active) { lookYaw *= 0.9; lookPitch *= 0.9; }
     else {
@@ -299,7 +318,6 @@ export function makeMe(scene, gltf, opts) {
         const rel = Math.atan2(Math.sin(Math.atan2(d.x, d.z) - facing), Math.cos(Math.atan2(d.x, d.z) - facing));
         if (dl < bestD && Math.abs(rel) < 1.6) { bestD = dl; want = [rel, Math.atan2(d.y, Math.hypot(d.x, d.z))]; }
       }
-      if (!want && idle > 4) want = [Math.sin(performance.now() / 2300) * 0.6, 0.05];
       const [ty, tp] = want || [0, 0];
       lookYaw += (THREE.MathUtils.clamp(ty, -1, 1) - lookYaw) * Math.min(1, dt * 3);
       lookPitch += (THREE.MathUtils.clamp(tp, -0.4, 0.35) - lookPitch) * Math.min(1, dt * 3);
@@ -409,13 +427,17 @@ export function makeMe(scene, gltf, opts) {
 
   dress();
   return {
-    root, bones, acts, headNow, nextHead, dress, playOnce, holdPose, animate, placeBlob, lookAround, tickMosaic, drawFace, warm,
+    root, bones, acts, headNow, nextHead, dress, playOnce, holdPose, animate, kneel, placeShadow, lookAround, tickMosaic, drawFace, warm,
     endOneShot() { oneShot = null; },
     get oneShot() { return oneShot; },
     get crouchK() { return crouchK; },
+    // How far down on my knees I am, 0 to 1.
+    get kneltK() { return knees ? knees.time / knees.getClip().duration : 0; },
     get head() { return look.head; },
     get look() { return structuredClone(look); },
     get hoodUp() { return hoodUp(look); },
+    // Whether he has a part on, by its name in the file.
+    wears: n => (parts[n] || []).some(o => { let on = false; o.traverse(c => { on ||= c.isMesh && c.visible; }); return on; }),
     setLook, toggleHood() { setLook({ hood: !hoodUp(look) }); },
     get mosaicUnlocked() { return mosaicUnlocked; },
     watchKit,

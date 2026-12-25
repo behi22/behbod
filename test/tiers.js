@@ -48,8 +48,8 @@ const quiet = async p => {
     // (whose chain is built in the background and swapped in, so the switch lands a moment later).
     for (const [from, steps] of [['ultra', ['high', 'ultra', 'high', 'ultra']], ['high', ['medium', 'high', 'medium', 'high']]]) {
       const { p, errs } = await open(b, from, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
-      // The house's start-up work can have long tasks of its own, with no switch at all (before 3193f20 the khatam board's
-      // drawing held 50 to 60 ms about 3.5 s in), so the switches start after 5 s with none.
+      // The house's start-up work can have long tasks of its own, with no switch at all (a drawing
+      // once held 50 to 60 ms about 3.5 s in), so the switches start after 5 s with none.
       const settled = await quiet(p);
       const worst = [];
       for (const to of steps) {
@@ -233,6 +233,29 @@ const quiet = async p => {
       const w = await p.evaluate(() => window.__workers);
       check('every worker that hung was let go', w.made > 0 && w.ended === w.made, JSON.stringify(w));
       check('a hanging worker: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
+      await p.close();
+    }
+    // Edges are smoothed by four samples of each dot, asked of the card for the canvas-sized picture. Regression: a card
+    // lost while a set of effects was being built left that build waiting for ever, and the old set stayed.
+    {
+      const { p, errs } = await open(b, 'medium');
+      await p.evaluate(() => {
+        const P = WebGL2RenderingContext.prototype, ask = P.renderbufferStorageMultisample, gl = __loft.renderer.getContext();
+        window.__samples = 0;
+        window.__lose = gl.getExtension('WEBGL_lose_context');
+        P.renderbufferStorageMultisample = function (t, n, f, w, h) { if (this === gl && f === gl.RGBA16F && w === gl.drawingBufferWidth && h === gl.drawingBufferHeight) window.__samples = n; return ask.call(this, t, n, f, w, h); };
+      });
+      const four = () => p.waitForFunction(() => __samples === 4, null, { timeout: 15000 }).then(() => true, () => false);
+      check('medium: no samples', await p.evaluate(() => __samples) === 0);
+      await p.evaluate(() => __loft.autoTierTo('ultra'));
+      check('ultra: the card is asked for four samples', await four());
+      await p.evaluate(() => __loft.autoTierTo('medium'));
+      await p.waitForTimeout(3500);
+      await p.evaluate(() => { __loft.autoTierTo('ultra'); __lose.loseContext(); });
+      await p.waitForTimeout(1500);
+      await p.evaluate(() => { window.__samples = 0; __lose.restoreContext(); });
+      check('a card lost while the effects are being built: they come all the same', await four());
+      check('the smoothing: no error', errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();
     }
   } finally {

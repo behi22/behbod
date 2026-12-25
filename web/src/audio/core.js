@@ -1,4 +1,4 @@
-import { reverbIR, TEXTURES } from './pure/textures.js';
+import { reverbIR } from './pure/reverb.js';
 import { makeRng } from './pure/rng.js';
 
 // Live counts, so a dev page can prove nothing piles up over a long session.
@@ -9,6 +9,9 @@ const toBuffer = (ctx, chans) => {
   chans.forEach((a, i) => b.copyToChannel(a, i));
   return b;
 };
+
+// The records play about 6 dB under my story.
+const RECORDS = 0.66;
 
 export function makeEngine(ctx, dest) {
   const gain = (v = 1) => { const n = ctx.createGain(); n.gain.value = v; return n; };
@@ -28,7 +31,10 @@ export function makeEngine(ctx, dest) {
   reverbIn.connect(reverb).connect(reverbOut).connect(out);
   const musicIn = gain(1), analyser = ctx.createAnalyser();
   analyser.fftSize = 1024;
-  musicIn.connect(comp(-12, 6)).connect(analyser).connect(out);
+  // The records are turned down after the analyser, so the lights that move with them see them whole.
+  const musicSend = gain(1);
+  musicIn.connect(comp(-12, 6)).connect(analyser).connect(gain(RECORDS)).connect(out);
+  musicSend.connect(gain(RECORDS)).connect(reverbIn);
   // The piano sounds from where the piano stands, so a song left playing fades as you walk away.
   const pianoIn = gain(1), pianoSend = gain(0.22), pianoPan = ctx.createPanner();
   Object.assign(pianoPan, { panningModel: 'equalpower', distanceModel: 'inverse', refDistance: 2.5, maxDistance: 40, rolloffFactor: 0.9 });
@@ -39,15 +45,10 @@ export function makeEngine(ctx, dest) {
   sfxSend.connect(reverbIn);
   const ambIn = gain(1);
   ambIn.connect(out);
-  const cache = new Map();
   return {
-    ctx, out, reverbIn, musicIn, analyser, pianoIn, pianoPan, sfxIn, sfxSend, ambIn,
+    ctx, out, musicIn, musicSend, analyser, pianoIn, pianoPan, sfxIn, sfxSend, ambIn,
     noise: toBuffer(ctx, [noiseData]),
     waves: new Map(),
-    texture(name) {
-      if (!cache.has(name)) cache.set(name, toBuffer(ctx, TEXTURES[name](sr)));
-      return cache.get(name);
-    },
   };
 }
 

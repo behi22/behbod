@@ -58,7 +58,8 @@ const pixel = (p, name, dx = 0, dy = 0) => p.evaluate(([n, dx, dy]) => {
   const d = c.getContext('2d').getImageData(Math.round((pad + (f + 0.5 + dx) * sq) * k), Math.round((pad + (7 - rk + 0.5 + dy) * sq) * k), 1, 1).data;
   return [d[0], d[1], d[2]];
 }, [name, dx, dy]);
-const click = async (p, name) => { const s = await square(p, name); await p.mouse.click(s.x, s.y); await p.waitForTimeout(120); };
+// Until the board is drawn anew, however busy the machine.
+const click = async (p, name) => { const s = await square(p, name); await p.mouse.click(s.x, s.y); await p.waitForTimeout(120); await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))); };
 const turnText = p => p.evaluate(() => document.querySelector('.g-ch-turn').firstChild?.nodeValue || '');
 const moves = p => p.evaluate(() => [...document.querySelectorAll('.g-ch-moves span')].map(s => s.textContent).filter(Boolean).join(' '));
 const yourMove = p => p.waitForFunction(() => document.querySelector('.g-ch-turn').firstChild?.nodeValue?.includes('Your move'), null, { timeout: 8000 }).then(() => true, () => false);
@@ -87,6 +88,10 @@ const frames = p => p.evaluate(() => __loft.renderer.info.render.frame);
     check('How to play explains moving, the board, special moves, the endings and the panel', help.length === 5, help.join(' | '));
     await p.getByText('Back to the game').click();
     check('and closes again', await p.evaluate(() => !document.querySelector('.g-ch-help')));
+    // Regression: Escape in How to play closed the whole game.
+    await p.click('.g-ch-pick .g-btn:text("How to play")');
+    await p.keyboard.press('Escape');
+    check('Escape in How to play goes one step back, to the levels, and the game stays', await p.evaluate(() => !document.querySelector('.g-ch-help') && document.activeElement === document.querySelector('.g-ch-pick .g-main')));
 
     await p.click('.g-ch-levels label:nth-child(5)');
     await p.click('.g-ch-pick .g-main');
