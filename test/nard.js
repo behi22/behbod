@@ -149,8 +149,9 @@ const save = (name, url) => fs.writeFileSync(path.join(OUT, name), Buffer.from(u
       check('the set still on its way, and nothing in the house waits for it', !still.set && !still.still, JSON.stringify(still));
       send();
       await stood(p);
-      const made = await p.waitForFunction(async () => !!(await import('./src/pure/slices.js')).paused(), null, { timeout: 15000 }).then(() => true, () => false);
-      const over = await p.waitForFunction(async () => !(await import('./src/pure/slices.js')).paused(), null, { timeout: 40000 }).then(() => true, () => false);
+      await p.evaluate(async () => { window.__slices = await import('./src/pure/slices.js'); });
+      const made = await p.waitForFunction(() => !!__slices.paused(), null, { timeout: 15000 }).then(() => true, () => false);
+      const over = await p.waitForFunction(() => !__slices.paused(), null, { timeout: 40000 }).then(() => true, () => false);
       check('once it is there the board is made ready, with the page to itself for that long', made && over, JSON.stringify({ made, over }));
       check('slow: no error', !errs.length, errs.slice(0, 3).join(' | '));
       await ctx.close();

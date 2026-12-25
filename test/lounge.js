@@ -319,7 +319,8 @@ const lines = (p, e0, e1, at, list, n = 6) => p.evaluate(async ([e0, e1, at, lis
         check('far from the shelf, no cover is drawn yet', (await ready()) === 0, `${await ready()} drawn`);
         await standAt(p, SHELF.spot);
         // Only in quiet moments, so on a busy machine as slowly as half a cover each 1.5 s.
-        await p.waitForFunction(async () => { const [c, s] = await Promise.all([import('./src/covers.js'), import('./src/pure/shelf.js')]); return s.GAMES.every(g => c.coverReady(g)); }, null, { timeout: 75000, polling: 250 }).catch(() => {});
+        await p.evaluate(async () => { [window.__covers, window.__shelfGames] = await Promise.all([import('./src/covers.js'), import('./src/pure/shelf.js')]); });
+        await p.waitForFunction(() => __shelfGames.GAMES.every(g => __covers.coverReady(g)), null, { timeout: 75000, polling: 250 }).catch(() => {});
         check('walking up to it draws all twenty covers ahead, in quiet moments', (await ready()) === 20, `${await ready()} drawn`);
         { const said = await promptIs(p, 'Look at my games'); check('by the shelf: E offers the games', said === 'Look at my games', said); }
         const before = await p.evaluate(() => __loft.pos.toArray());
