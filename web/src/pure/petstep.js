@@ -91,6 +91,7 @@ export function makePaws() {
 
   // On to x, y, z, or as far that way as its speed may change, and not into either floor; whether it is there.
   function move(p, x, y, z, dt) {
+    if (!(dt > 0)) return false;
     const ax = (x - p.x) / dt - p.vx, ay = (y - p.y) / dt - p.vy, az = (z - p.z) / dt - p.vz, k = Math.min(1, SNATCH * dt / (Math.hypot(ax, ay, az) || 1));
     p.vx += ax * k; p.vy += ay * k; p.vz += az * k;
     p.x += p.vx * dt; p.z += p.vz * dt;

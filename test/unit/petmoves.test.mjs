@@ -95,6 +95,13 @@ test('standing still, no paw moves; walking, each lands once a stride', () => {
   assert.ok(landed.every(n => n >= strides - 1 && n <= strides + 2), String(landed));
   for (const n in LANDS) assert.equal(LANDS[n].length, 4);
 });
+test('two frames in the same moment leave a paw in the air where it is, and she walks on', () => {
+  const paws = makePaws(), g = gaitAt(BUILD.pishi, 0.6, [0, 0, 0]);
+  let x = 0; const home = (i, t, h) => { h.x = 0; h.z = x + 0.6 * t; h.y = 0; h.yaw = 0; return h; };
+  paws.set((i, h) => home(i, 0, h));
+  for (let n = 0; n < 200; n++) { x += 0.6 * DT; paws.step(DT, g, home); const was = paws.paws.map(p => p.z); paws.step(0, g, home); paws.paws.forEach((p, i) => assert.equal(p.z, was[i])); }
+  assert.ok(paws.paws.every(p => Math.abs(p.z - x) < 0.3), String(paws.paws.map(p => p.z)));
+});
 
 for (const [kind, speed] of [['pishi', 2.8], ['jessi', 2.6], ['jessi', 1.4]]) for (const fps of [144, 60, 30, 20]) test(`${kind} at ${speed} m/s and ${fps} frames a second: from the first step to the last each paw is set down and picked up near its place`, () => {
   let back = 0, ahead = 0, leap = 0;
