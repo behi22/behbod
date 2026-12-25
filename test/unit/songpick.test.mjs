@@ -70,7 +70,7 @@ test('every book has a cover in every colour world, drawn whole, with its title 
   try {
     const books = bookList(true);
     assert.equal(books.length, 17);
-    assert.deepEqual(books.filter(b => b.favorite).map(b => b.title), ['Golden Dreams', 'Clair de Lune', 'On the Nature of Daylight', 'Idea 10', 'Light of the Seven']);
+    assert.deepEqual(books.filter(b => b.favorite).map(b => b.title), ['Golden Dreams', 'Clair de Lune', 'On the Nature of Daylight', 'Idea 10']);
     // The site shows only what plays, his favorites first.
     assert.deepEqual(bookList().slice(0, 2).map(b => b.id), ['golden-dreams', 'clair-de-lune']);
     assert.deepEqual(bookList().map(b => b.id), books.filter(b => SONGS.some(s => s.id === b.id)).map(b => b.id));

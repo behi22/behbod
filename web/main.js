@@ -223,7 +223,7 @@ const creatures = makeCreatures(scene, meta, {
   renderer, camera, adopt: o => lights.adopt(o), coarse, toScreen: () => !engine.tier.post,
   findPath, clear: (a, b) => nav.clear(a, b), groundAt: col.groundAt, fx: audio.sfx, toast,
   fan: world.fanAt && { spot: FAN_SPOT, at: world.fanAt }, holo: params.has('holo'), story: { ready: () => fetchBook().then(b => b.left), open: () => openBook('fire') },
-  house: { piano: audio.piano, music: () => (audio.piano.playing || audio.piano.idle < 2 ? 'piano' : sound.on && audio.music.current ? 'record' : null), sun: () => (sunbeams.on && sunbeams.k > 0.3 ? sunbeams.sun : null), dark: () => !!out3d && out3d.light.dayK < 0.15, clear: () => outside.weather === 'clear', about: () => progress.has('about') },
+  house: { piano: audio.piano, music: () => (audio.piano.playing || pianoMode.left || audio.piano.idle < 2 ? 'piano' : sound.on && audio.music.current ? 'record' : null), sun: () => (sunbeams.on && sunbeams.k > 0.3 ? sunbeams.sun : null), dark: () => !!out3d && out3d.light.dayK < 0.15, clear: () => outside.weather === 'clear', about: () => progress.has('about') },
   onEvent: name => { if (name === 'fan') { deskBits.fanOn(performance.now() / 1000); audio.sfx.fan(world.fanAt); } else earn(name); },
 });
 const petHands = makePetHands(me);
@@ -1157,7 +1157,7 @@ function ambience(dt) {
   // The piano's sound comes from the piano; its recordings load once the sound is on.
   if (!pianoPlaced && sound.ctx && meta.points.piano_seat) { audio.piano.setPosition(b2t(...meta.points.piano_seat).add(new THREE.Vector3(0, 0.9, -0.9))); audio.piano.preload(); pianoPlaced = true; }
   // The records fade out while the piano is in use or playing, and come back a few seconds after it stops.
-  const pianoBusy = pianoMode.active || audio.piano.playing || audio.piano.idle < 3;
+  const pianoBusy = pianoMode.active || pianoMode.left || audio.piano.playing || audio.piano.idle < 3;
   if (pianoBusy !== musicDucked) { musicDucked = pianoBusy; audio.duckMusic(pianoBusy ? 0 : 1, pianoBusy ? 0.9 : 3); }
 }
 
