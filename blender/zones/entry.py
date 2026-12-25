@@ -9,7 +9,7 @@ import bmesh
 from mathutils import Vector
 from lib.core import (zone, box, cyl, sphere, plane, tube, collider, point, screen, interact, seat, wallspot, rug, char_light,
                       lamp, link, P, META)
-from zones import entry_props as props
+from zones import entry_props as props, library
 from zones.layout import MEZZ_UNDER, SECRET_DOOR, FRONT_DOOR, DOOR_RECESS, DOOR_CASING, ENTRY_WALL_X, PARTITION_X, STAIRS, WALL
 
 
@@ -81,11 +81,48 @@ def bent_tube(name, pts, r, mat, seg=12):
     return o
 
 
+def bookcases(M, E):
+    """The bookshelf along the south wall with its secret door, as it stands until one of the looks in zones/library.py is chosen."""
+    h = MEZZ_UNDER
+    sa, sb = SECRET_DOOR
+    rnd, out = random.Random(5), random.Random(6)
+    # The boards and the spines stand proud of the case's front, the boards by 4 mm, the spines by 8 to 14: none shares a plane.
+    for name, (a, b) in {'w': (5.6, sa), 'e': (sb, 10.4)}.items():
+        box(f'shelf_case_{name}', (b - a, 0.38, h - 0.05), ((a + b) / 2, 0.19, (h - 0.05) / 2), M['walnut'], bevel=0.008)
+        for r_ in range(6):
+            zz = 0.12 + r_ * 0.43
+            box(f'shelf_{name}{r_}', (b - a - 0.04, 0.36, 0.025), ((a + b) / 2, 0.204, zz), M['black'])
+            x = a + 0.05
+            while x < b - 0.08:
+                t_, h_ = rnd.uniform(0.025, 0.055), rnd.uniform(0.22, 0.34)
+                if rnd.random() < 0.85:
+                    box(f'b_{name}{r_}_{x:.2f}', (t_, 0.24, h_), (x + t_ / 2, 0.268 + out.uniform(0, 0.006), zz + 0.0125 + h_ / 2), M[f'book{rnd.randint(1, 4)}'])
+                elif rnd.random() < 0.5:
+                    sphere(f'curio_{name}{r_}_{x:.2f}', 0.05, (x + 0.06, 0.26, zz + 0.06), M['brass' if rnd.random() < 0.5 else 'tile'], sub=2)
+                    x += 0.08
+                x += t_ + 0.004
+        collider(f'bookshelf_{name}', (a, 0.0, -1), (b, 0.38, h), structure=True)
+    box('shelf_led', (10.4 - 5.6, 0.012, 0.01), (8.0, 0.37, h - 0.06), E['warm_soft'], kind='emit')
+    # The secret door is a bookcase on a pivot; the page swings it open.
+    box('secret_door', (sb - sa - 0.02, 0.36, 2.06), ((sa + sb) / 2, 0.2, 1.04), M['walnut'], kind='emit')
+    for r_ in range(5):
+        box(f'secret_shelf{r_}', (sb - sa - 0.06, 0.34, 0.025), ((sa + sb) / 2, 0.21, 0.12 + r_ * 0.41), M['black'], kind='emit')
+        for k in range(14):
+            red = r_ == 2 and k == 9
+            box(f'secret_book{r_}_{k}', (0.05, 0.22, 0.28 - (k % 3) * 0.03), (sa + 0.08 + k * 0.064, 0.26, 0.12 + r_ * 0.41 + 0.15), M['red'] if red else M[f'book{(k + r_) % 4 + 1}'], kind='emit')
+    META['doors'] = META.get('doors', []) + [{'id': 'secret', 'collider': 'secret_door', 'pivot': [sa + 0.01, 0.38, 0], 'swing': -100, 'parts': 'secret_'}]
+    collider('secret_door', (sa, 0.0, -1), (sb, 0.4, 2.1), structure=True)
+    # A dark frame lines the opening behind the bookcase, wider than the gaps round it, so no slit of the room
+    # behind shows while the door is shut.
+    for name, x in (('w', sa + 0.015), ('e', sb - 0.015)):
+        box(f'hidden_jamb_{name}', (0.03, WALL, 2.1), (x, -WALL / 2, 1.05), M['black'])
+    box('hidden_head', (sb - sa, WALL, 0.06), ((sa + sb) / 2, -WALL / 2, 2.07), M['black'])
+
+
 def build(M, E, G):
     props.materials(M)
     # Twice the samples, for a clean light on its broad plain surfaces.
     with zone('entry', px=2048, samples=2):
-        h = MEZZ_UNDER
         fa, fb = FRONT_DOOR
         dc = (fa + fb) / 2
         front_door(M, fa, fb)
@@ -151,38 +188,10 @@ def build(M, E, G):
 
         # The library: the bookshelf along the south wall with its secret door, a reading chair by a lamp.
         sa, sb = SECRET_DOOR
-        rnd, out = random.Random(5), random.Random(6)
-        # The boards and the spines stand proud of the case's front, the boards by 4 mm, the spines by 8 to 14: none shares a plane.
-        for name, (a, b) in {'w': (5.6, sa), 'e': (sb, 10.4)}.items():
-            box(f'shelf_case_{name}', (b - a, 0.38, h - 0.05), ((a + b) / 2, 0.19, (h - 0.05) / 2), M['walnut'], bevel=0.008)
-            for r_ in range(6):
-                zz = 0.12 + r_ * 0.43
-                box(f'shelf_{name}{r_}', (b - a - 0.04, 0.36, 0.025), ((a + b) / 2, 0.204, zz), M['black'])
-                x = a + 0.05
-                while x < b - 0.08:
-                    t_, h_ = rnd.uniform(0.025, 0.055), rnd.uniform(0.22, 0.34)
-                    if rnd.random() < 0.85:
-                        box(f'b_{name}{r_}_{x:.2f}', (t_, 0.24, h_), (x + t_ / 2, 0.268 + out.uniform(0, 0.006), zz + 0.0125 + h_ / 2), M[f'book{rnd.randint(1, 4)}'])
-                    elif rnd.random() < 0.5:
-                        sphere(f'curio_{name}{r_}_{x:.2f}', 0.05, (x + 0.06, 0.26, zz + 0.06), M['brass' if rnd.random() < 0.5 else 'tile'], sub=2)
-                        x += 0.08
-                    x += t_ + 0.004
-            collider(f'bookshelf_{name}', (a, 0.0, -1), (b, 0.38, h), structure=True)
-        box('shelf_led', (10.4 - 5.6, 0.012, 0.01), (8.0, 0.37, h - 0.06), E['warm_soft'], kind='emit')
-        # The secret door is a bookcase on a pivot; the page swings it open.
-        box('secret_door', (sb - sa - 0.02, 0.36, 2.06), ((sa + sb) / 2, 0.2, 1.04), M['walnut'], kind='emit')
-        for r_ in range(5):
-            box(f'secret_shelf{r_}', (sb - sa - 0.06, 0.34, 0.025), ((sa + sb) / 2, 0.21, 0.12 + r_ * 0.41), M['black'], kind='emit')
-            for k in range(14):
-                red = r_ == 2 and k == 9
-                box(f'secret_book{r_}_{k}', (0.05, 0.22, 0.28 - (k % 3) * 0.03), (sa + 0.08 + k * 0.064, 0.26, 0.12 + r_ * 0.41 + 0.15), M['red'] if red else M[f'book{(k + r_) % 4 + 1}'], kind='emit')
-        META['doors'] = META.get('doors', []) + [{'id': 'secret', 'collider': 'secret_door', 'pivot': [sa + 0.01, 0.38, 0], 'swing': -100, 'parts': 'secret_'}]
-        collider('secret_door', (sa, 0.0, -1), (sb, 0.4, 2.1), structure=True)
-        # A dark frame lines the opening behind the bookcase, wider than the gaps round it, so no slit of the room
-        # behind shows while the door is shut.
-        for name, x in (('w', sa + 0.015), ('e', sb - 0.015)):
-            box(f'hidden_jamb_{name}', (0.03, WALL, 2.1), (x, -WALL / 2, 1.05), M['black'])
-        box('hidden_head', (sb - sa, WALL, 0.06), ((sa + sb) / 2, -WALL / 2, 2.07), M['black'])
+        if library.LOOK:
+            library.build(M, E)
+        else:
+            bookcases(M, E)
         interact('secret', 'Pull the red book', ((sa + sb) / 2, 0.95, 0), r=0.55)
         # A leather reading chair with a side table and a lamp.
         RCX, RCY = 6.2, 3.2

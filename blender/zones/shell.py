@@ -5,7 +5,7 @@ import math
 import bmesh
 from lib.core import zone, box, cyl, plane, ring, tube, collider, floor, disc_rects, area, link, principled, node_mat, noisy, wood_floor, P, META
 from zones.layout import *
-from zones import ceiling
+from zones import ceiling, library
 
 
 def disc_floors(cx, cy, r, z, gap=0.028):
@@ -169,7 +169,9 @@ def build(M, E, G):
         collider('wall_w', (-1, -1, -1), (0.0, D + 1, H), structure=True)
         collider('wall_e', (W, -1, -1), (W + 1, D + 1, H), structure=True)
         # The skirting stops at the front door's frame, and butts in the corner.
-        for name, (u0, u1) in {'s_w': (0.02, fa - DOOR_CASING), 's_e': (fb + DOOR_CASING, W)}.items():
+        # With one of the library's new looks it also stops where the cases stand, and so clears the secret doorway.
+        east = {'s_e': (fb + DOOR_CASING, 5.6), 's_e2': (PARTITION_X, W)} if library.LOOK else {'s_e': (fb + DOOR_CASING, W)}
+        for name, (u0, u1) in {'s_w': (0.02, fa - DOOR_CASING), **east}.items():
             box(f'plinth_{name}', (u1 - u0, 0.02, 0.08), ((u0 + u1) / 2, 0.01, 0.04), M['plinth'])
         box('plinth_w', (0.02, D, 0.08), (0.01, D / 2, 0.04), M['plinth'])
         # Partitions under the mezzanine: between the entry and the library (open at its north end), and between the
