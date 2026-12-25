@@ -9,11 +9,12 @@
 //   tagcut    I step in their way, sit down, or call her
 //   ride      Pishi jumps up on BH-22, rides a round on its top and jumps down again
 //   ridecut   on the way I call her, shake the treat jar, sit down, stand before them or speak to BH-22
+//   unseen    Pishi sits down anew behind me while I am at the range, turned another way, and I come back to her
 //   LOFT_URL=http://127.0.0.1:8893 node test/together.js [outdir] [only: parts, comma-separated]
 const fs = require('fs'), path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
-const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810', OUT = process.argv[2] || 'test-output/together', ONLY = (process.argv[3] || 'nap,napcut,ball,ballcut,ballnear,tag,tagcut,ride,ridecut').split(',');
+const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810', OUT = process.argv[2] || 'test-output/together', ONLY = (process.argv[3] || 'nap,napcut,ball,ballcut,ballnear,tag,tagcut,ride,ridecut,unseen').split(',');
 fs.mkdirSync(OUT, { recursive: true });
 let fails = 0;
 const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name}${detail ? ': ' + detail : ''} ${ok ? 'PASS' : 'FAIL'}`); };
@@ -298,9 +299,28 @@ async function ridecut(p) {
     clean(`ride, ${name}`, r.worst);
   }
 }
+// Regression: her pose is held while I am at the range, and with it the spots her paws had been set down on: sitting down
+// anew close by, she kept her legs stretched to the old ones, 13 cm off, until she next got up.
+async function unseen(p) {
+  const r = await p.evaluate(async () => {
+    const T = __t, { C, ctx } = T, a = C.pishi, cam = __loft.camera, V = cam.position.clone(), toes = [];
+    a.root.traverse(o => { if (o.isBone && ['pawL', 'pawR', 'footL', 'footR'].includes(o.name)) toes.push(o); });
+    const paws = () => toes.map(o => { o.getWorldPosition(V).sub(a.pos); const c = Math.cos(a.facing), s = Math.sin(a.facing); return [V.x * c - V.z * s, V.x * s + V.z * c]; });
+    const at = range => { ctx.mode = range ? 'range' : 'walk'; cam.position.set(40, 1.6, 40); cam.lookAt(80, 1.6, 80); cam.updateMatrixWorld(true); };
+    const sit = (x, facing, secs) => { T.put('pishi', [x, 6.4, 0], 'sit'); a.facing = facing; return T.run(secs); };
+    T.me(19, 3, 0); T.put('jessi', [12, 10, 0], 'sniff');
+    at(false); await sit(9, 0, 1); await sit(6.6, 0, 4);
+    const lie = paws();
+    at(true); await sit(8, 1, 1.5); await sit(6.6, Math.PI, 5);
+    at(false); await T.run(1);
+    const back = paws();
+    return { toes: toes.length, off: Math.max(...lie.map(([x, z], i) => Math.hypot(x - back[i][0], z - back[i][1]))) * 1000 };
+  });
+  check('back from the range, Pishi sits with her paws under her (mm from where they lay before)', r.toes === 4 && r.off < 15, r.off.toFixed(0));
+}
 (async () => {
   const b = await launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] }), { p, errs } = await open(b);
-  for (const [id, part] of Object.entries({ nap, napcut, ball, ballcut, ballnear, tag, tagcut, ride, ridecut })) if (ONLY.includes(id)) await part(p);
+  for (const [id, part] of Object.entries({ nap, napcut, ball, ballcut, ballnear, tag, tagcut, ride, ridecut, unseen })) if (ONLY.includes(id)) await part(p);
   check('no error in the page', !errs.length, errs.slice(0, 3).join(' | '));
   await b.close();
   process.exit(fails ? 1 : 0);

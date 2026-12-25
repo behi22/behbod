@@ -1403,7 +1403,8 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
   // At the firing line the house is behind me: a pet out of my sight holds its pose, which costs a slow computer frames.
   const unseen = a => camera && lastCtx.mode === 'range' && V.subVectors(a.pos, camera.position).normalize().dot(camera.getWorldDirection(V1)) < 0.2;
   function animatePet(a, dt) {
-    if (unseen(a)) return;
+    if (unseen(a)) { a.missed = true; return; }
+    if (a.missed) { a.missed = false; a.body?.pawsAnew(); }
     const q = a.pose, w = a.want;
     if (now > (a.blinkAt || 0)) { a.blinkUntil = now + 0.13; a.blinkAt = now + rnd(2.5, 6); }
     const blink = Math.max(a.sleepK > 0.85 ? 1 : 0, now < (a.blinkUntil || 0) ? 1 : 0, w.blink || 0);

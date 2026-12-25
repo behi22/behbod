@@ -70,7 +70,9 @@ const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name
       const after = [3, 2, 1, 0].map(behind).find(s => timed.length - s.size >= 20) || behind(0);
       const p90 = xs => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length * 0.9)]; };
       const near = p90(timed.filter((f, k) => after.has(k)).map(f => f.dt)), rest = p90(timed.filter((f, k) => !after.has(k)).map(f => f.dt));
-      check('the frames right after a repaint are no slower than the rest (90th percentile ms, after and rest)', near < rest + 8, `${near.toFixed(1)} and ${rest.toFixed(1)}`);
+      // With a repaint every second frame the ones between are the rest, and a stop after a repaint falls on them.
+      const even = after.size === sent ? Math.abs(near - rest) < 8 : near < rest + 8;
+      check('the frames right after a repaint are no slower than the rest (90th percentile ms, after and rest)', even, `${near.toFixed(1)} and ${rest.toFixed(1)}`);
     }
     // A screen's picture on the card against the same canvas sent the way it was before (an sRGB texture), at full
     // size and one step smaller: the same bytes, so what shows is unchanged. `send` false: the page's own copy as it is.
