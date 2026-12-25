@@ -411,6 +411,8 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
     for (let i = 1; i <= n; i++) if (!free({ x: p.x + (q.x - p.x) * i / n, z: p.z + (q.z - p.z) * i / n })) return false;
     return true;
   }
+  // A new way in place of the one she is on: still only out of somebody's way, if that was.
+  function reroute(a, way) { if (a.route === a.m.givesWay) a.m.givesWay = way; a.route = way; }
   // A new way past someone (`by`) who stands at o, or will be there, on her way along `pts` with the heading `th`. False:
   // none, or they are where she is going.
   function round(a, o, th, pts, by = o) {
@@ -423,7 +425,7 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
       const way = [...past(o, th, off, s).filter(p => (p.x - a.pos.x) * sin + (p.z - a.pos.z) * cos > 0.05), ...rest];
       let p = a.pos, clear = true;
       for (const q of way.slice(0, 3)) { clear &&= straight(p, q, free); p = q; }
-      if (clear) { a.route = way; m.roundAt = m.t; return true; }
+      if (clear) { reroute(a, way); m.roundAt = m.t; return true; }
     }
     return false;
   }
@@ -445,7 +447,7 @@ export function makeMoves({ groundAt, room = () => true, air = room, solid = () 
   function hold(a) {
     const m = a.m;
     if (a.route === m.level) { a.route = []; m.route = null; m.tries = 3; m.cap = Infinity; hand(a, 'rest'); return; }
-    a.route = m.route = ahead(a); m.wait = { t: 0, next: 0, o: null }; m.cap = Infinity;
+    reroute(a, ahead(a)); m.route = a.route; m.wait = { t: 0, next: 0, o: null }; m.cap = Infinity;
     hand(a, 'rest');
   }
   const line = { length: 0, x: 0, z: 0, th: 0, at(d, out) { out.x = this.x + Math.sin(this.th) * d; out.z = this.z + Math.cos(this.th) * d; out.th = this.th; } };
