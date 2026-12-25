@@ -8,7 +8,7 @@ import bmesh
 from mathutils import Vector
 from lib.core import (zone, box, cyl, sphere, plane, tube, collider, point, screen, interact, seat, wallspot, rug, char_light,
                       lamp, link, P, META)
-from zones import entry_props as props, library
+from zones import entry_props as props, library, reading
 from zones.layout import SECRET_DOOR, FRONT_DOOR, DOOR_RECESS, DOOR_CASING, ENTRY_WALL_X, PARTITION_X, STAIRS
 
 
@@ -86,7 +86,10 @@ def build(M, E, G):
     with zone('entry', px=2048, samples=2):
         fa, fb = FRONT_DOOR
         dc = (fa + fb) / 2
-        front_door(M, fa, fb)
+        if reading.DOOR:
+            reading.front_door(M, fa, fb)
+        else:
+            front_door(M, fa, fb)
         # The welcome mat inside the door: coconut fibre in a rubber tray.
         rug('doormat', (dc, 0.42, 0), (0.17, 0.09, 0.035), size=(1.04, 0.62), thick=0.014)
         # Coat hooks over a shoe bench, on the south wall west of the door: his hoodie hung by its hood, a bomber jacket
@@ -151,22 +154,28 @@ def build(M, E, G):
         sa, sb = SECRET_DOOR
         library.build(M, E)
         interact('secret', 'Pull the red book', ((sa + sb) / 2, 0.95, 0), r=0.55)
-        # A leather reading chair with a side table and a lamp.
+        # A reading chair with a side table and a lamp: today's, or the looks of zones/reading.py that were asked for.
         RCX, RCY = 6.2, 3.2
-        box('read_chair_seat', (0.7, 0.7, 0.42), (RCX, RCY, 0.21), M['leather_brown'], bevel=0.06, seg=3)
-        box('read_chair_back', (0.7, 0.18, 0.55), (RCX, RCY + 0.3, 0.65), M['leather_brown'], bevel=0.06, seg=3)
-        for s in (-1, 1):
-            box(f'read_chair_arm{s}', (0.14, 0.62, 0.22), (RCX + s * 0.3, RCY - 0.02, 0.5), M['leather_brown'], bevel=0.05, seg=3)
+        if not reading.CHAIR:
+            box('read_chair_seat', (0.7, 0.7, 0.42), (RCX, RCY, 0.21), M['leather_brown'], bevel=0.06, seg=3)
+            box('read_chair_back', (0.7, 0.18, 0.55), (RCX, RCY + 0.3, 0.65), M['leather_brown'], bevel=0.06, seg=3)
+            for s in (-1, 1):
+                box(f'read_chair_arm{s}', (0.14, 0.62, 0.22), (RCX + s * 0.3, RCY - 0.02, 0.5), M['leather_brown'], bevel=0.05, seg=3)
         collider('read_chair', (RCX - 0.37, RCY - 0.37, -1), (RCX + 0.37, RCY + 0.4, 0.5))
         seat('read_chair', 'Sit and read', (RCX, RCY - 0.85, 0), (RCX, RCY + 0.06, 0.42), 270, 'lounge')
-        cyl('read_table', 0.22, 0.5, (RCX + 0.75, RCY + 0.1, 0.25), M['walnut'], seg=24)
-        cyl('read_lamp_pole', 0.012, 1.35, (RCX - 0.62, RCY + 0.25, 0.68), M['brass'])
-        cyl('read_lamp_base', 0.13, 0.02, (RCX - 0.62, RCY + 0.25, 0.01), M['brass'], seg=20)
-        cyl('read_lamp_shade', 0.17, 0.24, (RCX - 0.62, RCY + 0.25, 1.42), M['lampshade'], r2=0.12, cap=False)
-        sphere('read_lamp_bulb', 0.04, (RCX - 0.62, RCY + 0.25, 1.38), E['warm'], sub=1, kind='emit')
+        if not reading.TABLE:
+            cyl('read_table', 0.22, 0.5, (RCX + 0.75, RCY + 0.1, 0.25), M['walnut'], seg=24)
+        if not reading.LAMP:
+            cyl('read_lamp_pole', 0.012, 1.35, (RCX - 0.62, RCY + 0.25, 0.68), M['brass'])
+            cyl('read_lamp_base', 0.13, 0.02, (RCX - 0.62, RCY + 0.25, 0.01), M['brass'], seg=20)
+            cyl('read_lamp_shade', 0.17, 0.24, (RCX - 0.62, RCY + 0.25, 1.42), M['lampshade'], r2=0.12, cap=False)
+            sphere('read_lamp_bulb', 0.04, (RCX - 0.62, RCY + 0.25, 1.38), E['warm'], sub=1, kind='emit')
         collider('read_table', (RCX + 0.53, RCY - 0.12, -1), (RCX + 0.97, RCY + 0.32, 0.5))
         collider('read_lamp', (RCX - 0.77, RCY + 0.1, -1), (RCX - 0.47, RCY + 0.4, 1.5))
-        lamp('L_read', 70, (RCX - 0.62, RCY + 0.25, 1.35), (1.0, 0.72, 0.45))
+        if not reading.LAMP:
+            lamp('L_read', 70, (RCX - 0.62, RCY + 0.25, 1.35), (1.0, 0.72, 0.45))
+        if reading.on():
+            reading.build(M, E, (RCX, RCY, 0), (RCX + 0.75, RCY + 0.1, 0), (RCX - 0.62, RCY + 0.25, 0))
 
         # The keeper's corner against the partition: the BEHI 22 jersey in a frame, a mini goal, a ball.
         PX = PARTITION_X - 0.1
