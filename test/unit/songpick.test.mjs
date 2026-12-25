@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { placeOf, keyTo, clock, loudness } from '../../web/src/pure/songpick.js';
-import { SONGS, buildSong } from '../../web/src/audio/pure/songs.js';
+import { SONGS, buildSong, bookList } from '../../web/src/audio/pure/songs.js';
+import { WORLDS } from '../../web/src/pure/pianolooks.js';
+import { paintCover } from '../../web/src/songcovers.js';
 import { LOOK, paintSleeve, paintVinyl, paintLabel } from '../../web/src/sleeves.js';
 
 test('the songs stand round the chosen one, each in a place of its own, the smaller half on the left', () => {
@@ -49,17 +51,35 @@ function canvas() {
   });
   return { said, bad, getContext: () => g };
 }
-test('every song has a sleeve and a label of its own, drawn whole, with its name on both', () => {
+test('a sleeve and a label are drawn whole, with the name on both', () => {
   globalThis.document = { createElement: () => canvas() };
   try {
-    for (const s of SONGS) {
-      assert.ok(LOOK[s.id], `${s.id} has colours`);
-      const name = s.heading || s.title, squash = l => l.join('').replace(/\s/g, '').toLowerCase();
+    for (const s of SONGS.filter(s => LOOK[s.id])) {
+      const name = s.title, squash = l => l.join('').replace(/\s/g, '').toLowerCase();
       const sleeve = canvas(), label = canvas(), vinyl = canvas();
-      paintSleeve(sleeve, s.id, 300); paintVinyl(vinyl, s.id, 300); paintLabel(label, s.id, name, s.composer.split(',')[0], 100);
+      paintSleeve(sleeve, s.id, 300); paintVinyl(vinyl, s.id, 300); paintLabel(label, s.id, name, s.by, 100);
       assert.ok(squash(sleeve.said).includes(name.replace(/\s/g, '').toLowerCase()), `${s.id}: ${sleeve.said.join('')}`);
-      assert.ok(label.said.includes(name) && label.said.includes(s.composer.split(',')[0]));
+      assert.ok(label.said.includes(name) && label.said.includes(s.by));
       assert.deepEqual([sleeve.bad, vinyl.bad, label.bad], [[], [], []], s.id);
+    }
+  } finally { delete globalThis.document; }
+});
+
+test('every book has a cover in every colour world, drawn whole, with its title and who wrote it on it', () => {
+  globalThis.document = { createElement: () => canvas() };
+  try {
+    const books = bookList(true);
+    assert.equal(books.length, 17);
+    assert.deepEqual(books.filter(b => b.favorite).map(b => b.title), ['Golden Dreams', 'Clair de Lune', 'On the Nature of Daylight', 'Idea 10', 'Light of the Seven']);
+    // The site shows only what plays, his favorites first.
+    assert.deepEqual(bookList().slice(0, 2).map(b => b.id), ['golden-dreams', 'clair-de-lune']);
+    assert.deepEqual(bookList().map(b => b.id), books.filter(b => SONGS.some(s => s.id === b.id)).map(b => b.id));
+    for (const world of Object.keys(WORLDS)) for (const b of books) {
+      const c = canvas(); paintCover(c, b.id, world, { ...b, notes: [[0, 21, 0.2], [0.5, 60, 1], [1, 108, 0.6]] }, 300);
+      assert.deepEqual(c.bad, [], `${b.id} in ${world}`);
+      const said = c.said.join(' ').toLowerCase();
+      assert.ok(said.replace(/\s/g, '').includes(b.title.replace(/\s/g, '').toLowerCase()), `${b.id}: ${said}`);
+      assert.ok(c.said.includes(b.by) && (!b.arranged || said.includes(`arranged by ${b.arranged.toLowerCase()}`)), b.id);
     }
   } finally { delete globalThis.document; }
 });

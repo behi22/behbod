@@ -1,6 +1,6 @@
 import { pianoVoice, sampleVoice } from './synths.js';
 import { makeKeyMap } from './pure/notes.js';
-import { SONGS, buildSong, tuneOf } from './pure/songs.js';
+import { songData } from './pure/songdata.js';
 import { stats, ahead, heard } from './core.js';
 
 const MAX_VOICES = 40;
@@ -12,7 +12,7 @@ const fileFor = m => `assets/piano/${NOTE[m % 12]}${Math.floor(m / 12) - 1}.mp3`
 export function makePiano(env) {
   const keymap = makeKeyMap(60);
   const down = new Map(), live = new Set();
-  let sustain = false, song = null, bank = null, loading = null, lastNote = -1e9;
+  let sustain = false, song = null, bank = null, loading = null, lastNote = -1e9, runs = 0, level = 1, fading = 0;
   // The recordings load the first time the sound engine is up; until they arrive the piano plays its synth voice.
   function load(e) {
     if (loading || typeof fetch === 'undefined') return;
@@ -63,6 +63,15 @@ export function makePiano(env) {
     for (const [m, n] of down) if (!n.key) { n.voice.release(now); down.delete(m); }
   }
 
+  // One note of the house's own, let go by itself: what a lesson plays beside you.
+  function strike(midi, vel, dur) {
+    const e = env.eng();
+    if (!e || !env.sound.on) return;
+    load(e);
+    const now = e.ctx.currentTime;
+    track(voice(e, now, midi, vel)).release(now + dur);
+  }
+
   function stopSong() {
     if (!song) return;
     const s = song;
@@ -70,47 +79,57 @@ export function makePiano(env) {
     s.finish(false);
   }
 
-  function playSong(id, opts = {}) {
-    stopSong();
-    const e = env.eng(), data = e && buildSong(id, { duet: !!opts.duet });
+  // `id`, or a song's own data. `from`: where to start, in seconds; `rate`: 1 as written, less is slower; `loop`: a part
+  // [from, to] played over and over; `hold`: made ready, but it waits for resume().
+  function playSong(id, { duet = false, from = 0, rate = 1, loop = null, hold = false, onEnd = null } = {}) {
+    stopSong(); unfade();
+    const e = env.eng(), data = e && songData(id, duet);
     if (!data) return 0;
     load(e);
-    const ctx = e.ctx, start = ctx.currentTime + 0.15, notes = data.notes;
-    const cues = notes.flatMap(n => [{ at: n.t, on: true, n }, { at: n.t + n.dur, on: false, n }]).sort((a, b) => a.at - b.at || a.on - b.on);
-    const lit = new Set(), voices = new Set();
-    let ni = 0, ci = 0, done = false;
-    const tell = (n, on) => {
-      if (on) lit.add(n); else lit.delete(n);
-      if (opts.onNote) try { opts.onNote({ midi: n.midi, on, vel: n.vel, part: n.part, who: n.who }); } catch (err) { console.error(err); }
-    };
+    const ctx = e.ctx, { notes } = data, voices = new Set();
+    // Song time `at0` is heard at `t0` on the sound's clock.
+    let at0 = from, t0 = ctx.currentTime + 0.15, ni = 0, done = false, still = hold;
+    const place = t => { ni = 0; while (ni < notes.length && notes[ni].t < t - 1e-6) ni++; };
+    const songAt = now => (still ? at0 : at0 + (now - t0) * rate);
+    const quiet = (now, tau) => { for (const v of voices) v.release(now, tau); };
+    // Whatever was set down ahead of a jump, a pause or a new speed is taken back and set down again from there.
+    const anchor = (t, wait = 0.06) => { const now = ctx.currentTime; quiet(now, 0.05); at0 = t; t0 = now + wait; place(t); };
+    place(from);
     stats.songs++;
     const job = {
-      id, start,
+      id: data.id, data, run: ++runs,
+      get at() { return Math.max(from && at0 === from ? from : -0.2, songAt(heard(ctx))); },
+      get paused() { return still; }, get rate() { return rate; }, get loop() { return loop; },
       finish(natural) {
         if (done) return;
         done = true;
         stats.songs--;
         env.clock.remove(job);
-        const now = ctx.currentTime;
-        for (const v of voices) v.release(now);
-        for (const n of [...lit]) tell(n, false);
+        if (!natural) quiet(ctx.currentTime);
         if (song === job) song = null;
-        if (opts.onEnd) try { opts.onEnd({ id, completed: natural }); } catch (err) { console.error(err); }
+        if (onEnd) try { onEnd({ id: data.id, completed: natural }); } catch (err) { console.error(err); }
       },
       kill() { job.finish(false); },
+      pause() { if (still) return; at0 = Math.max(0, songAt(heard(ctx))); still = true; quiet(ctx.currentTime); },
+      resume() { if (!still) return; still = false; anchor(at0); },
+      seek(t) { const was = job.at; t = Math.max(0, Math.min(data.duration - 0.05, t)); if (still) { at0 = t; place(t); } else anchor(t); if (t < was) job.run = ++runs; },
+      setRate(r) { if (r === rate) return; const at = songAt(ctx.currentTime); rate = r; if (!still) anchor(Math.max(0, at), 0.02); },
+      setLoop(l) { loop = l; if (l && (job.at < l[0] || job.at >= l[1])) job.seek(l[0]); },
       pump() {
         if (done) return false;
-        const now = ctx.currentTime, horizon = now + ahead();
-        while (ni < notes.length && start + notes[ni].t <= horizon) {
-          const n = notes[ni++], t = start + n.t;
+        if (still) return true;
+        const now = ctx.currentTime, at = songAt(now);
+        if (loop && at >= loop[1]) { job.seek(loop[0]); return true; }
+        const until = Math.min(at + ahead() * rate, loop ? loop[1] - 1e-3 : Infinity);
+        while (ni < notes.length && notes[ni].t <= until) {
+          const n = notes[ni++], t = t0 + (n.t - at0) / rate;
           if (t < now - 0.05 || !env.sound.on) continue;
           const v = track(voice(e, Math.max(t, now), n.midi, n.vel));
-          v.release(t + n.dur);
+          v.release(t + n.dur / rate);
           voices.add(v);
           v.S.onDone = () => { live.delete(v); voices.delete(v); };
         }
-        while (ci < cues.length && start + cues[ci].at <= now) { const c = cues[ci++]; tell(c.n, c.on); }
-        if (ci >= cues.length) { job.finish(true); return false; }
+        if (songAt(heard(ctx)) >= data.duration) { job.finish(true); return false; }
         return true;
       },
     };
@@ -119,20 +138,39 @@ export function makePiano(env) {
     return data.duration;
   }
 
+  // How loud the piano is as a whole, yours and the songs': 0 to 1.5.
+  function setLevel(k) {
+    level = Math.max(0, Math.min(1.5, k));
+    const e = env.eng();
+    if (e && !fading) e.pianoLevel.gain.setTargetAtTime(level, e.ctx.currentTime, 0.03);
+  }
+  function unfade() {
+    if (!fading) return;
+    clearTimeout(fading); fading = 0;
+    const e = env.eng();
+    if (e) { e.pianoLevel.gain.cancelScheduledValues(e.ctx.currentTime); e.pianoLevel.gain.setTargetAtTime(level, e.ctx.currentTime, 0.02); }
+  }
+  // A song fades out over `seconds` and is then stopped.
+  function fadeSong(seconds = 1.4) {
+    const e = env.eng();
+    if (!song || !e || fading) return;
+    e.pianoLevel.gain.setTargetAtTime(0, e.ctx.currentTime, seconds / 4);
+    fading = setTimeout(() => { stopSong(); unfade(); }, seconds * 1000);
+  }
+
   return {
-    noteOn, noteOff, setSustain, playSong, stopSong,
-    keyToMidi: (code, type, repeat) => keymap.keyToMidi(code, type, repeat),
-    get octave() { return keymap.octave; },
-    get playing() { return !!song; },
-    // The song playing: its id, when it started (a new start of the same song is a new run) and how far in it is, as heard.
-    get song() { return song ? { id: song.id, run: song.start, at: heard(env.eng().ctx) - song.start, live: true } : null; },
+    noteOn, noteOff, strike, setSustain, playSong, stopSong, fadeSong, setLevel, keymap,
+    get level() { return level; },
+    get sustain() { return sustain; },
+    get playing() { return !!song && !song.paused; },
+    // The song on now: its id and data, its run (a new start, or a jump back, is a new run), how far in it is as heard, and
+    // whether it stands still.
+    get song() { return song ? { id: song.id, data: song.data, run: song.run, at: song.at, live: true, paused: song.paused, rate: song.rate, loop: song.loop } : null; },
+    pause() { song?.pause(); }, resume() { song?.resume(); }, seek(t) { song?.seek(t); }, setRate(r) { song?.setRate(r); }, setLoop(l) { song?.setLoop(l); },
     // Seconds since a key last sounded (played or from a song).
     get idle() { return (performance.now() - lastNote) / 1000; },
     get sampled() { return !!bank; },
     preload() { const e = env.eng(); if (e) load(e); },
-    setOctave: o => keymap.setOctave(o),
-    // A song's tune, for learning it.
-    lead: tuneOf,
     // Where the piano stands (three's axes), so its sound comes from there.
     setPosition(p) {
       const e = env.eng();
@@ -140,6 +178,5 @@ export function makePiano(env) {
       const P = e.pianoPan;
       if (P.positionX) { P.positionX.value = p.x; P.positionY.value = p.y; P.positionZ.value = p.z; } else P.setPosition(p.x, p.y, p.z);
     },
-    songs: SONGS.map(({ id, title }) => ({ id, title })),
   };
 }

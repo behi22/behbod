@@ -41,38 +41,63 @@ export function voiceChord(root, intervals, center) {
   }).sort((a, b) => a - b);
 }
 
-const PIANO_KEYS = ['KeyA', 'KeyW', 'KeyS', 'KeyE', 'KeyD', 'KeyF', 'KeyT', 'KeyG', 'KeyY', 'KeyH', 'KeyU', 'KeyJ', 'KeyK', 'KeyO', 'KeyL', 'KeyP', 'Semicolon'];
+// The letters that play: one row for one hand, or two, the lower for the left hand and the upper for the right, each with
+// an octave of its own. Every row runs from a C to the E over the next one.
+const HAND = ['KeyA', 'KeyW', 'KeyS', 'KeyE', 'KeyD', 'KeyF', 'KeyT', 'KeyG', 'KeyY', 'KeyH', 'KeyU', 'KeyJ', 'KeyK', 'KeyO', 'KeyL', 'KeyP', 'Semicolon'];
+const LEFT = ['KeyZ', 'KeyS', 'KeyX', 'KeyD', 'KeyC', 'KeyV', 'KeyG', 'KeyB', 'KeyH', 'KeyN', 'KeyJ', 'KeyM', 'Comma', 'KeyL', 'Period', 'Semicolon', 'Slash'];
+const RIGHT = ['KeyQ', 'Digit2', 'KeyW', 'Digit3', 'KeyE', 'KeyR', 'Digit5', 'KeyT', 'Digit6', 'KeyY', 'Digit7', 'KeyU', 'KeyI', 'Digit9', 'KeyO', 'Digit0', 'KeyP'];
+export const ROW = HAND.length;
+const SIGNS = { Semicolon: ';', Comma: ',', Period: '.', Slash: '/' };
+const sign = code => SIGNS[code] || code.replace(/^(Key|Digit)/, '');
+const LOW = 21, HIGH = 108;
+// How far a row moves, in octaves: its C from under the lowest key to the last C but one, so most of its letters always play.
+const DOWN = -4, UP = 3;
 
-// The octave the letter keys need to reach a note: the one they are in, if it does.
-export function octaveFor(midi, octave) {
-  const i = midi - 60 - 12 * octave;
-  return i >= 0 && i < PIANO_KEYS.length ? octave : Math.floor((midi - 60) / 12);
+// The octave one row of letters takes to reach the most of these keys: the one it is in, if that does as well.
+export function octaveFor(midis, octave) {
+  const reach = o => midis.filter(m => m >= 60 + 12 * o && m < 60 + 12 * o + ROW).length;
+  let best = octave;
+  for (let o = DOWN; o <= UP; o++) if (reach(o) > reach(best) || (reach(o) === reach(best) && Math.abs(o - octave) < Math.abs(best - octave))) best = o;
+  return best;
 }
 
 // Pass the KeyboardEvent itself on keydown and keyup: a key releases the note it started even after an octave shift.
 export function makeKeyMap(base = 60) {
-  let octave = 0;
-  const held = new Map();
+  // Each row's octave: the one row's, then the two rows'.
+  let rows = 1, one = 0, two = [-1, 0];
+  const held = new Map(), clamp = o => Math.max(DOWN, Math.min(UP, Math.round(+o) || 0));
+  const place = code => {
+    if (rows === 1) { const i = HAND.indexOf(code); return i < 0 ? null : base + 12 * one + i; }
+    const r = RIGHT.indexOf(code), l = LEFT.indexOf(code);
+    return r >= 0 ? base + 12 * two[1] + r : l >= 0 ? base + 12 * two[0] + l : null;
+  };
+  const shift = d => { if (rows === 1) one = clamp(one + d); else two = two.map(o => clamp(o + d)); };
   return {
-    get octave() { return octave; },
-    setOctave(o) { octave = Math.max(-3, Math.min(3, Math.round(+o) || 0)); },
+    get octave() { return rows === 1 ? one : two[1]; },
+    get octaves() { return rows === 1 ? [one] : [...two]; },
+    setOctave(o) { if (rows === 1) one = clamp(o); else shift(clamp(o) - two[1]); },
+    // The two rows apart: the left hand's octave and the right hand's.
+    setOctaves(l, r) { two = [clamp(l), clamp(r)]; },
+    get rows() { return rows; },
+    setRows(n) { rows = n === 2 ? 2 : 1; },
+    shift,
+    // What each letter plays now: [key, letter], the upper row's letter first where both reach a key.
+    letters() { const out = new Map(); for (const code of rows === 1 ? HAND : [...RIGHT, ...LEFT]) { const m = place(code); if (m >= LOW && m <= HIGH && !out.has(m)) out.set(m, sign(code)); } return out; },
     keyToMidi(code, type = 'keydown', repeat = false) {
       if (code && typeof code === 'object') { type = code.type || type; repeat = !!code.repeat; code = code.code; }
       const up = type === 'keyup';
-      if (code === 'KeyZ' || code === 'KeyX') {
-        if (!up && !repeat) octave = Math.max(-3, Math.min(3, octave + (code === 'KeyZ' ? -1 : 1)));
+      if (rows === 1 && (code === 'KeyZ' || code === 'KeyX')) {
+        if (!up && !repeat) shift(code === 'KeyZ' ? -1 : 1);
         return null;
       }
-      const i = PIANO_KEYS.indexOf(code);
-      if (i < 0) return null;
       if (up) {
         const m = held.get(code);
         held.delete(code);
         return m ?? null;
       }
       if (held.has(code)) return held.get(code);
-      const m = base + 12 * octave + i;
-      if (m < 21 || m > 108) return null;
+      const m = place(code);
+      if (m === null || m < LOW || m > HIGH) return null;
       held.set(code, m);
       return m;
     },

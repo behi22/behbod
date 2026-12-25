@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SONGS, parsePart, buildSong, barStarts } from '../../web/src/audio/pure/songs.js';
-import { TURN, VALUES, pieces, measures, spell, keyLetters, accidentals, beams, systemsOf, score, spreadAt, spreadOfBar, barAt } from '../../web/src/pure/sheet.js';
+import { TURN, VALUES, pieces, measures, spell, spelled, keyLetters, accidentals, beams, systemsOf, score, spreadAt, spreadOfBar, barAt } from '../../web/src/pure/sheet.js';
 import { noteToMidi } from '../../web/src/audio/pure/notes.js';
 
 const EPS = 1e-9;
@@ -18,8 +18,12 @@ function sounding(sc, staff) {
   return out.map(({ at, midi, dur }) => row(at, midi, dur)).sort();
 }
 
+const WRITTEN = SONGS.filter(s => s.parts);
+// The opening of Für Elise, written out.
+const FE = measures('r:2 E5:.5 D#5:.5 | E5:.5 D#5:.5 E5:.5 B4:.5 D5:.5 C5:.5 | A4:1 r:.5 C4:.5 E4:.5 A4:.5', 3);
+
 test('every bar of every song adds up, in every voice, on both staves', () => {
-  for (const s of SONGS) {
+  for (const s of WRITTEN) {
     const sc = score(s.id);
     assert.ok(sc.bars.length > 10, s.id);
     sc.bars.forEach((bar, i) => {
@@ -34,14 +38,14 @@ test('every bar of every song adds up, in every voice, on both staves', () => {
 });
 
 test('the sheet holds exactly the notes the piano plays: the tune and its fills on top, the rest below', () => {
-  for (const s of SONGS) {
+  for (const s of WRITTEN) {
     const sc = score(s.id);
     const want = part => parsePart(s.parts[part]).events.flatMap(e => e.midis.map(m => row(e.at, m, e.dur)));
     const [top, below] = [true, false].map(up => Object.keys(s.parts).filter(p => ['lead', 'fill'].includes(p) === up).flatMap(want).sort());
     assert.deepEqual(sounding(sc, 'treble'), top, `${s.id} upper staff`);
     assert.deepEqual(sounding(sc, 'bass'), below, `${s.id} left hand`);
     // And the same as the piano's own playing of it, note for note.
-    const played = buildSong(s.id).notes.filter(n => n.part !== 'duet');
+    const played = buildSong(s.id).notes;
     assert.equal(played.length, sounding(sc, 'treble').length + sounding(sc, 'bass').length, s.id);
   }
 });
@@ -81,18 +85,16 @@ test('the staff steps, the key signature and the signs on the notes', () => {
   assert.deepEqual(accidentals(v(['D#5', 'D#4']), 0).flat(), ['#', '#']);
   assert.deepEqual(accidentals([{ midis: [noteToMidi('D#5')], held: true }], 0).flat(), ['']);
   // Fur Elise's first full bar, as written: D sharp then D natural.
-  const fe = score('fur-elise');
-  assert.deepEqual(accidentals(fe.bars[1].treble[0], 0).flat(), ['', '#', '', '', 'n', '']);
+  assert.deepEqual(accidentals(FE[1], 0).flat(), ['', '#', '', '', 'n', '']);
 });
 
 test('eighths are beamed in pairs within a beat, a lone one keeps its flag', () => {
-  const fe = score('fur-elise');
-  assert.deepEqual(beams(fe.bars[1].treble[0]), [[0, 1], [2, 3], [4, 5]]);
+  assert.deepEqual(beams(FE[1]), [[0, 1], [2, 3], [4, 5]]);
   // A4, rest, C4 (alone), E4 and A4 together.
-  const bar = fe.bars[2].treble[0];
+  const bar = FE[2];
   assert.deepEqual(bar.map(p => p.dur), [1, 0.5, 0.5, 0.5, 0.5]);
   assert.deepEqual(beams(bar), [[3, 4]]);
-  assert.deepEqual(beams(score('ode-to-joy').bars[0].treble[0]), []);
+  assert.deepEqual(beams(measures('E5:1 E5:1 F5:1 G5:1', 4)[0]), []);
 });
 
 test('a beam can span a whole bar, and a triplet or a quick run has a beam of its own', () => {
@@ -132,11 +134,9 @@ test('a voice with nothing written in a bar is left out of it, and the higher vo
 });
 
 test('pages break only where a phrase ends, and the pages turn where the music breathes', () => {
-  const starts = { gymnopedie: [0, 4, 8, 12, 16], 'fur-elise': [0, 5, 9, 13, 17, 21, 25], 'ode-to-joy': [0, 4, 8, 12],
-    'golden-dreams': [0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60, 65, 69, 73, 78, 82, 86, 91, 95, 99, 103, 106] };
-  const turnBars = { gymnopedie: [8, 16], 'fur-elise': [9, 17, 25], 'ode-to-joy': [8],
-    'golden-dreams': [8, 16, 24, 32, 40, 48, 56, 65, 73, 82, 91, 99, 106] };
-  for (const s of SONGS) {
+  const starts = { 'golden-dreams': [0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60, 65, 69, 73, 78, 82, 86, 91, 95, 99, 103, 106] };
+  const turnBars = { 'golden-dreams': [8, 16, 24, 32, 40, 48, 56, 65, 73, 82, 91, 99, 106] };
+  for (const s of WRITTEN) {
     const sc = score(s.id);
     assert.deepEqual(sc.pages.map(p => p.from), starts[s.id], s.id);
     assert.equal(sc.pages.at(-1).to, sc.bars.length);
@@ -162,25 +162,23 @@ test('pages break only where a phrase ends, and the pages turn where the music b
 });
 
 test('which pages are open: a song by its time (a turn counts from its start), a lesson by its bar', () => {
-  const sc = score('fur-elise');
+  const sc = score('golden-dreams');
   assert.equal(spreadAt(sc, -0.2), 0);
   assert.equal(spreadAt(sc, sc.turns[1] - 0.001), 0);
   assert.equal(spreadAt(sc, sc.turns[1]), 1);
-  assert.equal(spreadAt(sc, sc.turns[3] + 100), sc.spreads.length - 1);
-  assert.equal(spreadOfBar(sc, 8), 0);
-  assert.equal(spreadOfBar(sc, 9), 1);
-  assert.equal(spreadOfBar(sc, 28), 3);
+  assert.equal(spreadAt(sc, sc.turns.at(-1) + 100), sc.spreads.length - 1);
+  assert.equal(spreadOfBar(sc, 7), 0);
+  assert.equal(spreadOfBar(sc, 8), 1);
   assert.equal(barAt(sc, sc.starts[9]), 9);
   assert.equal(barAt(sc, sc.starts[9] - 0.01), 8);
   assert.equal(barAt(sc, 1e6), sc.bars.length - 1);
-  // At one tempo every bar is as long as the last; in a take each has a length of its own.
-  assert.ok(sc.starts.every((t, i) => Math.abs(t - (i * 3 * 60) / 132) < EPS) && sc.starts.length === sc.bars.length + 1);
+  // Each bar has a length of its own, as he played it.
   const his = score('golden-dreams').starts, len = his.slice(1).map((t, i) => t - his[i]);
   assert.equal(his.length, 112);
   assert.ok(Math.min(...len) > 1.4 && Math.max(...len) < 3.4 && new Set(len.map(l => l.toFixed(2))).size > 20);
   assert.equal(score('nope'), null);
   // The same score object every time: worked out once.
-  assert.equal(score('fur-elise'), sc);
+  assert.equal(score('golden-dreams'), sc);
 });
 
 test('the sheet lies along the music desk as the house builds it, clear of the desk and of the piano\'s body', async () => {
@@ -217,4 +215,29 @@ test('every song opens at its first two pages, which the piano draws ahead while
     const sp = score(s.id).spreads[0];
     assert.deepEqual([sp.left, sp.right], [0, 1], s.id);
   }
+});
+
+test('a song that is only played has pages too: every note once, in its bar, spelled under its signature, never too crowded', () => {
+  for (const s of SONGS.filter(s => !s.parts)) {
+    const sc = score(s.id), notes = buildSong(s.id).notes, on = sc.bars.flatMap((b, i) => ['treble', 'bass'].flatMap(staff => b[staff].flatMap(c => c.notes.map(n => ({ ...n, bar: i, staff })))));
+    assert.equal(on.length, notes.length, s.id);
+    assert.deepEqual(on.map(n => `${n.t} ${n.midi}`).sort(), notes.map(n => `${n.t} ${n.midi}`).sort());
+    for (const n of on) assert.ok((n.t >= sc.starts[n.bar] - 0.031 || !n.bar) && n.t < sc.starts[n.bar + 1] && (n.staff === 'treble') === n.midi >= 60, `${s.id} bar ${n.bar}: ${n.midi} at ${n.t}`);
+    // Every bar on one page, in order, a page turned no faster than a hand can.
+    assert.deepEqual(sc.pages.map(p => [p.from, p.to]), sc.pages.map((p, i) => [i ? sc.pages[i - 1].to : 0, p.to]));
+    assert.equal(sc.pages.at(-1).to, sc.bars.length);
+    for (const p of sc.pages) { assert.equal(p.systems.reduce((a, b) => a + b, 0), p.to - p.from); let b = p.from; for (const n of p.systems) { const line = sc.bars.slice(b, b + n); assert.ok(n === 1 || line.reduce((a, x) => a + x.many, 0) <= 32); assert.equal(new Set(line.map(x => x.sharps)).size, 1, 'one signature on a line'); b += n; } }
+    // The strikes of a bar follow each other from left to right, never nearer than a head.
+    for (const b of sc.bars) for (let i = 1; i < b.marks.length; i++) assert.ok(b.marks[i][0] > b.marks[i - 1][0] && (b.marks[i][1] - b.marks[i - 1][1] >= 0.95 || i === 1), `${s.id}: ${JSON.stringify(b.marks)}`);
+    assert.ok(sc.turns.slice(1).every((t, i) => t > 0 && (!i || t - sc.turns[i] > 3)), `${s.id}: ${sc.turns.map(t => t.toFixed(1))}`);
+  }
+  // Five flats, four sharps in the middle, five flats again; in its first two bars only the A needs a sign.
+  const clair = score('clair-de-lune');
+  assert.deepEqual([0, 35, 36, 41, 42, 71].map(b => clair.bars[b].sharps), [-5, -5, 4, 4, -5, -5]);
+  assert.deepEqual([...clair.bars[0].treble, ...clair.bars[1].treble].flatMap(c => c.notes).filter(n => n.mark).map(n => [n.midi, n.mark]), [[69, 'n']]);
+  // Für Elise opens with its two notes before the first bar, D sharp with its sign and no sign on E.
+  const elise = score('fur-elise');
+  assert.equal(elise.lead, 1);
+  assert.deepEqual(elise.bars[0].treble.map(c => c.notes.map(n => n.mark).join()), ['', '#']);
+  assert.deepEqual([spelled(70), spelled(70, 0, [10]), spelled(61, -5), spelled(60, -5)].map(w => [w.step, w.sign]), [[33, '#'], [34, 'b'], [29, 'b'], [28, '']]);
 });

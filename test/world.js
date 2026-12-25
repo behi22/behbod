@@ -461,7 +461,7 @@ const VIEWS = { spawn: [2.55, 1.2, 0, 0.15], lounge: [10.6, 11.6, 0, -2.0], stud
   const sampled = await p.evaluate(() => __loft.audio.piano.sampled);
   await p.evaluate(() => __loft.audio.music.play('night-shift'));
   await p.waitForTimeout(2500);
-  await p.evaluate(() => __loft.audio.piano.playSong('ode-to-joy'));
+  await p.evaluate(() => __loft.audio.piano.playSong('fur-elise'));
   await p.waitForTimeout(2500);
   const ducked = await p.evaluate(() => __loft.audio.musicLevel());
   await p.evaluate(() => { __loft.audio.piano.stopSong(); __loft.audio.music.stop(); });

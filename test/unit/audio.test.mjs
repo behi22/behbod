@@ -4,6 +4,7 @@ import { makeRng, hashSeed } from '../../web/src/audio/pure/rng.js';
 import { midiToFreq, noteToMidi, MODES, degree, inMode, CHORDS, voiceChord, makeKeyMap } from '../../web/src/audio/pure/notes.js';
 import { RECORDS, generateRecord } from '../../web/src/audio/pure/records.js';
 import { SONGS, parsePart, buildSong } from '../../web/src/audio/pure/songs.js';
+import { songData } from '../../web/src/audio/pure/songdata.js';
 import { reverbIR } from '../../web/src/audio/pure/reverb.js';
 import { makeAudio } from '../../web/src/audio/index.js';
 import { stats } from '../../web/src/audio/core.js';
@@ -72,9 +73,12 @@ test('keyboard: A to K plays C4 to C5, Z and X shift the octave, and a key relea
   k.keyToMidi({ code: 'KeyX', type: 'keydown', repeat: true });
   k.keyToMidi({ code: 'KeyX', type: 'keyup' });
   assert.equal(k.octave, 1);
+  // Down to the piano's lowest key and up to its highest, and no further.
   for (let i = 0; i < 10; i++) k.keyToMidi('KeyZ');
-  assert.equal(k.octave, -3);
-  assert.equal(k.keyToMidi('KeyA'), 24);
+  assert.equal(Math.min(...k.letters().keys()), 21);
+  assert.equal(k.keyToMidi('KeyA'), null);
+  for (let i = 0; i < 12; i++) k.keyToMidi('KeyX');
+  assert.equal(Math.max(...k.letters().keys()), 108);
   assert.equal(k.keyToMidi('KeyQ'), null);
   assert.equal(k.keyToMidi({ code: 'KeyB', type: 'keyup' }), null);
 });
@@ -145,8 +149,8 @@ test('Rain Piano stays inside the keyboard and ends its loop on a held chord', (
   assert.ok(lastBar.length >= 4 && lastBar.every(e => e.d > 2));
 });
 
-test('every bar of every song adds up, and all parts are the same length', () => {
-  for (const s of SONGS) {
+test('every bar of every song written out adds up, and all parts are the same length', () => {
+  for (const s of SONGS.filter(s => s.parts)) {
     const parts = Object.entries(s.parts).map(([name, str]) => [name, parsePart(str)]);
     for (const [name, p] of parts) {
       for (const m of p.marks) assert.ok(onGrid(m, s.beatsPerBar, 1e-9), `${s.id} ${name} bar line at ${m}`);
@@ -157,27 +161,22 @@ test('every bar of every song adds up, and all parts are the same length', () =>
 });
 
 test('the songs open with the right notes', () => {
-  const lead = id => buildSong(id).notes.filter(n => n.part === 'lead').map(n => n.midi);
-  assert.deepEqual(lead('fur-elise').slice(0, 9), ['E5', 'D#5', 'E5', 'D#5', 'E5', 'B4', 'D5', 'C5', 'A4'].map(noteToMidi));
-  assert.deepEqual(lead('gymnopedie').slice(0, 9), ['F#5', 'A5', 'G5', 'F#5', 'C#5', 'B4', 'C#5', 'D5', 'A4'].map(noteToMidi));
-  assert.deepEqual(lead('ode-to-joy').slice(0, 4), ['E5', 'E5', 'F5', 'G5'].map(noteToMidi));
-  const g = buildSong('gymnopedie');
-  assert.equal(g.notes[0].midi, noteToMidi('G2'));
-  assert.ok(g.duration > 40 && g.duration < 70);
+  const first = songData('fur-elise').notes.filter(n => n.lead).slice(0, 9).map(n => n.midi);
+  assert.deepEqual(first, ['E5', 'D#5', 'E5', 'D#5', 'E5', 'B4', 'D5', 'C5', 'A4'].map(noteToMidi));
   assert.equal(buildSong('nope'), null);
+  assert.equal(songData('nope'), null);
 });
 
 test('a duet adds BH-22 an octave up and leaves the piano part alone', () => {
   for (const s of SONGS) {
-    const solo = buildSong(s.id), duo = buildSong(s.id, { duet: true });
-    if (!s.duet) { assert.deepEqual(duo, solo, `${s.id} is his alone`); continue; }
-    assert.ok(solo.notes.every(n => n.who === 'piano'));
+    const solo = songData(s.id), duo = songData(s.id, true);
+    if (!s.duet) { assert.equal(duo, solo, `${s.id} is his alone`); continue; }
     const piano = duo.notes.filter(n => n.who === 'piano'), bh = duo.notes.filter(n => n.who === 'bh22');
     assert.deepEqual(piano, solo.notes);
-    assert.ok(bh.length >= 8, s.id);
+    assert.ok(bh.length >= 60, `${s.id}: ${bh.length}`);
     for (const n of bh) {
-      assert.ok(n.t >= s.duet.fromBar * s.beatsPerBar * solo.beatDur - 1e-9);
-      assert.ok(solo.notes.some(p => p.part === 'lead' && p.midi + 12 === n.midi && Math.abs(p.t - n.t) < 1e-9));
+      assert.ok(solo.notes.some(p => p.lead && p.midi + 12 === n.midi && p.t === n.t));
+      assert.ok(!solo.notes.some(p => p.midi === n.midi && p.t < n.t + n.hold && p.t + p.dur > n.t), `${n.midi} at ${n.t} sounds already`);
     }
   }
 });

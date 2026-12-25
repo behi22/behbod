@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { SONGS, buildSong, parsePart, barStarts, tuneOf } from '../../web/src/audio/pure/songs.js';
+import { SONGS, buildSong, parsePart, barStarts } from '../../web/src/audio/pure/songs.js';
+import { songData } from '../../web/src/audio/pure/songdata.js';
 import { makeKeyMap, octaveFor } from '../../web/src/audio/pure/notes.js';
 
 const song = SONGS.find(s => s.id === 'golden-dreams'), played = buildSong('golden-dreams').notes;
@@ -31,27 +32,42 @@ test('what is written is what is played: every note on the page once, in its bar
   assert.deepEqual(left, []);
 });
 
-test('the tune to learn is one note at a time, all of it on the keys on screen and within reach of the letters', () => {
-  for (const s of SONGS) {
-    const tune = tuneOf(s.id), keys = tune.map(n => n.midi), lo = Math.min(...keys), hi = Math.max(...keys);
-    assert.ok(tune.length >= 20 && tune.every((n, i) => !i || n.t > tune[i - 1].t), s.id);
-    assert.ok(hi - lo <= 36, `${s.id} spans ${hi - lo} keys, the screen has three octaves`);
+test('Clair de Lune and Für Elise play the notes Behbod approved, every time, length, key, strength and hand', () => {
+  // The approved lists of 2026-12-25, written the same way. One changes only when he approves another.
+  const approved = {
+    'clair-de-lune': [1497, '20dca1880778e44261b9be2b28e73117e60d472ceacd15b4b4420db66e2139ee'],
+    'fur-elise': [1071, 'd22d2e3e2807d9e3447827c9d32726171bc806e32430b37c8020a3b08c8e0b2f'],
+  };
+  for (const [id, [many, sum]] of Object.entries(approved)) {
+    for (const notes of [buildSong(id).notes, songData(id).notes]) {
+      assert.equal(notes.length, many, id);
+      const text = notes.map(n => [n.t.toFixed(4), n.dur.toFixed(4), n.midi, n.vel.toFixed(3), n.hand].join(' ')).join('\n');
+      assert.equal(createHash('sha256').update(text).digest('hex'), sum, id);
+      assert.ok(notes.every(n => n.hold > 0 && n.hold <= n.dur + 1e-9), id);
+    }
+    const { bars, pedal, duration } = songData(id);
+    assert.ok(bars.every((t, i) => !i || t > bars[i - 1]) && pedal.every(([a, b], i) => a < b && (!i || a >= pedal[i - 1][1])) && pedal.at(-1)[1] <= duration, id);
   }
-  assert.deepEqual(tuneOf('nope'), []);
-  // In the songs at one tempo a note comes on its beat, as it always has.
-  const lead = buildSong('fur-elise').notes.filter(n => n.part === 'lead');
-  tuneOf('fur-elise').forEach((n, i) => assert.ok(n.midi === lead[i].midi && Math.abs(n.t - lead[i].t) < 1e-9));
-  // In a take, it comes when it is played.
-  for (const n of tuneOf('golden-dreams')) assert.ok(played.some(p => p.midi === n.midi && Math.abs(p.t - n.t) < 0.15), `${n.midi} at ${n.t}`);
+});
+
+test('the tune is one note at a time, in order, and Golden Dreams has it where it is written', () => {
+  for (const s of SONGS) {
+    const tune = songData(s.id).notes.filter(n => n.lead);
+    assert.ok(tune.length >= 20 && tune.every((n, i) => n.hand === 'R' && (!i || n.t > tune[i - 1].t)), s.id);
+  }
+  const lead = parsePart(song.parts.lead).events.filter(e => e.midis.length).map(e => e.midis.at(-1));
+  assert.deepEqual(songData('golden-dreams').notes.filter(n => n.lead).map(n => n.midi), lead);
 });
 
 test('the letter keys move by an octave when the next note is out of their reach, and not before', () => {
-  assert.equal(octaveFor(60, 0), 0);
-  assert.equal(octaveFor(76, 0), 0);
-  assert.equal(octaveFor(77, 0), 1);
-  assert.equal(octaveFor(59, 0), -1);
-  assert.equal(octaveFor(64, -1), -1);
-  for (const o of [-1, 0, 1]) for (let m = 48; m <= 84; m++) { const i = m - 60 - 12 * octaveFor(m, o); assert.ok(i >= 0 && i <= 16, `${m} from octave ${o}`); }
+  assert.equal(octaveFor([60], 0), 0);
+  assert.equal(octaveFor([76], 0), 0);
+  assert.equal(octaveFor([77], 0), 1);
+  assert.equal(octaveFor([59], 0), -1);
+  assert.equal(octaveFor([64], -1), -1);
+  for (const o of [-1, 0, 1]) for (let m = 48; m <= 84; m++) { const i = m - 60 - 12 * octaveFor([m], o); assert.ok(i >= 0 && i <= 16, `${m} from octave ${o}`); }
+  // Two keys at once: where both are in reach, if there is such a place.
+  assert.equal(octaveFor([52, 64], 0), -1);
 });
 
 test('a key held while the letters move an octave still lets go of its own note', () => {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { noteName } from '../../web/src/pianomode.js';
+import { noteName } from '../../web/src/pure/pianokeys.js';
 import { warmth, glowColour, GLOW, HOLD } from '../../web/src/pure/warmth.js';
 
 test('the note names on the keys: letters, sharps on the black keys, and the octave on each C', () => {

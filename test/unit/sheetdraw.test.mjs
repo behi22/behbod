@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { drawSide, drawFront, FRONT } from '../../web/src/sheetdraw.js';
-import { SONGS } from '../../web/src/audio/pure/songs.js';
+import { drawSide, drawFront, FRONT, PAGE } from '../../web/src/sheetdraw.js';
+import { SONGS, buildSong } from '../../web/src/audio/pure/songs.js';
 import { score } from '../../web/src/pure/sheet.js';
 
 // A stand-in for a canvas that keeps every drawing call, so the ties can be read back from what a page draws.
@@ -25,9 +25,10 @@ function ties(calls) {
 }
 
 test('a note held over a system break is tied on to the next bar, not cut short', () => {
-  const sc = score('gymnopedie');
-  // Bars 9 to 12 and 17 to 21: the long F sharp is held four bars, over the break between the page's two systems.
-  for (const n of [2, 4]) {
+  // An F sharp held four bars, over the break between the page's two systems.
+  SONGS.push({ id: 'held', title: 'Held', by: 'Test', bars: [0, 3, 6, 9, 12], beatsPerBar: 3, pages: [4], parts: { lead: 'F#5:12', left: 'D3:3 | D3:3 | D3:3 | D3:3' } });
+  const sc = score('held'); SONGS.pop();
+  for (const n of [0]) {
     const { g, calls } = recorder();
     drawSide(g, sc, n, 'left');
     const all = ties(calls);
@@ -77,5 +78,16 @@ test('the first page of every song, as it stands to be picked, holds its lines o
     const tall = (width * FRONT.h) / FRONT.w;
     assert.ok(Math.min(...lines) > tall * 0.17 && Math.max(...lines) < tall * 0.95, `${id} at ${width}: from ${Math.min(...lines)} to ${Math.max(...lines)} of ${tall}`);
     for (let i = 10; i < lines.length; i += 10) assert.ok(lines[i] - lines[i - 1] > 4 * (lines[1] - lines[0]), `${id} at ${width}: the lines stand clear of each other`);
+  }
+});
+
+test('the pages say where every note stands and when it sounds, written out or only played, and none is off its page', () => {
+  for (const { id } of SONGS) {
+    const sc = score(id), all = [];
+    sc.pages.forEach((_, n) => { const seen = []; drawSide(recorder().g, sc, n, n % 2 ? 'right' : 'left', 0, seen); all.push(...seen); });
+    const heads = all.flatMap(m => m.ys.map(y => [m.x, y]));
+    assert.ok(heads.length >= buildSong(id).notes.length, `${id}: ${heads.length}`);
+    assert.ok(heads.every(([x, y]) => x > 34 && x < PAGE.w - 12 && y > 40 && y < PAGE.h - 8), `${id}: ${JSON.stringify(heads.filter(([x, y]) => !(x > 34 && x < PAGE.w - 12 && y > 40 && y < PAGE.h - 8)).slice(0, 6))}`);
+    if (sc.played) assert.deepEqual(all.map(m => `${m.t} ${m.midis[0]}`).sort(), buildSong(id).notes.map(n => `${n.t} ${n.midi}`).sort());
   }
 });

@@ -1,15 +1,15 @@
 // The records of the piano's songs, drawn in code. Every sleeve is made from its song's own notes: when each comes, how
 // high it is, how hard it is struck. The grooves are cut by how loud the song is, from the rim in.
-import { buildSong, tuneOf, SONGS, barStarts } from './audio/pure/songs.js';
+import { buildSong, SONGS, barStarts } from './audio/pure/songs.js';
+import { songData } from './audio/pure/songdata.js';
 import { loudness } from './pure/songpick.js';
 
 export const LOOK = {
   'golden-dreams': { bg: '#141c42', ink: '#f3d389', label: '#d9a94a', labelInk: '#1a1430' },
-  gymnopedie: { bg: '#e9e4d8', ink: '#2f4356', label: '#6f8da6', labelInk: '#f6f2e8' },
   'fur-elise': { bg: '#551929', ink: '#f4e0d2', label: '#f0d9c8', labelInk: '#551929' },
-  'ode-to-joy': { bg: '#f0b031', ink: '#1c2748', label: '#d6402c', labelInk: '#fff3dc' },
 };
 const W = 640, TAU = Math.PI * 2, SERIF = "Georgia, 'Times New Roman', serif";
+const tuneOf = id => songData(id).notes.filter(n => n.lead);
 const rgba = (hex, a) => `rgba(${[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', ')}, ${a})`;
 
 function spaced(g, text, x, y, gap, align = 'left') {
@@ -57,27 +57,9 @@ function golden(g) {
   g.font = `17px ${SERIF}`; spaced(g, 'GOLDEN DREAMS', cx, 608, 7, 'center');
 }
 
-// Satie, slow and bare: every note a round of thin colour, the tune in ink.
-function satie(g) {
-  const { notes, duration: D } = buildSong('gymnopedie'), X = t => 64 + (512 * t) / D, Y = m => 452 - ((m - 38) / 43) * 356;
-  const bg = g.createLinearGradient(0, 0, 0, W); bg.addColorStop(0, '#f1ede2'); bg.addColorStop(1, '#e2dccd');
-  g.fillStyle = bg; g.fillRect(0, 0, W, W);
-  g.globalCompositeOperation = 'multiply';
-  for (const n of notes) {
-    const r = n.part === 'bass' ? 33 : n.part === 'chords' ? 13 : 9 + Math.min(15, n.dur * 2.6);
-    g.beginPath(); g.arc(X(n.t), Y(n.midi), r, 0, TAU); g.fillStyle = rgba(n.part === 'bass' ? '#7fa0b8' : n.part === 'chords' ? '#d9b78e' : '#4d6f8c', n.part === 'bass' ? 0.3 : n.part === 'chords' ? 0.36 : 0.5); g.fill();
-  }
-  g.globalCompositeOperation = 'source-over';
-  const lead = notes.filter(n => n.part === 'lead');
-  for (const half of [lead.slice(0, lead.length / 2), lead.slice(lead.length / 2)]) { g.beginPath(); curve(g, half.map(n => [X(n.t), Y(n.midi)])); g.lineWidth = 1.5; g.strokeStyle = '#2f4356'; g.stroke(); }
-  for (const n of lead) { g.beginPath(); g.arc(X(n.t), Y(n.midi), 3.4, 0, TAU); g.fillStyle = '#2f4356'; g.fill(); }
-  g.fillStyle = '#2f4356'; g.textAlign = 'left'; g.font = `italic 50px ${SERIF}`; g.fillText('Gymnopédie No. 1', 48, 560);
-  g.font = `15px ${SERIF}`; spaced(g, 'ERIK SATIE', 50, 596, 5);
-}
-
 // A letter to Elise: the tune written across the page in one hand, line under line.
 function elise(g) {
-  const tune = tuneOf('fur-elise'), D = tune.at(-1).t + 0.6, rows = 5, top = 104, step = 74;
+  const { bars } = songData('fur-elise'), D = bars[31], tune = tuneOf('fur-elise').filter(n => n.t < D - 0.6), rows = 5, top = 104, step = 74;
   const bg = g.createLinearGradient(0, 0, W, W); bg.addColorStop(0, '#6a2135'); bg.addColorStop(1, '#40111d');
   g.fillStyle = bg; g.fillRect(0, 0, W, W);
   for (let r = 0; r < rows; r++) {
@@ -94,20 +76,7 @@ function elise(g) {
   g.font = `15px ${SERIF}`; spaced(g, 'LUDWIG VAN BEETHOVEN', 320, 604, 5, 'center');
 }
 
-// A choir on its feet: a column for each note of the tune, as tall as it is high, as wide as it is long.
-function ode(g) {
-  g.fillStyle = '#f0b031'; g.fillRect(0, 0, W, W);
-  const tune = tuneOf('ode-to-joy'), D = buildSong('ode-to-joy').duration, x0 = 48, w = 544, base = 440, tones = { 67: '#1c2748', 72: '#1c2748', 74: '#d6402c', 76: '#fff3dc', 77: '#e9742a', 79: '#1c2748' };
-  tune.forEach((n, i) => {
-    const a = x0 + (w * n.t) / D, b = x0 + (w * (tune[i + 1]?.t ?? D)) / D - 2.4, h = 70 + (n.midi - 67) * 24, r = (b - a) / 2;
-    g.fillStyle = tones[n.midi] || '#d6402c'; g.beginPath(); g.moveTo(a, base); g.lineTo(a, base - h + r); g.arc(a + r, base - h + r, r, Math.PI, 0); g.lineTo(b, base); g.fill();
-    g.beginPath(); g.arc(a + r, base - h - Math.min(r, 6) - 5, Math.min(r, 6), 0, TAU); g.fill();
-  });
-  g.fillStyle = '#1c2748'; g.fillRect(x0, base + 6, w, 5);
-  g.textAlign = 'left'; g.font = "900 88px 'Archivo', 'Arial Black', sans-serif"; const s = Math.min(1, w / g.measureText('ODE TO JOY').width); g.save(); g.translate(x0 - 4 * s, 544); g.scale(s, 1); g.fillText('ODE TO JOY', 0, 0); g.restore();
-  g.font = "700 15px 'JetBrains Mono', ui-monospace, monospace"; g.fillText('Ludwig van Beethoven', x0, 588);
-}
-const ART = { 'golden-dreams': golden, gymnopedie: satie, 'fur-elise': elise, 'ode-to-joy': ode };
+const ART = { 'golden-dreams': golden, 'fur-elise': elise };
 
 let grain = null;
 function paper(g) {

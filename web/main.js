@@ -27,6 +27,8 @@ import { makeRange } from './src/range/index.js';
 import { makeTelescope } from './src/telescope.js';
 import { makePianoMode } from './src/pianomode.js';
 import { makePianoLamp } from './src/pianolamp.js';
+import { makePianoLights } from './src/pianolights.js';
+import { makePianoView } from './src/pianoview.js';
 import { makeSheetMusic } from './src/sheetmusic.js';
 import { makePanels } from './src/panel.js';
 import { makeWallLoops } from './src/wallloops.js';
@@ -312,9 +314,10 @@ const scope = makeTelescope(scene, camera, meta, {
 // The piano lamp that warms while it plays and the sheet music that turns its pages.
 const pianoLamp = makePianoLamp({ scene, bulb: world.pianoParts.lamp });
 const sheetMusic = makeSheetMusic({ scene, meta, sheet: world.pianoParts.sheet, texture: screens.textures.sheet, leaf: screens.textures.sheet_leaf });
-const pianoMode = makePianoMode(audio.piano, { onExit: () => stand(), onPlay: () => earn('piano'), onSilent: () => toast('Turn the sound on (top right) to hear a song.'), onLearned: title => toast(`You played ${title} all the way through.`), store,
-  look: ['vinyl', 'sheet'].find(l => l === params.get('songs')), panels: () => panels });
-window.__piano = { lamp: pianoLamp, sheet: sheetMusic };
+const pianoLights = makePianoLights({ scene, meta }), pianoView = makePianoView({ meta, camera });
+const pianoMode = makePianoMode(audio.piano, { onExit: ({ keep }) => stand(keep), onPlay: () => earn('piano'), onSilent: () => toast('Turn the sound on (top right) to hear a song.'), onLearned: title => toast(`You played ${title} all the way through.`), toast, store,
+  panels: () => panels, lights: pianoLights, coarse, soundOn: () => sound.on, host: document.querySelector('.hud'), params });
+window.__piano = { lamp: pianoLamp, sheet: sheetMusic, lights: pianoLights, mode: pianoMode };
 const panels = makePanels(store);
 const fleet = makeFleet(scene, meta);
 const persia = makePersia(scene, { feast: persiaAt.feast, day: () => out3d?.light.dayK ?? 0, lamps: () => lights.uniforms.room, renderer, camera }); window.__persia = persia;
@@ -591,11 +594,12 @@ function sit(it) {
   earn('seat');
   if (it.id === 'piano') pianoMode.enter();
 }
-function stand() {
+// `keep`: the song at the piano is left playing.
+function stand(keep = false) {
   // Asked to stand while still sitting down: finish sitting, then stand straight back up.
-  if (mode === 'sit' && sitMove) { sitMove.thenStand = true; return; }
+  if (mode === 'sit' && sitMove) { sitMove.thenStand = true; sitMove.keep = keep; return; }
   if (mode !== 'sit') return;
-  pianoMode.exit();
+  pianoMode.exit(keep); me.root.visible = true;
   mode = 'rising';
   // Up first, then a step back out to where I stood, clear of the seat.
   sitMove = { clip: seat.clips[2], from: pos.clone(), to: standAt(seat.at), f0: facing, f1: facing, t: 0, wait: 0.6, then: () => {
@@ -623,7 +627,7 @@ function tickSit(dt) {
   facing = prevFacing = m.f0 + d * ease(Math.min(1, m.t / 0.5));
   me.root.position.copy(pos);
   me.root.rotation.set(0, facing, 0);
-  if (m.t >= 1) { sitMove = null; yawGoal = null; m.then(); if (m.thenStand) stand(); }
+  if (m.t >= 1) { sitMove = null; yawGoal = null; m.then(); if (m.thenStand) stand(m.keep); }
 }
 
 // ---------- the painting up close ----------
@@ -837,7 +841,7 @@ addEventListener('keydown', e => {
     if (!e.repeat && /^(Key[EWASD]|Arrow|Escape$|Space$)/.test(e.code)) leaveGaze(MOVES.test(e.code));
     return;
   }
-  // At the piano the letter keys play it; Esc stands up.
+  // At the piano the letter keys play it; Esc stands up. With a song left playing, P stops it from anywhere in the house.
   if (mode === 'sit' && pianoMode.active) {
     if (e.code === 'Escape') { stand(); return; }
     if (pianoMode.key(e)) { e.preventDefault(); return; }
@@ -856,22 +860,25 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyH' && mode === 'walk') me.nextHead();
   if (e.code === 'KeyG') me.toggleHood();
   if (e.code === 'KeyO') wardrobe.toggle();
+  if (e.code === 'KeyP' && pianoMode.left) pianoMode.stopSong();
   if (e.code === 'KeyK' && !e.repeat && mode === 'walk') controls.toggle();
   if (e.code === 'Backquote') { showStats = !showStats; $('stats').style.display = showStats ? 'block' : 'none'; }
   // Pressed and let go within one long frame it is a jump all the same.
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat && mode === 'walk' && door.inside) leap = true; }
 });
 addEventListener('keyup', e => { keys.delete(e.code); if (pianoMode.active) pianoMode.keyup(e); if (mode === 'range') range.key(e, false); if (mode === 'saber') saber.key(e, false); });
-addEventListener('blur', () => keys.clear());
+addEventListener('blur', () => { keys.clear(); if (pianoMode.active) pianoMode.release(); });
+addEventListener('pointermove', () => pianoMode.stir(), { passive: true });
 canvas.addEventListener('pointerdown', e => {
   // At the firing line the range reads the mouse itself, and so does the saber.
   if (mode === 'range' || mode === 'saber') return;
+  if (mode === 'sit' && pianoMode.press(e, camera)) { canvas.setPointerCapture(e.pointerId); return; }
   dragging = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: 0 }; canvas.setPointerCapture(e.pointerId);
   if (mode === 'pens') { aim(e); pens.aimAt(ray.ray); pens.shoot(); }
 });
 canvas.addEventListener('pointermove', e => {
   if (mode === 'pens' && e.pointerType === 'mouse') { aim(e); pens.aimAt(ray.ray); }
-  if (!dragging || e.pointerId !== dragging.id) return;
+  if (pianoMode.drag(e, camera) || !dragging || e.pointerId !== dragging.id) return;
   const dx = e.clientX - dragging.x, dy = e.clientY - dragging.y;
   dragging.x = e.clientX; dragging.y = e.clientY; dragging.moved += Math.abs(dx) + Math.abs(dy);
   if (mode === 'desk' && desk.range) { desk.pan(dx); return; }
@@ -881,14 +888,14 @@ canvas.addEventListener('pointermove', e => {
 });
 canvas.addEventListener('pointerup', e => {
   // Only the finger that started the drag counts, so a second finger never turns into a tap.
-  if (!dragging || e.pointerId !== dragging.id) return;
+  if (pianoMode.lift(e) || !dragging || e.pointerId !== dragging.id) return;
   if (dragging.moved < 6 && mode === 'walk') tapMove(e);
   else if (dragging.moved < 6 && mode === 'sit') { aim(e); const who = creatures.hit(ray); if (who === 'bh22' && creatures.storyOffer()) openBook('fire'); else if (who === 'pishi' && creatures.hands?.lap) creatures.act('pishi', cctx); }
   // At the desk Aria answers a click on her, and Ferdowsi's note gives its line in English.
   else if (dragging.moved < 6 && mode === 'desk') { aim(e); if (aria?.hit(ray)) toast(aria.say()); else if (shah.noteHit(ray)) toast(shah.noteSay); }
   dragging = null;
 });
-canvas.addEventListener('pointercancel', e => { if (dragging && e.pointerId === dragging.id) dragging = null; });
+canvas.addEventListener('pointercancel', e => { pianoMode.lift(e); if (dragging && e.pointerId === dragging.id) dragging = null; });
 canvas.addEventListener('wheel', e => {
   if (mode === 'scope') { scope.wheel(e.deltaY, e.deltaMode); return; }
   if (mode === 'gaze') return;
@@ -1235,7 +1242,10 @@ function step(stamp) {
         yaw += dy * k; pitch += (g.pitch - pitch) * k; dist += (g.dist - dist) * k;
         if (dressCam.closing && Math.abs(dy) < 0.005 && Math.abs(g.dist - dist) < 0.005) dressCam = null;
       } else [yaw, pitch, dist] = petView.tick(dt, hers?.quiet ? null : hers, pos, [yaw, pitch, dist], lastLook, performance.now());
-      const tp = follow();
+      const over = mode === 'sit' && pianoMode.active && pianoMode.look.view;
+      const tp = over && over !== 'front' ? pianoView(over, dt, pianoMode.middle) : follow();
+      // Over the keys one looks through his eyes: his own head would stand in front of them.
+      if (over) me.root.visible = over !== 'over' || camera.position.distanceTo(tp.p) > 0.75;
       // Both our heads in the picture; a phone's is so narrow that it looks right between them.
       if (petView.aim) tp.l.lerp(petted.body.bone('head').getWorldPosition(herHead).lerp(cctx.head, camera.aspect < 1 ? 0.5 : 0.3), (camera.aspect < 1 ? 1 : 0.6) * petView.aim);
       camera.position.lerp(tp.p, Math.min(1, 7 * dt));
@@ -1305,7 +1315,7 @@ function step(stamp) {
   lights.tick(dt, out3d ? out3d.light.dayK : 0, pos);
   // After the switch, so the sun takes this frame's lamp level back out, not the last one's.
   if (out3d) sunbeams.tick(dt);
-  pianoLamp.tick(dt, audio.piano.playing, pianoMode.struck); sheetMusic.tick(dt, audio.piano.song || pianoMode.lesson, pianoMode.active);
+  pianoMode.tick(dt); pianoLamp.tick(dt, audio.piano.playing, pianoMode.struck); sheetMusic.tick(dt, pianoMode.sheet, pianoMode.active);
   audio.setListener(camera.position, camera.getWorldDirection(tmpP));
   audio.tick();
   ambience(dt);
@@ -1375,7 +1385,7 @@ const asked = setDown(engine.askShaders()), looks = paintAhead(Object.keys(LIGHT
 // The backgammon set on the balcony gets 4 of them: after that it comes in later.
 const setOut = setOutNard().catch(e => { if (!e.late) console.warn('[loft] the backgammon set could not be set out', e); });
 await Promise.all([persia.setTable({ small: coarse || tierName === 'low' }), persia.hangWalls(), rugs.wait(4000), Promise.race([setOut, patience(4000)])].map(setDown));
-await Promise.all([asked, looks, Promise.race([screens.painted, patience(4000)])]);
+await Promise.all([asked, looks, Promise.race([screens.painted, patience(4000)]), Promise.race([pianoMode.ahead().catch(e => console.warn('[loft] the piano was not made ready ahead', e)), patience(6000)])]);
 await allDone();
 // The room warming up (the checks wait for this mark to lose the graphics context mid-way).
 $('gate').dataset.stage = 'warming';
