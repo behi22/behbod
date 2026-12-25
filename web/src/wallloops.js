@@ -40,7 +40,7 @@ export function makeWallLoops({ meta, camera }) {
   function draw() {
     g.fillStyle = '#05070b'; g.fillRect(0, 0, W, H);
     const im = still(at);
-    if (playing && v.readyState >= 2) cover(v, v.videoWidth, v.videoHeight);
+    if (playing && v.readyState >= 2 && !v.seeking) cover(v, v.videoWidth, v.videoHeight);
     else if (im.complete && im.naturalWidth) cover(im, im.naturalWidth, im.naturalHeight);
     g.drawImage(fade, 0, 260);
     const f = FILMS[at];
@@ -61,7 +61,7 @@ export function makeWallLoops({ meta, camera }) {
   });
   function start() {
     playing = true;
-    if (!v.src) v.src = loopOf(FILMS[at].id);
+    if (!v.src) { v.src = loopOf(FILMS[at].id); v.currentTime = FILMS[at].still; }
     v.play()?.catch(() => {});
   }
   function stop() { playing = false; v.pause(); draw(); }

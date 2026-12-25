@@ -2,9 +2,9 @@
 // spare moments, and the visitor's own best save as keeper this week, kept in this browser when it can be.
 import { weekKey, makeWeekSearch, pack, unpack, choose, KEY } from './games/pure/matchrec.js';
 
-// At most 3 ms of the match at a time, checked every 15 steps (a step is about 30 microseconds). A busy page that never
-// has a spare moment still gets a slice a second, so a slow phone gets there too.
-const SLICE = 3, STEPS = 15;
+// At most 3 ms of the match at a time, checked every 5 steps (a step is about 30 microseconds, the first ones ten times
+// that). A busy page that never has a spare moment still gets a slice a second, so a slow phone gets there too.
+const SLICE = 3, STEPS = 5;
 const spare = typeof requestIdleCallback === 'function' ? f => requestIdleCallback(f, { timeout: 1000 }) : f => setTimeout(() => f(null), 100);
 
 // `now` is today's date (the week follows it, so a Monday brings a new match), `storage` the visitor's storage (using

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { useAhead } from '../../web/src/useahead.js';
+import { logsWhileThere, useAhead } from '../../web/src/useahead.js';
 
 // A renderer stand-in: each material holds programs; a program records whether three's log checks were on at its first
 // use; the graphics context says which linked.
@@ -65,4 +65,18 @@ test('in the background a program still being built is waited for between frames
   assert.equal(early, 0);
   assert.ok(rests >= 3);
   assert.deepEqual(firsts.map(f => f[0]), ['a1', 'a2', 'b1']);
+});
+
+// Regression: a mirror drawn just as the graphics context was lost read a program's logs, which were gone, and the house never opened.
+test('the logs are read only while the graphics context is there, and what was set comes back with it', () => {
+  let lost = false;
+  const renderer = { debug: { checkShaderErrors: true }, getContext: () => ({ isContextLost: () => lost }) };
+  logsWhileThere(renderer);
+  assert.equal(renderer.debug.checkShaderErrors, true);
+  lost = true;
+  assert.equal(renderer.debug.checkShaderErrors, false);
+  lost = false;
+  assert.equal(renderer.debug.checkShaderErrors, true);
+  renderer.debug.checkShaderErrors = false;
+  assert.equal(renderer.debug.checkShaderErrors, false);
 });

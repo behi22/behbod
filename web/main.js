@@ -79,11 +79,13 @@ import { makeNotes } from './src/notes.js';
 import { makePrompt } from './src/prompt.js';
 import { makeControls } from './src/controls.js';
 import { makeShellFinish } from './src/shellfinish.js';
+import { makeRailStars } from './src/railstars.js';
 import { makeLantern } from './src/lantern.js';
 import { makeHearth } from './src/hearth.js';
 import { makeHoloBoard } from './src/holoboard.js';
 import { blendsOnScreen } from './src/softshadow.js';
 import { tierStep, ease, makeQualityNotice, refreshFrom } from './src/pure/tier.js';
+import { SIT_BACK, SIT_WAY, STAND_UP, moved } from './src/pure/sitway.js';
 import { dayCard } from './src/pure/calendar.js';
 import { lastMoved, waits } from './src/pure/still.js';
 import { makeCanvases } from './screens.js';
@@ -123,7 +125,7 @@ paceWith(renderer, () => door.story);
 // The bar by what each part takes: the files, the building of the house, what is set out in it last, then the warming up.
 const load = makeLoader(f => door.progress(f * 0.4)), built = k => door.progress(0.4 + 0.2 * k);
 let laid = 0;
-const setDown = job => job.finally(() => door.progress(0.6 + 0.03 * ++laid));
+const setDown = job => job.finally(() => door.progress(0.6 + 0.025 * ++laid));
 const meta = await load.json('assets/world.json');
 // ?door=a|b tries the two ways the secret door can open.
 pickWay(meta, params.get('door'));
@@ -374,6 +376,8 @@ lightDownlights(scene, meta.downlights, lights.uniforms.bulb);
 // The shell's floors, walls, ceilings and glass finished over their baked light, on top of the light switch's change.
 const finish = makeShellFinish({ scene, renderer, coarse, adopt: o => lights.adopt(o) }); window.__finish = finish;
 const pishiCam = makePishiCam({ renderer, scene, screen: scene.getObjectByName('screen_pishi'), texture: screens.textures.pishi, pishi: creatures.pishi, me, coarse }); window.__pishiCam = pishiCam;
+// The railing's stars, calm from afar: their flat picture is made with what is set out last.
+const railStars = makeRailStars({ scene, renderer, runs: meta.railing }); window.__railStars = railStars;
 const rugs = makeRugs({ scene, house: meta, lamps: lights.uniforms.room, day: () => out3d?.light.dayK ?? 0, renderer, coarse }); window.__rugs = rugs;
 const sunbeams = makeSunbeams({ scene, renderer, camera, sky: out3d, weather: () => (outside.known ? outside.weather : null), lamps: lights.uniforms.room, quality: () => tierName }); window.__sunbeams = sunbeams;
 const saber = makeSaber({ engine, camera, canvas, coarse, knight, meta, audio: audio.saber, store, progress, onExit: () => { mode = 'walk'; me.root.visible = true; },
@@ -576,14 +580,14 @@ function seatPlace(it) {
   const face = headingToFacing(it.face), h = fam ? fam.hip : CHAIR_HIP, s = sitInfo?.scale || 0.9;
   // Blender's character axes (x, y back, z up) are three's (x, z up, -y).
   const off = new THREE.Vector3(h[0] * s, h[2] * s, -h[1] * s).applyAxisAngle(UP, face);
-  return { root: b2t(...it.seat).sub(off), face, clips: fam ? [`Sit_${it.kind}_Enter`, `Sit_${it.kind}_Loop`, `Sit_${it.kind}_Exit`] : ['Sitting_Enter', 'Sitting_Idle_Loop', 'Sitting_Exit'] };
+  return { root: b2t(...it.seat).sub(off), face, down: fam?.way ? SIT_WAY : SIT_BACK, clips: fam ? [`Sit_${it.kind}_Enter`, `Sit_${it.kind}_Loop`, `Sit_${it.kind}_Exit`] : ['Sitting_Enter', 'Sitting_Idle_Loop', 'Sitting_Exit'] };
 }
 function sit(it) {
   if (mode !== 'walk') return;
   const place = seatPlace(it);
   mode = 'sit'; seat = { ...it, ...place }; route = null; vel.set(0, 0, 0);
   makeRoom(along(pos, place.root), along(place.root, b2t(...it.at)));
-  sitMove = { clip: place.clips[0], from: pos.clone(), to: place.root, f0: facing, f1: place.face, t: 0, settle: 0.45, then: () => {
+  sitMove = { clip: place.clips[0], from: pos.clone(), to: place.root, f0: facing, f1: place.face, t: 0, by: place.down, then: () => {
     if (mode !== 'sit') return;
     // Sat down, the way I came in is free again; only the way out is kept.
     makeRoom(along(place.root, b2t(...it.at)));
@@ -605,14 +609,13 @@ function stand() {
   pianoMode.exit();
   mode = 'rising';
   // Up first, then a step back out to where I stood, clear of the seat.
-  sitMove = { clip: seat.clips[2], from: pos.clone(), to: standAt(seat.at), f0: facing, f1: facing, t: 0, wait: 0.6, then: () => {
+  sitMove = { clip: seat.clips[2], from: pos.clone(), to: standAt(seat.at), f0: facing, f1: facing, t: 0, by: STAND_UP, then: () => {
     mode = 'walk'; seat = null; makeRoom(); me.endOneShot(); phys?.place(pos); physAt.copy(pos); $('use').textContent = 'Use';
   } };
 }
 // Brings the camera round me by itself, toward `to`, no faster than `most` (radians a second).
 function swing(to, dt, most = Infinity) { yaw += THREE.MathUtils.clamp(wrap(to - yaw) * 3, -most, most) * dt; lastLook = performance.now(); }
-// Moves the character through a sit or a stand: the turn in the first half, the glide either over `settle` of the
-// time (sitting back into the seat) or after `wait` (stepping away once up). BH-22 in the way rolls out of it first.
+// Moves the character through a sit or a stand, turning and gliding as pure/sitway.js says. BH-22 in the way rolls out of it first.
 const BOT_WAIT = 3;
 function tickSit(dt) {
   const m = sitMove;
@@ -624,10 +627,10 @@ function tickSit(dt) {
     m.clip = null;
   }
   m.t = Math.min(1, m.t + dt / SIT_TIME);
-  const g = m.wait ? Math.max(0, (m.t - m.wait) / (1 - m.wait)) : Math.min(1, m.t / m.settle);
-  pos.lerpVectors(m.from, m.to, ease(g));
+  const { gone, turned } = moved(m.by, m.t);
+  pos.lerpVectors(m.from, m.to, gone);
   let d = m.f1 - m.f0; d = Math.atan2(Math.sin(d), Math.cos(d));
-  facing = prevFacing = m.f0 + d * ease(Math.min(1, m.t / 0.5));
+  facing = prevFacing = m.f0 + d * turned;
   me.root.position.copy(pos);
   me.root.rotation.set(0, facing, 0);
   if (m.t >= 1) { sitMove = null; yawGoal = null; m.then(); if (m.thenStand) stand(); }
@@ -1199,7 +1202,7 @@ function step(stamp) {
     // Walking would have let go of the prompt and the Use button under a panel (the two never overlap); held, it cannot.
     if (panels.open && mode === 'walk') { $('prompt').classList.remove('on'); if (coarse) { $('use').classList.remove('hot'); if ($('use').textContent !== 'Use') $('use').textContent = 'Use'; } }
     // Every hold but the two black films shows the room, so a new size redraws it once with everything at the new shape.
-    if (engine.cleared && !film.playing && screening.view !== 'play') { out3d?.follow(camera); saber?.fit(); me.tickMosaic(performance.now(), camera, engine.mosaicU); engine.render(0); }
+    if ((engine.cleared || screening.bare) && !film.playing && screening.view !== 'play') { out3d?.follow(camera); saber?.fit(); me.tickMosaic(performance.now(), camera, engine.mosaicU); engine.render(0); screening.behind(renderer.domElement); }
     gameRoom.over(stamp);
     clock.getDelta(); lastFrame = performance.now(); frameTimes = []; restJudge(); return;
   }
@@ -1386,7 +1389,7 @@ const asked = setDown(engine.askShaders()), looks = paintAhead(Object.keys(LIGHT
 // seconds at most, all of them together.
 // The backgammon set on the balcony gets 4 of them: after that it comes in later.
 const setOut = setOutNard().catch(e => { if (!e.late) console.warn('[loft] the backgammon set could not be set out', e); });
-await Promise.all([persia.setTable({ small: coarse || tierName === 'low' }), persia.hangWalls(), rugs.wait(4000), Promise.race([setOut, patience(4000)])].map(setDown));
+await Promise.all([persia.setTable({ small: coarse || tierName === 'low' }), persia.hangWalls(), rugs.wait(4000), pause().then(railStars.make), Promise.race([setOut, patience(4000)])].map(setDown));
 await Promise.all([asked, looks, Promise.race([screens.painted, patience(4000)])]);
 await allDone();
 // The room warming up (the checks wait for this mark to lose the graphics context mid-way).

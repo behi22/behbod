@@ -4,7 +4,7 @@ import { TIERS, TIER_ORDER, effectsOf, ratioOf, samplesOf } from './pure/tier.js
 import { makeRebuilder, STALE } from './pure/rebuild.js';
 import { inSlices } from './pure/slices.js';
 import { pause as breath } from './pace.js';
-import { useAhead } from './useahead.js';
+import { logsWhileThere, useAhead } from './useahead.js';
 import { drawOnce } from './drawahead.js';
 import { usePictures } from './canvastex.js';
 
@@ -49,6 +49,7 @@ export function makeEngine(canvas, coarse) {
   // The low quality has no effects chain to smooth edges in, so a phone's canvas does it.
   // alpha: the live video plays in a page layer under the canvas, seen through a see-through hole in the picture.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: coarse, powerPreference: 'high-performance', stencil: false, alpha: true });
+  logsWhileThere(renderer);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.info.autoReset = false;

@@ -62,18 +62,23 @@ export function makeBallgame({ begin, end, calm, near, free, pishi, jessi, r2, m
     end();
   }
   const as = (s, state) => { s.state = jessi.state = state; };
-  // Its tool comes out facing the ball, and up to it, until it has it. Kept from it (I stand there), it soon gives up.
-  async function fetch(g) {
-    await square(g, () => toward(r2, ball.position));
-    await until(g, () => { r2.vacuum.want = 1; act.v = 0; act.pitch = -0.07; act.y = -0.006; return r2.vacuum.k >= 1; });
+  // To its tool's length from the ball. Kept from it (I stand there), it soon gives up.
+  async function reach(g, there) {
     let best = Infinity, since = g.t;
     await until(g, () => {
       const far = flat(r2.pos, ball.position) - BALL.nose;
       act.v = Math.max(-0.12, Math.min(0.22, far * 2)); act.w = Math.max(-1, Math.min(1, wrap(toward(r2, ball.position) - r2.facing) * 3)); act.headPitch = 0.12;
       if (Math.abs(far) < best - 0.005) { best = Math.abs(far); since = g.t; }
-      return Math.abs(far) < 0.006 || g.t - since > PATIENCE;
+      return there(far) || g.t - since > PATIENCE;
     });
-    if (g.t - since > PATIENCE) { end(); return false; }
+    return g.t - since <= PATIENCE;
+  }
+  // Facing the ball, and back from it where it lies too near for the tool to come down; then up to it, until it has it.
+  async function fetch(g) {
+    await square(g, () => toward(r2, ball.position));
+    if (!await reach(g, far => far > -0.006)) { end(); return false; }
+    await until(g, () => { r2.vacuum.want = 1; act.v = 0; act.pitch = -0.07; act.y = -0.006; return r2.vacuum.k >= 1; });
+    if (!await reach(g, far => Math.abs(far) < 0.006)) { end(); return false; }
     dog.hold(); g.held = true;
     return true;
   }

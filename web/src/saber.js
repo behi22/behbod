@@ -200,7 +200,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
   // The grade the training opens at, kept on this device; each grade keeps its own best.
   const bestOf = id => Number(store?.get(bestKey(id))) || 0;
   let grade = gradeOf(store?.get('home.saber.level')), runGrade = grade;
-  let active = false, card = null, enterK = 0, lit = false, litK = 0, tr = null, best = bestOf(grade.id), visor = false;
+  let active = false, card = null, enterK = 0, lit = false, lightsUp = false, litK = 0, tr = null, best = bestOf(grade.id), visor = false;
   let hud = null, bar = null, pop = null, sting = null, glare = null, sheet = null, lightBtn = null, wasLevel = 0;
   const from = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
   const pointer = { x: 0.2, y: -0.2 }, held = new Set();
@@ -320,7 +320,8 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
       for (const b of bolts) { b.live = false; b.g.visible = false; }
     }
     closeCard();
-    if (!lit && enterK >= 1) setLit(true);
+    // Pressed before my hand is all the way up, it lights as it gets there.
+    lightsUp = !lit;
     drawHud();
   }
   function pause() { if (active && !card) showCard('pause'); }
@@ -571,7 +572,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
     setColour, setLevel,
     enter() {
       if (active) return false;
-      active = true; enterK = 0; lit = false; litK = 0; shake = 0; swingK = 0; slowLeft = 0; held.clear(); touchId = null;
+      active = true; enterK = 0; lit = lightsUp = false; litK = 0; shake = 0; swingK = 0; slowLeft = 0; held.clear(); touchId = null;
       pointer.x = 0.25; pointer.y = -0.15;
       const g = guard(pointer.x, pointer.y, view);
       handAt.fromArray(g.hand); dirAt.fromArray(g.dir);
@@ -620,6 +621,7 @@ export function makeSaber({ engine, camera, canvas, coarse, knight, meta, audio,
     },
     pose(dt, lookAt) {
       enterK = Math.min(1, enterK + dt / GLIDE);
+      if (lightsUp && enterK >= 1 && !card) { lightsUp = false; setLit(true); }
       const k = smooth(enterK);
       camera.position.lerpVectors(from.p, eyeAt, k);
       camera.quaternion.slerpQuaternions(from.q, facing, k);

@@ -1,4 +1,5 @@
 import { FILMS, loopOf, stillOf, srcFor, clock, step, jump, along, side, cueText } from './pure/screening.js';
+import { penOf, still, soften } from './pure/pen.js';
 
 // The screening corner over the room: a picker like a streaming shelf (the chosen film plays big, the three play
 // silently in a row of squares under it) and a player built on my story's (the picture on black, the title at the
@@ -30,15 +31,22 @@ const CSS = `
 .scr-kick { font-size: 10px; letter-spacing: .18em; text-transform: uppercase; color: #3ee6c4; }
 
 .scr-pick { display: flex; flex-direction: column; gap: clamp(12px, 2.2vh, 22px); box-sizing: border-box; padding: calc(18px + env(safe-area-inset-top, 0px)) max(20px, 4vw) calc(16px + env(safe-area-inset-bottom, 0px));
-  background: radial-gradient(120% 90% at 50% 0%, rgba(14,20,30,.8), rgba(5,7,11,.95)); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); overflow: auto; }
+  background: radial-gradient(120% 90% at 50% 0%, rgba(14,20,30,.8), rgba(5,7,11,.95)); overflow: auto; will-change: opacity; }
 .scr-pick[hidden] { display: none; }
+/* will-change: without the blur the picker would share a layer, and its letters' edges would turn coloured. */
+.scr-room { position: fixed; inset: 0; z-index: 40; width: 100%; height: 100%; pointer-events: none; }
+/* Corners cut by pictures, four rounds and two bars that lie over each other: a film or a shade under a border-radius is a
+   kind Chrome builds first, 0.2 to 0.4 s each. In one picture of nine parts, their joints showed on the lifted tile. */
+.scr-cut { --d: calc(2 * var(--r)); position: absolute; inset: 0; overflow: hidden;
+  -webkit-mask: var(--scr-round) 0 0 / var(--d) var(--d) no-repeat, var(--scr-round) 100% 0 / var(--d) var(--d) no-repeat, var(--scr-round) 0 100% / var(--d) var(--d) no-repeat, var(--scr-round) 100% 100% / var(--d) var(--d) no-repeat,
+    var(--scr-bar) 50% 0 / calc(100% - var(--d)) 100% no-repeat, var(--scr-bar) 0 50% / 100% calc(100% - var(--d)) no-repeat; }
 .scr-head { display: flex; align-items: center; gap: 14px; }
 .scr-head h2 { margin: 0; font: 700 12px/1.2 'JetBrains Mono', monospace; letter-spacing: .22em; text-transform: uppercase; color: #3ee6c4; white-space: nowrap; }
 .scr-head .sub { font-size: 12px; color: #8a93a6; white-space: nowrap; }
 .scr-head .scr-x { margin-left: auto; }
-.scr-bill { position: relative; flex: 1 1 auto; min-height: 240px; border-radius: 16px; overflow: hidden; background: #000; box-shadow: 0 24px 60px rgba(0,0,0,.5); }
+.scr-bill { --r: 16px; position: relative; flex: 1 1 auto; min-height: 240px; border-radius: var(--r); background: #000; box-shadow: 0 24px 60px rgba(0,0,0,.5); }
 .scr-bill video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity .35s; }
-.scr-bill::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(5,7,11,.95) 0%, rgba(5,7,11,.8) 38%, rgba(5,7,11,0) 70%), linear-gradient(0deg, rgba(5,7,11,.6), rgba(5,7,11,0) 40%); pointer-events: none; }
+.scr-bill .scr-cut::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(5,7,11,.95) 0%, rgba(5,7,11,.8) 38%, rgba(5,7,11,0) 70%), linear-gradient(0deg, rgba(5,7,11,.6), rgba(5,7,11,0) 40%); pointer-events: none; }
 .scr-info { position: absolute; z-index: 1; left: clamp(18px, 3vw, 44px); bottom: clamp(18px, 4vh, 40px); width: min(46%, 560px); display: flex; flex-direction: column; gap: 10px; }
 .scr-info h3 { margin: 0; font: 900 clamp(30px, 4.4vw, 64px)/.95 'Archivo', 'Arial Black', sans-serif; letter-spacing: .02em; text-transform: uppercase; color: #fff; }
 .scr-info p { margin: 0; font-size: clamp(12px, 1.05vw, 14px); line-height: 1.6; color: #c9d2df; }
@@ -51,17 +59,17 @@ const CSS = `
 .scr-link:hover { color: #d2c4ff; }
 .scr-line-m { display: none; margin: 0; font-size: 13px; line-height: 1.6; color: #c9d2df; }
 .scr-row { flex: none; display: flex; gap: clamp(10px, 1.4vw, 18px); justify-content: center; padding: 8px 4px; overflow-x: auto; scroll-snap-type: x mandatory; }
-.scr-tile { position: relative; flex: none; width: clamp(120px, 14vw, 200px); aspect-ratio: 1; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: #0b0e14; scroll-snap-align: center;
+.scr-tile { position: relative; flex: none; width: clamp(120px, 14vw, 200px); aspect-ratio: 1; padding: 0; border: 0; --r: 12px; border-radius: var(--r); background: none; scroll-snap-align: center;
   transition: transform .25s, filter .25s; filter: brightness(.62) saturate(.8); }
 .scr-tile video { width: 100%; height: 100%; object-fit: cover; }
 .scr-tile.on, .scr-tile:hover { filter: none; transform: translateY(-4px) scale(1.04); }
-.scr-tile .ring { position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); pointer-events: none; }
-.scr-tile.on .ring { box-shadow: inset 0 0 0 2px #3ee6c4; }
+.scr-tile .ring { position: absolute; inset: 0; box-sizing: border-box; border: 1px solid rgba(255,255,255,.12); border-radius: var(--r); pointer-events: none; }
+.scr-tile.on .ring { border: 2px solid #3ee6c4; }
 .scr-tile .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 22px 10px 9px; text-align: left; background: linear-gradient(0deg, rgba(0,0,0,.85), rgba(0,0,0,0)); font: 800 13px/1.2 'Archivo', sans-serif; letter-spacing: .04em; text-transform: uppercase; color: #fff; }
 .scr-keys { flex: none; display: flex; justify-content: center; gap: 22px; font-size: 11px; color: #8a93a6; }
 @media (max-width: 700px), (max-height: 520px) and (pointer: coarse) {
   .scr-bill { flex: none; aspect-ratio: 16 / 10; min-height: 0; }
-  .scr-bill::after { background: linear-gradient(0deg, rgba(5,7,11,.95), rgba(5,7,11,.1) 70%); }
+  .scr-bill .scr-cut::after { background: linear-gradient(0deg, rgba(5,7,11,.95), rgba(5,7,11,.1) 70%); }
   .scr-info { left: 16px; right: 16px; bottom: 14px; width: auto; gap: 6px; }
   .scr-info p { display: none; }
   .scr-line-m { display: block; }
@@ -147,14 +155,22 @@ const CSS = `
 
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const mute = v => { v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = true; v.preload = 'auto'; v.setAttribute('playsinline', ''); v.setAttribute('aria-hidden', 'true'); v.disablePictureInPicture = true; return v; };
+const SMALL = 16, READ = 220;
+const ROUND = g => { g.arc(32, 32, 32, 0, 7); g.fill(); }, BAR = (g, w, h) => g.fillRect(0, 0, w, h);
 const coarse = () => matchMedia('(pointer: coarse)').matches;
 
 // onOpen and onClose bracket the whole visit (the room holds still); onPlay and onStop bracket a film (the house goes
 // quiet). muted(): whether the house's sound is off, so a film starts muted too.
 export function makeScreening({ store, muted = () => false, onOpen = () => {}, onClose = () => {}, onPlay = () => {}, onStop = () => {} } = {}) {
-  if (!document.getElementById('scr-css')) { const s = el('style'); s.id = 'scr-css'; s.textContent = CSS; document.head.append(s); }
-  let pick = null, player = null, sel = 0, fill = null;
+  if (!document.getElementById('scr-css')) { const s = el('style'); s.id = 'scr-css'; s.textContent = CSS + `.scr { --scr-round: url(${still(64, 64, ROUND).toDataURL()}); --scr-bar: url(${still(8, 8, BAR).toDataURL()}); }`; document.head.append(s); }
+  let pick = null, player = null, sel = 0, fill = null, room = null, bare = false;
   const tiles = [];
+
+  // One after the other, over their stills: four films begun at once hold the graphics card for a tenth of a second.
+  // A loop starts at its still's own moment, which lies behind it till then: the film's first, dark frame is never seen.
+  const lay = (v, f) => { v.style.visibility = 'hidden'; v.parentNode.style.background = `#0b0e14 url(${stillOf(f.id)}) center / cover`; v.src = loopOf(f.id); v.currentTime = f.still; };
+  const film = () => { const v = mute(el('video')); for (const e of ['seeked', 'playing']) v.addEventListener(e, () => { if (!v.seeking) v.style.visibility = ''; }); return v; };
+  const begin = (v, ms) => { v.autoplay = false; v.preload = 'none'; setTimeout(() => { if (v.isConnected && !player) v.play()?.catch(() => {}); }, ms); };
 
   const onKey = e => {
     e.stopPropagation();
@@ -172,6 +188,8 @@ export function makeScreening({ store, muted = () => false, onOpen = () => {}, o
     sel = i;
     addEventListener('keydown', onKey, true);
     addEventListener('keyup', onUp, true);
+    room = el('canvas', 'scr-room'); bare = true;
+    document.body.append(room);
     build();
     onOpen();
   }
@@ -179,10 +197,32 @@ export function makeScreening({ store, muted = () => false, onOpen = () => {}, o
     if (!pick) return;
     if (player) player.drop();
     for (const v of pick.querySelectorAll('video')) { v.pause(); v.removeAttribute('src'); v.load(); }
-    pick.remove(); pick = null; tiles.length = 0;
+    pick.remove(); room.remove(); pick = room = null; bare = false; tiles.length = 0;
     removeEventListener('keydown', onKey, true);
     removeEventListener('keyup', onUp, true);
     onClose();
+  }
+  // The house behind, gone soft: one small picture of it instead of the browser's own blur (14 px), whose first time holds
+  // the page 0.2 s. Taken now and read a moment later: read at once, the page stands until the card is through with the house
+  // and the picker.
+  function behind(view) {
+    if (!room) return;
+    const mine = room;
+    bare = false;
+    createImageBitmap(view).then(pic => setTimeout(() => { if (room === mine) paintRoom(pic); pic.close(); }, READ), () => {});
+  }
+  function paintRoom(pic) {
+    room.width = Math.ceil(innerWidth / SMALL); room.height = Math.ceil(innerHeight / SMALL);
+    const g = penOf(room);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(pic, 0, 0, room.width, room.height);
+    // The page's own buttons lie over the house: soft dark spots under the picker.
+    for (const b of document.querySelectorAll('.hud .corner, .hud .chip')) {
+      const { x, y, width, height } = b.getBoundingClientRect(), { opacity, backgroundColor } = getComputedStyle(b);
+      if (+opacity) { g.fillStyle = backgroundColor; g.fillRect(x / SMALL, y / SMALL, width / SMALL, height / SMALL); }
+    }
+    // Drawn large again it softens a little more by itself, so 12 here.
+    soften(g, room.width, room.height, 12 / SMALL);
   }
   function build() {
     pick = el('div', 'scr scr-pick');
@@ -191,17 +231,19 @@ export function makeScreening({ store, muted = () => false, onOpen = () => {}, o
     const head = el('div', 'scr-head', '<h2>Watch</h2><span class="sub">Pick one to watch from the start</span>');
     const x = el('button', 'scr-x', I.x); x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.addEventListener('click', close);
     head.append(x);
-    const bill = el('div', 'scr-bill'), big = mute(el('video')), info = el('div', 'scr-info'), lineM = el('p', 'scr-line-m');
-    bill.append(big, info);
+    const bill = el('div', 'scr-bill'), cut = el('div', 'scr-cut'), big = film(), info = el('div', 'scr-info'), lineM = el('p', 'scr-line-m');
+    cut.append(big, info);
+    bill.append(cut);
     const row = el('div', 'scr-row');
     row.setAttribute('role', 'list');
     FILMS.forEach((f, i) => {
       const t = el('button', 'scr-tile');
       t.type = 'button'; t.dataset.i = i; t.setAttribute('role', 'listitem'); t.setAttribute('aria-label', `${f.title}, ${f.len}. Play from the start`);
-      const v = mute(el('video'));
-      v.poster = stillOf(f.id); v.src = loopOf(f.id);
-      t.append(v, el('span', 'ring'), el('span', 'cap'));
-      t.lastChild.textContent = f.title;
+      const v = film(), c = el('span', 'scr-cut'), cap = el('span', 'cap');
+      cap.textContent = f.title;
+      c.append(v, el('span', 'ring'), cap);
+      lay(v, f); begin(v, 320 + 140 * i);
+      t.append(c);
       t.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') select(i); });
       t.addEventListener('focus', () => select(i));
       t.addEventListener('click', () => play(i));
@@ -209,7 +251,8 @@ export function makeScreening({ store, muted = () => false, onOpen = () => {}, o
     });
     const keys = el('div', 'scr-keys', '<span><kbd>&larr;</kbd> <kbd>&rarr;</kbd> choose</span><span><kbd>ENTER</kbd> play</span><span><kbd>ESC</kbd> close</span>');
     pick.append(head, bill, lineM, row, keys);
-    fill = f => {
+    begin(big, 100);
+    fill = (f, first) => {
       info.replaceChildren();
       const k = el('span', 'scr-kick'), h = el('h3'), p = el('p'), m = el('span', 'scr-meta'), acts = el('div', 'scr-acts');
       k.textContent = f.kind; h.textContent = f.title; p.textContent = f.line;
@@ -219,7 +262,8 @@ export function makeScreening({ store, muted = () => false, onOpen = () => {}, o
       if (f.page) { const a = el('a', 'scr-link'); a.href = f.page; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'See its page'; acts.append(a); }
       info.append(k, h, p, m, acts);
       lineM.textContent = f.line;
-      big.poster = stillOf(f.id); big.src = loopOf(f.id); big.play()?.catch(() => {});
+      lay(big, f);
+      if (!first) big.play()?.catch(() => {});
     };
     document.body.append(pick);
     select(sel, false, true);
@@ -230,7 +274,7 @@ export function makeScreening({ store, muted = () => false, onOpen = () => {}, o
     const changed = first || i !== sel;
     sel = i;
     tiles.forEach((t, j) => { t.classList.toggle('on', j === i); t.setAttribute('aria-current', j === i ? 'true' : 'false'); });
-    if (changed) fill(FILMS[i]);
+    if (changed) fill(FILMS[i], first);
     if (fromKey) tiles[i].focus({ preventScroll: true });
   }
   function play(i) {
@@ -250,7 +294,9 @@ export function makeScreening({ store, muted = () => false, onOpen = () => {}, o
     onPlay(FILMS[i]);
   }
   return {
-    open, close, play,
+    open, close, play, behind,
+    // Opened, and the house behind it not painted yet.
+    get bare() { return bare; },
     get isOpen() { return !!pick; },
     get view() { return player ? 'play' : pick ? 'pick' : null; },
     get chosen() { return sel; },

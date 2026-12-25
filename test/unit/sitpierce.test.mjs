@@ -4,6 +4,10 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { loadFigure } from './figure.mjs';
 import { makePierce, HEADS, CLOTHES } from './pierce.mjs';
+import { matrices, skinned } from './figure.mjs';
+import { seatShapes } from './seatshapes.mjs';
+import { ease } from '../../web/src/pure/tier.js';
+import { SIT_BACK, SIT_WAY, STAND_UP, moved } from '../../web/src/pure/sitway.js';
 
 // Every clip of the library the page plays standing up: how far a hand, a finger or a sleeve goes into him or what he wears,
 // in millimetres, 30 times a second. SIT_FULL=1 looks at every point of his hands and at the whole of every loop.
@@ -55,15 +59,39 @@ for (const [seat, f] of SEATS) test(`${seat}: his hands lie on him and not in hi
     const [w, t] = HIS[seat]['lr'.indexOf(s)], [dw, dt] = [far(rig.WP[at(`hand_${s}`)], w), far(rig.WP[at(`middle_03_${s}`)], t)]; assert.ok(dw < WRIST && dt < TIP, `${pose} ${s}: wrist ${dw.toFixed(0)} mm and fingers ${dt.toFixed(0)} mm from where he had them`);
   }
 });
-// The way down to each seat as the page plays it (me.js; up is the same way back): his body by way of the chair or the crouch,
-// his arms by places of their own.
-const ease = u => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
-function along(keys, t) { const k = Math.max(0, keys.findIndex(q => q[1] >= t) - 1), [[a, ta], [b, tb]] = [keys[k], keys[k + 1]], rig = fig.rig(); fig.clips.SitPoses.pose(rig, a / info.fps); fig.clips.SitPoses.pose(rig, b / info.fps, ease((t - ta) / (tb - ta))); return rig; }
-function way(f, t) { const rig = along([[info.stand, 0], ...(f.mid ? [[f.mid, 0.45]] : []), [f.sat, 1]], t), arms = along([[info.stand, 0], ...(f.over || []), [f.sat, 1]], t); fig.bones.forEach((b, i) => ARM.test(b.name) && rig.Q[i].set(arms.Q[i])); rig.fk(); return rig; }
+// The way down to each seat as the page plays it (me.js; up is the same way back): his body by way of the chair, or by a way of
+// its own in straight lines, and his arms by places of theirs.
+function along(keys, t, soft = ease) { const k = Math.max(0, keys.findIndex(q => q[1] >= t) - 1), [[a, ta], [b, tb]] = [keys[k], keys[k + 1]], rig = fig.rig(); fig.clips.SitPoses.pose(rig, a / info.fps); fig.clips.SitPoses.pose(rig, b / info.fps, soft((t - ta) / (tb - ta))); return rig; }
+function way(f, t) { const rig = along([[info.stand, 0], ...(f.way || (f.mid ? [[f.mid, 0.45]] : [])), [f.sat, 1]], t, f.way ? u => u : ease), arms = along([[info.stand, 0], ...(f.over || []), [f.sat, 1]], t); fig.bones.forEach((b, i) => ARM.test(b.name) && rig.Q[i].set(arms.Q[i])); rig.fk(); return rig; }
 for (const [seat, f] of SEATS) test(`down to ${seat} and up again his hands go through nothing and do not snap`, () => {
   const r = worst(u => way(f, u), 1, 1 / 30, true); let most = 0, was = null;
   for (let i = 0; i <= 30; i++) { const rig = way(f, i / 30), now = tips.map(n => [...rig.WP[n]]); if (was) now.forEach((p, n) => { most = Math.max(most, 100 * Math.hypot(...p.map((x, c) => x - was[n][c]))); }); was = now; }
   console.log(`# way to ${seat}: worst ${r.top.toFixed(1)} mm (${r.where}), ${most.toFixed(1)} cm a frame`); assert.ok(r.top <= 6, `${r.top.toFixed(1)} mm, ${r.where}`); assert.ok(most <= 12.2, `${most.toFixed(1)} cm in a frame`);
+});
+// How deep his thighs, his shins and his shoes go into what he sits down into on the way there and back, in millimetres, turning
+// and gliding as the page moves him, having come up to the seat face on: never through it, so no deeper than he then sits in it
+// (his thighs in a bean bag, his shoes in the floor cushion's edge) or than a cushion gives.
+const world = JSON.parse(readFileSync('web/assets/world.json')), LEG = /^(thigh|calf|foot|ball)_/, GIVES = { nook: 30, low: 60, cross: 60 }, JOINTS = ['pelvis', 'calf_l', 'calf_r', 'foot_l', 'foot_r', 'ball_l', 'ball_r'].map(at);
+const legs = ['V3_pants', 'V3_cargo_l', 'V3_cargo_r', 'V3_flap_l', 'V3_flap_r', ...SHOES].flatMap(n => fig.meshes[n]).map(p => {
+  const held = i => { let b = 0; for (let c = 1; c < 4; c++) if (p.weights[i * 4 + c] > p.weights[i * 4 + b]) b = c; return LEG.test(fig.bones[p.joints[i * 4 + b]].name); };
+  return { p, out: new Float64Array(p.pos.length), list: Array.from({ length: p.pos.length / 3 }, (_, i) => i).filter(i => i % (FULL ? 1 : 4) === 0 && held(i)) };
+});
+function deep(rig, solid, [x0, , z0] = [0, 0, 0], turn = 0) {
+  const mats = matrices(fig, rig), c = Math.cos(turn), s = Math.sin(turn); let most = 0, piece = 'nothing';
+  for (const { p, out, list } of legs) { skinned(fig, rig, p, out, { mats, only: list }); for (const i of list) { const [x, y, z] = out.subarray(i * 3, i * 3 + 3), q = [x * c + z * s + x0, y, z * c - x * s + z0]; for (const [name, into] of Object.entries(solid)) { const d = into(q) * 1000; if (d > most) { most = d; piece = name; } } } }
+  return { most, piece };
+}
+for (const { id, kind } of world.interact.filter(i => i.seat && GIVES[i.kind])) test(`down to ${id} and up again his legs go round it, not through it`, () => {
+  const f = info.families[kind], { at: from, solid } = seatShapes(world, id, [...seated(f.sat).WP[at('pelvis')]]), sits = deep(seated(f.sat), solid).most, most = Math.max(GIVES[kind], sits + 3); let step = 0;
+  for (const [name, by, turn] of [['down', f.way ? SIT_WAY : SIT_BACK, Math.PI], ['down', f.way ? SIT_WAY : SIT_BACK, -Math.PI], ['up', STAND_UP, 0]]) {
+    let top = { most: 0 }, when = 0, was = null;
+    for (let i = 0; i <= 30; i++) {
+      const { gone, turned } = moved(by, i / 30), up = name === 'up', rig = way(f, up ? 1 - i / 30 : i / 30), away = up ? gone : 1 - gone, d = deep(rig, solid, from.map(v => v * away), turn * (1 - turned)); if (d.most > top.most) { top = d; when = i / 30; }
+      const now = JOINTS.map(n => [...rig.WP[n]]); if (was) now.forEach((p, n) => { step = Math.max(step, 100 * Math.hypot(...p.map((v, c) => v - was[n][c]))); }); was = now;
+    }
+    console.log(`# ${name} ${id}: ${top.most.toFixed(0)} mm in the ${top.piece} at ${when.toFixed(2)} s, sits ${sits.toFixed(0)} mm in it, ${step.toFixed(1)} cm a frame`); assert.ok(top.most <= most, `${name}: ${top.most.toFixed(0)} mm in the ${top.piece} at ${when.toFixed(2)} s`);
+  }
+  assert.ok(step <= 12, `${step.toFixed(1)} cm in a frame`);
 });
 // The library's own clips: standing, walking, running, jumping, at the desk, crouched, and the roll. How many frames each
 // lasts, the furthest a fingertip or a wrist goes in a frame, in centimetres, and over a loop's seam, in millimetres, as

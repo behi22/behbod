@@ -1,13 +1,15 @@
 // The screening corner: its three films and the small rules the picker, the player and the wall screen share.
 const GH = 'https://behi22.github.io/';
+// `still`: the second of its loop the still is taken from. A loop begins and ends in the dark, so one that starts over its
+// still starts there, or the picture would go black first.
 export const FILMS = Object.freeze([
-  { id: 'film', title: 'My Story', kind: 'Short film', len: '2 min',
+  { id: 'film', title: 'My Story', kind: 'Short film', len: '2 min', still: 1.25,
     line: 'The short film that opens this house: how I got here, from my first classes to building voice AI.',
     src: { wide: 'assets/film/home-film-wide.mp4', tall: 'assets/film/home-film-tall.mp4' } },
-  { id: 'bex', title: 'Meet Bex', kind: 'Voice AI demo', len: '7 min', page: GH + 'meet-bex/',
+  { id: 'bex', title: 'Meet Bex', kind: 'Voice AI demo', len: '7 min', still: 3.5, page: GH + 'meet-bex/',
     line: 'A voice AI you just talk to. She looks things up, makes pictures, writes websites while you watch, and builds other AI agents for you.',
     src: GH + 'meet-bex/demo/meet-bex-demo.mp4', captions: GH + 'meet-bex/demo/meet-bex-demo.vtt', poster: GH + 'meet-bex/demo/poster.jpg' },
-  { id: 'paradox', title: 'Paradox', kind: 'Voice AI demo', len: '3 min', page: GH + 'meet-paradox/',
+  { id: 'paradox', title: 'Paradox', kind: 'Voice AI demo', len: '3 min', still: 2.5, page: GH + 'meet-paradox/',
     line: 'Five AI voices on one live call. Here they are a board of advisers arguing out a four-day week, and you just speak to join in.',
     src: GH + 'meet-paradox/demo/paradox-demo.mp4', captions: GH + 'meet-paradox/demo/paradox-demo.vtt', poster: GH + 'meet-paradox/demo/poster.jpg' },
 ].map(f => Object.freeze(f)));

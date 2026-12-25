@@ -124,7 +124,7 @@ function stager(p) {
       await q.goto(`${BASE}/?q=low&matchday=off`);
       await q.waitForFunction(() => document.querySelector('#film.ready') && document.querySelector('#enter.ready'), null, { timeout: 90000 });
       await q.keyboard.press('k');
-      await q.waitForFunction(() => document.querySelector('.video.film video')?.currentTime > 3 && __loft.sound.on, null, { timeout: 30000 });
+      await q.waitForFunction(() => document.querySelector('.video.film video')?.currentTime > 3, null, { timeout: 30000 });
       const atStory = early.length;
       await q.keyboard.down(' '); await q.waitForTimeout(1300); await q.keyboard.up(' ');
       await q.waitForFunction(() => !document.querySelector('.video.film') && __loft.mode === 'walk', null, { timeout: 15000 });

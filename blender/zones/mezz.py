@@ -1,10 +1,25 @@
 """The mezzanine at 3 m: the reading loft by the top of the stairs with the story book on its lectern, the trophy
 shelf, the Shahnameh and the khatam box, bean bags and an arc lamp; the dressing area with the wardrobe, the live
 mirror and the unlocks on their stands; the collection cabinet and a cushion nook at the east end; hanging plants on
-the glass rail; a kilim on the west wall over the reading nook."""
+the railing; a kilim on the west wall over the reading nook."""
 import math
-from lib.core import zone, box, cyl, sphere, plane, tube, collider, screen, interact, seat, rug, on_rug, hanging, wallspot, char_light, area, lamp, tilt_obj, META
+import bmesh
+from lib.core import zone, box, cyl, sphere, plane, tube, collider, screen, interact, seat, rug, on_rug, hanging, wallspot, char_light, area, lamp, tilt_obj, link, principled, P, META
+from zones import looks, rails, trophy_case
 from zones.layout import MEZZ_Z
+
+
+def _door(name, x, z, w, h, mat):
+    # A framed door, 602 to 620 mm from the wall: its panel sits 7 mm back in the frame, with a sloped edge round it.
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bmesh.ops.scale(bm, vec=(w, 0.018, h), verts=bm.verts)
+    bmesh.ops.translate(bm, vec=P((x, 0.611, z)), verts=bm.verts)
+    bm.normal_update()
+    front = next(f for f in bm.faces if f.normal.y > 0.5)
+    bmesh.ops.inset_region(bm, faces=[front], thickness=0.085)
+    bmesh.ops.inset_region(bm, faces=[front], thickness=0.012, depth=-0.007)
+    link(name, bm, mat)
 
 
 def build(M, E, G):
@@ -32,25 +47,28 @@ def build(M, E, G):
         screen('book', (3.6, 1.195, z + 1.075), 0.38, 0.26, normal='+Z', tilt=-20)
         collider('lectern', (3.35, 1.0, z - 1), (3.85, 1.4, z + 1.05))
         interact('book', 'Read the story', (3.6, 1.95, z), r=0.5)
-        box('trophy_shelf', (2.4, 0.32, 1.6), (3.2, 0.16, z + 0.8), M['walnut'], bevel=0.008)
-        # The boards stand 4 mm proud of the case's front, never in its plane.
-        for k in range(3):
-            box(f'trophy_board{k}', (2.36, 0.3, 0.02), (3.2, 0.174, z + 0.2 + k * 0.5), M['black'])
-        for k, zz in enumerate((0.68, 1.18, 1.58)):
-            box(f'trophy_led{k}', (2.3, 0.01, 0.008), (3.2, 0.31, z + zz), E['warm_soft'], kind='emit')
-        for i, (tx, tz, kind) in enumerate(((2.2, 0.21, 'cup'), (2.7, 0.21, 'ball'), (3.3, 0.21, 'cup'), (3.9, 0.21, 'medal'),
-                                              (2.3, 0.71, 'figure'), (2.8, 0.71, 'figure'), (3.4, 0.71, 'cup'), (4.0, 0.71, 'figure'),
-                                              (2.25, 1.21, 'ball'), (3.0, 1.21, 'figure'), (3.7, 1.21, 'cup'))):
-            if kind == 'cup':
-                cyl(f'trophy{i}_base', 0.04, 0.04, (tx, 0.18, z + tz + 0.02), M['black'])
-                cyl(f'trophy{i}_cup', 0.055, 0.14, (tx, 0.18, z + tz + 0.11), M['gold'], r2=0.03)
-            elif kind == 'ball':
-                sphere(f'trophy{i}', 0.08, (tx, 0.18, z + tz + 0.08), M['kit_white'], sub=2)
-            elif kind == 'medal':
-                cyl(f'trophy{i}', 0.05, 0.008, (tx, 0.3, z + tz + 0.25), M['gold'], axis='Y', seg=20)
-            else:
-                cyl(f'trophy{i}_body', 0.03, 0.14, (tx, 0.18, z + tz + 0.07), M['book2' if i % 2 else 'red'])
-                sphere(f'trophy{i}_head', 0.028, (tx, 0.18, z + tz + 0.17), M['clockface'], sub=2)
+        if looks.CASE == 'today':
+            box('trophy_shelf', (2.4, 0.32, 1.6), (3.2, 0.16, z + 0.8), M['walnut'], bevel=0.008)
+            # The boards stand 4 mm proud of the case's front, never in its plane.
+            for k in range(3):
+                box(f'trophy_board{k}', (2.36, 0.3, 0.02), (3.2, 0.174, z + 0.2 + k * 0.5), M['black'])
+            for k, zz in enumerate((0.68, 1.18, 1.58)):
+                box(f'trophy_led{k}', (2.3, 0.01, 0.008), (3.2, 0.31, z + zz), E['warm_soft'], kind='emit')
+            for i, (tx, tz, kind) in enumerate(((2.2, 0.21, 'cup'), (2.7, 0.21, 'ball'), (3.3, 0.21, 'cup'), (3.9, 0.21, 'medal'),
+                                                  (2.3, 0.71, 'figure'), (2.8, 0.71, 'figure'), (3.4, 0.71, 'cup'), (4.0, 0.71, 'figure'),
+                                                  (2.25, 1.21, 'ball'), (3.0, 1.21, 'figure'), (3.7, 1.21, 'cup'))):
+                if kind == 'cup':
+                    cyl(f'trophy{i}_base', 0.04, 0.04, (tx, 0.18, z + tz + 0.02), M['black'])
+                    cyl(f'trophy{i}_cup', 0.055, 0.14, (tx, 0.18, z + tz + 0.11), M['gold'], r2=0.03)
+                elif kind == 'ball':
+                    sphere(f'trophy{i}', 0.08, (tx, 0.18, z + tz + 0.08), M['kit_white'], sub=2)
+                elif kind == 'medal':
+                    cyl(f'trophy{i}', 0.05, 0.008, (tx, 0.3, z + tz + 0.25), M['gold'], axis='Y', seg=20)
+                else:
+                    cyl(f'trophy{i}_body', 0.03, 0.14, (tx, 0.18, z + tz + 0.07), M['book2' if i % 2 else 'red'])
+                    sphere(f'trophy{i}_head', 0.028, (tx, 0.18, z + tz + 0.17), M['clockface'], sub=2)
+        else:
+            trophy_case.build(M, E, z)
         collider('trophy_shelf', (2.0, 0.0, z - 1), (4.4, 0.32, z + 1.6))
         wallspot('trophy_shelf', 's_mezz', 2.0, 4.4, z, z + 1.6)
         interact('trophies', 'Look at the trophies', (2.6, 0.8, z), r=0.4)
@@ -62,9 +80,16 @@ def build(M, E, G):
         # Dressing: the wardrobe and the live mirror on the back wall, and the unlocks waiting on their stands.
         WX0, WX1 = 5.8, 7.8
         box('wardrobe', (WX1 - WX0, 0.6, 2.4), ((WX0 + WX1) / 2, 0.3, z + 1.2), M['walnut'], bevel=0.01)
-        for s in (-1, 1):
-            box(f'wardrobe_door{s}', ((WX1 - WX0) / 2 - 0.01, 0.02, 2.3), ((WX0 + WX1) / 2 + s * (WX1 - WX0) / 4, 0.61, z + 1.2), M['oak'], kind='emit')
-            box(f'wardrobe_handle{s}', (0.02, 0.03, 0.4), ((WX0 + WX1) / 2 + s * 0.06, 0.635, z + 1.2), M['brass'], kind='emit')
+        if looks.DOORS == 'today':
+            for s in (-1, 1):
+                box(f'wardrobe_door{s}', ((WX1 - WX0) / 2 - 0.01, 0.02, 2.3), ((WX0 + WX1) / 2 + s * (WX1 - WX0) / 4, 0.61, z + 1.2), M['oak'], kind='emit')
+                box(f'wardrobe_handle{s}', (0.02, 0.03, 0.4), ((WX0 + WX1) / 2 + s * 0.06, 0.635, z + 1.2), M['brass'], kind='emit')
+        else:
+            # Baked with the room, so they keep their oak; the page has never moved them, and behind them the case is solid.
+            pull = principled('wardrobe_pull', (0.6, 0.41, 0.15), 0.35, 0.15)
+            for s in (-1, 1):
+                _door(f'wardrobe_door{s}', (WX0 + WX1) / 2 + s * (WX1 - WX0) / 4, z + 1.2, (WX1 - WX0) / 2 - 0.01, 2.3, M['oak'])
+                box(f'wardrobe_handle{s}', (0.02, 0.032, 0.4), ((WX0 + WX1) / 2 + s * 0.06, 0.634, z + 1.2), pull, bevel=0.003)
         collider('wardrobe', (WX0, 0.0, z - 1), (WX1, 0.62, z + 2.4))
         wallspot('wardrobe', 's_mezz', WX0, WX1, z, z + 2.4)
         interact('wardrobe', 'Change clothes', ((WX0 + WX1) / 2, 1.35, z), r=0.6)
@@ -109,12 +134,13 @@ def build(M, E, G):
             seat(f'floor_cushion{i}', 'Sit on the cushion', (cx, cy - 0.75, z), (cx, cy, z + 0.14), 90, 'cross')
         box('nook_table', (0.6, 0.6, 0.3), (9.9, 3.8, z + 0.15), M['walnut'], bevel=0.01)
         collider('nook_table', (9.6, 3.5, z - 1), (10.2, 4.1, z + 0.3))
-        # Hanging plants on the glass rail.
-        for i, x in enumerate((2.6, 5.6, 8.6)):
-            cyl(f'rail_pot{i}', 0.12, 0.16, (x, 4.62, z + 0.9), M['pot'], r2=0.14)
+        # Hanging plants on the railing.
+        py = rails.POT_Y
+        for i, x in enumerate(rails.POTS):
+            cyl(f'rail_pot{i}', 0.12, 0.16, (x, py, z + 0.9), M['pot'], r2=0.14)
             for k in range(6):
                 a = k * 1.05
-                tube(f'rail_vine{i}_{k}', [(x + math.cos(a) * 0.1, 4.62 + math.sin(a) * 0.1, z + 0.86), (x + math.cos(a) * 0.16, 4.64 + math.sin(a) * 0.14, z + 0.5), (x + math.cos(a) * 0.12, 4.7 + math.sin(a) * 0.1, z + 0.1 - (k % 3) * 0.25)], 0.012, M['leaf2' if k % 2 else 'leaf'])
+                tube(f'rail_vine{i}_{k}', [(x + math.cos(a) * 0.1, py + math.sin(a) * 0.1, z + 0.86), (x + math.cos(a) * 0.16, py + 0.02 + math.sin(a) * 0.14, z + 0.5), (x + math.cos(a) * 0.12, py + 0.08 + math.sin(a) * 0.1, z + 0.1 - (k % 3) * 0.25)], 0.012, M['leaf2' if k % 2 else 'leaf'])
         # A woven kilim behind the reading nook, on a walnut rod, with a small brass picture light over it.
         KY, KZ, KW, KH = 2.3, z + 1.66, 1.9, 1.3
         RX, RZ, RR = 0.05, KZ + KH / 2 + 0.02, 0.014

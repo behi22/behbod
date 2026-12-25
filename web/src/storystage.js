@@ -182,8 +182,9 @@ export function makeStage() {
   };
   function sharpen(fig) {
     const src = fig.src = sharpFor(fig.pic);
-    load(src).then(file => (cur === fig && fig.src === src ? createImageBitmap(file) : null)).then(img => {
-      if (!img) return;
+    const wanted = () => cur === fig && fig.src === src;
+    load(src).then(file => (wanted() ? createImageBitmap(file) : null)).then(img => {
+      if (!img || !wanted()) { img?.close(); return; }
       const c = el('canvas', 'sharp'), was = [...fig.pan.querySelectorAll('.sharp')];
       paint(c, img, src); img.close();
       fig.pan.append(c); void c.offsetWidth; c.classList.add('on');
