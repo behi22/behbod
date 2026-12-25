@@ -288,7 +288,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
   // The piano lamp's bulb (where its warm glow goes) is kept out of the merge; the sheet music's turning page copies the
   // desk sheet's look.
   const pianoParts = { lamp: named('pianolamp_glow')[0], sheet: named('screen_sheet')[0] };
-  const wardrobeDoors = named('wardrobe_door').concat(named('wardrobe_handle')).map(o => ({ o, x: o.position.x, side: o.name.endsWith('-1') ? -1 : 1 }));
+  const wardrobeDoors = named('wardrobe_door').concat(named('wardrobe_handle')).map(o => ({ o, x: o.position.x, side: /-1$|_w_baked$/.test(o.name) ? -1 : 1 }));
   let wardrobeOpen = 0, wardrobeK = 0;
   const fire = emits.E_fire || [];
   // Unlocks wait dimmed on their stands until earned.
