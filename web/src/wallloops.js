@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { livePicture } from './canvastex.js';
+import { still as painted } from './pure/pen.js';
 import { b2t } from './engine.js';
 import { FILMS, loopOf, stillOf, wantLive } from './pure/screening.js';
 
@@ -18,10 +19,18 @@ export function makeWallLoops({ meta, camera }) {
   texture.flipY = false;
   const s = meta.screens?.video0, centre = s ? b2t(...s.center) : null;
   const facing = new THREE.Vector3(-1, 0, 0), toCam = new THREE.Vector3();
+  // The wall, and the wall as the shiny floor shows it.
+  const seen = centre ? [centre.y, -centre.y].map(y => new THREE.Sphere(new THREE.Vector3(centre.x, y, centre.z), 2.6)) : [], frustum = new THREE.Frustum(), pv = new THREE.Matrix4();
+  const inSight = () => { frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); return seen.some(s => frustum.intersectsSphere(s)); };
   const v = document.createElement('video');
   v.muted = true; v.playsInline = true; v.preload = 'auto'; v.disablePictureInPicture = true;
   v.setAttribute('playsinline', ''); v.setAttribute('aria-hidden', 'true');
   let at = 0, playing = false, held = false, shown = -1;
+  const fade = painted(W, H - 260, (g, w, h) => {
+    const f = g.createLinearGradient(0, 0, 0, h);
+    f.addColorStop(0, 'rgba(5,7,11,0)'); f.addColorStop(1, 'rgba(5,7,11,.92)');
+    g.fillStyle = f; g.fillRect(0, 0, w, h);
+  });
   const stills = FILMS.map(() => null);
   const still = i => {
     if (!stills[i]) { const im = new Image(); im.onload = () => { if (!playing && i === at) draw(); }; im.src = stillOf(FILMS[i].id); stills[i] = im; }
@@ -33,9 +42,7 @@ export function makeWallLoops({ meta, camera }) {
     const im = still(at);
     if (playing && v.readyState >= 2) cover(v, v.videoWidth, v.videoHeight);
     else if (im.complete && im.naturalWidth) cover(im, im.naturalWidth, im.naturalHeight);
-    const fade = g.createLinearGradient(0, 260, 0, H);
-    fade.addColorStop(0, 'rgba(5,7,11,0)'); fade.addColorStop(1, 'rgba(5,7,11,.92)');
-    g.fillStyle = fade; g.fillRect(0, 260, W, H - 260);
+    g.drawImage(fade, 0, 260);
     const f = FILMS[at];
     g.textBaseline = 'alphabetic'; g.textAlign = 'left';
     g.fillStyle = '#3ee6c4'; g.font = "700 15px 'JetBrains Mono', monospace";
@@ -72,8 +79,8 @@ export function makeWallLoops({ meta, camera }) {
       const d = camera.position.distanceTo(centre);
       const want = wantLive(playing, d, toCam.subVectors(camera.position, centre).normalize().dot(facing));
       if (want && !playing) start(); else if (!want && playing) stop();
-      // A new picture only when the loop has moved on, not every frame.
-      if (playing && v.readyState >= 2 && v.currentTime !== shown) { shown = v.currentTime; draw(); }
+      // A new picture only when the loop has moved on, not every frame, and only while it can be seen: each costs 2 ms.
+      if (playing && v.readyState >= 2 && v.currentTime !== shown && inSight()) { shown = v.currentTime; draw(); }
     },
     // The full player takes over: the wall stops so two never play at once.
     pause() { held = true; if (playing) stop(); },

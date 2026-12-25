@@ -28,6 +28,7 @@ import { DANCE, JOY, PET, GREET, dance as danceAt, joy, petted, greeting, pourTe
 import { planLanes, startLanes, workLanes } from './pure/bh22tools.js';
 import { makeCharge } from './bh22charge.js';
 import { BUMP, TOUCH, KEEP, CLEAR, PAST, gap, ahead, discs, pushing, pinning } from './pure/giveway.js';
+import { penOf } from './pure/pen.js';
 
 // The loft's residents: BH-22 the droid, Pishi the tabby and white cat and Jessi the white Shih Tzu.
 // They walk the same path grid I do and run small daily routines. BH-22's and the pets' bodies are models
@@ -83,9 +84,11 @@ function blob(scene, r) {
 // over that head it is said beside it, on the side away from this place (me).
 function bubble(parent, y, camera) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 112;
-  const g = c.getContext('2d'), tex = new THREE.CanvasTexture(c);
+  const g = penOf(c), tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  // Half a metre nearer to the eye than it is, so that my hand on a pet does not cover its words; a wall still does.
+  sp.material.onBeforeCompile = o => { o.vertexShader = o.vertexShader.replace('gl_Position = projectionMatrix * mvPosition;', 'gl_Position = projectionMatrix * mvPosition; vec2 nearer = (projectionMatrix * vec4(mvPosition.xy, min(mvPosition.z + 0.5, -0.1), 1.0)).zw; gl_Position.z = nearer.x / nearer.y * gl_Position.w;'); };
   sp.scale.set(0.5, 0.22, 1); sp.position.y = y; sp.visible = false; sp.renderOrder = 6;
   parent.add(sp);
   let until = 0;
@@ -242,7 +245,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
   // Hearts that float up when someone is happy.
   const heartTex = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 64;
-    const g = c.getContext('2d'); g.fillStyle = '#ff5a7a';
+    const g = penOf(c); g.fillStyle = '#ff5a7a';
     g.beginPath(); g.moveTo(32, 56); g.bezierCurveTo(2, 34, 10, 6, 32, 22); g.bezierCurveTo(54, 6, 62, 34, 32, 56); g.fill();
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
   })();
@@ -377,7 +380,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
   function holoSprite() {
     const c = document.createElement('canvas'), W = 512, H = 384;
     c.width = W; c.height = H;
-    const g = c.getContext('2d'), ink = a => `rgba(150,225,255,${a})`;
+    const g = penOf(c), ink = a => `rgba(150,225,255,${a})`;
     // The beam up from its head, then the picture: a panel with scan lines, the heading and the message.
     const beam = g.createLinearGradient(0, H, 0, 250);
     beam.addColorStop(0, ink(0.35)); beam.addColorStop(1, ink(0.05));
@@ -1518,6 +1521,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
     get coming() { return pishi.state === 'totreat' || jessi.state === 'totreat'; },
     // BH-22 and Jessi go through the balcony door, so it opens for them too.
     positions: [r2.pos, jessi.pos],
+    ahead: () => (bodies ||= loadBodies()),
     tick(dt, t, ctx) {
       now = t; lastCtx = ctx; room = ctx.room;
       bodies ||= loadBodies();

@@ -1,12 +1,13 @@
 // The soft shadow under whoever stands on a floor: darkest in the middle and gone before its rim, so no circle shows.
 import * as THREE from 'three';
 import { fade } from './pure/shade.js';
+import { penOf } from './pure/pen.js';
 
 let tex = null;
 function falloff() {
   if (tex) return tex;
   const c = document.createElement('canvas'); c.width = c.height = 128;
-  const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  const g = penOf(c), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
   for (let i = 0; i <= 16; i++) gr.addColorStop(i / 16, `rgba(0,0,0,${fade(i / 16).toFixed(4)})`);
   g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
   return (tex = new THREE.CanvasTexture(c));

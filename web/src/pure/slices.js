@@ -9,8 +9,12 @@ export function standStill(on) {
   if (on) pause ||= new Promise(done => { goOn = done; }); else if (pause) { goOn(); pause = null; }
 }
 export const paused = () => pause;
+// While my story plays over the house the only spare time is between its pictures, for one job at a time: `f` waits for it, or
+// gives null with no story on (pace.js).
+let turns = () => null;
+export const takeTurns = f => { turns = f; };
 // The breath for building nobody is waiting on.
-export async function whenIdle(wait) { while (pause) await pause; await spare(wait); }
+export async function whenIdle(wait) { while (pause) await pause; await (turns() || spare(wait)); }
 
 // Runs `work` on each item in turn, and after every `budget` ms of it waits on `rest()` (the next frame or so), so a
 // long job is spread over many frames instead of freezing one. The work may be asynchronous; it is waited for.

@@ -29,7 +29,7 @@ export function makeOutside(scene, meta, screens, { traffic: withTraffic = true 
     state.known = true;
     screens.outside.weather = w;
     // The view repainted for it, at my story's closing card if it is playing, as its first painting is (pace.js).
-    soon(screens.outside.s.c, () => screens.outside.draw(new Date()), { atCard: true });
+    soon(screens.outside.s.c, () => screens.outside.draw(new Date()));
     if (w === 'rain') {
       // Streaks running down the inside of the window glass.
       rain = new THREE.Mesh(new THREE.PlaneGeometry(win.w, win.h), new THREE.ShaderMaterial({

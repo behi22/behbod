@@ -171,7 +171,7 @@ const save = (name, url) => fs.writeFileSync(path.join(OUT, name), Buffer.from(u
         await p.waitForFunction(() => window.__seam.game && document.querySelector('.g-bgx-pick'), null, { timeout: 40000 });
         const s = await apart(p), file = name.replace(/\W+/g, '-');
         save(`seam-${file}.jpg`, s.sheet); save(`way-${file}.jpg`, s.way);
-        check(`${name}: the table is the same to the dot, in the house and in the game`, s.dots > 20000 && s.mean < (opts.isMobile ? 5.5 : 2.5) && s.over < (opts.isMobile ? 0.13 : 0.06) && s.tone.every(v => Math.abs(v) < 1.5), `${s.dots} dots, ${s.mean.toFixed(2)} of 255 apart on average, ${(s.over * 100).toFixed(2)} % over 12, colours ${s.tone.map(v => v.toFixed(2)).join(' ')}`);
+        check(`${name}: the table is the same to the dot, in the house and in the game`, s.dots > 20000 && s.mean < (opts.isMobile ? 5 : 1) && s.over < (opts.isMobile ? 0.12 : 0.02) && s.tone.every(v => Math.abs(v) < 0.6), `${s.dots} dots, ${s.mean.toFixed(2)} of 255 apart on average, ${(s.over * 100).toFixed(2)} % over 12, colours ${s.tone.map(v => v.toFixed(2)).join(' ')}`);
         check(`${name}: the moment of the change shows nothing: the first picture of the game is the house's last`, s.held.mean < (opts.isMobile ? 1.5 : 0.1) && s.held.over < (opts.isMobile ? 0.02 : 0.001), `${s.held.mean.toFixed(2)} of 255 apart, ${(s.held.over * 100).toFixed(2)} % over 12`);
         check(`${name}: the room goes soft bit by bit`, s.eased && s.steps >= 3, `${s.steps} pictures between sharp and soft, ${s.frames} on the way`);
         check(`${name}: no error`, !errs.length, errs.slice(0, 3).join(' | '));

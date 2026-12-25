@@ -21,7 +21,8 @@ export function makeBallgame({ begin, end, calm, near, free, pishi, jessi, r2, m
   // Frame after frame, until it says that it is done.
   const until = (g, go) => g.step(done => { g.do = () => { if (go()) { g.do = null; done(); } }; });
   const drive = (g, to, reach = 0, past = []) => g.step(done => goTo(r2, to, done, { reach, past }));
-  const square = (g, th) => until(g, () => { bot.moves.head(th()); return Math.abs(wrap(th() - r2.facing)) < 0.03; });
+  // Turned that way, or as near as it gets: a ball right under it is never quite ahead.
+  const square = (g, th) => { const since = g.t; return until(g, () => { bot.moves.head(th()); return Math.abs(wrap(th() - r2.facing)) < 0.03 || g.t - since > PATIENCE; }); };
 
   async function play(g, s) {
     // She watches it all the while it is on its way.

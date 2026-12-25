@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { b2t } from '../engine.js';
+import { penOf } from '../pure/pen.js';
 
 // Placed in Blender's axes (x east, y north, z up), like the rest of the world file.
 export const B = (x, y, z) => b2t(x, y, z);
@@ -8,7 +9,7 @@ export const B = (x, y, z) => b2t(x, y, z);
 export function drawn(w, h, draw, scale = 1) {
   const c = document.createElement('canvas');
   c.width = Math.round(w * scale); c.height = Math.round(h * scale);
-  const g = c.getContext('2d');
+  const g = penOf(c);
   g.scale(scale, scale);
   draw(g, w, h);
   const t = new THREE.CanvasTexture(c);

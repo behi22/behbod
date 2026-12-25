@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { penOf } from '../pure/pen.js';
 
 // How everything at the range is lit. The house shows baked pictures; the range's surfaces, guns and targets are real
 // materials under real light, so they share one exposure, one film curve and one haze, set here.
@@ -85,7 +86,7 @@ function layers(size, seed, octaves) {
 function picture(size, paint, colour) {
   const c = document.createElement('canvas');
   c.width = c.height = size;
-  const g = c.getContext('2d'), img = g.createImageData(size, size);
+  const g = penOf(c), img = g.createImageData(size, size);
   for (let i = 0; i < size * size; i++) { const p = paint(i); img.data[i * 4] = p[0]; img.data[i * 4 + 1] = p[1]; img.data[i * 4 + 2] = p[2]; img.data[i * 4 + 3] = 255; }
   g.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c);

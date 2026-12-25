@@ -1,6 +1,7 @@
 // Khatam drawn on a canvas, for the pictures made for the backgammon board (blender/nard_board.mjs). The pattern itself is in
 // pure/khatam.js.
 import { khatamStrip, tileSide, UNITS, KHATAM } from './pure/khatam.js';
+import { penOf } from './pure/pen.js';
 
 // One repeat of a strip `h` across, drawn once at the canvas's own resolution (`k` pixels to the unit) and kept: every
 // strip of that size is filled from it.
@@ -11,7 +12,7 @@ function tile(h, k) {
   const s = tileSide(h, k), hh = UNITS * s, period = 6 * s, k3 = khatamStrip(period * 3, hh);
   const c = document.createElement('canvas');
   c.width = Math.round(period * k); c.height = Math.ceil(hh * k);
-  const g = c.getContext('2d');
+  const g = penOf(c);
   g.scale(k, k);
   // The glue between the pieces shows as fine dark lines.
   g.fillStyle = KHATAM.ebony; g.fillRect(0, 0, period, hh);

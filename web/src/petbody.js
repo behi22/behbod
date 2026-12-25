@@ -49,7 +49,10 @@ export async function loadPetBody(kind, rest, small = false) {
   await paintAhead(['coat', 'wet', 'flesh'], rest);
   await rest();
   const { extras } = gltf.parser.json, [turns, places] = await Promise.all([extras.turns, extras.places].map(i => gltf.parser.getDependency('accessor', i)));
-  return stepsInSlices(makePetBody(kind, gltf, { ...extras, turns: Float32Array.from(turns.array, v => v / 32767), places: places.array }), { rest });
+  // A plain loop: written with from(), it held a frame for 45 ms.
+  const poses = new Float32Array(turns.array.length);
+  for (let i = 0; i < poses.length; i++) poses[i] = turns.array[i] / 32767;
+  return stepsInSlices(makePetBody(kind, gltf, { ...extras, turns: poses, places: places.array }), { rest });
 }
 
 // The skin read at a few vertices, posed exactly as the graphics card poses them: for each bone, the furthest in

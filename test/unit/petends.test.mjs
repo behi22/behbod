@@ -181,6 +181,15 @@ test('walked up to in the middle of their ball game, it still comes to its end',
     assert.ok(over, `${later} s on: Jessi ${C.jessi.state}, BH-22 ${C.bh22.state}`);
   }
 });
+test('the ball put down right against BH-22, it does not turn on the spot for good', { skip }, async () => {
+  for (const [seed, later, secs, th] of [[263, 26.402, 1.059, 1.417], [705, 28.486, 0.529, 0.0578]]) {
+    const S = await game(seed, 30), { C } = S, j = C.jessi; assert.ok(C.start('ballgame')); await S.until(later);
+    S.pos.set(j.pos.x + Math.sin(th) * 1.5, groundAt(j.pos.x, j.pos.z, j.pos.y + 0.2), j.pos.z + Math.cos(th) * 1.5);
+    for (const end = S.t + secs; S.t < end; await S.step()) { const dx = j.pos.x - S.pos.x, dz = j.pos.z - S.pos.z, l = Math.hypot(dx, dz); S.walk = l > 0.3 ? [dx / l, -dz / l] : null; }
+    S.walk = null; const over = await S.until(110, () => C.moment !== 'ballgame'); S.close();
+    assert.ok(over, `${later} s on: Jessi ${j.state}, BH-22 ${C.bh22.state}`);
+  }
+});
 test('kept from the ball, BH-22 gives up, and the game is over', { skip }, async () => {
   const S = await game(7, 30), { C } = S, r2 = C.bh22; assert.ok(C.start('ballgame'));
   assert.ok(await S.until(25, () => r2.vacuum.want === 1), 'it never came to the ball');

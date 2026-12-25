@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lit } from './lit.js';
 import { spring, springStep, kick, critical } from '../pure/springs.js';
+import { penOf } from '../pure/pen.js';
 
 // Every robot has its own materials, so each can flash when hit and run hot when hurt; its meshes are shared by the pool.
 const PAL = { shell: 0xece7dd, cream: 0xd3ccbf, orange: 0xff6a1c, char: 0x2a2d34, ink: 0x131519, steel: 0x8a919b };
@@ -114,7 +115,7 @@ function glowDot() {
   if (dot) return dot;
   const c = document.createElement('canvas');
   c.width = c.height = 64;
-  const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  const g = penOf(c), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.3, 'rgba(255,255,255,0.55)'); r.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = r; g.fillRect(0, 0, 64, 64);
   return (dot = new THREE.CanvasTexture(c));

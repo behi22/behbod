@@ -10,6 +10,7 @@ import { LOW, ELBOWS } from '../pure/handling.js';
 import { CLIPS, sample, cues, owed } from '../pure/clips.js';
 import { RIGS } from '../pure/rigs.js';
 import { newSwing, swing } from '../pure/swing.js';
+import { penOf } from '../pure/pen.js';
 
 // Its own scene, its camera at the eye, drawn on a fresh depth so it never pokes through the bench or a wall.
 const FOV = 50;
@@ -24,7 +25,7 @@ const RELIEF = 0.075;
 function flashTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
-  const g = c.getContext('2d'), grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  const g = penOf(c), grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
   grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.18, 'rgba(255,236,170,0.95)'); grad.addColorStop(0.45, 'rgba(255,150,50,0.4)'); grad.addColorStop(1, 'rgba(255,90,20,0)');
   g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
   g.globalCompositeOperation = 'lighter';

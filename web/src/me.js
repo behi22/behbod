@@ -9,6 +9,7 @@ import { settle } from './pace.js';
 import { softShadow } from './softshadow.js';
 import { underShoe } from './pure/shade.js';
 import { kneelClips } from './kneel.js';
+import { penOf } from './pure/pen.js';
 
 const HEADS = { hood: ['V3_head_void'], tv: ['V3_head_tv', 'V3_head_tv_neck'], visor: ['V3_head_helmet', 'V3_head_visor', 'V3_head_visor_face'], emoji: ['V3_head_emoji'], mosaic: ['V3_head_toy', 'V3_head_toy_neck'] };
 // His picked proportions: 90% height overall and the head at 90%.
@@ -24,7 +25,7 @@ function studio() {
   if (goldStudio) return goldStudio;
   const c = document.createElement('canvas');
   c.width = 256; c.height = 128;
-  const g = c.getContext('2d'), sky = g.createLinearGradient(0, 0, 0, 128);
+  const g = penOf(c), sky = g.createLinearGradient(0, 0, 0, 128);
   sky.addColorStop(0, '#fff4e0'); sky.addColorStop(0.42, '#9a8a74'); sky.addColorStop(0.55, '#4c4238'); sky.addColorStop(1, '#16130f');
   g.fillStyle = sky; g.fillRect(0, 0, 256, 128);
   for (const [x, y, r, a] of [[52, 22, 46, 0.95], [182, 34, 34, 0.7], [118, 92, 60, 0.25]]) {
@@ -60,6 +61,7 @@ export async function readyGold(renderer) {
 // down (standing, an in-between, seated: 1 s), the idle loop (seated, breathe and look one way, seated, the other way:
 // 4 s) and standing up. Built here so the file holds a few dozen poses rather than thirty clips.
 const ease = u => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+const ARM = /^(clavicle|upperarm|lowerarm|hand|index|middle|ring|pinky|thumb)_/;
 function sitClips(anims, info) {
   const src = anims.find(c => c.name === 'SitPoses');
   if (!src || !info?.families) return [];
@@ -68,8 +70,10 @@ function sitClips(anims, info) {
   // The exporter puts frame N at N / fps seconds.
   const pose = (s, frame) => s.it.evaluate(frame / fps).slice();
   const q = [0, 0, 0, 0];
-  function clip(name, seq) {
+  // `arms`: where my arms go instead, if not with the rest of me.
+  function clip(name, whole, arms = whole) {
     const tracks = sources.map(s => {
+      const seq = ARM.test(s.tr.name) ? arms : whole;
       const times = [], values = [];
       for (let k = 0; k < seq.length - 1; k++) {
         const [fa, ta] = seq[k], [fb, tb] = seq[k + 1], A = pose(s, fa), B = pose(s, fb);
@@ -83,12 +87,14 @@ function sitClips(anims, info) {
       times.push(tl); values.push(...pose(s, fl));
       return new s.tr.constructor(s.tr.name, times, values);
     });
-    return new THREE.AnimationClip(name, seq[seq.length - 1][1], tracks);
+    return new THREE.AnimationClip(name, whole[whole.length - 1][1], tracks);
   }
   const out = [];
   for (const [fam, p] of Object.entries(info.families)) {
-    out.push(clip(`Sit_${fam}_Enter`, [[info.stand, 0], ...(p.mid ? [[p.mid, 0.45]] : []), [p.sat, 1]]));
-    out.push(clip(`Sit_${fam}_Exit`, [[p.sat, 0], ...(p.mid ? [[p.mid, 0.55]] : []), [info.stand, 1]]));
+    // To a counter or keys my hands go over the edge and down onto it, and off it the same way: never through it.
+    const over = p.over;
+    out.push(clip(`Sit_${fam}_Enter`, [[info.stand, 0], ...(p.mid ? [[p.mid, 0.45]] : []), [p.sat, 1]], over && [[info.stand, 0], ...over, [p.sat, 1]]));
+    out.push(clip(`Sit_${fam}_Exit`, [[p.sat, 0], ...(p.mid ? [[p.mid, 0.55]] : []), [info.stand, 1]], over && [[p.sat, 0], ...over.map(([frame, t]) => [frame, 1 - t]).reverse(), [info.stand, 1]]));
     out.push(clip(`Sit_${fam}_Loop`, [[p.sat, 0], [p.a, 1], [p.sat, 2], [p.b, 3], [p.sat, 4]]));
   }
   return out;
@@ -195,7 +201,7 @@ export function makeMe(scene, gltf, opts) {
   for (const [key, mat] of [['tv', 'M_TV_Screen'], ['emoji', 'M_Emoji_Screen']]) {
     const c = document.createElement('canvas'); c.width = c.height = 256;
     const t = livePicture(c); t.flipY = false;
-    faces[key] = { g: c.getContext('2d'), t, last: -1 };
+    faces[key] = { g: penOf(c), t, last: -1 };
     (mats[mat] || []).forEach(m => { m.emissiveMap = t; m.emissive.set(0xffffff); m.emissiveIntensity = 1.4; m.color.set(0x000000); });
   }
   function drawFace(now) {

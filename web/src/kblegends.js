@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { U, KEYS } from './pure/typing.js';
 import { ROWS, LIT, legendGeometry, plateGeometry } from './pure/kblight.js';
+import { penOf } from './pure/pen.js';
 
 // The desk keyboard's backlight, as on a black gaming keyboard: each key's legend lit from inside it and light from under
 // the keys showing between them, the studio's teal fading to purple across the board (pure/kblight.js). Both stay lit
@@ -11,7 +12,7 @@ const CELL = 64;
 function legends() {
   const c = document.createElement('canvas');
   c.width = 16 * CELL; c.height = ROWS * CELL;
-  const g = c.getContext('2d');
+  const g = penOf(c);
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
   for (const k of LIT) {
     const x = (k.z / U + 8) * CELL, y = (ROWS - 1 - k.row + 0.5) * CELL;

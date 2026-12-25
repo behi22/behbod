@@ -83,7 +83,7 @@ function legTube(at, side, y0, y1, r0, r1, material, idx) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+  g.setAttribute('skinIndex', new THREE.Float32BufferAttribute(si, 4));
   g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
   g.setIndex(ind);
   g.userData.material = material;
@@ -119,10 +119,10 @@ function buildBody(gltf, kit, cut) {
     if (n === 'V3_pants' && cut === 'shorts') { const s = shorts(g, at, idx); g = s.g; hem = s.cut; }
     const take = new THREE.BufferGeometry(), count = g.attributes.position.count;
     for (const a of ['position', 'normal']) take.setAttribute(a, g.attributes[a]);
-    // The file stores bone numbers and weights in small integers; one common type lets the parts merge.
-    const si = g.attributes.skinIndex, sw = g.attributes.skinWeight, idx16 = new Uint16Array(count * 4), w32 = new Float32Array(count * 4);
-    for (let i = 0; i < count; i++) for (let c = 0; c < 4; c++) { idx16[i * 4 + c] = si.getComponent(i, c); w32[i * 4 + c] = sw.getComponent(i, c); }
-    take.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx16, 4)); take.setAttribute('skinWeight', new THREE.Float32BufferAttribute(w32, 4));
+    // The file stores bone numbers and weights in small integers; one common type lets the parts merge, and the graphics card draws them at once (joints.js).
+    const si = g.attributes.skinIndex, sw = g.attributes.skinWeight, idx32 = new Float32Array(count * 4), w32 = new Float32Array(count * 4);
+    for (let i = 0; i < count; i++) for (let c = 0; c < 4; c++) { idx32[i * 4 + c] = si.getComponent(i, c); w32[i * 4 + c] = sw.getComponent(i, c); }
+    take.setAttribute('skinIndex', new THREE.Float32BufferAttribute(idx32, 4)); take.setAttribute('skinWeight', new THREE.Float32BufferAttribute(w32, 4));
     take.setIndex(g.index);
     const col = colourFor(mesh.material.name, kit, mesh.material.color), glow = GLOW.has(mesh.material.name) ? 1 : 0;
     const cs = new Float32Array(count * 3), gs = new Float32Array(count).fill(glow);
