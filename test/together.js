@@ -13,7 +13,7 @@
 const fs = require('fs'), path = require('path');
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
-const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810', OUT = process.argv[2] || 'test-output/together', ONLY = (process.argv[3] || 'nap,napcut,ball,ballcut,tag,tagcut,ride,ridecut').split(',');
+const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810', OUT = process.argv[2] || 'test-output/together', ONLY = (process.argv[3] || 'nap,napcut,ball,ballcut,ballnear,tag,tagcut,ride,ridecut').split(',');
 fs.mkdirSync(OUT, { recursive: true });
 let fails = 0;
 const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name}${detail ? ': ' + detail : ''} ${ok ? 'PASS' : 'FAIL'}`); };
@@ -172,6 +172,26 @@ async function ballcut(p) {
     clean(`ball, ${name}`, r.worst);
   }
 }
+// Regression: with the ball closer than its tool is long, the tool came down through it (1 cm, until it had backed off).
+async function ballnear(p) {
+  for (const gap of [0.1, 0.134]) {
+    await p.evaluate(field);
+    const r = await p.evaluate(async gap => {
+      const T = __t, { C } = T, B = C.bh22;
+      await T.run(3);
+      T.ball.position.set(12.2, 0.032, -13.2);
+      C.start('ballgame');
+      const came = await T.run(40, () => !B.route.length && !B.pending && T.ball.position.distanceTo(B.pos) < 0.6);
+      T.ball.position.set(B.pos.x + Math.sin(B.facing) * gap, 0.032, B.pos.z + Math.cos(B.facing) * gap);
+      const worst = T.watch(), had = await T.run(8, () => B.vacuum.k >= 1 && Math.abs(Math.hypot(T.ball.position.x - B.pos.x, T.ball.position.z - B.pos.z) - 0.19) < 0.007);
+      await T.run(0.3);
+      T.eyes = null; C.force('dance');
+      return { came, had, worst };
+    }, gap);
+    check(`ball ${gap * 100} cm from BH-22: it backs off, its tool comes down and it has it`, r.came && r.had);
+    clean(`ball ${gap * 100} cm from BH-22`, r.worst);
+  }
+}
 const lounge = () => { const T = __t; T.ctx.mode = 'walk'; T.ctx.free = true; T.me(11.5, 12, 0); T.put('bh22', [10.6, 9, 0], 'pause'); T.put('pishi', [3, 13, 0], 'sit'); T.put('jessi', [8.2, 9, -0.45], 'sniff'); };
 async function tag(p) {
   await p.evaluate(lounge);
@@ -280,7 +300,7 @@ async function ridecut(p) {
 }
 (async () => {
   const b = await launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] }), { p, errs } = await open(b);
-  for (const [id, part] of Object.entries({ nap, napcut, ball, ballcut, tag, tagcut, ride, ridecut })) if (ONLY.includes(id)) await part(p);
+  for (const [id, part] of Object.entries({ nap, napcut, ball, ballcut, ballnear, tag, tagcut, ride, ridecut })) if (ONLY.includes(id)) await part(p);
   check('no error in the page', !errs.length, errs.slice(0, 3).join(' | '));
   await b.close();
   process.exit(fails ? 1 : 0);

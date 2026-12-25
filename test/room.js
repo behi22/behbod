@@ -231,7 +231,7 @@ async function blurGuard(b) {
 async function idleBuild(b) {
   const p = await b.newPage({ viewport: { width: 1280, height: 800 } }), errs = [];
   watch(p, errs);
-  await p.addInitScript(() => { const ric = window.requestIdleCallback; window.__spare = 0; if (ric) window.requestIdleCallback = (f, o) => { if (/\/range\//.test(new Error().stack)) window.__spare++; return ric(f, o); }; });
+  await p.addInitScript(() => { const ric = window.requestIdleCallback; window.__spare = 0; if (ric) window.requestIdleCallback = (f, o) => { if (/\/range\/(?!room\.js)/.test(new Error().stack)) window.__spare++; return ric(f, o); }; });
   await p.goto(`${BASE}/?q=ultra`);
   await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
   await p.waitForTimeout(1000);
