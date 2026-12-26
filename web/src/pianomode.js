@@ -13,7 +13,7 @@ import { makePianoScreen, makeSongChip } from './pianoscreen.js';
 import { makePages } from './pianopages.js';
 import { makeMidiKeys } from './midikeys.js';
 import { makeKeySigns } from './keysigns.js';
-import { songBooks, bookThumb, bookPicture, warmBooks } from './songbooks.js';
+import { songBooks, bookThumb, warmBooks } from './songbooks.js';
 
 const RATES = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5], BREATH = 2500, PAUSE = 1.6;
 const SHOWN = 'loft.piano.letters', LOUD = 'loft.piano.loud', FORGOTTEN = ['loft.piano.mine', 'loft.notenames'];
@@ -27,7 +27,7 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, toas
   // The letters: not shown, for one hand, or for two.
   let hands = store?.get(SHOWN) === '2' ? 2 : 1, showLetters = store?.get(SHOWN) !== '0';
   for (const k of FORGOTTEN) store?.drop(k);
-  const chip = makeSongChip({ host: host.querySelector('.corner'), cover: bookPicture, stop: () => { wait(); piano.fadeSong(0.8); chip.show(null); } });
+  const chip = makeSongChip({ host: host.querySelector('.corner'), skip, stop: () => { wait(); piano.fadeSong(0.8); chip.show(null); } });
   const secs = () => performance.now() / 1000, finders = new WeakMap();
   const find = d => { let f = finders.get(d); if (!f) finders.set(d, f = finder(d.notes, n => Math.max(0.06, n.hold - 0.04))); return f; };
   const data = () => (song ? songData(song, duet && mode === 'listen') : null);
@@ -63,11 +63,17 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, toas
   const playing = () => (lesson ? !held : piano.playing);
   function partsOf(d) { const sizes = new Map(PARTS.map(p => [p, stepsOf(d.notes, p).reduce((n, s) => n + s.notes.length, 0)])); return PARTS.filter(p => sizes.get(p) && !(p === 'tune' && sizes.get('tune') === sizes.get('right'))); }
   // One song after another until told to stop: a breath after the last note, the next begins, sitting there or gone.
-  function wait(then) { clearTimeout(coming); coming = then ? setTimeout(() => { coming = 0; then(); }, BREATH) : 0; }
+  function wait(then, ms = BREATH) { clearTimeout(coming); coming = then ? setTimeout(() => { coming = 0; then(); }, ms) : 0; }
+  function onward() { song = shuffle.after(song); rest = 0; loop = loopFrom = null; }
   function another() {
     if (!soundOn()) { chip.show(null); if (active) say(); return; }
-    song = shuffle.after(song); rest = 0; loop = loopFrom = null;
+    onward();
     listen(0); if (!active) chip.show(data());
+  }
+  // From the bar: the name turns at once, the old song fades under it, and pressed again before the next begins it goes one further.
+  function skip() {
+    if (!soundOn()) { another(); return; }
+    onward(); chip.show(data()); piano.fadeSong(0.3); wait(() => listen(0), 350);
   }
   function letGo() { wait(); if (lesson) rest = lesson.at; else if (piano.song) rest = piano.song.at; piano.stopSong(); lesson = null; pedal(false); screen?.pedal(false); }
   function listen(from = rest) {
@@ -167,7 +173,7 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, toas
     const room = document.createElement('div'); room.inert = true; room.setAttribute('aria-hidden', 'true'); room.style.cssText = 'position:fixed;inset:0;z-index:31;opacity:.01;pointer-events:none'; document.body.append(room);
     const seen = async (frames = 2) => { for (let i = 0; i < frames; i++) await new Promise(r => { requestAnimationFrame(r); setTimeout(r, 100); }); await settle(); };
     const d = songData(SONGS[0].id), t = d.notes[20].t + 0.05, on = new Map([[60, 'left'], [73, 'right']]);
-    const nook = document.createElement('div'), left = makeSongChip({ host: nook, cover: bookPicture, stop: null }); nook.className = 'corner'; nook.style.zIndex = 40; room.append(nook);
+    const nook = document.createElement('div'), left = makeSongChip({ host: nook, stop: null, skip: null }); nook.className = 'corner'; nook.style.zIndex = 40; room.append(nook);
     try {
       const st = makePages(), s = makePianoScreen({ stage: st, on: act, coarse, midi: true, host: room });
       const base = { data: null, playing: false, music: false, part: 'both', parts: [], waits: true, rate: 1, loop: null, loopFrom: null, letters: letterKeys.letters(signs.say), reach: letterKeys.octaves, rows: 1, level: 1, cover: bookThumb };

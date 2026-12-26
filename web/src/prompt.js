@@ -34,7 +34,7 @@ export function makePrompt({ el, ring, scene, camera }) {
       const W = innerWidth, H = innerHeight, x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H;
       const lx = Math.min(W - EDGE - w, Math.max(EDGE, x - w / 2)), ly = Math.max(EDGE, y - LIFT - h);
       // Not over the bar of a song left playing, at the top right.
-      if (ly < 60 && lx + w > W - 430 && document.querySelector('.pc-chip')) return low(true);
+      if (ly < 60 && lx + w > W - 470 && document.querySelector('.pc-chip')) return low(true);
       low(false);
       if (Math.abs(x - px) < 0.4 && Math.abs(y - py) < 0.4) return;
       px = x; py = y;

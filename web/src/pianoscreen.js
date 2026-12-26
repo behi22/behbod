@@ -73,23 +73,28 @@ body[data-piano] .corner { z-index: 33; top: calc(10px + env(safe-area-inset-top
 @media (prefers-reduced-motion: reduce) { .ps-turn button { transition: none; animation: none !important; } }
 ${KEYS_CSS}
 /* A song left playing: on the top row, left of the icons and inside their box, so it stays beside them whatever their width. */
-.pc-chip { --left: 290px; position: absolute; right: calc(100% + 9px); top: -1px; bottom: -1px; box-sizing: border-box; width: max-content; max-width: calc(100vw - 100% - 26px - var(--left) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); display: flex; align-items: center; padding: 3px; border-radius: 13px; background: var(--glass); border: 1px solid var(--glass-line); color: #f1f5fb; font: 700 13px/1 'JetBrains Mono', ui-monospace, monospace; white-space: nowrap; transition: opacity .25s, transform .25s; }
+.pc-chip { --left: 290px; position: absolute; right: calc(100% + 9px); top: -1px; bottom: -1px; box-sizing: border-box; width: max-content; max-width: calc(100vw - 100% - 26px - var(--left) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); display: flex; align-items: center; padding: 3px; border-radius: 13px; background: var(--glass); border: 1px solid var(--glass-line); color: #f1f5fb; font: 700 13px/1 'JetBrains Mono', ui-monospace, monospace; white-space: nowrap; cursor: default; user-select: none; -webkit-user-select: none; transition: opacity .25s, transform .25s; }
 .pc-chip.off { opacity: 0; transform: translateY(-6px); pointer-events: none; }
-.pc-chip canvas { flex: none; width: 25px; height: 35px; margin-left: 3px; border-radius: 3px; box-shadow: 0 1px 5px rgba(0, 0, 0, .55); transition: opacity .3s; }
-.pc-text { min-width: 0; margin-left: 11px; } .pc-name { display: block; overflow: hidden; text-overflow: ellipsis; line-height: 16px; transition: opacity .3s; } .pc-chip.turn canvas, .pc-chip.turn .pc-name { opacity: 0; }
+.pc-eq { flex: none; display: flex; justify-content: center; gap: 2.5px; width: 18px; height: 16px; margin-left: 11px; } .pc-eq i { width: 2.5px; border-radius: 2px; background: var(--accent); transform: scaleY(.3); animation: pc-eq 1.1s ease-in-out infinite alternate; } .pc-eq i:nth-child(2) { animation-duration: .74s; } .pc-eq i:nth-child(3) { animation-duration: .92s; animation-delay: -.4s; } .pc-eq i:nth-child(4) { animation-duration: .81s; animation-delay: -.2s; }
+@keyframes pc-eq { 0% { transform: scaleY(.22); } 40% { transform: scaleY(.65); } 70% { transform: scaleY(.4); } 100% { transform: scaleY(1); } }
+.pc-text { min-width: 0; margin-left: 11px; } .pc-name { display: block; overflow: hidden; text-overflow: ellipsis; line-height: 16px; transition: opacity .3s; } .pc-chip.turn .pc-name { opacity: 0; }
 .pc-run { display: block; height: 2px; margin-top: 5px; border-radius: 2px; background: rgba(255, 255, 255, .17); } .pc-run i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transform: scaleX(0); transform-origin: 0 50%; will-change: transform; }
-.pc-line { flex: none; width: 1px; height: 20px; margin: 0 3px 0 12px; background: rgba(255, 255, 255, .14); } .pc-chip .ib { flex: none; } .pc-chip .ib svg { width: 17px; height: 17px; }
+.pc-line { flex: none; width: 1px; height: 20px; margin: 0 3px 0 12px; background: rgba(255, 255, 255, .14); } .pc-chip .ib { flex: none; transition: background .16s, color .16s; } .pc-chip .ib + .ib { margin-left: 1px; } .pc-chip .ib svg { width: 17px; height: 17px; transition: transform .16s cubic-bezier(.3, .7, .2, 1); } .pc-chip .ib:active svg { transform: scale(.92); }
+.pc-say { position: absolute; top: calc(100% + 12px); left: 50%; padding: 6px 10px; border-radius: 9px; background: var(--glass); border: 1px solid var(--glass-line); color: #f1f5fb; font: 700 12px/1 'JetBrains Mono', ui-monospace, monospace; pointer-events: none; opacity: 0; transform: translate(-50%, -4px); transition: opacity .16s, transform .16s; }
+.pc-chip .ib:focus-visible .pc-say { opacity: 1; transform: translate(-50%, 0); }
+@media (hover: hover) { .pc-chip .ib:hover { background: rgba(62, 230, 196, .14); color: var(--accent); } .pc-chip .ib:hover:not(:active) svg { transform: scale(1.1); } .pc-chip .ib:hover .pc-say { opacity: 1; transform: translate(-50%, 0); transition-delay: .25s; } }
 body[data-piano] .pc-chip { display: none; } body:is([data-mode="range"], [data-mode="saber"], [data-mode="gaze"], [data-mode="pens"]) .pc-chip { visibility: hidden; }
 /* At the desk of a low window it would lie on the computer's clock. */
 @media (max-height: 725px) and (min-width: 861px) { body[data-mode="desk"] .pc-chip { visibility: hidden; } }
-/* Too narrow for both, the name of the house steps aside while it is there, and the notices begin under it. */
+/* Too narrow for both, the notices begin under it, and narrower still the name of the house steps aside while it is there. */
 .tag { transition: opacity .3s; }
-@media (max-width: 815px) { .pc-chip { --left: 16px; } body:not([data-mode="range"], [data-mode="saber"], [data-mode="gaze"], [data-mode="pens"]) .hud:has(.pc-chip:not(.off)) .tag { opacity: 0; } .hud:has(.pc-chip:not(.off)) .lane { top: calc(64px + env(safe-area-inset-top, 0px)); } }
-@media (prefers-reduced-motion: reduce) { .pc-chip, .pc-chip *, .tag { transition: none; } .pc-chip.off { transform: none; } }
+@media (max-width: 815px) { .pc-chip { --left: 16px; } body:not([data-mode="range"], [data-mode="saber"], [data-mode="gaze"], [data-mode="pens"]) .hud:has(.pc-chip:not(.off)) .tag { opacity: 0; } }
+@media (max-width: 880px) { .hud:has(.pc-chip:not(.off)) .lane { top: calc(64px + env(safe-area-inset-top, 0px)); } }
+@media (prefers-reduced-motion: reduce) { .pc-chip, .pc-chip *, .tag { transition: none; } .pc-chip.off { transform: none; } .pc-eq i { animation: none; transform: scaleY(.6); } }
 `;
 const el = (tag, cls = '', ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
 const icon = (d, s = 18) => { const i = el('i'); i.innerHTML = `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="currentColor" aria-hidden="true">${d}</svg>`; return i.firstChild; };
-const I = { play: '<path d="M7 4.6v14.8a1 1 0 0 0 1.5.86l12-7.4a1 1 0 0 0 0-1.72l-12-7.4A1 1 0 0 0 7 4.6z"/>', pause: '<path d="M6 4.5h4.2v15H6zM13.8 4.5H18v15h-4.2z"/>', stop: '<rect x="5.5" y="5.5" width="13" height="13" rx="2.4"/>', start: '<path d="M5 5h2.6v14H5zM19.5 5.6v12.8a.8.8 0 0 1-1.25.66L9 12.66a.8.8 0 0 1 0-1.32l9.25-6.4a.8.8 0 0 1 1.25.66z"/>',
+const I = { play: '<path d="M7 4.6v14.8a1 1 0 0 0 1.5.86l12-7.4a1 1 0 0 0 0-1.72l-12-7.4A1 1 0 0 0 7 4.6z"/>', pause: '<path d="M6 4.5h4.2v15H6zM13.8 4.5H18v15h-4.2z"/>', stop: '<rect x="5.5" y="5.5" width="13" height="13" rx="2.4"/>', skip: '<path d="M5 6.3v11.4a1.2 1.2 0 0 0 1.85 1L15.6 13a1.2 1.2 0 0 0 0-2L6.85 5.3A1.2 1.2 0 0 0 5 6.3z"/><rect x="17" y="5" width="2.7" height="14" rx="1.2"/>', start: '<path d="M5 5h2.6v14H5zM19.5 5.6v12.8a.8.8 0 0 1-1.25.66L9 12.66a.8.8 0 0 1 0-1.32l9.25-6.4a.8.8 0 0 1 1.25.66z"/>',
   book: '<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v14.5H6.7a1.6 1.6 0 1 0 0 3H20V22H6.5A2.5 2.5 0 0 1 4 19.5zM8 6v1.8h8V6zm0 3.6v1.8h5.5V9.6z"/>',
   loud: '<path d="M3 9.2v5.6h3.6L12 19.4V4.6L6.600 9.200zM14.600 8.100v1.900a2.400 2.400 0 0 1 0 4v1.900a4.200 4.200 0 0 0 0-7.800zM14.600 4.300v2a5.900 5.900 0 0 1 0 11.400v2a7.800 7.800 0 0 0 0-15.400z"/>', again: '<path d="M7 6h9.500V3.200L21.300 7.200l-4.800 4V8H7a3 3 0 0 0-3 3v1.500H2V11a5 5 0 0 1 5-5zM17 18H7.500v2.800l-4.800-4 4.800-4V16H17a3 3 0 0 0 3-3v-1.500h2V13a5 5 0 0 1-5 5z"/>',
   midi: '<path fill-rule="evenodd" d="M4.500 5h15A1.500 1.500 0 0 1 21 6.500v11a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17.500v-11A1.500 1.500 0 0 1 4.500 5zM5 7v10h3.300v-4H7.200V7zm4.800 0v6H9v4h6v-4h-.8V7zM16.800 7v6h-1.100v4H19V7z"/>', letters: '<path fill-rule="evenodd" d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm5.700 4L7 17h2.400l.7-2.100h3.800l.7 2.100H17L13.300 7zM12 9.500l1.200 3.500h-2.400z"/>', robot: '<path fill-rule="evenodd" d="M12 3a6 6 0 0 1 6 6v1H6V9a6 6 0 0 1 6-6zm1.500 3a1.300 1.300 0 1 0 0 2.600 1.300 1.300 0 0 0 0-2.600zM12 11.200a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2.600a2.400 2.400 0 1 0 0 4.800 2.400 2.400 0 0 0 0-4.800z"/>' };
@@ -196,30 +201,26 @@ export function makePianoScreen({ stage, on, coarse, midi, host = null }) {
   };
 }
 
-// What says that a song was left playing and how far it is, and stops it, wherever in the house one is. It stands in the box of the
-// icons (`host`); `cover` gives a song's book once its picture is in.
-export function makeSongChip({ host, cover, stop }) {
+// What says that a song was left playing and how far it is, with its stop and its next, wherever in the house one is. It stands in
+// the box of the icons (`host`).
+export function makeSongChip({ host, stop, skip }) {
   pianoStyle();
-  const art = el('canvas'), name = el('span', 'pc-name'), run = el('i'), text = el('span', 'pc-text', name, el('span', 'pc-run', run)), b = el('button', 'ib', icon(I.stop, 17));
-  const chip = el('div', 'pc-chip off', art, text, el('i', 'pc-line'), b), calm = matchMedia('(prefers-reduced-motion: reduce)');
-  name.setAttribute('role', 'status'); b.type = 'button'; b.title = 'Stop the music'; b.setAttribute('aria-label', b.title); b.addEventListener('click', stop);
+  const name = el('span', 'pc-name'), run = el('i'), text = el('span', 'pc-text', name, el('span', 'pc-run', run)), calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const press = (d, says, label, does) => { const b = el('button', 'ib', icon(d, 17), el('span', 'pc-say', says)); b.type = 'button'; b.setAttribute('aria-label', label); b.addEventListener('click', does); return b; };
+  const chip = el('div', 'pc-chip off', el('i', 'pc-eq', el('i'), el('i'), el('i'), el('i')), text, el('i', 'pc-line'), press(I.stop, 'Stop', 'Stop the music', stop), press(I.skip, 'Next song', 'Next song', skip));
+  name.setAttribute('role', 'status');
   let on = null, timer = 0, far = 0;
-  function put(song, pic) {
-    name.textContent = song.title; art.width = Math.round(25 * devicePixelRatio); art.height = Math.round(35 * devicePixelRatio);
-    const g = art.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(pic, 0, 0, art.width, art.height);
-  }
   const wide = () => text.getBoundingClientRect().width;
   return {
     get on() { return !!on; },
     // The song that plays, or null when there is none.
-    async show(song) {
+    show(song) {
       on = song; clearTimeout(timer);
       if (!song) { chip.classList.add('off'); timer = setTimeout(() => chip.remove(), 250); return; }
-      const pic = await cover(song.id); if (on !== song) return;
-      if (chip.matches('.off')) { chip.classList.remove('turn'); if (!chip.isConnected) host.append(chip); put(song, pic); void chip.offsetWidth; chip.classList.remove('off'); return; }
+      if (chip.matches('.off')) { chip.classList.remove('turn'); if (!chip.isConnected) host.append(chip); name.textContent = song.title; void chip.offsetWidth; chip.classList.remove('off'); return; }
       // From one song to the next: the old name fades, the bar grows or shrinks to the new one, and it fades in.
       chip.classList.add('turn');
-      timer = setTimeout(() => { const was = wide(); put(song, pic); if (!calm.matches) text.animate([{ width: `${was}px` }, { width: `${wide()}px` }], { duration: 400, easing: 'cubic-bezier(.3, .7, .2, 1)' }); chip.classList.remove('turn'); }, calm.matches ? 0 : 280);
+      timer = setTimeout(() => { const was = wide(); name.textContent = song.title; if (!calm.matches) text.animate([{ width: `${was}px` }, { width: `${wide()}px` }], { duration: 400, easing: 'cubic-bezier(.3, .7, .2, 1)' }); chip.classList.remove('turn'); }, calm.matches ? 0 : 280);
     },
     // How far the song is, 0 to 1, in steps of less than half a pixel: nothing is laid out or painted for it.
     at(part) { const to = Math.round(Math.max(0, Math.min(1, part)) * 500) / 500; if (to !== far) { far = to; run.style.transform = `scaleX(${to})`; } },

@@ -80,8 +80,6 @@ function style() { boundStyle(); if (!document.getElementById('bk-css')) { const
 
 // The small book on the piano's screen: the song's, or a plain one.
 export const bookThumb = boundFront;
-// The same, given once its picture is in.
-export const bookPicture = id => { const c = bookThumb(id); return boundReady().then(() => c); };
 // Paints every book ahead, behind the film. Done when it resolves.
 export function warmBooks() {
   style(); bookThumb(null);

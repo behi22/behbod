@@ -31,11 +31,11 @@ const state = p => p.evaluate(() => __loft.pianoMode.state);
 // The bar of the song left playing: what it says, how far its line is, and how it stands to the icons and to all that may be near it.
 const bar = p => p.evaluate(() => {
   const at = q => [...document.querySelectorAll(q)].filter(e => { const s = getComputedStyle(e); return e.getClientRects().length && s.visibility === 'visible' && +s.opacity > 0.05; }).map(e => { if (!e.matches('.clk')) return e.getBoundingClientRect(); const n = document.createRange(); n.selectNodeContents(e); return n.getBoundingClientRect(); }), c = at('.pc-chip')[0], k = at('.corner')[0]; if (!c) return null;
-  const n = document.querySelector('.pc-name'), b = document.querySelector('.pc-chip button'), r = b.getBoundingClientRect(), bad = [];
+  const n = document.querySelector('.pc-name'), both = [...document.querySelectorAll('.pc-chip button')], bad = [];
   if (Math.abs(c.top - k.top) > 0.6 || Math.abs(c.bottom - k.bottom) > 0.6) bad.push(`not as high as the icons: ${c.top} ${c.bottom}, ${k.top} ${k.bottom}`); if (Math.abs(k.left - c.right - 8) > 0.6) bad.push(`${k.left - c.right} px from the icons`); if (c.left < 8) bad.push('off the screen');
   for (const q of ['.tag', '.lane .nt', '.up.on', '.prompt.on', '.pring.on', '.wd', '.dt-bar .clk']) for (const o of at(q)) if (o.left < c.right && c.left < o.right && o.top + (q === '.dt-bar .clk' ? 3 : 0) < c.bottom && c.top < o.bottom) bad.push(`on ${q}`);
-  if (!b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) bad.push('its button is covered');
-  return { says: n.textContent, whole: n.scrollWidth <= n.clientWidth, size: n.getBoundingClientRect().height, button: [b.title, b.getAttribute('aria-label'), b.textContent, r.width, r.height].join(), far: new DOMMatrix(getComputedStyle(document.querySelector('.pc-run i')).transform).a, painted: document.querySelector('.pc-chip canvas').getContext('2d').getImageData(12, 20, 1, 1).data[3], bad };
+  for (const b of both) { const r = b.getBoundingClientRect(); if (!b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) bad.push(`${b.textContent} is covered`); }
+  return { says: n.textContent, whole: n.scrollWidth <= n.clientWidth, size: n.getBoundingClientRect().height, buttons: both.map(b => [b.getAttribute('aria-label'), b.textContent, b.offsetWidth, b.offsetHeight].join()).join(' | '), titles: document.querySelectorAll('.pc-chip[title], .pc-chip [title]').length, far: new DOMMatrix(getComputedStyle(document.querySelector('.pc-run i')).transform).a, moves: document.querySelectorAll('.pc-eq i').length === 4 && document.querySelector('.pc-eq i').getAnimations().length === 1, bad };
 });
 const button = (p, text) => p.locator('.ps button:visible', { hasText: text }).first();
 const take = (p, id, to) => p.evaluate(([i, t]) => __loft.pianoMode.take(i, t), [id, to]);
@@ -228,9 +228,23 @@ const RUN = {
     await take(p, 'golden-dreams', 'listen'); await until(p, () => __loft.audio.piano.playing); await p.waitForTimeout(400);
     await button(p, 'Leave it playing').click(); await until(p, () => __loft.mode === 'walk'); await p.waitForTimeout(1500);
     const left = await bar(p), sheet = await p.evaluate(() => __loft.audio.piano.playing && __piano.sheet.state.song); await shot(p, 'left');
-    check('stand: the second choice leaves it playing, and beside the two icons the house says what plays, with its book and a button to stop it', music && sheet === 'golden-dreams' && left?.says === 'Golden Dreams' && !left.bad.length && left.painted === 255 && left.button === 'Stop the music,Stop the music,,36,36', JSON.stringify({ sheet, left }));
+    check('stand: the second choice leaves it playing, and beside the two icons the house says what plays, with small moving bars, a stop and a next', music && sheet === 'golden-dreams' && left?.says === 'Golden Dreams' && !left.bad.length && left.moves && !left.titles && left.buttons === 'Stop the music,Stop,36,36 | Next song,Next song,36,36', JSON.stringify({ sheet, left }));
     const far = await p.evaluate(async () => { const P = __loft.audio.piano, i = document.querySelector('.pc-run i'), here = () => [new DOMMatrix(getComputedStyle(i).transform).a, P.song.at / P.song.data.duration], out = [here()]; P.seek(P.song.data.duration / 2); await new Promise(r => setTimeout(r, 600)); out.push(here()); await new Promise(r => setTimeout(r, 3000)); out.push(here()); return out; });
     check('stand: the line under the name is as far as the song, and goes on with it', far.every(([a, b]) => Math.abs(a - b) < 0.004) && far[1][0] > 0.5 && far[2][0] > far[1][0], JSON.stringify(far));
+    // The mouse on the bar, and on its two buttons.
+    const said = async q => { await p.hover(q); await p.waitForTimeout(700); return p.evaluate(s => ({ arrow: getComputedStyle(document.querySelector(s)).cursor, said: [...document.querySelectorAll('.pc-say')].filter(e => +getComputedStyle(e).opacity > 0.9).map(e => e.textContent).join() }), q); };
+    const hover = [await said('.pc-name'), await said('.pc-chip .ib:nth-of-type(1)'), await said('.pc-chip .ib:nth-of-type(2)')]; await shot(p, 'hover');
+    check('stand: the mouse on the bar stays an arrow and says nothing; on a button its own small label comes', JSON.stringify(hover) === JSON.stringify([{ arrow: 'default', said: '' }, { arrow: 'pointer', said: 'Stop' }, { arrow: 'pointer', said: 'Next song' }]), JSON.stringify(hover));
+    const skipped = await p.evaluate(async () => {
+      const P = __loft.audio.piano, b = document.querySelectorAll('.pc-chip button')[1], nap = ms => new Promise(r => setTimeout(r, ms)), out = [P.song.id], name = () => document.querySelector('.pc-name').textContent;
+      b.click(); await nap(900); out.push(P.song?.id); const one = P.playing && name() === P.song.data.title && P.song.at < 2;
+      for (let i = 0; i < 3; i++) { b.click(); await nap(60); } await nap(900); out.push(P.song?.id); return { out, one, two: P.playing && name() === P.song.data.title && P.song.at < 2 };
+    });
+    check('stand: next goes to another song at once, however fast it is pressed, and the bar says which', skipped.one && skipped.two && new Set(skipped.out).size === 3, JSON.stringify(skipped));
+    await p.click('.pc-chip .ib:nth-of-type(2)'); await p.keyboard.press('KeyP'); await p.waitForTimeout(1500);
+    check('stand: stopped right after next, nothing begins', await p.evaluate(() => !__loft.audio.piano.song && !document.querySelector('.pc-chip')));
+    await p.evaluate(() => __loft.act('piano')); await until(p, () => __loft.mode === 'sit' && document.querySelector('.ps')); await p.waitForTimeout(1600);
+    await take(p, 'golden-dreams', 'listen'); await until(p, () => __loft.audio.piano.playing); await button(p, 'Leave it playing').click(); await until(p, () => __loft.mode === 'walk'); await p.waitForTimeout(900);
     // To the end of a song and into the next, whoever is there to hear it.
     const over = async () => { const was = await p.evaluate(() => { const s = __loft.audio.piano.song; __loft.audio.piano.seek(s.data.duration - 0.6); return s.id; }), quiet = await until(p, () => !__loft.audio.piano.song, null, 9000); return { was, quiet }; };
     const next = async was => ((await until(p, w => __loft.audio.piano.playing && __loft.audio.piano.song.id !== w, was, 6000)) ? p.evaluate(() => ({ id: __loft.audio.piano.song.id, title: __loft.audio.piano.song.data.title, far: new DOMMatrix(getComputedStyle(document.querySelector('.pc-run i') || document.body).transform).a, lit: document.querySelector('.ps') ? __loft.pianoMode.state.song : null })) : null);
