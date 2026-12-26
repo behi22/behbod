@@ -48,7 +48,9 @@ const LEFT = ['KeyZ', 'KeyS', 'KeyX', 'KeyD', 'KeyC', 'KeyV', 'KeyG', 'KeyB', 'K
 const RIGHT = ['KeyQ', 'Digit2', 'KeyW', 'Digit3', 'KeyE', 'KeyR', 'Digit5', 'KeyT', 'Digit6', 'KeyY', 'Digit7', 'KeyU', 'KeyI', 'Digit9', 'KeyO', 'Digit0', 'KeyP'];
 export const ROW = HAND.length;
 const SIGNS = { Semicolon: ';', Comma: ',', Period: '.', Slash: '/' };
-const sign = code => SIGNS[code] || code.replace(/^(Key|Digit)/, '');
+// What stands on a key of an English keyboard; others are asked for theirs (keysigns.js).
+export const sign = code => SIGNS[code] || code.replace(/^(Key|Digit)/, '');
+export const LETTER_KEYS = [...new Set([...HAND, ...LEFT, ...RIGHT])];
 const LOW = 21, HIGH = 108;
 // How far a row moves, in octaves: its C from under the lowest key to the last C but one, so most of its letters always play.
 const DOWN = -4, UP = 3;
@@ -71,7 +73,8 @@ export function makeKeyMap(base = 60) {
     const r = RIGHT.indexOf(code), l = LEFT.indexOf(code);
     return r >= 0 ? base + 12 * two[1] + r : l >= 0 ? base + 12 * two[0] + l : null;
   };
-  const shift = d => { if (rows === 1) one = clamp(one + d); else two = two.map(o => clamp(o + d)); };
+  // `row`: only the left hand's (0) or the right hand's (1) of the two, which stop where they meet; moved together they keep their places beside each other.
+  const shift = (d, row = null) => { if (rows === 1) { one = clamp(one + d); return; } if (row === null) { const by = d < 0 ? Math.max(d, DOWN - Math.min(...two)) : Math.min(d, UP - Math.max(...two)); two = two.map(o => o + by); return; } const to = two.map((o, i) => (row === i ? clamp(o + d) : o)); if (to[0] < to[1] || to[1] - to[0] >= two[1] - two[0]) two = to; };
   return {
     get octave() { return rows === 1 ? one : two[1]; },
     get octaves() { return rows === 1 ? [one] : [...two]; },
@@ -81,8 +84,8 @@ export function makeKeyMap(base = 60) {
     get rows() { return rows; },
     setRows(n) { rows = n === 2 ? 2 : 1; },
     shift,
-    // What each letter plays now: [key, letter], the upper row's letter first where both reach a key.
-    letters() { const out = new Map(); for (const code of rows === 1 ? HAND : [...RIGHT, ...LEFT]) { const m = place(code); if (m >= LOW && m <= HIGH && !out.has(m)) out.set(m, sign(code)); } return out; },
+    // What each letter plays now: each key with its letter as `say` has it and its row (0 left, 1 right), the right hand's where both reach a key.
+    letters(say = sign) { const out = new Map(); for (const code of rows === 1 ? HAND : [...RIGHT, ...LEFT]) { const m = place(code); if (m >= LOW && m <= HIGH && !out.has(m)) out.set(m, { code, letter: say(code), row: rows === 1 || RIGHT.includes(code) ? 1 : 0 }); } return out; },
     keyToMidi(code, type = 'keydown', repeat = false) {
       if (code && typeof code === 'object') { type = code.type || type; repeat = !!code.repeat; code = code.code; }
       const up = type === 'keyup';

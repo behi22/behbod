@@ -79,7 +79,7 @@ export function makePiano(env) {
     s.finish(false);
   }
 
-  // `id`, or a song's own data. `from`: where to start, in seconds; `rate`: 1 as written, less is slower; `loop`: a part
+  // `from`: where to start, in seconds; `rate`: 1 as written, less is slower; `loop`: a part
   // [from, to] played over and over; `hold`: made ready, but it waits for resume().
   function playSong(id, { duet = false, from = 0, rate = 1, loop = null, hold = false, onEnd = null } = {}) {
     stopSong(); unfade();
@@ -99,6 +99,8 @@ export function makePiano(env) {
     const job = {
       id: data.id, data, run: ++runs,
       get at() { return Math.max(from && at0 === from ? from : -0.2, songAt(heard(ctx))); },
+      // From where on its notes are set down: what began before that is not heard.
+      get since() { return at0; },
       get paused() { return still; }, get rate() { return rate; }, get loop() { return loop; },
       finish(natural) {
         if (done) return;
@@ -165,7 +167,7 @@ export function makePiano(env) {
     get playing() { return !!song && !song.paused; },
     // The song on now: its id and data, its run (a new start, or a jump back, is a new run), how far in it is as heard, and
     // whether it stands still.
-    get song() { return song ? { id: song.id, data: song.data, run: song.run, at: song.at, live: true, paused: song.paused, rate: song.rate, loop: song.loop } : null; },
+    get song() { return song ? { id: song.id, data: song.data, run: song.run, at: song.at, since: song.since, live: true, paused: song.paused, rate: song.rate, loop: song.loop } : null; },
     pause() { song?.pause(); }, resume() { song?.resume(); }, seek(t) { song?.seek(t); }, setRate(r) { song?.setRate(r); }, setLoop(l) { song?.setLoop(l); },
     // Seconds since a key last sounded (played or from a song).
     get idle() { return (performance.now() - lastNote) / 1000; },

@@ -1,10 +1,9 @@
 // The piano's own things, on a computer and a phone, lamps on and off:
-//   the note names on the keys;
 //   the real 88 keys going down;
 //   the lamp that warms while it plays;
 //   the sheet music that turns its pages with the song;
 //   a song asked for with the sound left off on an earlier visit.
-//   LOFT_URL=http://127.0.0.1:8822 node test/piano.js [names|keys|lamp|sheet|silent|phone|all]
+//   LOFT_URL=http://127.0.0.1:8822 node test/piano.js [keys|lamp|sheet|silent|phone|all]
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810';
@@ -76,47 +75,11 @@ const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]];
 
 (async () => {
   const SH = await import('../web/src/pure/sheet.js');
-  const { noteName } = await import('../web/src/pure/pianokeys.js');
   const b = await launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
   try {
-    // ---------- the note names ----------
-    if (want('names')) {
-      const { ctx, p, errs } = await open(b, DESK, { extra: '&way=fall' });
-      await sit(p);
-      const state = () => p.evaluate(() => ({ names: document.querySelectorAll('.ps-k em').length, letters: [...document.querySelectorAll('.ps-w span')].map(s => s.textContent).join(''), pressed: [...document.querySelectorAll('.ps button')].find(b => b.textContent === 'Note names')?.getAttribute('aria-pressed') }));
-      const off = await state();
-      check('the note names are hidden at first, the letters on the keys they play', off.names === 0 && off.pressed === 'false' && off.letters === 'ASDFGHJKL;', JSON.stringify(off));
-      await p.keyboard.press('KeyN');
-      await p.waitForTimeout(150);
-      const on = await p.evaluate(() => [...document.querySelectorAll('.ps-k')].map(k => {
-        const n = k.querySelector('em'); if (!n) return { m: +k.dataset.m, black: k.classList.contains('ps-x') };
-        const r = document.createRange(); r.selectNodeContents(n); const box = r.getBoundingClientRect(), key = k.getBoundingClientRect();
-        return { m: +k.dataset.m, black: k.classList.contains('ps-x'), text: n.textContent, px: parseFloat(getComputedStyle(n).fontSize), fits: box.left >= key.left - 0.5 && box.right <= key.right + 0.5 };
-      }));
-      const white = on.filter(k => !k.black);
-      check('N shows the name of every white key of the 88, the octave on each C', on.length === 88 && white.length === 52 && white.every(k => k.text === noteName(k.m)), white.slice(0, 8).map(k => k.text).join(' '));
-      check('every name fits inside its key at a readable size', on.every(k => !k.text || (k.fits && k.px >= 9)), JSON.stringify(on.filter(k => k.text && (!k.fits || k.px < 9)).slice(0, 3)));
-      check('the button says the names are on', (await button(p, 'Note names').getAttribute('aria-pressed')) === 'true');
-      // With Ctrl held, N is the browser's new window: the piano leaves it alone.
-      const browsers = await p.evaluate(() => { const e = new KeyboardEvent('keydown', { code: 'KeyN', key: 'n', ctrlKey: true, bubbles: true, cancelable: true }); window.dispatchEvent(e); return [e.defaultPrevented, document.querySelectorAll('.ps-k em').length > 0]; });
-      check('Ctrl and N is left to the browser', browsers[0] === false && browsers[1] === true, JSON.stringify(browsers));
-      // Kept for the next visit, and through standing up and sitting down again.
-      await p.keyboard.press('Escape'); await p.waitForTimeout(1500);
-      await p.reload();
-      await p.waitForFunction(() => window.__loft && window.__loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
-      await sit(p);
-      const kept = (await state()).names > 0;
-      await button(p, 'Note names').click();
-      await p.waitForTimeout(150);
-      const after = [(await state()).names > 0, await p.evaluate(() => localStorage.getItem('loft.notenames'))];
-      check('the choice is remembered on the next visit, and a click turns them off again', kept && after[0] === false && after[1] === '0', JSON.stringify({ kept, after }));
-      check('names: no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
-      await ctx.close();
-    }
-
     // ---------- the real keys ----------
     if (want('keys')) {
-      const { ctx, p, errs } = await open(b, DESK, { extra: '&way=keys' });
+      const { ctx, p, errs } = await open(b, DESK);
       await sit(p);
       const down = m => p.evaluate(async k => { const T = await import('three'), i = __piano.lights.root, black = [1, 3, 6, 8, 10].includes(k % 12), mesh = i.getObjectByName(black ? 'piano_blacks' : 'piano_whites'); let n = 0; for (let j = 21; j < k; j++) if ([1, 3, 6, 8, 10].includes(j % 12) === black) n++; const M = new T.Matrix4(); mesh.getMatrixAt(n, M); return new T.Euler().setFromRotationMatrix(M).x; }, m);
       const before = [await down(60), await down(61)];
@@ -125,13 +88,10 @@ const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]];
       await p.keyboard.up('KeyA'); await p.keyboard.up('KeyW'); await p.waitForTimeout(500);
       const up = [await down(60), await down(61)];
       check('two letters at once press two real keys down, held as long as they are, and they come back up', before.every(v => Math.abs(v) < 1e-6) && held[0] > 0.04 && held[1] > 0.04 && Math.abs(held[2]) < 1e-6 && up.every(v => Math.abs(v) < 1e-6), JSON.stringify({ before, held, up }));
-      const hit = await p.evaluate(async () => { const T = await import('three'), v = __piano.lights.middle.clone().add(new T.Vector3(0, 0.004, 0.05)).project(__loft.camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; });
-      await p.mouse.move(...hit); await p.mouse.down(); await p.waitForTimeout(120);
-      const one = await p.evaluate(() => __loft.pianoMode.state.lit);
-      await p.mouse.move(hit[0] + 160, hit[1], { steps: 12 }); await p.waitForTimeout(80);
-      const slid = await p.evaluate(() => __loft.pianoMode.state.lit); await p.mouse.up(); await p.waitForTimeout(80);
-      const none = await p.evaluate(() => __loft.pianoMode.state.lit);
-      check('the mouse plays the real keys and slides along them, one key at a time', one.length === 1 && slid.length === 1 && slid[0] > one[0] + 3 && !none.length, JSON.stringify({ one, slid, none }));
+      // The mouse on the keys of the screen presses the real ones too, and a song that is played for you.
+      const k = await p.locator('.ps-k[data-m="72"]').boundingBox(); await p.mouse.move(k.x + k.width / 2, k.y + k.height - 6); await p.mouse.down(); await p.waitForTimeout(250);
+      const under = await down(72), glow = await p.evaluate(() => __piano.lights.light.geometry.instanceCount); await p.mouse.up(); await p.waitForTimeout(300);
+      check('a key pressed on the screen goes down on the piano, with its light, and comes up again', under > 0.04 && glow === 1 && Math.abs(await down(72)) < 1e-6, JSON.stringify({ under, glow }));
       check('the old short keys are gone from under them', await p.evaluate(() => __piano.lights.cleared > 0));
       check('keys: no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
@@ -140,7 +100,7 @@ const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]];
     // ---------- a song with the sound left off ----------
     // A page opened straight in is one of a visitor who turned the sound off last time (see quiet.js).
     if (want('silent')) for (const [what, opts] of [['computer', DESK], ['phone', PHONE]]) {
-      const { ctx, p, errs } = await open(b, opts, { extra: '&way=fall' });
+      const { ctx, p, errs } = await open(b, opts);
       await sit(p);
       const song = () => p.evaluate(() => ({ made: !!__loft.sound.ctx, playing: __loft.audio.piano.playing, earned: __loft.progress.has('piano'), says: document.getElementById('toast').textContent, lit: document.querySelectorAll('.ps-k.on').length }));
       await take(p, 'fur-elise', 'listen');
@@ -205,7 +165,7 @@ const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]];
 
     // ---------- the sheet music ----------
     if (want('sheet')) {
-      const { ctx, p, errs } = await open(b, DESK, { sound: true, extra: '&way=fall' });
+      const { ctx, p, errs } = await open(b, DESK, { sound: true });
       const st0 = await p.evaluate(() => ({ ...__piano.sheet.state, w: __loft.screens.textures.sheet.image.width, h: __loft.screens.textures.sheet.image.height, leaf: __piano.sheet.leaf.visible }));
       check('the desk opens at the first song\'s first two pages, nothing turning', st0.song === 'golden-dreams' && st0.spread === 0 && st0.left === 0 && st0.right === 1 && !st0.turn && !st0.leaf && st0.w === 840 && st0.h === 560, JSON.stringify(st0));
       await sit(p);
@@ -320,7 +280,7 @@ const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]];
 
     // ---------- on a phone ----------
     if (want('phone')) {
-      const { ctx, p, errs } = await open(b, PHONE, { extra: '&way=fall' });
+      const { ctx, p, errs } = await open(b, PHONE);
       await sit(p);
       const ph = await p.evaluate(() => {
         const keys = [...document.querySelectorAll('.ps-w')].map(k => k.getBoundingClientRect()), small = [...document.querySelectorAll('.ps button')].filter(b => b.getClientRects().length).map(b => [b.textContent || b.getAttribute('aria-label'), b.getBoundingClientRect()]).filter(([, r]) => r.width < 43.5 || r.height < 41.5 || r.left < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5).map(([t]) => t);

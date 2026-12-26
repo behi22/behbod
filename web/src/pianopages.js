@@ -1,74 +1,85 @@
 // The song's own pages, open and large, each note lit while it sounds; what you play yourself is written out note by note as it
-// goes. The pages turn by themselves, or go where you go.
-import { score, spreadOfBar, barAt, spreadAt } from './pure/sheet.js';
+// goes. A page turns in the moment between the last note on it and the first one on the next.
+import { score } from './pure/sheet.js';
+import { follow } from './pure/follow.js';
 import { drawSide, PAGE } from './sheetdraw.js';
-import { drawNotePage, placeNote, headAt, NOTEPAGE } from './notepage.js';
-import { isBlack } from './pure/pianokeys.js';
+import { drawNotePage, placeNotes, headAt, NOTEPAGE, SPAN } from './notepage.js';
+import { WORLDS, WORLD } from './pure/pianolooks.js';
 
-const SPAN = 6;                             // seconds on one line of a page written as it goes
+const INK = WORLDS[WORLD].ink, AHEAD = 6;     // pages kept drawn: two open, two under the turn, and one each way on a phone
+const el = (cls, ...kids) => { const e = document.createElement('div'); e.className = cls; e.append(...kids); return e; };
+const calm = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 
 export function makePages() {
-  const el = document.createElement('div'); el.className = 'ps-pages'; el.setAttribute('aria-hidden', 'true');
-  const leaves = [0, 1].map(i => {
-    const leaf = document.createElement('div'); leaf.className = `ps-leaf ${i ? 'ps-r' : 'ps-l'}`;
-    const page = document.createElement('canvas'), over = document.createElement('canvas'); leaf.append(page, over); el.append(leaf);
-    return { leaf, page, over, g: page.getContext('2d'), o: over.getContext('2d'), marks: [], key: '' };
-  });
-  let scale = 1, single = false, wide = 0;
+  const L = el('ps-slot'), R = el('ps-slot'), front = el('ps-slot'), back = el('ps-slot'), flip = el('ps-flip', front, back), book = el('ps-book', L, R, flip), root = el('ps-pages', book); root.setAttribute('aria-hidden', 'true');
+  const followers = new WeakMap(), pages = [];
+  let scale = 1, single = false, wide = 0, uses = 0, turned = -1, written = null;
   function fit() {
-    const r = el.getBoundingClientRect(), printed = PAGE.w / PAGE.h;
+    const r = root.getBoundingClientRect(), shape = PAGE.w / PAGE.h; if (!r.width) return;
     single = r.width < r.height * 1.05;
-    const h = Math.min(r.height - 8, (r.width - 24) / (single ? printed : 2 * printed)), w = h * printed;
+    const h = Math.min(r.height - 4, (r.width - 24) / (single ? shape : 2 * shape)), w = h * shape;
     scale = (h / PAGE.h) * Math.min(2, devicePixelRatio || 1); wide = w;
-    el.classList.toggle('one', single);
-    for (const l of leaves) { l.leaf.style.width = `${w}px`; l.leaf.style.height = `${h}px`; for (const c of [l.page, l.over]) { c.width = Math.round(PAGE.w * scale); c.height = Math.round(PAGE.h * scale); } l.key = ''; }
+    book.style.width = `${single ? w : 2 * w}px`; book.style.height = `${h}px`; R.hidden = single;
+    L.style.left = '0'; L.style.width = R.style.width = flip.style.width = `${w}px`; R.style.left = `${w}px`; flip.style.left = single ? '0' : `${w}px`;
+    for (const p of pages) { for (const c of [p.page, p.over]) { c.width = Math.round(PAGE.w * scale); c.height = Math.round(PAGE.h * scale); } p.key = ''; p.lit = ''; }
+    written = null;
   }
-  // When each written note sounds: by the bar and the beat it is on.
-  const timed = (sc, marks) => marks.map(m => { if (m.end) return m; const a = sc.starts[m.bar], long = sc.starts[m.bar + 1] - a; return { ...m, t: a + (m.beat / sc.bpb) * long, end: a + ((m.beat + m.dur) / sc.bpb) * long }; });
-  function printed(l, sc, n, side) {
-    const key = `${sc.id}:${n}`;
-    if (l.key === key) return;
-    l.key = key; const marks = [];
-    l.g.setTransform(scale, 0, 0, scale, 0, 0); drawSide(l.g, sc, n, side, 0, marks);
-    l.marks = timed(sc, marks);
+  // A page that is drawn already, or the one longest unused drawn anew.
+  function sheet(key, draw, keep = []) {
+    let p = pages.find(q => q.key === key);
+    if (!p) {
+      const spare = pages.filter(q => !keep.includes(q)).sort((a, b) => a.used - b.used)[0];
+      if (pages.length < AHEAD) { const page = document.createElement('canvas'), over = document.createElement('canvas'), box = el('ps-sheet', page, over); for (const c of [page, over]) { c.width = Math.round(PAGE.w * scale); c.height = Math.round(PAGE.h * scale); } p = { box, page, over, g: page.getContext('2d'), o: over.getContext('2d'), heads: [], lit: '' }; pages.push(p); } else p = spare;
+      p.key = key; p.lit = ''; p.o.setTransform(1, 0, 0, 1, 0, 0); p.o.clearRect(0, 0, p.over.width, p.over.height); draw(p);
+    }
+    p.used = ++uses; return p;
   }
-  function written(l, notes, bars, from, key) {
-    if (l.key === key) return;
-    l.key = key; l.marks = [];
-    const k = (scale * PAGE.w) / NOTEPAGE.w;
-    l.g.setTransform(scale, 0, 0, scale, 0, 0); l.g.fillStyle = '#f4f1e8'; l.g.fillRect(0, 0, PAGE.w, PAGE.h);
-    l.g.setTransform(k, 0, 0, k, 0, (l.page.height - NOTEPAGE.h * k) / 2);
-    drawNotePage(l.g, { notes, bars, from, span: SPAN, paper: '#f4f1e8', ink: '#16140f' });
+  const printed = (sc, F, n) => { const m = n !== null && n < sc.pages.length ? n : null, side = n !== null && n % 2 ? 'right' : 'left'; return sheet(`${sc.id}:${m === null ? `none ${side}` : n}`, p => { const marks = []; p.shift = 0; p.g.setTransform(scale, 0, 0, scale, 0, 0); drawSide(p.g, sc, m, side, 0, marks); p.heads = F.heads(marks); }, inUse()); };
+  const slots = [L, R, front, back], inUse = () => pages.filter(p => slots.some(s => s.firstChild === p.box)), put = (slot, p) => { if (slot.firstChild !== p.box) slot.replaceChildren(p.box); };
+  // The light on a page: a soft round one behind each head that sounds and the head itself in its hand's colour.
+  function light(p, list, id, k0 = 1) {
+    if (p.lit === id) return; p.lit = id;
+    p.o.setTransform(1, 0, 0, 1, 0, 0); p.o.clearRect(0, 0, p.over.width, p.over.height); p.o.setTransform(k0, 0, 0, k0, 0, p.shift);
+    for (const { x, y, k, who } of list) { const r = 15 * k, c = INK[who], glow = p.o.createRadialGradient(x, y, 0, x, y, r); glow.addColorStop(0, `${c}99`); glow.addColorStop(0.45, `${c}55`); glow.addColorStop(1, `${c}00`); p.o.fillStyle = glow; p.o.beginPath(); p.o.arc(x, y, r, 0, Math.PI * 2); p.o.fill(); }
+    for (const { x, y, k, who } of list) { p.o.fillStyle = INK[who]; headAt(p.o, x, y, k * 1.35); }
   }
-  const lightAt = (l, x, y, colour, k) => { l.o.fillStyle = colour + '66'; l.o.beginPath(); l.o.arc(x, y, k * 13, 0, Math.PI * 2); l.o.fill(); l.o.fillStyle = colour; headAt(l.o, x, y, k * 1.7); };
+  const lights = (p, v) => { const on = p.heads.filter(h => v.lit.has(h.i) && v.at >= h.from).map(h => ({ ...h, who: v.lit.get(h.i) })); p.on = on.map(h => h.i); light(p, on, on.map(h => h.i + h.who).join(), scale); };
+  function turn(k) {
+    if (k === turned) return; turned = k;
+    if (!k) { flip.style.visibility = 'hidden'; return; }
+    const e = k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k);
+    flip.style.visibility = 'visible'; flip.style.transform = `rotateY(${-180 * e}deg)`; flip.style.opacity = single ? String(Math.max(0, 1 - Math.max(0, e - 0.35) * 3)) : '1'; flip.style.setProperty('--shade', (0.3 * Math.sin(Math.PI * e)).toFixed(3));
+  }
   return {
-    el, fit, get single() { return single; }, get wide() { return wide; },
+    el: root, fit, get single() { return single; }, get wide() { return wide; },
+    // For the tests: the pages in view (the leaf's last), the notes lit on them, and how far the next turn has come.
+    get open() { const seen = [L, ...(single ? [] : [R]), ...(turned > 0 ? [front] : [])].map(s => pages.find(p => p.box === s.firstChild)); return { keys: seen.map(p => p?.key), lit: seen.flatMap(p => p?.on || []), turned: Math.max(0, turned) }; },
+    // `song`: its data, or null for what you play yourself (`own`); `lit`: whose each sounding note is, by its place in the song.
     draw(v) {
-      const sc = v.song ? score(v.song.data.id) : null, C = v.colours;
-      for (const l of leaves) { l.o.setTransform(1, 0, 0, 1, 0, 0); l.o.clearRect(0, 0, l.over.width, l.over.height); }
-      if (sc) {
-        const s = v.live ? spreadAt(sc, v.at) : spreadOfBar(sc, barAt(sc, v.at)), { left, right } = sc.spreads[s];
-        // One page at a time on a narrow screen: the one the music is on.
-        const bar = barAt(sc, v.at), on = single && right !== null && bar >= sc.pages[right].from ? right : left;
-        printed(leaves[0], sc, single ? on : left, single && on % 2 ? 'right' : 'left'); if (!single) printed(leaves[1], sc, right, 'right');
-        for (const l of leaves.slice(0, single ? 1 : 2)) {
-          l.o.setTransform(scale, 0, 0, scale, 0, 0);
-          for (const m of l.marks) {
-            const yours = v.wants && Math.abs(m.t - v.wants.t) < 0.09, sounds = !yours && v.at >= m.t && v.at < m.end;
-            if (!yours && !sounds) continue;
-            m.ys.forEach((y, i) => { if (yours ? v.wants.keys.has(m.midis[i]) : true) lightAt(l, m.x, y, yours ? C.you : (m.hand ? m.hand === 'L' : m.staff === 'bass') ? C.left : C.right, m.k); });
-          }
-        }
+      if (!wide || (!v.song && v.seen === written)) return;
+      written = v.song ? null : v.seen;
+      if (v.song) {
+        const sc = score(v.song.id), F = followers.get(v.song) || followers.set(v.song, follow(v.song, sc)).get(v.song), now = F.open(v.at, single), { n } = now, k = calm.matches ? 0 : now.turn;
+        const many = single ? sc.pages.length : sc.spreads.length, two = m => (single ? [m, null] : [2 * m, 2 * m + 1]);
+        const [a, b] = two(n), next = n + 1 < many ? two(n + 1) : null;
+        if (k && next) {
+          put(L, printed(sc, F, single ? next[0] : a)); if (!single) put(R, printed(sc, F, next[1])); put(front, printed(sc, F, single ? a : b)); if (!single) put(back, printed(sc, F, next[0]));
+        } else { put(L, printed(sc, F, a)); if (!single) put(R, printed(sc, F, b)); }
+        turn(k);
+        for (const p of inUse()) lights(p, v);
+        // The next pages are drawn before they are needed, one at a time.
+        if (!k && next) for (const m of next) if (m !== null && !pages.some(p => p.key === `${sc.id}:${m < sc.pages.length ? m : 'none right'}`)) { printed(sc, F, m); break; }
         return;
       }
-      // Your own notes, two lines to a page.
-      const page = SPAN * NOTEPAGE.lines, both = single ? 1 : 2, notes = v.song ? v.song.data.notes : v.own, at = v.song ? v.at : v.ownAt, from = Math.floor(at / (page * both)) * page * both;
-      leaves.slice(0, both).forEach((l, i) => {
-        const a = from + i * page;
-        written(l, notes, v.song?.data.bars, a, v.song ? `${v.song.data.id}:${a}` : `own:${v.ownRun}:${a}:${notes.length}`);
-        const k = (scale * PAGE.w) / NOTEPAGE.w;
-        l.o.setTransform(k, 0, 0, k, 0, (l.over.height - NOTEPAGE.h * k) / 2);
-        for (const n of notes) if (n.t >= a && n.t < a + page && at >= n.t && at < n.t + n.hold) { const p = placeNote(n.midi, n.t, SPAN, a); lightAt(l, p.x, p.y, n.midi < 60 ? C.left : C.right, isBlack(n.midi) ? 0.95 : 1); }
+      // Your own notes, two lines to a page: the pages the last one is on.
+      const page = SPAN * NOTEPAGE.lines, both = single ? 1 : 2, notes = v.own, last = notes.length ? notes.at(-1).t : 0, from = Math.floor(last / (page * both)) * page * both, k = (scale * PAGE.w) / NOTEPAGE.w; turn(0);
+      [L, R].slice(0, both).forEach((slot, i) => {
+        const a = from + i * page, mine = notes.filter(n => n.t >= a && n.t < a + page), p = sheet(`own:${v.run}:${a}:${mine.length}:${mine.filter(n => n.open).length}`, q => {
+          q.shift = (q.page.height - NOTEPAGE.h * k) / 2; q.g.setTransform(1, 0, 0, 1, 0, 0); q.g.fillStyle = '#f4f1e8'; q.g.fillRect(0, 0, q.page.width, q.page.height); q.g.setTransform(k, 0, 0, k, 0, q.shift);
+          q.places = placeNotes(mine, a); drawNotePage(q.g, q.places, { paper: '#f4f1e8', ink: '#16140f' });
+        }, inUse());
+        put(slot, p);
+        const on = p.places.filter(q => q.note.open).map(q => ({ ...q, k: 1, who: q.note.midi < 60 ? 'left' : 'right' })); p.on = on.map(q => q.note.midi); light(p, on, `own${on.map(q => `${q.note.midi}@${q.x}`).join()}`, k);
       });
     },
   };

@@ -3,20 +3,13 @@
 import { SONGS, buildSong, barStarts, parsePart, creditOf } from './songs.js';
 
 const RIGHT = new Set(['lead', 'fill']);
-const SOUNDS = 12;                          // no note rings longer than this under the pedal, in seconds
-
-// How long a key held for `hold` seconds sounds: till the pedal comes up, if it is down when the key is let go.
-export function sounding(t, hold, pedal) {
-  const end = t + hold, p = pedal.find(([a, b]) => end >= a && end < b);
-  return Math.min(SOUNDS, (p ? p[1] : end) - t);
-}
 
 // The written notes of a take, each where it falls in the playing.
 function written(s, bars) {
   const out = [];
   for (const [part, str] of Object.entries(s.parts)) for (const e of parsePart(str).events) {
     const at = e.at / s.beatsPerBar, i = Math.floor(at + 1e-9), long = bars[i + 1] - bars[i];
-    for (const midi of e.midis) out.push({ t: bars[i] + (at - i) * long, hold: (e.dur / s.beatsPerBar) * long, midi, hand: RIGHT.has(part) ? 'R' : 'L', lead: part === 'lead' && midi === e.midis.at(-1), long });
+    for (const midi of e.midis) out.push({ t: bars[i] + (at - i) * long, hold: (e.dur / s.beatsPerBar) * long, midi, hand: RIGHT.has(part) ? 'R' : 'L', lead: part === 'lead' && midi === e.midis.at(-1), long, bar: i, beat: e.at - i * s.beatsPerBar });
   }
   return out.sort((a, b) => a.t - b.t);
 }
@@ -31,7 +24,7 @@ function fromPage(notes, s, bars) {
   const known = notes.map((n, i) => got.get(i)?.hand);
   return notes.map((n, i) => {
     const w = got.get(i);
-    if (w) return { ...n, hand: w.hand, lead: w.lead, hold: Math.min(n.dur, Math.max(0.12, w.hold)) };
+    if (w) return { ...n, hand: w.hand, lead: w.lead, hold: Math.min(n.dur, Math.max(0.12, w.hold)), bar: w.bar, beat: w.beat };
     let best = null;
     notes.forEach((o, k) => { if (known[k] && Math.abs(o.t - n.t) < 2) { const d = Math.abs(o.midi - n.midi) + 6 * Math.abs(o.t - n.t); if (!best || d < best[0]) best = [d, known[k]]; } });
     return { ...n, hand: best?.[1] || (n.midi < 60 ? 'L' : 'R'), lead: false, hold: Math.min(n.dur, 0.5) };
@@ -65,22 +58,14 @@ function joined(notes, { bars: from, vel, above }, bars) {
 }
 
 const kept = new Map(), inOrder = (a, b) => a.t - b.t || a.midi - b.midi, pairs = v => Array.from({ length: v.length / 2 }, (_, i) => [v[2 * i] / 1e4, v[2 * i + 1] / 1e4]);
-// `song`: the id of one of the songs, or a song's own data (what you recorded): `notes`, [start, how long the key is held,
-// key, strength, hand] each, and `pedal`, [down, up] each, in seconds.
-export function songData(song, duet = false) {
-  const s = typeof song === 'string' ? SONGS.find(x => x.id === song) : song;
+export function songData(id, duet = false) {
+  const s = SONGS.find(x => x.id === id);
   if (!s) return null;
   const key = `${s.id}${duet && s.duet ? ' duet' : ''}`, was = kept.get(key);
   if (was?.from === s) return was;
-  let notes, pedal, bars;
-  if (s.notes) {
-    pedal = s.pedal || [];
-    notes = s.notes.map(([t, hold, midi, vel, hand]) => ({ t, hold, midi, vel, hand, dur: sounding(t, hold, pedal) })).sort(inOrder);
-    bars = s.bars || [0, Math.max(0, ...notes.map(n => n.t + n.dur))];
-  } else {
-    notes = buildSong(s.id).notes; bars = barStarts(s);
-    if (s.take) { notes = fromPage(notes, s, bars); pedal = pedalOf(notes); } else pedal = pairs(s.pedal);
-  }
+  let notes = buildSong(s.id).notes, pedal;
+  const bars = barStarts(s);
+  if (s.take) { notes = fromPage(notes, s, bars); pedal = pedalOf(notes); } else pedal = pairs(s.pedal);
   if (!s.take) topNotes(notes);
   for (const n of notes) n.who = 'piano';
   if (duet && s.duet) notes = [...notes, ...joined(notes, s.duet, bars)].sort(inOrder);

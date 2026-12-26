@@ -170,7 +170,7 @@ function drawVoice(g, sc, voice, staff, top, xa, xb, dir, ties, sysEnd, down, te
       return;
     }
     const steps = p.midis.map(stepOf), ys = steps.map(st => staffY(top, staff, st));
-    tell?.({ beat: p.beat, dur: p.dur, midis: p.midis, x, ys, k: k0 });
+    tell?.({ beat: p.beat, held: !!p.held, midis: p.midis, x, ys, k: k0 });
     const lo = Math.min(...steps), hi = Math.max(...steps), mid = STAFF[staff].mid;
     const gr = inBeam.get(i);
     const around = gr ? gr.flatMap(k => voice[k].midis.map(stepOf)) : [lo, hi];
