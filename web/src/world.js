@@ -8,12 +8,16 @@ import { stripViz } from './stripviz.js';
 import { makeLightLines } from './lightlines.js';
 import { fanSpin, pressDepth, FAN_FROM_DEPLOY } from './pure/desk.js';
 import { penOf } from './pure/pen.js';
+import { hiddenBy } from './pure/mirror.js';
+import { makeSecretDoor } from './secretdoor.js';
 
 const EMISSIVE = { E_purple: [0.55, 0.15, 1.0, 3.2], E_teal: [0.1, 0.9, 0.8, 3.0], E_warm: [1.0, 0.62, 0.3, 2.6], E_onair: [1.0, 0.1, 0.07, 3.0],
   E_led_green: [0.25, 1.0, 0.45, 3.5], E_led_blue: [0.25, 0.55, 1.0, 3.5], E_aria_eye: [0.25, 1.0, 0.85, 3.2], E_warm_soft: [1.0, 0.75, 0.45, 2.4], E_bias: [0.35, 0.45, 1.0, 2.6],
   E_fire: [1.0, 0.45, 0.12, 3.4], E_holo: [0.25, 0.75, 1.0, 2.6], E_aqua: [0.15, 0.55, 0.8, 1.6], E_sky: [0.12, 0.17, 0.32, 1.6], E_screen: [0.55, 0.7, 1.0, 1.0],
   // The PC's coolant: tinted liquid in clear tubes, a soft glow under the fans' and RAM's brighter lights.
   E_coolant: [0.1, 0.9, 0.8, 0.75] };
+// The library's shelves have lamps of their own, which stay on low when the room's go off (pure/lamps.js).
+const SHELVES = /^(library|library_pieces|secret_door)_(baked|grain)$/;
 const DIM = new Set(['paper', 'oak', 'white', 'felt', 'kit_white']);
 const isScreen = n => n.startsWith('screen_') || n === 'backdrop' || n === 'postit' || n === 'onair' || n === 'desk_mat' || n === 'neon';
 const screenKey = n => (n === 'desk_mat' ? 'mat' : n.replace('screen_', '').replace(/_b$/, ''));
@@ -147,10 +151,16 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
       if (!o.isMesh) return;
       loose.push(o);
       const m = o.material, name = o.name;
-      if (name.endsWith('_baked')) {
+      if (/_(baked|grain)$/.test(name)) {
         o.material = new THREE.MeshBasicMaterial({ map: m.map, fog: true });
         baked.push(o.material);
         o.material.map.anisotropy = 4;
+        if (SHELVES.test(name)) o.material.userData.lamp = 'shelf';
+      } else if (name === 'folio_painting') {
+        // The open Shahnameh's picture, its own file, as bright as the pages beside it.
+        o.material = new THREE.MeshBasicMaterial({ map: m.map, color: new THREE.Color(0.8, 0.76, 0.7), fog: true });
+        o.material.map.anisotropy = 8;
+        o.material.userData.lamp = 'shelf';
       } else if (name === 'lava_glass') {
         o.material = lavaMaterial(o);
         lavas.push(o);
@@ -268,14 +278,17 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
   }
 
   // The live mirror in the dressing area.
-  let mirror = null;
+  let mirror = null, underFloor = () => false;
   if (mirrorMesh && meta.screens.mirror) {
-    const s = meta.screens.mirror;
+    const s = meta.screens.mirror, slab = meta.colliders.find(c => c.name === 'mezz_slab');
     mirror = reflector(new THREE.PlaneGeometry(s.w, s.h), { textureWidth: 512, textureHeight: 1024, clipBias: 0.003, color: 0x8a919c });
     // Face the way the mirror's wall faces: -X (west) or +Y (north, three's -z).
     const facesNorth = s.normal === '+Y';
     mirror.position.copy(b2t(...s.center)).add(facesNorth ? new THREE.Vector3(0, 0, -0.004) : new THREE.Vector3(-0.004, 0, 0));
     mirror.rotation.y = facesNorth ? Math.PI : -Math.PI / 2;
+    const [x, y, z] = s.center, corners = [-1, 1].flatMap(a => [-1, 1].map(b => [x + (facesNorth ? a * s.w / 2 : 0), y + (facesNorth ? 0 : a * s.w / 2), z + b * s.h / 2]));
+    // Its reflection is the whole house once more, so it rests under the mezzanine's floor.
+    if (slab) underFloor = p => hiddenBy(slab, [p.x, -p.z, p.y], corners);
     scene.add(mirror);
     mirrorMesh.visible = false;
   }
@@ -286,6 +299,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
   // opens by itself while you are within that many metres of it.
   for (const d of meta.doors || []) {
     const parts = named(d.parts);
+    if (d.book) { doors[d.id] = makeSecretDoor(scene, d, parts.find(o => o.name.endsWith('_baked')), parts.find(o => o.name.endsWith('_grain')), loose.find(o => o.name === 'library_baked')); continue; }
     const pivot = d.pivot || d.at;
     // Doors start shut and solid, as the collision starts; onDoor fires only when that changes.
     doors[d.id] = { ...d, group: gather(scene, parts, b2t(...pivot)), home: b2t(...pivot), open: false, k: 0, solid: true };
@@ -402,10 +416,11 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
   }
 
   // busy: I'm at the computer, so the PC's lights pulse harder.
-  function tick(dt, t, busy, cam, player, others = []) {
+  const nobody = [], about = [];
+  function tick(dt, t, busy, cam, player, others = nobody) {
     for (const { mesh, k } of ledGroups) mesh.visible = Math.sin(t * (2 + k) + k * 1.7) > -0.6;
     // The live mirror draws the room a second time, so on the low setting it shows as plain glass instead.
-    if (mirror && cam) { const on = liveMirror && cam.distanceTo(mirror.position) < 7; mirror.visible = on; if (mirrorMesh) mirrorMesh.visible = !on; }
+    if (mirror && cam) { const on = liveMirror && cam.distanceTo(mirror.position) < 7 && !underFloor(cam); mirror.visible = on; if (mirrorMesh) mirrorMesh.visible = !on; }
     // Aria dozes with her eyes half shut, and wakes up when I sit down at the desk.
     ariaK += ((busy ? 1 : 0) - ariaK) * Math.min(1, dt * 2);
     if (aria.eyes) { const blink = (t % 4.2) < 0.12; for (const e of aria.eyes) e.scale.y = blink ? 0.15 : 0.3 + 0.7 * ariaK; }
@@ -443,6 +458,12 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
     wardrobeK += ((wardrobeOpen > t ? 1 : 0) - wardrobeK) * Math.min(1, dt * 3);
     for (const w of wardrobeDoors) w.o.position.x = w.x + w.side * wardrobeK * 0.45;
     for (const d of Object.values(doors)) {
+      if (d.move) {
+        about.length = 0; about.push(player, ...others);
+        const solid = d.move(dt, about);
+        if (solid !== null) onDoor?.(d.collider, solid);
+        continue;
+      }
       // An automatic door opens for me and for the residents (BH-22 on a tea run, Jessi following me out).
       if (d.auto && player) d.open = player.distanceTo(d.home) < d.auto || others.some(p => p.distanceTo(d.home) < d.auto);
       d.k += ((d.open ? 1 : 0) - d.k) * Math.min(1, dt * 3);
@@ -467,7 +488,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
   return {
     tick, setGloss, deskThings, doors, merged, printParts, pianoParts, lights, ownLight, holoDisc,
     setMirror(on) { liveMirror = on; },
-    toggleDoor(id) { const d = doors[id]; if (!d) return null; d.open = !d.open; return d; },
+    toggleDoor(id) { const d = doors[id]; if (!d) return null; if (d.toggle) d.toggle(); else d.open = !d.open; return d; },
     openWardrobe(t) { wardrobeOpen = t + 6; },
     showUnlocks,
     scenes: Object.keys(SCENES),

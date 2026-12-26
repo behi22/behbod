@@ -5,7 +5,7 @@ import math
 import bmesh
 from lib.core import zone, box, cyl, plane, ring, tube, collider, floor, disc_rects, area, link, principled, node_mat, noisy, wood_floor, P, META
 from zones.layout import *
-from zones import ceiling
+from zones import ceiling, rails
 
 
 def disc_floors(cx, cy, r, z, gap=0.028):
@@ -169,12 +169,14 @@ def build(M, E, G):
         # the strip behind the mezzanine's edge is left open.
         fa, fb = FRONT_DOOR
         sa, sb = SECRET_DOOR
-        for name, (u0, u1) in {'s1': (-WALL, fa), 's2': (fb, sa), 's3': (sb, W + WALL)}.items():
+        pa, pd = SECRET_POCKET
+        for name, (u0, u1) in {'s1': (-WALL, fa), 's2': (fb, pa), 's3': (sb, W + WALL)}.items():
             box(f'wall_{name}', (u1 - u0, WALL - PLATE, H), ((u0 + u1) / 2, -(WALL + PLATE) / 2, H / 2), M['wall'])
         box('wall_s_door_head', (fb - fa, WALL - PLATE, H - 2.2), ((fa + fb) / 2, -(WALL + PLATE) / 2, 2.2 + (H - 2.2) / 2), M['wall'])
-        box('wall_s_secret_head', (sb - sa, WALL - PLATE, H - 2.1), ((sa + sb) / 2, -(WALL + PLATE) / 2, 2.1 + (H - 2.1) / 2), M['wall'])
-        plate('wall_s_face', (0, fa, fb, sa, sb, MEZZ[2], W), (0, 2.1, 2.2, MEZZ_UNDER, MEZZ_Z, H),
-              {(1, 0), (1, 1), (3, 0)} | {(i, 3) for i in range(5)}, 0.0, PLATE, M['wall'], wall=True)
+        box('wall_s_secret_head', (sb - pa, WALL - PLATE, H - 2.1), ((pa + sb) / 2, -(WALL + PLATE) / 2, 2.1 + (H - 2.1) / 2), M['wall'])
+        box('wall_s_pocket', (sa - pa, WALL - pd, 2.1), ((pa + sa) / 2, -(WALL + pd) / 2, 1.05), M['wall'])
+        plate('wall_s_face', (0, fa, fb, pa, sa, sb, MEZZ[2], W), (0, 2.1, 2.2, MEZZ_UNDER, MEZZ_Z, H),
+              {(1, 0), (1, 1), (3, 0), (4, 0)} | {(i, 3) for i in range(6)}, 0.0, PLATE, M['wall'], wall=True)
         box('wall_w', (WALL, D, H), (-WALL / 2, D / 2, H / 2), M['wall'])
         box('wall_e', (WALL, D, H), (W + WALL / 2, D / 2, H / 2), M['brick'])
         # The front door's opening is solid behind the door (the frame and the leaf are in the entry zone), so no
@@ -191,7 +193,8 @@ def build(M, E, G):
         collider('wall_w', (-1, -1, -1), (0.0, D + 1, H), structure=True)
         collider('wall_e', (W, -1, -1), (W + 1, D + 1, H), structure=True)
         # The skirting stops at the front door's frame, and butts in the corner.
-        for name, (u0, u1) in {'s_w': (0.02, fa - DOOR_CASING), 's_e': (fb + DOOR_CASING, W)}.items():
+        # The library's wall is all bookcases, with the secret doorway in them, so there is none.
+        for name, (u0, u1) in {'s_w': (0.02, fa - DOOR_CASING), 's_e': (fb + DOOR_CASING, ENTRY_WALL_X), 's_e2': (PARTITION_X, W)}.items():
             box(f'plinth_{name}', (u1 - u0, 0.02, 0.08), ((u0 + u1) / 2, 0.01, 0.04), M['plinth'])
         box('plinth_w', (0.02, D, 0.08), (0.01, D / 2, 0.04), M['plinth'])
         # Partitions under the mezzanine: between the entry and the library (open at its north end), and between the
@@ -239,26 +242,23 @@ def build(M, E, G):
         for i, y in enumerate((6.5, 9.0, 13.0)):
             box(f'beam{i}', (W, 0.2, 0.32), (W / 2, y, H - 0.16), M['walnut'])
 
-        # The mezzanine over the entry and the library, edged in walnut, with a glass rail.
+        # The mezzanine over the entry and the library, edged in walnut (its railing and the stairs' is zones/rails.py).
         a, b, c, d = MEZZ
         box('mezz_floor', (c - a, d - b, 0.03), ((a + c) / 2, (b + d) / 2, MEZZ_Z - 0.015), M['oak_mezz'])
-        box('mezz_fascia_n', (c - a, 0.03, MEZZ_Z - MEZZ_UNDER + 0.02), ((a + c) / 2, d + 0.015, (MEZZ_Z + MEZZ_UNDER) / 2), M['walnut'])
+        st0, st1 = STAIRS
+        # It stands a centimetre over the floor, but at the head of the stairs it stops under the top step, so nobody trips there.
+        for name, x0, x1, top in (('w', a, st0, MEZZ_Z + 0.01), ('stairs', st0, st1, MEZZ_Z - 0.055), ('', st1, c, MEZZ_Z + 0.01)):
+            box(f'mezz_fascia_n{name}', (x1 - x0, 0.03, top - MEZZ_UNDER + 0.01), ((x0 + x1) / 2, d + 0.015, (top + MEZZ_UNDER - 0.01) / 2), M['walnut'])
         box('mezz_fascia_e', (0.03, d - b + 0.03, MEZZ_Z - MEZZ_UNDER + 0.02), (c + 0.015, (b + d + 0.03) / 2, (MEZZ_Z + MEZZ_UNDER) / 2), M['walnut'])
         box('mezz_under_led', (c - a - 0.2, 0.012, 0.012), ((a + c) / 2, d - 0.03, MEZZ_UNDER - 0.006), E['warm_soft'], kind='emit')
         floor(a, b, c, d, MEZZ_Z)
         collider('mezz_slab', (a, b, MEZZ_UNDER), (c, d, MEZZ_Z), structure=True)
-        st0, st1 = STAIRS
         for name, (p, q) in {'rail_n': ((st1, d), (c, d)), 'rail_e': ((c, b), (c, d))}.items():
             (px, py), (qx, qy) = p, q
-            horiz = abs(qy - py) < 1e-6
-            # The east pane stops at the north one, or their tops lie in one plane at the corner.
-            size = (abs(qx - px), 0.02, 1.0) if horiz else (0.02, abs(qy - py) - 0.03, 1.0)
-            box(f'mezz_{name}', size, ((px + qx) / 2, (py + qy) / 2 - (0.02 if horiz else 0.015), MEZZ_Z + 0.5), G['glass'], kind='glass')
-            tube(f'mezz_{name}_cap', [(px, py - (0.02 if horiz else 0), MEZZ_Z + 1.02), (qx, qy - (0.02 if horiz else 0), MEZZ_Z + 1.02)], 0.022, M['steel'])
             collider(f'mezz_{name}', (min(px, qx) - 0.04, min(py, qy) - 0.06, MEZZ_Z), (max(px, qx) + 0.04, max(py, qy) + 0.02, MEZZ_Z + 1.1), structure=True)
 
-        # The stairs along the west wall: walnut treads on a steel stringer, a handrail on the open side, a warm strip
-        # under each nose. The wall above them carries the project gallery.
+        # The stairs along the west wall: walnut treads on two steel stringers, a warm strip under each nose. The wall above
+        # them carries the project gallery.
         n = STAIR_N
         rise, run = MEZZ_Z / n, (STAIR_Y0 - STAIR_Y1) / n
         for i in range(n):
@@ -269,12 +269,7 @@ def build(M, E, G):
             box(f'tread{i}', (st1 - st0, yb + 0.01 - back, 0.06), ((st0 + st1) / 2, (yb + 0.01 + back) / 2, z - 0.03), M['walnut'], bevel=0.004)
             box(f'tread{i}_led', (st1 - st0 - 0.1, 0.01, 0.01), ((st0 + st1) / 2, yb - 0.004, z - 0.065), E['warm_soft'], kind='emit')
             floor(st0, ya, st1, yb, z)
-        tube('stair_stringer', [(st1 - 0.05, STAIR_Y0 + 0.05, 0.0), (st1 - 0.05, STAIR_Y1, MEZZ_Z - 0.12)], 0.06, M['steel'], seg=12)
-        tube('stair_rail', [(st1 - 0.02, STAIR_Y0 + 0.1, 0.95), (st1 - 0.02, STAIR_Y1, MEZZ_Z + 0.95)], 0.02, M['steel'])
-        for i in range(0, n, 3):
-            yb = STAIR_Y0 - run * (i + 0.5)
-            z = rise * (i + 1)
-            tube(f'stair_post{i}', [(st1 - 0.02, yb, z), (st1 - 0.02, yb, z + 0.95)], 0.012, M['steel'])
+        rails.build(M, G)
         # The rail's collider follows the slope in short runs, so you can still walk under the high end.
         for i in range(0, n, 4):
             yb, ya = STAIR_Y0 - run * i, STAIR_Y0 - run * min(n, i + 4)

@@ -87,7 +87,7 @@ export function makeLoadout(stage, meta, { coarse = false, low = false, sfx, hal
     return { id: st.id, m, c };
   });
 
-  const door = (meta.doors.find(d => d.id === 'secret')?.pivot || [xw + 2.4])[0] + 0.5;
+  const door = meta.doors.find(d => d.id === 'secret')?.at[0] ?? xw + 2.9;
   const neon = drawn(512, 128, (g, w, h) => glowText(g, 'LOADOUT', w / 2, h / 2 + 3, 78, { weight: 800 }), px);
   const neonMesh = new THREE.Mesh(card(1.3, 0.32, [door, wall - 0.012, 2.66], '-y'), additive(new THREE.Color(1.3, 0.45, 0.14), neon));
   neonMesh.name = 'loadout_neon'; neonMesh.matrixAutoUpdate = false;

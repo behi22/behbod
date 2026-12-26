@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { PLACES, ROUND_SUN, SPOTS, FEAST_SPOTS, SAYS, FEASTS, feastAt, addPersia, makeSayer, dotSize } from '../../web/src/pure/persia.js';
+import { PLACES, ROUND_SUN, SPOTS, LIBRARY, FEAST_SPOTS, SAYS, FEASTS, feastAt, addPersia, makeSayer, dotSize } from '../../web/src/pure/persia.js';
 import { nowruz, EVENTS } from '../../web/src/pure/calendar.js';
 import { makeInteract } from '../../web/src/pure/interact.js';
 import { makeCollision } from '../../web/src/pure/collide.js';
 import { CHARMS, CHARM, isOpen, readKit } from '../../web/src/pure/smith.js';
 import { checkLayout } from '../../web/src/pure/layoutcheck.js';
 import { makeNav } from '../../web/src/pure/nav.js';
+import { OFF } from '../../web/src/pure/secretdoor.js';
 
 const WORLD = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8'));
 const fresh = () => JSON.parse(JSON.stringify(WORLD));
@@ -53,11 +54,12 @@ test('?holiday= previews a table: Nowruz, Suri and Sizdah the haft-sin, Yalda it
   assert.deepEqual(Object.keys(FEASTS), ['haftsin', 'yalda']);
 });
 
-test('the pieces join the house: one collider for the shelf, their E spots, the table\'s only on its day', () => {
+test('the pieces join the house: their E spots, the library\'s among them, the table\'s only on its day', () => {
   const meta = fresh(), before = meta.interact.length, cols = meta.colliders.length;
   const got = addPersia(meta, null);
-  assert.equal(meta.colliders.length, cols + 1);
-  assert.equal(meta.interact.length, before + SPOTS.length);
+  assert.equal(meta.colliders.length, cols);
+  assert.deepEqual(Object.keys(meta.pieces).sort(), Object.keys(LIBRARY).sort());
+  assert.equal(meta.interact.length, before + SPOTS.length + Object.keys(LIBRARY).length);
   assert.equal(got.feast, null);
   const yal = fresh(); addPersia(yal, 'yalda');
   assert.equal(yal.interact.at(-1).id, 'yalda');
@@ -70,9 +72,9 @@ test('the pieces join the house: one collider for the shelf, their E spots, the 
 test('each E spot is reached from where you stand, and nothing else of the house\'s is nearer there', () => {
   for (const feast of ['haftsin', 'yalda']) {
     const meta = fresh();
-    addPersia(meta, feast);
-    const things = makeInteract(meta.interact), col = makeCollision(meta);
-    for (const s of [...SPOTS, FEAST_SPOTS[feast]]) {
+    const { spots } = addPersia(meta, feast), things = makeInteract(meta.interact), col = makeCollision(meta);
+    assert.ok([...SPOTS, FEAST_SPOTS[feast]].every(s => spots.some(q => q.id === s.id)));
+    for (const s of spots) {
       const p = { x: s.at[0], y: s.at[2], z: -s.at[1] };
       assert.equal(things.nearest(p)?.id, s.id, s.id);
       // The spot is open floor: standing there runs into nothing.
@@ -81,14 +83,15 @@ test('each E spot is reached from where you stand, and nothing else of the house
   }
 });
 
-test('the shelf fits its corner: between the bookcase and the partition, under the collection case above', () => {
-  const meta = fresh(), [x0, y0, z0] = PLACES.shelf.min, [x1, y1, z1] = PLACES.shelf.max;
-  const solid = meta.colliders.filter(c => c.kind === 'solid');
-  const overlaps = c => c.min[0] < x1 && c.max[0] > x0 && c.min[1] < y1 && c.max[1] > y0 && c.min[2] < z1 && c.max[2] > z0;
-  assert.deepEqual(solid.filter(overlaps).map(c => c.name), []);
-  const shelfE = meta.colliders.find(c => c.name === 'bookshelf_e'), part = meta.colliders.find(c => c.name === 'wall_partition');
-  assert.ok(x0 >= shelfE.max[0] && x1 <= part.min[0], 'beside the bookcase, short of the partition');
-  assert.ok(y0 >= 0 && y1 <= shelfE.max[1], 'no deeper than the bookcase');
+test('the library\'s pieces stand inside its shelves, each in front of its own place on the floor', () => {
+  const meta = fresh(), cases = ['bookshelf_w', 'bookshelf_e'].map(n => meta.colliders.find(c => c.name === n)), door = meta.colliders.find(c => c.name === 'secret_door');
+  const [entry, part] = ['wall_entry', 'wall_partition'].map(n => meta.colliders.find(c => c.name === n));
+  assert.ok(Math.abs(cases[0].min[0] - entry.max[0]) < 0.01 && Math.abs(cases[1].max[0] - part.min[0]) < 0.01, 'the bookcases go from wall to wall');
+  assert.ok(cases[0].max[0] === door.min[0] && cases[1].min[0] === door.max[0], 'the secret door is one of them');
+  for (const [id, { min, max }] of Object.entries(meta.pieces)) {
+    assert.ok(cases.some(c => min[0] > c.min[0] + 0.04 && max[0] < c.max[0] - 0.04 && min[1] > 0 && max[1] < c.max[1]), `${id} stands in a case that never moves`);
+    assert.ok(min[2] > 0.8 && max[2] < 2.1 && max[0] - min[0] > 0.1 && max[2] - min[2] > 0.05, `${id} is at the height of the eye`);
+  }
 });
 
 test('with the pieces in, the house still passes its layout check and every old E spot is reached the same way', () => {
@@ -97,7 +100,7 @@ test('with the pieces in, the house still passes its layout check and every old 
   addPersia(after, null);
   const length = p => p.reduce((s, q, i) => (i ? s + Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : 0), 0);
   for (const open of [false, true]) {
-    const off = n => n === 'slider_slide' || (open && n === 'secret_door');
+    const off = OFF[open ? 'open' : 'shut'];
     const A = makeNav(before, { off }), B = makeNav(after, { off }), from = [4, 7, 0];
     for (const it of before.interact) {
       const a = A.path(from, it.at), b = B.path(from, it.at);
@@ -186,24 +189,19 @@ test('each piece is where its place says, by the corners in its file', () => {
 test('the words: plain, no dashes, the facts the cards must carry', () => {
   const all = Object.values(SAYS).flat();
   for (const s of all) { assert.ok(!/[\u2013\u2014]/.test(s), s); assert.ok(s.length <= 330, `${s.length}: ${s}`); }
-  assert.match(SAYS.persia_shelf[0], /539 BCE/);
-  assert.match(SAYS.persia_shelf[0], /Babylon/);
-  assert.match(SAYS.persia_shelf[0], /British Museum/);
-  assert.match(SAYS.persia_shelf[0], /return of deported peoples/);
-  assert.match(SAYS.persia_shelf[1], /Apadana/);
-  assert.match(SAYS.persia_shelf[1], /two bulls/);
+  for (const w of ['replica', '539 BCE', 'Babylon', 'British Museum', 'return of deported peoples']) assert.match(SAYS.cylinder[0], new RegExp(w), w);
+  for (const w of ['Apadana', 'Persepolis', 'Darius', 'two bulls']) assert.match(SAYS.bulls[0], new RegExp(w), w);
+  for (const w of ['Ferdowsi', '1010', 'Rakhsh']) assert.match(SAYS.folio[0], new RegExp(w), w);
   for (const w of ['sabzeh', 'samanu', 'senjed', 'sir', 'sib', 'somagh', 'serkeh', 'mirror', 'goldfish']) assert.match(SAYS.haftsin[0], new RegExp(w, 'i'), w);
   for (const w of ['longest night', 'pomegranates', 'watermelon', 'Hafez']) assert.match(SAYS.yalda[0], new RegExp(w), w);
   for (const w of ['Simorgh', 'Zal', 'feather', '2,660 glazed tiles', 'mortar', 'Isfahan']) assert.match(SAYS.simorgh[0], new RegExp(w), w);
   for (const w of ['Rostam', 'White Div', 'Seven Labours', 'Olad', 'Rakhsh']) assert.match(SAYS.miniature[0], new RegExp(w), w);
-  for (const s of [...SPOTS, ...Object.values(FEAST_SPOTS)]) assert.ok(SAYS[s.id], `${s.id} has words`);
+  for (const s of [...SPOTS, ...Object.values(FEAST_SPOTS), ...Object.keys(LIBRARY).map(id => ({ id }))]) assert.ok(SAYS[s.id], `${s.id} has words`);
 });
 
-test('pressing E: the shelf gives its two cards in turn, the others the same line, anything else nothing', () => {
+test('pressing E: each piece says its line every time, anything else says nothing', () => {
   const say = makeSayer();
-  assert.equal(say('persia_shelf'), SAYS.persia_shelf[0]);
-  assert.equal(say('persia_shelf'), SAYS.persia_shelf[1]);
-  assert.equal(say('persia_shelf'), SAYS.persia_shelf[0]);
+  for (const id of Object.keys(LIBRARY)) { assert.equal(say(id), SAYS[id][0]); assert.equal(say(id), SAYS[id][0]); }
   assert.equal(say('simorgh'), SAYS.simorgh[0]);
   assert.equal(say('simorgh'), SAYS.simorgh[0]);
   for (const id of ['tv', 'desk', 'holiday', '__proto__', 'constructor', 'toString', undefined]) assert.equal(say(id), null, String(id));

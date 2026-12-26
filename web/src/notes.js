@@ -44,7 +44,7 @@ export function makeNotes({ lane, live, liveNote = live }) {
     const n = noteOf(input);
     (n.kind === 'note' ? liveNote : live).textContent = n.text;
     const slot = document.createElement('div'), inner = document.createElement('div'), pad = document.createElement('div'), nt = card(n);
-    slot.className = 'slot'; inner.className = 'inner'; pad.className = 'pad';
+    slot.note = n; slot.className = 'slot'; inner.className = 'inner'; pad.className = 'pad';
     pad.append(nt); inner.append(pad); slot.append(inner);
     lane.prepend(slot);
     overflow(showing()).forEach(close);
@@ -62,6 +62,8 @@ export function makeNotes({ lane, live, liveNote = live }) {
   }
   return {
     push,
+    // Shuts a message that is over before its time (what push gave back).
+    drop(n) { showing().filter(s => s.note === n).forEach(close); },
     // While the house loads under the welcome screen: the title font fetched and one card of each kind laid out out of
     // sight, so the first real message (the welcome achievement, as the house appears) has nothing left to load.
     warm() {

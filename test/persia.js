@@ -118,12 +118,11 @@ async function looks(spots) {
   const mean = p => [0, 1, 2].map(c => p.reduce((s, v, i) => (i % 4 === c ? s + v : s), 0) / (S * S)), bright = p => mean(p).reduce((s, v) => s + v);
   const seen = v => { const c = Math.min(Math.max(v, 0), 1); return 255 * (c < 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055); };
   table.group.traverse(o => { const kind = /^feast_(\w+)$/.exec(o.material?.name)?.[1]; if (kind) parts[kind] = o; });
-  const U = r.properties.get(parts.cloth.material).uniforms, glow = U.uGlow.value, house = [], out = { colours: {} };
+  const U = r.properties.get(parts.cloth.material).uniforms, glow = U.uGlow.value, out = { colours: {} };
   // The same patch with the candles and without them.
   const by = [[0.21, -0.455, 0], 0.02], lit = bright(draw(...by)); U.uGlow.value = 0; out.candles = lit - bright(draw(...by)); U.uGlow.value = glow;
   if (spots) {
-    __persia.shelf.group.traverse(o => { if (o.material?.vertexColors) house.push(o.material.color); });
-    const day = house[0].toArray(), k = (day[0] - 1) / 0.12;
+    const now = __loft.out3d.light.dayK, day = [1 + 0.12 * now, 1 + 0.12 * now, 1 + 0.18 * now], k = (U.uDay.value.x - 1) / 0.12;
     out.day = { house: day, table: U.uDay.value.toArray() };
     table.day(0);
     for (const [name, [at, wide, , from]] of Object.entries(spots)) out.colours[name] = mean(draw(at, wide, from)).map(v => Math.round(seen(v)));
@@ -356,22 +355,20 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       const { p, errs, got } = await open(b, DESK);
       const cost = await p.evaluate(async () => {
         await new Promise(r => setTimeout(r, 2600));
-        const out = { shelf: 0, shelfTris: 0, walls: {}, feast: __persia.feast };
+        const out = { walls: {}, feast: __persia.feast };
         const tris = o => (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
-        __persia.shelf.group.traverse(o => { if (o.isMesh) { out.shelf++; out.shelfTris += tris(o); } });
         for (const id of ['persia_sun', 'persia_frame']) {
           const w = out.walls[id] = { meshes: 0, tris: 0 };
           __persia.group.getObjectByName(id)?.traverse(o => { if (o.isMesh) { w.meshes++; w.tris += tris(o); } });
         }
         // The coffee table's sets have their own checks below.
         await __persia.tableReady; out.sets = __persia.group.children.filter(c => c.name.startsWith('feast_')).map(s => s.name.slice(6));
-        out.colliders = __loft.meta.colliders.filter(c => c.name === 'persia_shelf').length;
+        out.card = !!__persia.group.getObjectByName('cylinder_card');
         return out;
       });
-      console.log(`cost: the shelf ${cost.shelf} meshes, ${Math.round(cost.shelfTris)} triangles; ${JSON.stringify(cost.walls)}; files ${got.join(' ')}`);
-      check('the shelf is in the house, cheaply', cost.shelf >= 1 && cost.shelf <= 6 && cost.shelfTris < 30000, `${cost.shelf} meshes, ${Math.round(cost.shelfTris)} triangles`);
+      console.log(`cost: ${JSON.stringify(cost.walls)}; files ${got.join(' ')}`);
+      check('the card before the Cyrus Cylinder has its words', cost.card);
       check('the sun and the painting hang in full, each in a few meshes', cost.walls.persia_sun.meshes === 4 && cost.walls.persia_sun.tris > 100000 && cost.walls.persia_frame.meshes === 3 && cost.walls.persia_frame.tris > 90000, JSON.stringify(cost.walls));
-      check('the shelf stands in the walls and the walk grid', cost.colliders === 1);
       const files = got.filter(f => f.startsWith('feasts/')).sort().join(' ');
       check(`the coffee table is laid for ${today || 'an ordinary day'}, and nothing else is fetched for it`, cost.feast === today && cost.sets.sort().join(' ') === [today || 'everyday', 'shelf'].sort().join(' ') && files === `feasts/${today || 'everyday'}.glb feasts/shelf.glb`, `${cost.sets.join(', ')}; fetched: ${files}`);
       // Each spot: the prompt names it, E answers with its card.
@@ -388,7 +385,7 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
           check(`${s.id}: E says line ${k + 1}`, t === lines[k], t.slice(0, 60));
         }
       }
-      // The shelf: walking straight at it stops in front of it, and a click on its corner leads only up to it.
+      // The library's last case: walking straight at it stops in front of it, and a click on it leads only up to it.
       await standAt(p, [10.75, 1.4, 0]);
       await p.evaluate(() => { __loft.yaw = Math.PI; __loft.keys.add('KeyW'); });
       await p.waitForTimeout(2500);
@@ -397,7 +394,7 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       await p.evaluate(() => __loft.walkTo(10.75, 0.12, 0));
       await p.waitForTimeout(3500);
       const led = await p.evaluate(() => -__loft.pos.z);
-      check('nobody walks into the shelf', walked > P.PLACES.shelf.max[1] + 0.1 && walked < 0.9 && led > P.PLACES.shelf.max[1] + 0.1, `walking stopped at y ${walked.toFixed(2)}, a click at ${led.toFixed(2)}`);
+      check('nobody walks into the shelves', walked > 0.48 && walked < 0.9 && led > 0.48, `walking stopped at y ${walked.toFixed(2)}, a click at ${led.toFixed(2)}`);
       await shot(p, 'sun-lounge', [7.5, 7.4, 2.2], [0.0, 7.06, 4.7]);
       await shot(p, 'sun-mezz', [3.0, 4.1, 4.65], [0.0, 7.06, 4.7]);
       // The lamps light the two pieces, and go off with the house's.
@@ -411,7 +408,7 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
       check('no dot of either is no number or a flash, with its edges smoothed', !dots.bad && dots.most <= 6, JSON.stringify(dots));
       const with_ = await p.evaluate(drawnWith);
       check('the painting hangs the right way up, each piece mirrors its own room, and the tiles have their drawing', with_.upright[0] > 0.7 && with_.upright[1] < 0.4 && with_.rooms.every(Boolean) && with_.blossom > 0.02, JSON.stringify(with_));
-      await shot(p, 'shelf', [10.1, 1.6, 1.45], [10.75, 0.15, 1.05]);
+      await shot(p, 'shelf', [10.6, 1.2, 1.5], [10.85, 0.15, 1.4]);
       await shot(p, 'painting', [5.1, 1.5, 4.55], [5.1, 0.0, 4.5]);
       // Frame cost in the lounge, the pieces shown and hidden.
       await standAt(p, [3.0, 6.6, 0]);
@@ -566,12 +563,11 @@ const shot = async (p, name, eye, at, w = 960, h = 600) => {
         const paper = await p.evaluate(paperLight);
         check(`${name}: the phone's paper is lit like the full one's, with no edge drawn on it`, paper.corners > 400 && paper.most < 60, JSON.stringify(paper));
       }
-      for (const id of ['simorgh', 'miniature', 'persia_shelf', 'yalda']) {
-        const s = [...P.SPOTS, ...Object.values(P.FEAST_SPOTS)].find(x => x.id === id);
-        await standAt(p, s.at);
+      for (const id of ['simorgh', 'miniature', 'cylinder', 'yalda']) {
+        await standAt(p, await p.evaluate(i => __loft.meta.interact.find(x => x.id === i).at, id));
         await p.tap('#use');
-        // The painting is looked at up close first (test/gaze.js); its words come on the way back from it.
-        if (id === 'miniature') { await p.waitForFunction(() => __loft.mode === 'gaze' && !__loft.gaze.moving); await p.tap('#use'); await p.waitForFunction(() => __loft.mode === 'walk' && !__loft.gaze.moving); }
+        // These two are looked at up close first (test/gaze.js); their words come on the way back.
+        if (['miniature', 'cylinder'].includes(id)) { await p.waitForFunction(() => __loft.mode === 'gaze' && !__loft.gaze.moving); await p.tap('#use'); await p.waitForFunction(() => __loft.mode === 'walk' && !__loft.gaze.moving); }
         await p.waitForTimeout(250);
         const t = await toast(p), box = await p.evaluate(() => { const c = document.querySelector('#lane .nt'), r = c.getBoundingClientRect(); return [r.left, r.right, innerWidth]; });
         check(`${name}: Use at ${id} reads its card, and it fits the screen`, t === P.SAYS[id][0] && box[0] >= 0 && box[1] <= box[2], `${t.slice(0, 40)} ${box.map(Math.round).join(',')}`);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { gazeView, standing, BACK, DEEP, FILL } from '../../web/src/pure/gaze.js';
+import { closeUps, gazeView, standing, BACK, DEEP, FILL } from '../../web/src/pure/gaze.js';
 import { PLACES, SPOTS, addPersia } from '../../web/src/pure/persia.js';
 import { makeCollision, R } from '../../web/src/pure/collide.js';
 import { makeInteract } from '../../web/src/pure/interact.js';
@@ -60,4 +60,20 @@ test('on every screen I stand on open floor, behind the eye and beside it, where
     assert.ok(!col.boxes.some(b => !b.off && p.x + R > b.x0 && p.x - R < b.x1 && p.z + R > b.z0 && p.z - R < b.z1 && p.y + 0.5 > b.y0 && p.y + 0.5 < b.y1), `${where} is in something`);
     assert.equal(things.nearest(p)?.id, 'miniature', where);
   });
+});
+
+test('each of the library\'s pieces is seen whole, above the buttons, from open floor on the side with room', () => {
+  const meta = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8')), all = closeUps(meta), col = makeCollision(meta);
+  assert.equal(Object.keys(all).length, 7);
+  for (const [id, piece] of Object.entries(all)) {
+    if (id === 'miniature') continue;
+    for (const [W, H, lens] of SHAPES) {
+      const under = low(W, H, lens), v = gazeView(piece, W / H, lens, under), t = Math.tan(v.fov * Math.PI / 360), deep = v.back - piece.deep.frame, name = `${id} ${W}x${H}`;
+      const top = (piece.top - v.up) / deep / t, foot = (-piece.foot - v.up) / deep / t, side = piece.w / 2 / deep / t / (W / H);
+      assert.ok(top <= FILL.h + 0.001 && foot >= -FILL.h + 2 * under - 0.02 && side <= FILL.w + 0.001, `${name}: ${side.toFixed(2)} wide, ${foot.toFixed(2)} to ${top.toFixed(2)}`);
+      assert.ok(v.fov > 12 && v.fov < 76, `${name}: a lens of ${v.fov.toFixed(1)}`);
+      const [left, off] = standing(v, piece.side), p = { x: piece.center[0] + left, z: -(piece.center[1] + off) };
+      assert.ok(!col.boxes.some(b => !b.off && p.x + R > b.x0 && p.x - R < b.x1 && p.z + R > b.z0 && p.z - R < b.z1 && 0.5 > b.y0 && 0.5 < b.y1), `${name}: I would stand in something`);
+    }
+  }
 });

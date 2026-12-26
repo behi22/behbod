@@ -18,6 +18,9 @@ FRONT_DOOR = (2.0, 3.1)
 # The front door sits this deep in its wall, inside a frame whose casing is this wide on the wall's face.
 DOOR_RECESS, DOOR_CASING = 0.09, 0.07
 SECRET_DOOR = (7.6, 8.6)
+# The pocket in the south wall, behind the case west of the secret door, that the door can slide into: its west end and how
+# deep it is cut.
+SECRET_POCKET = (6.66, 0.08)
 PARTITION_X = 11.2
 # The sunken lounge and its steps (cut into its east edge).
 PIT = (2.4, 7.0, 9.8, 13.6)

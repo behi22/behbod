@@ -7,6 +7,7 @@ import { SONGS, parsePart, buildSong } from '../../web/src/audio/pure/songs.js';
 import { songData } from '../../web/src/audio/pure/songdata.js';
 import { reverbIR } from '../../web/src/audio/pure/reverb.js';
 import { makeAudio } from '../../web/src/audio/index.js';
+import { LASTS } from '../../web/src/pure/secretdoor.js';
 import { stats } from '../../web/src/audio/core.js';
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} vs ${b}`);
@@ -242,6 +243,19 @@ test('while a phone holds the sound\'s clock no short sound is saved up to be he
   ctx.state = 'suspended'; all(); assert.equal(sources.length, 0);
   ctx.state = 'interrupted'; all(); assert.equal(sources.length, 0);
   ctx.state = 'running'; all(); assert.ok(sources.length > 4);
+});
+
+test('the secret door sounds with its case: each sound falls inside the motion that is left, opening, shutting and turned round half way', () => {
+  for (const open of [true, false]) for (const from of [0, 1.3, LASTS]) {
+    const { ctx, sources, speakers } = wires(), { sfx } = makeAudio({ ctx, master: speakers, on: true });
+    sfx.click(HERE); sources.length = 0;
+    ctx.currentTime = 10; sfx.door('bookcase', HERE, { open, from });
+    // Each source keeps the moment it is due.
+    const starts = sources.map(n => n._t0).filter(Number.isFinite);
+    const left = open ? LASTS - from : from, name = `${open ? 'opening' : 'shutting'} from ${from}`;
+    assert.ok(starts.every(t => t >= 10 - 0.01 && t <= 10 + left + 0.06), `${name}: ${starts.map(t => (t - 10).toFixed(2))}`);
+    if (left > 1) assert.ok(starts.length >= 3, `${name}: ${starts.length}`);
+  }
 });
 
 test('the room reverb decays to silence', () => {

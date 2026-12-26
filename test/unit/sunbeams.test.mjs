@@ -23,8 +23,9 @@ test('the glass wall is the one in the house: the north wall, floor to ceiling, 
 
 test('the sun falls on every zone of the house inside the glass but the downlights', () => {
   const { zones } = JSON.parse(readFileSync(new URL('../../web/assets/world.json', import.meta.url), 'utf8'));
-  // Out in the open or in the basement, where no sun comes through the glass; and one fitting drawn at 47 places at once.
-  const left = new Set(['balcony', 'outside', 'range', 'downlight']);
+  // Out in the open or in the basement, where no sun comes through the glass; one fitting drawn at 47 places at once; and the
+  // railing's stars, which are gone from afar, where the light on them would still be drawn.
+  const left = new Set(['balcony', 'outside', 'range', 'downlight', 'rails_stars']);
   for (const { id } of zones) assert.equal(SUNLIT.test(`${id}_baked`), !left.has(id), id);
   const listed = SUNLIT.source.match(/\((.*)\)/)[1].split('|');
   assert.deepEqual(listed.filter(id => !zones.some(z => z.id === id)), [], 'no zone in the list that is gone from the house');

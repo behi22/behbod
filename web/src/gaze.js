@@ -2,24 +2,26 @@ import * as THREE from 'three';
 import { b2t } from './engine.js';
 import { makeGlide } from './glide.js';
 import { wrap } from './pure/scope.js';
-import { PLACES, SPOTS } from './pure/persia.js';
-import { gazeView, standing } from './pure/gaze.js';
+import { closeUps, gazeView, standing } from './pure/gaze.js';
 
-// The painting on the mezzanine up close: the camera glides from behind me past my shoulder until the painting in its
-// frame fills the view, holds still there, straight in front of its middle, and glides back to me.
-// The painting looks north, so I look along +z with my right along -x.
+// The painting on the mezzanine, or a piece on the library's shelves, up close: the camera glides from behind me past my
+// shoulder until the piece fills the view, holds still there, straight in front of its middle, and glides back to me.
+// They all look north, so I look along +z with my right along -x.
 // How long the way in and the way out take (seconds); longer from or to a view of me from the front, which has to turn
 // all the way round.
 const IN = 1.5, OUT = 1.3, ROUND = 0.6;
-// Where the camera passes my head: to the right of it, over it and a little behind.
+// Where the camera passes my head: to the right of it (to the left when I stand on the piece's other side), over it and a
+// little behind.
 const PAST = new THREE.Vector3(-0.46, 0.26, -0.05);
-const spot = SPOTS.find(s => s.id === 'miniature'), { center, w, h, lamp } = PLACES[spot.id];
 const { lerp: mix, smoothstep } = THREE.MathUtils;
 // How far up the screen the controls reach (pixels): the way out, and on an upright phone the walking circle over it.
 const CONTROLS = { way: 66, circle: 216 };
 
-export function makeGaze({ camera, me, follow, coarse }) {
-  const middle = b2t(...center), piece = { w, foot: h / 2, top: lamp }, lens = camera.fov;
+export function makeGaze({ camera, me, follow, coarse, meta }) {
+  const all = closeUps(meta), middle = new THREE.Vector3(), pass = new THREE.Vector3(), lens = camera.fov;
+  let id, piece;
+  function pick(which) { id = which; piece = all[id]; middle.copy(b2t(...piece.center)); pass.copy(PAST); pass.x *= piece.side; }
+  pick('miniature');
   const glide = makeGlide({ camera, me }), way = new THREE.CatmullRomCurve3([], false, 'centripetal');
   way.arcLengthDivisions = 40;
   let words = null, seen = false;
@@ -30,7 +32,7 @@ export function makeGaze({ camera, me, follow, coarse }) {
   // A way to or from behind me goes past my shoulder; any other is straight.
   const behindMe = p => p.z < me.headNow().z - 0.2;
   function along(e, a, b, past) {
-    way.points = past ? [a, me.headNow().add(PAST), b] : [a, b];
+    way.points = past ? [a, me.headNow().add(pass), b] : [a, b];
     way.needsUpdate = true;
     return way.getPointAt(e);
   }
@@ -43,20 +45,22 @@ export function makeGaze({ camera, me, follow, coarse }) {
   function say() { const tell = words; words = null; if (seen) { seen = false; tell(); } }
 
   return {
-    id: spot.id,
+    get id() { return id; },
+    has: which => Object.hasOwn(all, which),
+    pick,
     get moving() { return glide.on; },
     // Where I stand to look, and which way I face there: `at` in Blender's axes, `face` as the character's turn.
-    stand() { const [left, off] = standing(view()); return { at: [center[0] + left, center[1] + off, spot.at[2]], face: Math.atan2(-left, off) }; },
+    stand() { const [left, off] = standing(view(), piece.side), [x, y] = piece.center; return { at: [x + left, y + off, piece.floor], face: Math.atan2(-left, off) }; },
     enter(from, look) {
       const past = behindMe(from), a = angles(from, look);
       words = null;
-      // Past me the camera has its eye on the painting all the way; from the front, up against the wall, it just turns.
+      // Past me the camera has its eye on the piece all the way; from the front, up against the wall, it just turns.
       glide.start(from, look, past ? IN : IN + ROUND, (e, f, u) => {
         const v = view(), to = eye(v), p = along(e, f.p, to, past);
         return { p, l: lookFrom(p, a, angles(past ? p : to, aim(v)), smoothstep(u, 0, past ? 0.8 : 1)), fov: mix(f.fov, v.fov, e) };
       }, () => { seen = true; me.root.visible = false; });
     },
-    // `tell` runs once the camera is back, if it had got as far as the painting.
+    // `tell` runs once the camera is back, if it had got as far as the piece.
     leave(from, look, tell) {
       const past = behindMe(follow().p);
       words = tell;

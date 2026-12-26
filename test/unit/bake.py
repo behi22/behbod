@@ -53,10 +53,10 @@ def lost_names():
 if 'names' in sys.argv:
     print(json.dumps(lost_names()))
     sys.exit(0)
-for name in ('bpy', 'bmesh', 'mathutils', 'mathutils.bvhtree', 'mathutils.geometry', 'mathutils.noise'):
+for name in ('bpy', 'bmesh', 'mathutils', 'mathutils.bvhtree', 'mathutils.geometry', 'mathutils.interpolate', 'mathutils.noise'):
     sys.modules[name] = MagicMock()
 sys.path.insert(0, SRC)
-from lib import bake
+from lib import bake, glbtrim
 SIZE, GONE = 64, tempfile.TemporaryDirectory()
 TMP = GONE.name
 
@@ -114,30 +114,67 @@ def ordered(seed):
 
 
 def written():
-    """The model as export() leaves it, with what it asked of Blender's exporter, which here writes one triangle with its normals."""
-    asked, zero = {}, struct.pack('<9f', *[0] * 9)
-    model = dict(asset=dict(version='2.0'), scene=0, scenes=[dict(nodes=[0])], nodes=[dict(mesh=0, name='t_baked')], materials=[dict(name='M_t_baked')],
-                 meshes=[dict(primitives=[dict(material=0, attributes=dict(POSITION=0, NORMAL=1))])], buffers=[dict(byteLength=72)],
-                 accessors=[dict(bufferView=i, componentType=5126, count=3, type='VEC3') for i in (0, 1)], bufferViews=[dict(buffer=0, byteOffset=36 * i, byteLength=36) for i in (0, 1)])
+    """The model as export() leaves it, with what it asked of Blender's exporter, which here writes a square of two triangles
+    whose corners are kept apart by their normals; then the same one packed."""
+    asked, square = {}, np.array([[1, 0, 0], [3, 0, 0], [3, 5, 0], [1, 5, 0]], np.float32)
+    flat = [square[[0, 1, 2, 0, 2, 3]], np.repeat(np.array([[0, 0, 1], [0, 0.1, 1]], np.float32), 3, 0), square[[0, 1, 2, 0, 2, 3], :2] / 5, np.arange(6, dtype=np.uint32)[:, None]]
+    data = b''.join(a.tobytes() for a in flat)
+    model = dict(asset=dict(version='2.0'), scene=0, scenes=[dict(nodes=[0])], nodes=[dict(mesh=0, name='t_baked', translation=[0, 0, 7])], materials=[dict(name='M_t_baked')],
+                 meshes=[dict(primitives=[dict(material=0, attributes=dict(POSITION=0, NORMAL=1, TEXCOORD_0=2), indices=3)])], buffers=[dict(byteLength=len(data))],
+                 accessors=[dict(bufferView=i, componentType=5126 if i < 3 else 5125, count=6, type=('VEC3', 'VEC3', 'VEC2', 'SCALAR')[i]) for i in range(4)],
+                 bufferViews=[dict(buffer=0, byteOffset=sum(q.nbytes for q in flat[:i]), byteLength=a.nbytes) for i, a in enumerate(flat)])
 
     def gltf(filepath, **how):
         asked.update(how)
         js = json.dumps(model).encode(); js += b' ' * (-len(js) % 4)
         with open(filepath, 'wb') as f:
-            f.write(struct.pack('<III', 0x46546C67, 2, 28 + len(js) + 72) + struct.pack('<II', len(js), 0x4E4F534A) + js + struct.pack('<II', 72, 0x004E4942) + zero * 2)
+            f.write(struct.pack('<III', 0x46546C67, 2, 28 + len(js) + len(data)) + struct.pack('<II', len(js), 0x4E4F534A) + js + struct.pack('<II', len(data), 0x004E4942) + data)
     bake.bpy.ops.export_scene.gltf = gltf
     bake.GROUPS['t'] = dict(object=MagicMock(), emit=[], glass=[], finish=None)
     with open(f'{TMP}/t_raw.json', 'w') as f:
         json.dump(dict(layout='', px=SIZE, samples=1), f)
     # The merged house gives export() the folder of the raw bakes as well.
     bake.export(*('t', TMP, TMP)[:len(inspect.signature(bake.export).parameters)])
-    b = open(f'{TMP}/t.glb', 'rb').read()
-    j = json.loads(b[20:20 + struct.unpack_from('<I', b, 12)[0]])
-    return dict(has=sorted(j['meshes'][0]['primitives'][0]['attributes']), quality=asked.get('export_image_quality'))
+
+    def corners():
+        # Every triangle's corners as the page places them.
+        j, b = glbtrim._chunks(open(f'{TMP}/t.glb', 'rb').read())
+        p, node = j['meshes'][0]['primitives'][0], j['nodes'][0]
+
+        def read(i):
+            a = j['accessors'][i]
+            v, kind, n = j['bufferViews'][a['bufferView']], np.dtype(glbtrim.KINDS[a['componentType']]), glbtrim.WIDE[a['type']]
+            step = v.get('byteStride', n * kind.itemsize) // kind.itemsize
+            rows = np.frombuffer(b, kind, v['byteLength'] // kind.itemsize, v['byteOffset'])[:a['count'] * step].reshape(a['count'], step)[:, :n]
+            return rows / 65535 if a.get('normalized') else rows
+        i = read(p['indices']).ravel()
+        x = read(p['attributes']['POSITION']) * node.get('scale', (1, 1, 1)) + node['translation']
+        return dict(has=sorted(p['attributes']), count=len(x), at=np.round(x[i], 4).tolist(), uv=np.round(read(p['attributes']['TEXCOORD_0'])[i].astype(float), 4).tolist(), needs=j.get('extensionsRequired', []))
+    welded = corners()
+    glbtrim.pack(f'{TMP}/t.glb')
+    return dict(quality=asked.get('export_image_quality'), welded=welded, packed=corners(), at=np.round(flat[0] + (0, 0, 7), 4).tolist(), uv=np.round(flat[2].astype(float), 4).tolist())
+
+
+def alone():
+    """The house while one lamp is baked by itself, and after it: which lamps are out, how strong all that glows is."""
+    class Lamp(S):
+        def get(self, key, other=None):
+            return vars(self).get(key, other)
+    near, far, off = Lamp(type='LIGHT', hide_render=False, alone='reading shell'), Lamp(type='LIGHT', hide_render=False), Lamp(type='LIGHT', hide_render=True)
+    glow = [S(type=t, name=t, inputs={k: S(default_value=v, is_linked=False)}) for t, k, v in (('BSDF_PRINCIPLED', 'Emission Strength', 8), ('BACKGROUND', 'Strength', 0.4), ('MIX', 'Strength', 5))]
+    bake.bpy.context.scene.objects = [near, far, off, S(type='MESH', hide_render=False)]
+    bake.bpy.data.materials, bake.bpy.data.worlds = [S(node_tree=S(nodes=[glow[0], glow[2]])), S(node_tree=None)], [S(node_tree=S(nodes=[glow[1]]))]
+    now = lambda: [[o.hide_render for o in (near, far, off)], [next(iter(n.inputs.values())).default_value for n in glow]]
+    own = bake.own_pass([near, far, off], 'shell')
+    with bake.by_itself(own):
+        during = now()
+    none = [-1.0] * 4
+    return dict(own=[own == [near], bake.own_pass([near, far, off], 'entry')], during=during, after=now(),
+                added=bake.added(np.array([0.5, 0.25, 0, 1, *none]), np.array([0.25, 0.25, 0.5, 1, *none])).tolist())
 
 
 real, sys.stdout = sys.stdout, sys.stderr
-got = dict(finish=finished(lambda: bake.finish('t', 1.0, TMP)), lit=finished(lambda: bake.finish_lit('t', TMP)), order=[ordered(s) for s in range(4)], model=written(),
+got = dict(finish=finished(lambda: bake.finish('t', 1.0, TMP)), lit=finished(lambda: bake.finish_lit('t', TMP)), order=[ordered(s) for s in range(4)], model=written(), alone=alone(),
            off={z: [l['name'] for l in bake.shut_lights([dict(name='lamp'), dict(name='mine', zone='shell'), dict(name='hard', not_in='shell')], z)] for z in ('shell', 'mezz')})
 sys.stdout = real
 print(json.dumps(got))

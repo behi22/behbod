@@ -76,7 +76,7 @@ const picture = (p, eye, at) => p.evaluate(async ([e, a]) => {
   return { mean: lum.reduce((s, v) => s + v, 0) / lum.length, top: sorted[Math.floor(sorted.length * 0.997)], px: Array.from(d) };
 }, [b2t(...eye), b2t(...at)]);
 const diff = (A, B) => { let s = 0; for (let i = 0; i < A.px.length; i += 4) s += (Math.abs(A.px[i] - B.px[i]) + Math.abs(A.px[i + 1] - B.px[i + 1]) + Math.abs(A.px[i + 2] - B.px[i + 2])) / 3; return s / (A.px.length / 4); };
-const LOUNGE = [[10.5, 13.5, 1.9], [6.0, 10.2, -0.2]], BALCONY = [[11.0, 15.6, 1.6], [11.0, 17.5, 0.6]];
+const LOUNGE = [[10.5, 13.5, 1.9], [6.0, 10.2, -0.2]], BALCONY = [[11.0, 15.6, 1.6], [11.0, 17.5, 0.6]], CHAIR = [[6.35, 1.7, 1.35], [6.0, 3.1, 0.35]];
 // The switch's state as the page has it, and the lights on the people against world.json's.
 const lightsNow = p => p.evaluate(() => ({ on: __lights.on, k: __lights.k, room: __lights.uniforms.room.value.toArray(), bulb: __lights.uniforms.bulb.value.toArray(),
   exact: __loft.world.lights.every(([l, m]) => l.intensity === m.power), fill: __loft.world.lights.filter(([, m]) => m.kind === 'hemi').map(([l, m]) => l.intensity / m.power)[0],
@@ -201,7 +201,7 @@ const ones = s => s.room.every(v => v === 1) && s.bulb.every(v => v === 1) && s.
       check('the house\'s materials are on the switch, the lamps among them', made.count.room > 50 && made.count.bulb >= 1 && made.bulbs.length >= 1 && made.bulbs.every(n => L.onSwitch(n, 'E_warm') || L.onSwitch(n, 'E_warm_soft')), JSON.stringify(made));
       const s0 = await lightsNow(p);
       check('it starts on, and on is exactly the house as it was: every level 1, every light at world.json\'s power', ones(s0), JSON.stringify(s0));
-      const A = await picture(p, ...LOUNGE), balA = await picture(p, ...BALCONY);
+      const A = await picture(p, ...LOUNGE), balA = await picture(p, ...BALCONY), chairA = await picture(p, ...CHAIR);
       await standAt(p, L.SPOT.at, Math.PI + 0.36);
       const near = await p.evaluate(() => [__loft.near, document.getElementById('prompt').textContent]);
       check('at the switch, E is offered to turn the lights off', near[0] === L.SPOT.id && near[1].endsWith('Turn the lights off'), near.join(' | '));
@@ -217,6 +217,8 @@ const ones = s => s.room.every(v => v === 1) && s.bulb.every(v => v === 1) && s.
       await p.screenshot({ path: path.join(OUT, 'switch-off.png') });
       const B = await picture(p, ...LOUNGE), balB = await picture(p, ...BALCONY);
       check('the lounge goes dark, its screens, LEDs and neon still glowing', B.mean < A.mean * 0.5 && B.top > A.top * 0.6, `mean ${A.mean.toFixed(1)} to ${B.mean.toFixed(1)}, bright end ${A.top.toFixed(0)} to ${B.top.toFixed(0)}`);
+      const chairB = await picture(p, ...CHAIR);
+      check('the reading lamp stays on: its chair, the floor and the wall by it keep its light', chairB.mean < chairA.mean && chairB.mean > 0.38 * chairA.mean && chairB.top > chairA.top * 0.6, `mean ${chairA.mean.toFixed(1)} to ${chairB.mean.toFixed(1)}, bright end ${chairA.top.toFixed(0)} to ${chairB.top.toFixed(0)}`);
       check('outside the glass the balcony keeps its own lights', Math.abs(balB.mean - balA.mean) < balA.mean * 0.15 + 1, `${balA.mean.toFixed(1)} and ${balB.mean.toFixed(1)}`);
       // On the balcony the light on me is my own again.
       await standAt(p, [11, 16.6, 0], 0);

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { keptLight, onSwitch, roomLight, bulbLight, fillLight, settle, lightRole, indoors, GLASS_Y, OFF, SWITCH, SPOT, label, said, lightsCommand, MOVIE, dimsLamps, SCENE_RATE } from '../../web/src/pure/lamps.js';
+import { SHELF_LOW, shelfLight, keptLight, NEAR_LAMP, onSwitch, roomLight, bulbLight, fillLight, settle, lightRole, indoors, GLASS_Y, OFF, SWITCH, SPOT, label, said, lightsCommand, MOVIE, dimsLamps, SCENE_RATE } from '../../web/src/pure/lamps.js';
 import { checkLayout } from '../../web/src/pure/layoutcheck.js';
 import { makeInteract } from '../../web/src/pure/interact.js';
 
@@ -17,9 +17,9 @@ const MESHES = readdirSync(ZONES).filter(f => f.endsWith('.glb') && !f.startsWit
 // The three.js loader drops the dots from names (shelf_led.001 arrives as shelf_led001).
 const loaded = n => n.replace(/\./g, '');
 
-const ON = ['ceiling_light_sky', 'downlight_lens', 'read_lamp_bulb', 'console_lamp_bulb', 'lounge_lamp_bulb', 'arc_lamp_bulb',
+const ON = ['ceiling_light_sky', 'downlight_lens', 'console_lamp_bulb', 'lounge_lamp_bulb', 'arc_lamp_bulb',
   'tea_lamp0_bulb', 'tea_lamp1_bulb', 'video_lamp0_glow', 'lightbar_glow', 'shelf_led', 'shelf_led.001', 'island_led', 'tea_cabinet_glow', 'kilim_light_glow', 'trophy_led0', 'trophy_led2'];
-const STAY = ['pianolamp_glow', 'bulb2', 'bulb38', 'neon', 'lava_glass', 'aria_tip', 'tread0_led', 'tread15_led', 'dais_led', 'dais_led2', 'pit_edge_led', 'pit_step0_led', 'studio_step1_led', 'mezz_under_led'];
+const STAY = ['read_lamp_bulb', 'pianolamp_glow', 'bulb2', 'bulb38', 'neon', 'lava_glass', 'aria_tip', 'tread0_led', 'tread15_led', 'dais_led', 'dais_led2', 'pit_edge_led', 'pit_step0_led', 'studio_step1_led', 'mezz_under_led'];
 
 test('the switch works the lamps, the ceiling lights and the shelf and cove strips, and nothing that glows on its own', () => {
   const warm = MESHES.filter(m => m.mat === 'E_warm' || m.mat === 'E_warm_soft');
@@ -31,7 +31,6 @@ test('the switch works the lamps, the ceiling lights and the shelf and cove stri
   }
   // Only warm lights: a screen, the RGB, the fire, LEDs of other colours never go out.
   for (const m of MESHES.filter(m => !/^E_warm/.test(m.mat || ''))) assert.equal(onSwitch(loaded(m.name), m.mat), false, `${m.name} ${m.mat}`);
-  assert.equal(onSwitch('read_lamp_bulb', 'E_teal'), false);
 });
 
 test('with the lamps on, every level is exactly one whatever the time of day: the house looks as it always has', () => {
@@ -55,15 +54,31 @@ test('with the lamps off the room keeps the daylight: dark and cool at night, st
   }
 });
 
-test('the piano\'s lamp stays on: its share of the light comes back just as the others go, and none of it before', () => {
+test('the reading lamp and the piano\'s stay on: their share of the light comes back just as the others go, and none of it before', () => {
   assert.equal(keptLight(1), 0);
   assert.equal(keptLight(0), 1);
   for (let k = 0; k <= 1; k += 0.05) for (const d of [0, 0.4, 1]) for (const share of [0, 0.3, 0.7, 1]) {
     const lit = roomLight(d, k).map(v => Math.min(1, v + share * keptLight(k)));
     lit.forEach((v, i) => assert.ok(v <= 1 && v >= roomLight(d, k)[i]));
-    if (share === 1) lit.forEach(v => assert.ok(v > 1 - 1e-9, 'what only the piano\'s lamp lights never dims'));
+    if (share === 1) lit.forEach(v => assert.ok(v > 1 - 1e-9, 'what only such a lamp lights never dims'));
   }
-  assert.ok(keptLight(1, 1) > 0.5, 'the film\'s low light leaves it on too');
+  assert.ok(keptLight(1, 1) > 0.5, 'the film\'s low light leaves them on too');
+  assert.ok(NEAR_LAMP > bulbLight(0, 0) && NEAR_LAMP < 1);
+  // The reading lamp lights the floor and the wall it stands by, and the light on people comes from close to it.
+  const { floor, wall, wall_x, near } = WORLD.reading_lamp, lamp = WORLD.colliders.find(c => c.name === 'read_lamp'), chair = WORLD.interact.find(i => i.id === 'read_chair');
+  assert.ok(floor[0] < lamp.min[0] - 2 && floor[2] > lamp.max[0] + 2 && floor[1] < lamp.min[1] - 2 && floor[3] > lamp.max[1] + 2);
+  assert.equal(wall_x, WORLD.colliders.find(c => c.name === 'wall_entry').max[0]);
+  assert.ok(wall[2] <= 3.2 && Math.hypot(near[0] - lamp.min[0], near[1] - lamp.min[1]) < 1 && near[2] > 1.4 && chair);
+});
+
+test('each zone such a lamp lights has a picture of its share, and the page lays it on that zone', () => {
+  const src = f => readFileSync(new URL(f, new URL('../../', import.meta.url)), 'utf8');
+  const zones = [...src('blender/lib/lamplight.py').match(/^LAMPS = \{(.*)\}/m)[1].matchAll(/'(\w+)': \(/g)].map(m => m[1]);
+  const laid = Object.fromEntries([...src('web/main.js').match(/ own: \{(.*?)\}, round/)[1].matchAll(/(\w+): picture\('(\w+)'\)/g)].map(m => m.slice(1)));
+  assert.ok(zones.length >= 3);
+  assert.deepEqual(laid, Object.fromEntries(zones.map(z => [z, `lamp_${z}`])));
+  const files = readdirSync(ZONES);
+  for (const z of [...zones, 'round']) assert.ok(files.includes(`lamp_${z}.webp`), z);
 });
 
 test('flipping it fades the lights out in a blink and back on a touch slower, landing exactly on off or on', () => {
@@ -175,3 +190,12 @@ test('a scene fades in and out more slowly than the switch, and still lands exac
   assert.ok(inT > 1 && inT < 2.5 && outT > 1 && outT < 2.5 && outT > flip * 3, `${inT} ${outT} ${flip}`);
 });
 
+test('the library\'s shelves have lamps of their own: as bright as the room while it is lit, low and warm when it is not', () => {
+  for (const day of [0, 0.4, 1]) {
+    assert.deepEqual(shelfLight(day, 1), roomLight(day, 1), `${day}: with the lamps on nothing differs`);
+    const dark = roomLight(day, 0), own = shelfLight(day, 0);
+    assert.ok(own.every((v, i) => v >= dark[i] && v >= SHELF_LOW[i]), `${day}: ${own}`);
+  }
+  const night = shelfLight(0, 0), lit = shelfLight(0, 1);
+  assert.ok(night[0] > night[2] && night[0] < 0.5 * lit[0], `low and warm: ${night} of ${lit}`);
+});

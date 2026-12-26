@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PLACES, makeSayer } from '../pure/persia.js';
 import { pause, patience } from '../pace.js';
-import { makeShelf } from './relics.js';
+import { makeCard } from './card.js';
 import { loadWallPieces } from './wallpieces.js';
 import { makeLaying } from '../pure/laying.js';
 import { inTime } from '../pure/intime.js';
@@ -10,19 +10,15 @@ export { addPersia, feastAt } from '../pure/persia.js';
 
 // `day` is the daylight outside, 0 to 1, so these pieces brighten with the baked room; `lamps` gives the light switch's
 // share of the room's light.
-export function makePersia(scene, { feast = null, day = () => 0, lamps, renderer, camera } = {}) {
+export function makePersia(scene, { feast = null, day = () => 0, lamps, renderer, camera, card = null } = {}) {
   const group = new THREE.Group();
   group.name = 'persia';
   scene.add(group);
-  const shelf = makeShelf(PLACES.shelf);
-  group.add(shelf.group);
+  if (card) group.add(makeCard(card));
   let dayK = -1;
   // What the wall pieces' own light follows: the lamps, the day, and the slow glint over what is polished.
   const U = { uLamp: { value: new THREE.Vector3(1, 1, 1) }, uDay: { value: new THREE.Vector3(1, 1, 1) }, uTime: { value: 0 }, uShimmer: { value: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1 } };
   const walls = loadWallPieces(U, { phone: matchMedia('(pointer: coarse)').matches });
-  // Everything carrying its own light brightens a little by day, as the baked room does.
-  const mats = new Set(), lit = g => g.traverse(o => { if (o.material?.vertexColors) mats.add(o.material); });
-  lit(group);
   // The coffee table's files are asked for as soon as the house's own are in.
   const kit = inTime(import('./feasts.js')).then(m => { for (const id of [feast || 'everyday', 'shelf']) m.askFor(id).catch(() => {}); return m; });
   kit.catch(() => {});
@@ -38,7 +34,7 @@ export function makePersia(scene, { feast = null, day = () => 0, lamps, renderer
   });
   const say = makeSayer();
   return {
-    group, feast, shelf, tableReady: laying.tableReady, feastReady: laying.feastReady,
+    group, feast, tableReady: laying.tableReady, feastReady: laying.feastReady,
     get table() { return laying.table; },
     // Laid behind the loading bar: a holiday's table on its days, an ordinary day's on the others, and the low shelf's things,
     // the same under all of them. `small`: with pictures of half the size.
@@ -50,7 +46,7 @@ export function makePersia(scene, { feast = null, day = () => 0, lamps, renderer
       U.uTime.value = t % 3600;
       U.uLamp.value = lamps().value;
       const k = day();
-      if (Math.abs(k - dayK) >= 0.02) { dayK = k; U.uDay.value.set(1 + 0.12 * k, 1 + 0.12 * k, 1 + 0.18 * k); for (const m of mats) m.color.setRGB(1 + 0.12 * k, 1 + 0.12 * k, 1 + 0.18 * k); for (const s of laying.sets) s.day(k); }
+      if (Math.abs(k - dayK) >= 0.02) { dayK = k; U.uDay.value.set(1 + 0.12 * k, 1 + 0.12 * k, 1 + 0.18 * k); for (const s of laying.sets) s.day(k); }
       laying.tick();
       for (const s of laying.sets) s.tick(dt, t);
     },

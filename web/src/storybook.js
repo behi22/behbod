@@ -315,7 +315,7 @@ export function makeStorybook({ store, onOpen = () => {}, onClose = () => {}, on
     root = el('div', 'sbk');
     root.tabIndex = -1;
     root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Stories from the Shahnameh');
-    stage = makeStage(); main = el('div', 'sbk-main'); sheet = el('div', 'sbk-sheet'); words = el('div', 'sbk-words'); bar = el('div', 'sbk-bar');
+    stage = makeStage(!!rehearsing); main = el('div', 'sbk-main'); sheet = el('div', 'sbk-sheet'); words = el('div', 'sbk-words'); bar = el('div', 'sbk-bar');
     moreBtn = btn('sbk-more', null, I.down, 'More', () => { const s = tall ? main : words; s.scrollBy({ top: s.clientHeight * (tall ? 0.45 : 0.8), behavior: 'smooth' }); });
     words.setAttribute('aria-live', 'polite');
     for (const s of [main, words]) s.addEventListener('scroll', more, { passive: true });
@@ -439,7 +439,7 @@ export function makeStorybook({ store, onOpen = () => {}, onClose = () => {}, on
   }
   function drawShelf(dir) {
     const cards = TALES.map(t => {
-      const c = card(pic(t.id, 'cover'), t.tab, () => read(t.id));
+      const c = card(pic(rehearsing ? TALES[0].id : t.id, 'cover'), t.tab, () => read(t.id));
       c.dataset.id = t.id;
       if (t.tab !== t.title) c.setAttribute('aria-label', t.title);
       // Only a mouse that moved: the row sliding under a still one picks nothing.
@@ -594,6 +594,7 @@ export function makeStorybook({ store, onOpen = () => {}, onClose = () => {}, on
   // moment, so nothing big comes along for what I only pass. How large a sharp one must be is only known where it will
   // stand in the same room as this: not a first part from the stories, nor on a tall screen anything from there or an end.
   function ahead() {
+    if (rehearsing) return;
     const t = tale(at.id), parts = t.parts.map((p, n) => pic(t.id, n)), page = at.kind === 'page';
     const next = page ? parts[at.part + 1] || pic(t.id, 'cover') : at.kind === 'end' ? pic(nextTale(shelf, TALES, t.id), 0) : pic(TALES[(TALES.indexOf(t) + 1) % TALES.length].id, 'cover');
     stage.small([next, ...(page ? parts.slice(at.part + 2) : at.kind === 'shelf' ? parts.slice(0, 2) : [])]);
@@ -667,15 +668,31 @@ export function makeStorybook({ store, onOpen = () => {}, onClose = () => {}, on
     if (Math.abs(dx) > 50 && Math.abs(dx) > 1.6 * Math.abs(dy)) turn(dx < 0 ? 1 : -1);
   }
 
+  const gone = () => { clearTimeout(hoverT); clearTimeout(aheadT); stage.stop(); root.remove(); root = null; at = null; parts = null; words = null; closing = false; rehearsing = null; };
+  let rehearsing = null;
   const api = {
-    get isOpen() { return !!root; },
+    get isOpen() { return !!root && !rehearsing; },
     // Covered whole by the storybook, the room can hold still; it wakes as the storybook starts to fade.
-    get still() { return !!root && !closing; },
-    get at() { return at; },
+    get still() { return !!root && !closing && !rehearsing; },
+    get at() { return rehearsing ? null : at; },
     // The story read with BH-22 that was left part way, by name, or null.
     get left() { return shelf.at ? tale(shelf.at.id).tab : null; },
+    // Shown once behind the film (`under`: the layer it lies in), with one small painting for all, and taken away: what a browser paints for the first time it
+    // builds first, and the page stands still for it (test/opens.js).
+    async rehearse(under) {
+      if (root) return;
+      const mine = rehearsing = {}, until = performance.now() + 3000, rest = ms => new Promise(r => setTimeout(r, ms));
+      from = 'chair'; mount(); root.inert = true; Object.assign(root.style, { zIndex: under - 1, transition: 'none' });
+      at = { kind: 'shelf', id: TALES[0].id };
+      draw(0); root.classList.add('in');
+      while (rehearsing === mine && !root.querySelector('.sbk-pic .sharp.on') && performance.now() < until) await rest(60);
+      await rest(600);
+      if (rehearsing === mine) gone();
+    },
+    rehearsed() { if (rehearsing) gone(); },
     // 'chair': the shelf from its start. 'fire': where I stopped with BH-22, or the shelf at the one it recommends.
     open(way) {
+      api.rehearsed();
       if (root) return;
       from = way; closing = false; closed = ''; back = document.activeElement;
       mount();
@@ -696,8 +713,7 @@ export function makeStorybook({ store, onOpen = () => {}, onClose = () => {}, on
       onClose(from);
       if (allHeard(shelf, TALES)) onAll();
       setTimeout(() => {
-        stage.stop(); r.remove();
-        root = null; at = null; parts = null; words = null; closing = false;
+        gone();
         if (back?.isConnected && back !== document.body) back.focus({ preventScroll: true });
       }, 420);
     },

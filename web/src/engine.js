@@ -329,12 +329,14 @@ export function makeEngine(canvas, coarse) {
     await breath();
     render(0);
   }
+  // The same first draw for scenes that come later (the range's rooms).
+  const drawAhead = (scenes, rest) => drawOnce(renderer, scenes, { screen: !composer, samples: composer?.inputBuffer.samples || 0, rest });
   addEventListener('resize', resize);
   // Moved to a sharper screen, or a plainer one, the window can keep its size, and nothing says "resize".
   (function watchRatio() { matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener?.('change', () => { resize(); watchRatio(); }, { once: true }); })();
   // Sized now, before the loading screen moves: the first resize waits for the graphics card to catch up.
   resize();
-  return { renderer, scene, camera, mosaicU, setTier, resize, render, finish, sharpen, setBackground, askShaders, warmUp, addLayer, onTier: f => onTier.push(f),
+  return { renderer, scene, camera, mosaicU, setTier, resize, render, finish, sharpen, setBackground, askShaders, warmUp, drawAhead, addLayer, onTier: f => onTier.push(f),
     // The world outside is not drawn while nothing of it can be seen (at the range's firing line).
     showBackground(on) { bgOn = on; }, get tier() { return tier; }, get cleared() { return cleared; } };
 }

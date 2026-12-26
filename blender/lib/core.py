@@ -14,11 +14,14 @@ GROUPS = {}
 # The desk's black things (keyboard, mouse, wrist rest, the three mini screens' cases): near black under the desk lamp
 # bakes mid grey, and they must read black. The sticky pad bakes white instead of its mint, the laptop's aluminium
 # white instead of silver, and the PC case's rear, facing the monitor's light, bakes grey.
+# The reading table's bone inlay, and the gold lines and page tops of the library's books, flicker from across the room at
+# their full white.
 SHADE = {'oak_mezz': (0.093, 0.082, 0.047), 'keycap': (0.15, 0.15, 0.15), 'kb_body': (0.08, 0.08, 0.08), 'wrist_pad': (0.12, 0.12, 0.12),
          'mini_case': (0.1, 0.1, 0.1), 'sticky_pad': (0.14, 0.14, 0.14),
-         'alu': (0.4, 0.4, 0.4), 'pc_case_rear': (0.5, 0.5, 0.5)}
+         'alu': (0.4, 0.4, 0.4), 'pc_case_rear': (0.5, 0.5, 0.5),
+         'rd_bone': (0.7, 0.68, 0.64), 'lib_tooling': (0.82, 0.82, 0.82), 'lib_edges': (0.82, 0.82, 0.82)}
 # Whites that stand right in a lamp's light and burn out: bake.knee() bends what is over the first number.
-KNEE = {'rm_white': (0.6, 0.3)}
+KNEE = {'rm_white': (0.6, 0.3), 'rd_white': (0.45, 0.12)}
 _zone = [None]
 _off = [Vector()]
 
@@ -28,7 +31,9 @@ def zone(zid, px=2048, lit=False, samples=1, gap=0, finish=None):
     # lit: the bake holds the light alone and is saved beside the model; the surfaces keep their own materials, which
     # the page lights itself. Such a zone is fetched after the house, not with it. samples: a multiple of the usual
     # bake samples, for zones whose broad plain surfaces show the grain. gap: texels to keep between the pieces of a small
-    # light map, or a lit one runs over into its neighbours. finish: lib/finish.py, for a piece the page gives a shine.
+    # light map, or a lit one runs over into its neighbours. A zone with parts that move, or that cover others, may list
+    # `poses` in its group: which faces are baked, and how everything stands meanwhile (bake.in_poses). finish: lib/finish.py,
+    # for a piece the page gives a shine.
     if zid not in GROUPS:
         GROUPS[zid] = {'baked': [], 'emit': [], 'glass': [], 'guest': [], 'px': px, 'lit': lit, 'samples': samples, 'gap': gap, 'finish': finish}
         META['zones'].append({'id': zid, 'glb': f'zones/{zid}.glb', **({'lit': True, 'light': f'zones/{zid}_light.webp'} if lit else {})})

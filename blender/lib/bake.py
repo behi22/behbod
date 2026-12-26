@@ -1,11 +1,12 @@
 """Bake every zone's light into its own lightmap, with the whole loft in the scene so light and shadow cross zones,
 then turn each raw bake into a runtime texture and export one model per zone plus the world metadata."""
 import bpy, bmesh, hashlib, json, math, os, time
-import numpy as np
 from contextlib import contextmanager
-from . import finish as shine
+import numpy as np
+from mathutils import Matrix
 from .core import GROUPS, META, SHADE, KNEE
-from .glbtrim import strip_normals
+from . import faraway, finish as shine, grained
+from .glbtrim import pack, strip_normals
 from .mend import mend
 
 
@@ -66,6 +67,10 @@ def join(zid):
     objs, kinds = GROUPS[zid]['baked'], GROUPS[zid]['finish']
     if kinds:
         shine.mark(objs)
+    if GROUPS[zid].get('poses'):
+        for o in objs:
+            if 'when' not in o.data.attributes:
+                o.data.attributes.new('when', 'INT', 'FACE')
     for o in objs:
         # Cloth and other soft pieces bake with smooth normals, or their folds bake as facets.
         smooth = bool(o.get('smooth'))
@@ -121,6 +126,8 @@ def join(zid):
     bpy.ops.object.mode_set(mode='OBJECT')
     if kinds:
         shine.tell(o, kinds['kinds'])
+    if GROUPS[zid].get('grained'):
+        grained.mark(o, GROUPS[zid]['grained'])
     GROUPS[zid]['object'] = o
     return o
 
@@ -128,6 +135,12 @@ def join(zid):
 def shut_lights(lights, zid):
     # A light kept for one zone's bake is off while any other zone bakes, and one kept out of a zone while that one does.
     return [o for o in lights if o.get('zone') not in (None, zid) or o.get('not_in') == zid]
+
+
+def own_pass(lights, zid):
+    # A lamp right beside what it lights is one of a hundred a ray picks from, and leaves specks where it is picked too
+    # seldom. In the zones named in its `alone` it is baked by itself and added to the rest.
+    return [o for o in lights if zid in o.get('alone', '').split()]
 
 
 @contextmanager
@@ -154,8 +167,17 @@ def by_itself(own):
             setattr(holder, key, v)
 
 
-def bake(zid, px, samples, raw_dir, only=None):
-    # `only`: a piece of the zone's object, cut out of it, to be baked again into the zone's saved bake.
+def added(rest, alone):
+    # Two bakes of the same faces on top of each other; below 0 is what a bake of a few faces left alone, and the fourth
+    # number of a dot says only that it is there.
+    both = np.where(rest < 0, rest, rest + alone)
+    both[3::4] = rest[3::4]
+    return both
+
+
+def bake(zid, px, samples, raw_dir, only=None, fresh=False):
+    # `only`: a piece of the zone's object, cut out of it, to be baked again into the zone's saved bake (`fresh`: into an
+    # empty one).
     o = only or GROUPS[zid]['object']
     scn = bpy.context.scene
     scn.cycles.samples = samples
@@ -185,21 +207,41 @@ def bake(zid, px, samples, raw_dir, only=None):
                 finish_was.append((b.inputs[key], b.inputs[key].default_value))
                 b.inputs[key].default_value = v
         scn.cycles.sample_clamp_indirect = 8.0
-    shut = shut_lights([o for o in scn.objects if o.type == 'LIGHT'], zid)
-    for light in shut:
+    lights = [o for o in scn.objects if o.type == 'LIGHT']
+    shut, own = shut_lights(lights, zid), own_pass(lights, zid)
+
+    def shoot():
+        bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'} if lit else {'DIRECT', 'INDIRECT', 'COLOR'}, margin=0 if only else 6, use_clear=not only)
+
+    def dots():
+        a = np.empty(px * px * 4, np.float32)
+        img.pixels.foreach_get(a)
+        return a
+    for light in shut + own:
         light.hide_render = True
-    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'} if lit else {'DIRECT', 'INDIRECT', 'COLOR'}, margin=0 if only else 6, use_clear=not only)
-    for light in shut:
+    shoot()
+    for light in shut + own:
         light.hide_render = False
+    if own:
+        rest = dots()
+        if only:
+            img.pixels.foreach_set(np.full(px * px * 4, -1, np.float32))
+        # A ray that comes off the inside of its shade is so bright that a few of them stand as dots.
+        scn.cycles.samples, scn.cycles.sample_clamp_indirect = max(1, samples // 4), 1.0
+        with by_itself(own):
+            shoot()
+        img.pixels.foreach_set(added(rest, dots()))
+        del rest
     for socket, v in finish_was:
         socket.default_value = v
     scn.cycles.sample_clamp_indirect = clamp
     if only:
-        was = bpy.data.images.load(os.path.join(raw_dir, f'{zid}_raw.exr'))
-        old, new = (np.empty(px * px * 4, np.float32) for _ in range(2))
-        was.pixels.foreach_get(old)
+        old, new = np.zeros(px * px * 4, np.float32), np.empty(px * px * 4, np.float32)
+        if not fresh:
+            was = bpy.data.images.load(os.path.join(raw_dir, f'{zid}_raw.exr'))
+            was.pixels.foreach_get(old)
+            bpy.data.images.remove(was)
         img.pixels.foreach_get(new)
-        bpy.data.images.remove(was)
         img.pixels.foreach_set(np.where(new < 0, old, new))
         print(f'  {np.count_nonzero(new[::4] >= 0)} of {px * px} dots made again', flush=True)
     img.filepath_raw = os.path.join(raw_dir, f'{zid}_raw.exr')
@@ -306,24 +348,71 @@ def again(zid, box, samples, raw_dir):
     o = GROUPS[zid]['object']
     co = [o.matrix_world @ v.co for v in o.data.vertices]
     hit = {p.index for p in o.data.polygons if all(min(co[i][a] for i in p.vertices) <= box[a + 3] and max(co[i][a] for i in p.vertices) >= box[a] for a in range(3))}
-    halves = []
-    for name, drop in (('part', lambda f: f.index not in hit), ('rest', lambda f: f.index in hit)):
-        half = o.copy()
-        half.data = o.data.copy()
-        half.name = f'{zid}_{name}'
-        bpy.context.scene.collection.objects.link(half)
-        bm = bmesh.new()
-        bm.from_mesh(half.data)
-        bm.faces.ensure_lookup_table()
-        bmesh.ops.delete(bm, geom=[f for f in bm.faces if drop(f)], context='FACES_ONLY')
-        bm.to_mesh(half.data)
-        bm.free()
-        halves.append(half)
+    part, rest = cut(zid, 'part', lambda i: i in hit), cut(zid, 'rest', lambda i: i not in hit)
     o.hide_render = True
-    bake(zid, saved(zid, raw_dir, 'px'), samples, raw_dir, only=halves[0])
+    bake(zid, saved(zid, raw_dir, 'px'), samples, raw_dir, only=part)
     o.hide_render = False
-    for half in halves:
+    for half in (part, rest):
         bpy.data.objects.remove(half)
+
+
+def cut(zid, name, keep):
+    # A copy of the zone's object with only the faces `keep` says yes to.
+    o = GROUPS[zid]['object']
+    c = o.copy()
+    c.data = o.data.copy()
+    c.name = f'{zid}_{name}'
+    c.hide_render = False
+    bpy.context.scene.collection.objects.link(c)
+    bm = bmesh.new()
+    bm.from_mesh(c.data)
+    bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if not keep(f.index)], context='FACES_ONLY')
+    bm.to_mesh(c.data)
+    bm.free()
+    return c
+
+
+def in_poses(zid, px, samples, raw_dir):
+    # A door shows its back only once it is open, and a book its sides only once it is pulled: each set of faces (their
+    # `when`) is baked as it stands when it is seen. In a pose: `faces` which, `without` the sets left out of the scene,
+    # `away` other zones left out of it, `move` how the whole zone stands, `part` how these faces stand on top of that.
+    o = GROUPS[zid]['object']
+    sets = np.empty(len(o.data.polygons), np.int32)
+    o.data.attributes['when'].data.foreach_get('value', sets)
+    o.hide_render = True
+    for n, pose in enumerate(GROUPS[zid]['poses']):
+        part = cut(zid, 'part', lambda i: sets[i] == pose['faces'])
+        rest = cut(zid, 'rest', lambda i: sets[i] != pose['faces'] and sets[i] not in pose.get('without', ()))
+        away = [GROUPS[z]['object'] for z in pose.get('away', ())]
+        for q in away:
+            q.hide_render = True
+        stand = pose.get('move', Matrix())
+        part.matrix_world, rest.matrix_world = stand @ pose.get('part', Matrix()) @ part.matrix_world, stand @ rest.matrix_world
+        bpy.context.view_layer.update()
+        bake(zid, px, samples, raw_dir, only=part, fresh=not n)
+        for q in away:
+            q.hide_render = False
+        for q in (part, rest):
+            bpy.data.objects.remove(q)
+    o.hide_render = False
+    # The margin round every piece, which a bake cut in parts leaves empty.
+    path = os.path.join(raw_dir, f'{zid}_raw.exr')
+    img = bpy.data.images.load(path)
+    buf = np.empty(px * px * 4, np.float32)
+    img.pixels.foreach_get(buf)
+    buf = buf.reshape(px, px, 4)
+    filled = buf[:, :, 3] > 0.5
+    buf[:, :, :3] = spread(buf[:, :, :3].copy(), filled, 6)
+    grown = filled.copy()
+    for _ in range(6):
+        g = grown.copy()
+        g[1:] |= grown[:-1]; g[:-1] |= grown[1:]; g[:, 1:] |= grown[:, :-1]; g[:, :-1] |= grown[:, 1:]
+        grown = g
+    buf[:, :, 3] = grown
+    img.pixels.foreach_set(buf.ravel())
+    img.save()
+    bpy.data.images.remove(img)
 
 
 def finish_lit(zid, web_dir):
@@ -394,6 +483,8 @@ def finish(zid, exposure, out_dir):
     del x
     out = np.concatenate([np.clip(srgb, 0, 1), np.ones((h, w, 1), np.float32)], axis=2)
     del srgb
+    if GROUPS[zid].get('far'):
+        faraway.tell(GROUPS[zid]['object'], out, **GROUPS[zid]['far'])
     img = bpy.data.images.new(f'{zid}_lightmap', w, h)
     img.pixels.foreach_set(out.ravel())
     img.filepath_raw = os.path.join(out_dir, f'{zid}_lightmap.png')
@@ -415,10 +506,14 @@ def finish(zid, exposure, out_dir):
     GROUPS[zid]['raw'] = None
 
 
+# The zones with the most corners, all in one corner of the house.
+PACKED = ('library', 'library_pieces', 'secret_door', 'reading', 'front_door')
+
+
 def export(zid, out_dir, raw_dir):
     g = GROUPS[zid]
     bpy.ops.object.select_all(action='DESELECT')
-    own = shine.shaped(g['object'], g['finish']['moves']) if g['finish'] else [g.get('object')]
+    own = shine.shaped(g['object'], g['finish']['moves']) if g['finish'] else grained.split(g['object'], f'{zid}_grain') if g.get('grained') else [g.get('object')]
     for o in [*own, *g['emit'], *g['glass']]:
         if o:
             o.select_set(True)
@@ -431,6 +526,8 @@ def export(zid, out_dir, raw_dir):
         shine.pack(path)
     else:
         strip_normals(path)
+    if zid in PACKED:
+        pack(path)
 
 
 def layout_key(zid):
@@ -514,6 +611,8 @@ def build_all(root, draft, exposure=1.3, reuse=False, only=None, cpu=0, mid=Fals
         if reuse or (only and zid not in only):
             if os.path.exists(os.path.join(raw_dir, f'{zid}_raw.exr')) and saved(zid, raw_dir, 'layout') == layout_key(zid):
                 if box and only and zid in only:
+                    if GROUPS[zid].get('poses'):
+                        raise RuntimeError(f'{zid} is baked in poses; bake all of it (only={zid})')
                     again(zid, box, full_samples(zid), raw_dir)
                 load_raw(zid, raw_dir)
                 # A saved bake from a `draft` or `mid` run is a trial: say so every time it is used again.
@@ -529,7 +628,7 @@ def build_all(root, draft, exposure=1.3, reuse=False, only=None, cpu=0, mid=Fals
         px = min(1024 if draft else 2048 if mid else 4096, GROUPS[zid]['px'])
         t0 = time.time()
         samples = full_samples(zid) * (40 if draft else 64 if mid else 128) // 128
-        bake(zid, px, samples, raw_dir)
+        (in_poses if GROUPS[zid].get('poses') else bake)(zid, px, samples, raw_dir)
         with open(os.path.join(raw_dir, f'{zid}_raw.json'), 'w') as f:
             json.dump({'layout': layout_key(zid), 'px': px, 'samples': samples}, f)
         print(f'  {zid} baked in {time.time() - t0:.0f} s', flush=True)

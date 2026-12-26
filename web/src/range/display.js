@@ -12,7 +12,7 @@ const BOARD = [
 const CAMOS = ['tidepool', 'pine', 'dune', 'glacier', 'candy', 'circuit'], CHARMS = ['pomegranate', 'rivet', 'cat', 'die'];
 
 // low: phones and the low tier, which leave the bench top bare (the copy of the gun is most of the cost).
-export function makeDisplay({ stage, places, B, fitter, renderer, camera, low = false }) {
+export function makeDisplay({ stage, places, B, fitter, renderer, camera, low = false, rest }) {
   const group = new THREE.Group();
   group.name = 'gunsmith_display';
   group.visible = false;
@@ -57,26 +57,28 @@ export function makeDisplay({ stage, places, B, fitter, renderer, camera, low = 
           // The board's face is 2 cm behind the outline's spot.
           hang(o, at, at.z - 0.02);
         });
-        CAMOS.forEach((id, i) => {
+        for (const [i, id] of CAMOS.entries()) {
+          await rest();
           const pic = camoCanvas(id), at = places.camos[i];
-          if (!pic || !at) return;
+          if (!pic || !at) continue;
           const t = new THREE.CanvasTexture(pic);
           t.colorSpace = THREE.SRGBColorSpace;
           t.repeat.set(1, 0.85);
           const card = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.205), lit(new THREE.MeshStandardMaterial({ map: t, roughness: 0.55, metalness: 0.1 })));
           card.position.copy(B(...at));
           group.add(card);
-        });
-        CHARMS.forEach((id, i) => {
+        }
+        for (const [i, id] of CHARMS.entries()) {
+          await rest();
           const c = makeCharm(id, 3.2), at = places.charms[i];
-          if (!c || !at) return;
+          if (!c || !at) continue;
           c.root.traverse(o => { o.frustumCulled = true; });
           c.root.position.copy(B(...at));
           // Its face toward the room.
           c.root.rotation.y = Math.PI;
           group.add(c.root);
-        });
-        await prepare(renderer, stage, camera);
+        }
+        await prepare(renderer, stage, camera, { rest });
         group.visible = true;
       })();
       made.catch(e => { made = null; console.warn('[range] the loadout room\'s gunsmith pieces were not put up', e); });
@@ -102,7 +104,7 @@ export function makeDisplay({ stage, places, B, fitter, renderer, camera, low = 
       const top = B(...places.bench);
       copy.position.set(top.x - mid.x, top.y - box.min.y + 0.002, top.z - mid.z);
       await made;
-      await prepare(renderer, stage, camera);
+      await prepare(renderer, stage, camera, { rest });
       if (job !== benchJob) { group.remove(copy); return; }
       if (onBench) group.remove(onBench);
       onBench = copy;

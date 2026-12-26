@@ -1,7 +1,7 @@
 // The light switch by the front door. `day`: daylight outside, 0 to 1; `lamps`: the switch eased, 0 off to 1 on.
 
 // Stair-tread night lights and the balcony's string lights are not on it, so the dark house stays walkable.
-const ON_SWITCH = /^(ceiling_light|downlight|\w*_bulb|video_lamp\d*_glow|lightbar_glow|shelf_led|island_led|tea_cabinet_glow|kilim_light_glow|trophy_led)/;
+const ON_SWITCH = /^(ceiling_light|downlight|(?!read_lamp)\w*_bulb|video_lamp\d*_glow|lightbar_glow|shelf_led|island_led|tea_cabinet_glow|kilim_light_glow|trophy_led)/;
 const WARM = ['E_warm', 'E_warm_soft'];
 export const onSwitch = (name, material) => WARM.includes(material) && ON_SWITCH.test(name);
 
@@ -25,9 +25,13 @@ export function roomLight(day, lamps, movie = 0) {
   return OFF.night.map((n, i) => level(mix(n, OFF.day[i], d), l * (1 - m * (1 - MOVIE.warm[i]))));
 }
 export const bulbLight = (day, lamps, movie = 0) => level(mix(BULB_OFF.night, BULB_OFF.day, clamp(day)), shine(lamps, movie));
-// The piano's lamp is not on the switch: as the others go, what it gives by itself (a share of the light baked with all of
-// them) comes back over the room's level.
+// The library's own lamps, set in its shelves: with the room's off they stay on, low and warm.
+export const SHELF_LOW = [0.4, 0.33, 0.25];
+export const shelfLight = (day, lamps, movie = 0) => roomLight(day, lamps, movie).map((v, i) => Math.max(v, SHELF_LOW[i]));
+// The library's reading lamp and the piano's are not on the switch: as the others go, what each gives by itself (a share of the light
+// baked with all of them) comes back over the room's level, and in the library the light on people moves to its lamp, soft and near.
 export const keptLight = (lamps, movie = 0) => 1 - shine(lamps, movie);
+export const NEAR_LAMP = 0.3;
 export const fillLight = (day, lamps, movie = 0) => level(mix(FILL_OFF.night, FILL_OFF.day, clamp(day)), shine(lamps, movie));
 
 // Settles exactly on 0 or 1, so a finished flip back on leaves every level at exactly 1. A scene fades more slowly.

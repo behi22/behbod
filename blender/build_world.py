@@ -8,9 +8,10 @@ blender -b --factory-startup -P blender/build_world.py -- reuse only=shell   (fi
 blender -b --factory-startup -P blender/build_world.py -- reuse only=shell box=-0.1,1,5,0.1,3.6,6   (bake just the faces that reach into that box again, in Blender's metres, into the saved bake)
 blender -b --factory-startup -P blender/build_world.py -- only=gallery,shell   (bake just these zones; the rest stay as they are)
 blender -b --factory-startup -P blender/build_world.py -- rugs cpu=12   (the light on each rug, about a quarter of an hour; only=rug_lounge,kilim for some)
-blender -b --factory-startup -P blender/build_world.py -- room cpu=10   (the picture of the room in the grand piano's lacquer)
-blender -b --factory-startup -P blender/build_world.py -- veneer   (the pictures of its walnut's grain and of the tank stand's)
-blender -b --factory-startup -P blender/build_world.py -- lamp cpu=10   (what the piano's lamp gives by itself, for when the room's are off; after every bake of the piano)
+blender -b --factory-startup -P blender/build_world.py -- lamp cpu=10   (what the reading lamp and the piano's give by themselves, for when the room's are off; after every bake of what they stand by; only=grand,round for some)
+blender -b --factory-startup -P blender/build_world.py -- room cpu=10   (the room all round the piano, which its lacquer throws back; about a minute)
+blender -b --factory-startup -P blender/build_world.py -- corner cpu=6   (the same round the reading corner, for its brass, enamel and leather)
+blender -b --factory-startup -P blender/build_world.py -- veneer   (the sharp grain of the piano's walnut, the tank stand's, the front door's and the doorway's)
 blender -b --factory-startup -P blender/build_world.py -- meta  (only write web/assets/world.json, for the layout checks)
 blender -b --factory-startup -P blender/build_world.py -- only=studio cpu=8   (bake on 8 processor cores instead of the graphics chip)
 blender -b --factory-startup -P blender/build_world.py -- sealed  (check that no ray gets through the walls, ceiling or floor; no bake)
@@ -68,12 +69,19 @@ if 'lamp' in ARGS:
     lamplight.bake_lamp(ROOT, EXPOSURE, ONLY, CPU)
     sys.exit(0)
 if 'room' in ARGS:
-    from lib import roompic
-    roompic.take(ROOT, CPU)
+    from lib import around
+    from lib.core import META
+    x, y, z = META['grand']['at']
+    around.take(ROOT, 'grand', (x, y, z + 1.1), ('grand',), CPU)
+    sys.exit(0)
+if 'corner' in ARGS:
+    from lib import around
+    from lib.core import META
+    around.take(ROOT, 'corner', META['shine']['from'], ('reading',), CPU)
     sys.exit(0)
 if 'veneer' in ARGS:
-    from zones import grand, tankstand
-    for piece in (grand, tankstand):
+    from zones import grand, reading, tankstand
+    for piece in (grand, reading, tankstand):
         piece.veneer(ROOT)
     sys.exit(0)
 if 'rugs' in ARGS:

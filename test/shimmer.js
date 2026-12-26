@@ -14,6 +14,7 @@ const { launch } = require('./quiet');
 
 // A piece's name in the scene, and pairs of (where the eye is, what it looks at) from close by to across the house.
 const TARGETS = {
+  stars: { object: 'rails_stars_far', views: { '2 m': [[5.9, 2.4, 4.65], [5.5, 4.47, 3.95]], '4 m': [[5.9, 0.6, 4.65], [5.5, 4.47, 3.95]], '5 m': [[6.6, 8.4, 1.65], [5.5, 4.47, 3.95]], '8 m': [[7.5, 12.3, 1.65], [5.5, 4.47, 3.95]], stairs: [[6.2, 9.2, 1.65], [1.32, 6.4, 2.5]], along: [[1.9, 3.7, 4.65], [6.5, 4.47, 3.95]], across: [[15.5, 13.0, 1.65], [5.5, 4.47, 3.95]] } },
   sun: { object: 'persia_sun', views: { '2 m': [[2.0, 6.9, 4.65], [0, 7.85, 4.35]], '4 m': [[3.6, 8.3, 3.4], [0, 7.06, 4.8]], '8 m': [[7.4, 9.0, 1.65], [0, 7.06, 4.8]], across: [[12.6, 11.6, 1.65], [0, 7.06, 4.8]] } },
   frame: { object: 'persia_frame', views: { '2 m': [[5.5, 2.0, 4.65], [4.75, 0, 4.9]], '4 m': [[8.2, 2.4, 4.65], [5.1, 0, 4.55]], '10 m': [[6.4, 9.8, 1.65], [5.1, 0, 4.55]], across: [[8.5, 13.5, 1.65], [5.1, 0, 4.55]] } },
 };
@@ -74,8 +75,9 @@ async function takeOver({ screen }) {
     const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, t = new THREE.WebGLRenderTarget(w, h), a = new Uint8Array(w * h * 4), S = L.scene, put = [];
     const set = (o, k, v) => { put.push([o, k, o[k]]); o[k] = v; };
     set(S, 'background', null); set(S, 'overrideMaterial', black); set(R, 'autoClear', false);
-    // Glass, shade on a wall and other see-through things hide nothing.
-    S.traverse(o => { if (o.isMesh && [].concat(o.material).some(m => m.transparent)) set(o, 'visible', false); if (o.isReflector || o.isSprite || o.isPoints || o.isLine) set(o, 'visible', false); });
+    // Glass, shade on a wall and other see-through things hide nothing, unless it is the piece itself.
+    const own = new Set(); object.traverse(o => own.add(o));
+    S.traverse(o => { if (o.isMesh && !own.has(o) && [].concat(o.material).some(m => m.transparent)) set(o, 'visible', false); if (o.isReflector || o.isSprite || o.isPoints || o.isLine) set(o, 'visible', false); });
     try {
       R.setRenderTarget(t); R.setClearColor(0, 1); R.clear();
       draw.call(R, S, cam);

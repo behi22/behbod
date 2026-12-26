@@ -89,7 +89,8 @@ function extend(canvas, img, tone, W, H, p, w, h, gap) {
   o.fillRect(0, 0, c.width, c.height);
 }
 
-export function makeStage() {
+// `rough`: only shown to be got ready, so the small painting stands for the sharp one.
+export function makeStage(rough = false) {
   const root = el('div', 'sbk-stage'), kept = new Map(), figs = new Set();
   let cur = null, view = null, token = 0, since = 0, asked = 0, frames = new Map();
   root.setAttribute('role', 'img');
@@ -116,7 +117,7 @@ export function makeStage() {
   // Taken off, its drift ends too: one without an end holds its painting for good.
   const off = fig => { fig.move?.cancel(); fig.node.remove(); figs.delete(fig); };
   const framed = pic => { if (!frames.has(pic)) frames.set(pic, frame(pic, view)); return frames.get(pic); };
-  const sharpFor = pic => picFile(pic, Math.max(pic.w, pic.h) * framed(pic).to.k * Math.min(devicePixelRatio || 1, 2));
+  const sharpFor = pic => picFile(pic, rough ? 0 : Math.max(pic.w, pic.h) * framed(pic).to.k * Math.min(devicePixelRatio || 1, 2));
 
   function lay(fig) {
     const { pic } = fig, f = framed(pic), { W, full } = view;

@@ -29,8 +29,23 @@ test('a lamp kept for one zone is off for the others, and one kept out of a zone
   assert.deepEqual(got.off, { shell: ['hard'], mezz: ['mine'] });
 });
 
-test('a zone is written without its normals, its light at 92, not at the exporter\'s own 75', () => {
-  assert.deepEqual(got.model, { has: ['POSITION'], quality: 92 });
+test('a lamp close to what it lights is baked by itself, with all else out and put back after, and added to the rest', () => {
+  const { own, during, after, added } = got.alone;
+  assert.deepEqual(own, [true, []]);
+  assert.deepEqual(during, [[false, true, true], [0, 0, 5]]);
+  assert.deepEqual(after, [[false, false, true], [8, 0.4, 5]]);
+  assert.deepEqual(added, [0.75, 0.5, 0.5, 1, -1, -1, -1, -1]);
+});
+
+test('a zone is written without its normals and the corners only they kept apart, its light at 92, not at the exporter\'s own 75', () => {
+  const { quality, welded, at, uv } = got.model;
+  assert.equal(quality, 92);
+  assert.deepEqual(welded, { has: ['POSITION', 'TEXCOORD_0'], count: 4, at, uv, needs: [] });
+});
+
+test('a packed zone puts every corner where it was, and tells the page how to read it', () => {
+  const { packed, at, uv } = got.model;
+  assert.deepEqual(packed, { has: ['POSITION', 'TEXCOORD_0'], count: 4, at, uv, needs: ['KHR_mesh_quantization'] });
 });
 
 test('the Blender sources use no name that nothing gives them, such as an import lost in a merge', () => {

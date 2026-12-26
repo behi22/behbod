@@ -57,6 +57,7 @@ import { makeNard } from './src/nard/index.js';
 import { makePersia, addPersia, feastAt } from './src/persia/index.js';
 import { makeHello } from './src/hello.js';
 import { makeLights } from './src/lightswitch.js';
+import { makeShine } from './src/shine.js';
 import { widenLightLines } from './src/lightlines.js';
 import { lightDownlights } from './src/downlights.js';
 import { makeRugs } from './src/rugs.js';
@@ -73,6 +74,7 @@ import { idlePlaces } from './src/idle/places.js';
 import { makePetHands } from './src/pethands.js';
 import { makeInteract, headingToFacing } from './src/pure/interact.js';
 import { makeNav } from './src/pure/nav.js';
+import { OFF, prompt as bookcasePrompt } from './src/pure/secretdoor.js';
 import { makeProgress, ACHIEVEMENTS } from './src/pure/progress.js';
 import { makeSunbeams } from './src/sunbeams.js';
 import { makeMatchday } from './src/matchday.js';
@@ -81,6 +83,7 @@ import { makeNotes } from './src/notes.js';
 import { makePrompt } from './src/prompt.js';
 import { makeControls } from './src/controls.js';
 import { makeShellFinish } from './src/shellfinish.js';
+import { makeRailStars } from './src/railstars.js';
 import { makeLantern } from './src/lantern.js';
 import { makeHearth } from './src/hearth.js';
 import { makeHoloBoard } from './src/holoboard.js';
@@ -126,13 +129,15 @@ paceWith(renderer, () => door.story);
 // The bar by what each part takes: the files, the building of the house, what is set out in it last, then the warming up.
 const load = makeLoader(f => door.progress(f * 0.4)), built = k => door.progress(0.4 + 0.2 * k);
 let laid = 0;
-const setDown = job => job.finally(() => door.progress(0.6 + 0.03 * ++laid));
+const setDown = job => job.finally(() => door.progress(0.6 + 0.025 * ++laid));
 const meta = await load.json('assets/world.json');
 const persiaAt = addPersia(meta, feastAt(new Date(), params.get('holiday')));
 // Where each sitting style puts the hips, and which poses build its motions.
 const sitInfo = await load.json('assets/sitposes.json').catch(() => null);
 // The house's zones come first; a lit zone (the range) is fetched once the house is up.
-const [zoneGltfs, meGltf, grandPictures] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb))), load.glb('assets/behbod_v3.glb'), Promise.all(['grand_room.webp', 'grand_glass.webp', 'grand_wood.webp', 'lamp_grand.webp', 'tank_wood.webp'].map(n => load.picture('assets/zones/' + n))), fontsListed()]);
+const PICTURES = ['corner_room', 'corner_glass', 'corner_wood', 'grand_room', 'grand_glass', 'grand_wood', 'tank_wood', 'lamp_reading', 'lamp_entry_soft', 'lamp_round', 'lamp_grand'];
+const [zoneGltfs, meGltf, pictures] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb))), load.glb('assets/behbod_v3.glb'), Promise.all(PICTURES.map(n => load.picture(`assets/zones/${n}.webp`))), fontsListed()]);
+const picture = n => pictures[PICTURES.indexOf(n)];
 // The backgammon set's file comes in while the house is built; it is set out last.
 const nard = makeNard({ renderer, camera, scene, day: () => out3d?.light.dayK ?? 0, calm: matchMedia('(prefers-reduced-motion: reduce)').matches }); window.__nard = nard;
 nard.ask({ small: coarse || tierName === 'low' });
@@ -144,20 +149,21 @@ const wall = makeWallLoops({ meta, camera });
 screens.textures.video0 = wall.texture;
 const col = makeCollision(meta);
 const phys = await makePhysics(col);
+const setSolid = (name, on) => { col.setSolid(name, on); phys?.setSolid(name, on); };
 const physName = phys ? phys.name : 'boxes';
 let world = null, nav = null;
 // The sliding balcony door opens by itself for anyone who walks up, so the walk grid always treats it as open. Both
 // grids (bookcase shut and open) are built once at the start, so opening the bookcase never stalls a frame.
 const NAVS = {
-  shut: makeNav(meta, { off: n => n === 'slider_slide' }),
-  open: makeNav(meta, { off: n => n === 'slider_slide' || n === 'secret_door' }),
+  shut: makeNav(meta, { off: OFF.shut }),
+  open: makeNav(meta, { off: OFF.open }),
 };
 const buildNav = () => { nav = world.doors.secret?.open ? NAVS.open : NAVS.shut; };
 const audio = makeAudio(sound, meta.rugs, coarse);
 let doorsReady = false;
 // Doors tell the collision, the physics and the walk grid when they stop or start being solid.
 world = makeWorld(scene, zoneGltfs.map(g => g.scene), meta, screens, (name, on) => {
-  col.setSolid(name, on); phys?.setSolid(name, on);
+  setSolid(name, on);
   if (name === 'secret_door') buildNav();
   const d = meta.doors.find(x => x.collider === name);
   if (doorsReady && d?.slide) audio.sfx.door('glass', b2t(...d.at));
@@ -235,7 +241,7 @@ function earn(id) {
   if (title && isGameOpen()) heldAch.push(title); else if (title) tellEarned(title);
 }
 function tellEarned(title) { setTimeout(() => { notes.push({ kind: 'ach', title, count: progress.list().length, of: Object.keys(ACHIEVEMENTS).length }); audio.sfx.achievement(); }, 400); }
-// The storybook, fetched the first time a story is offered or the reading chair is sat in. The room holds still under it.
+// The storybook, fetched behind the film, or if it did not come then, the first time a story is offered or the reading chair is sat in. The room holds still under it.
 let book = null, bookAsk = null;
 function fetchBook() {
   return bookAsk ||= import('./src/storybook.js').then(m => (book = m.makeStorybook({ store,
@@ -243,6 +249,12 @@ function fetchBook() {
     // The chair's reader gets up with the book shut; by the fire I stay sat.
     onClose: from => { restJudge(); if (from === 'chair') stand(); else { creatures.storyOver(!!book.left); earn('bh22'); } },
     onAll: () => earn('tales') })), e => { bookAsk = null; throw e; });
+}
+// Shown once behind the film. Coming later than that, it is not shown at all, or it would lie over the open house.
+async function rehearseBook() {
+  let late = false;
+  await Promise.race([fetchBook().then(b => late || b.rehearse(+getComputedStyle($('gate')).zIndex)).catch(() => {}), patience(4000)]);
+  late = true; book?.rehearsed();
 }
 // Something of its own lies over the house.
 const covered = () => film.playing || screening.isOpen || panels.open || wardrobe.open || isGameOpen() || plaqueOpen || !!book?.isOpen;
@@ -316,14 +328,14 @@ const scope = makeTelescope(scene, camera, meta, {
 // The piano lamp that warms while it plays and the sheet music that turns its pages.
 const pianoLamp = makePianoLamp({ scene, bulb: world.pianoParts.lamp });
 const sheetMusic = makeSheetMusic({ scene, meta, sheet: world.pianoParts.sheet, texture: screens.textures.sheet, leaf: screens.textures.sheet_leaf });
-const grand = makeGrand({ scene, meta, pictures: grandPictures, lamps: { get value() { return lights.uniforms.room.value; } }, kept: { get value() { return lights.kept; } }, tube: world.pianoParts.lamp, day: () => out3d?.light.dayK ?? 0, plain: () => (TIERS[tierName]?.samples ? 0 : tierName === 'low' ? 1 : 2) });
+const grand = makeGrand({ scene, meta, pictures: ['grand_room', 'grand_glass', 'grand_wood', 'tank_wood'].map(picture), lamps: { get value() { return lights.uniforms.room.value; } }, kept: { get value() { return lights.kept; } }, tube: world.pianoParts.lamp, day: () => out3d?.light.dayK ?? 0, plain: () => (TIERS[tierName]?.samples ? 0 : tierName === 'low' ? 1 : 2) });
 const pianoLights = makePianoLights({ scene, meta, grand }), pianoView = makePianoView({ meta, camera });
 const pianoMode = makePianoMode(audio.piano, { onExit: ({ keep }) => stand(keep), onPlay: () => earn('piano'), onSilent: () => toast('Turn the sound on (top right) to hear a song.'), onLearned: title => toast(`You played ${title} all the way through.`), toast, store,
   panels: () => panels, lights: pianoLights, coarse, soundOn: () => sound.on, host: document.querySelector('.hud'), params, room: () => { engine.render(0); return canvas; } });
 window.__piano = { grand, lamp: pianoLamp, sheet: sheetMusic, lights: pianoLights, mode: pianoMode };
 const panels = makePanels(store);
 const fleet = makeFleet(scene, meta);
-const persia = makePersia(scene, { feast: persiaAt.feast, day: () => out3d?.light.dayK ?? 0, lamps: () => lights.uniforms.room, renderer, camera }); window.__persia = persia;
+const persia = makePersia(scene, { feast: persiaAt.feast, card: meta.points.cylinder_card, day: () => out3d?.light.dayK ?? 0, lamps: () => lights.uniforms.room, renderer, camera }); window.__persia = persia;
 const setOutNard = () => nard.load({ small: coarse || tierName === 'low' });
 const printer = makePrinter({ scene, meta, parts: world.printParts, store, b2t, renderer, coarse });
 const rubik = meta.points.rubik ? makeRubik(scene, b2t(...meta.points.rubik)) : null;
@@ -343,7 +355,7 @@ function askRange() {
   range.load().catch(rangeFailed);
 }
 function rangeLater() { if (!coarse) setTimeout(askRange, 12000); }
-const bookcase = b2t((meta.doors.find(d => d.id === 'secret')?.pivot || [8, 0, 0])[0] + 0.5, 0, 0);
+const bookcase = b2t(meta.doors.find(d => d.id === 'secret')?.at[0] ?? 8.1, 0, 0);
 // bench: from the gunsmith's bench in the loadout room, straight to it and back here after, facing as before.
 function enterRange(bench = false) {
   if (mode !== 'walk' || !range.enter(bench ? { bench: true, at: pos, look: [facing, yaw, pitch] } : undefined)) return;
@@ -368,13 +380,18 @@ const knightReady = await readyKnight(renderer);
 const knight = makeKnight(scene, meta, [scene], { renderer });
 knightReady();
 built(0.9); await pause();
-// The light switch by the front door; the knight's glass case keeps its own light, and the piano's lamp lights its pages.
-const lights = makeLights(scene, world, { sfx: audio.sfx, skip: [knight?.root], stays: pianoLamp.at && { near: { at: pianoLamp.at, of: sheetMusic.mats } } }); window.__lights = lights;
+// What shines in the reading corner and on the front door, the doorway's grain, and the soft edges of the corner's things.
+const shine = makeShine({ scene, pictures: ['corner_room', 'corner_glass', 'corner_wood'].map(picture), at: meta.shine, bulb: b2t(...meta.shine.bulb), day: () => out3d?.light.dayK ?? 0, plain: () => (TIERS[tierName]?.samples ? 0 : tierName === 'low' ? 1 : 2) });
+for (const n of ['reading_baked', 'front_door_baked', 'library_baked', 'library_grain', 'library_pieces_baked', 'secret_door_baked', 'secret_door_grain', 'secret_book']) { shine.dress(scene.getObjectByName(n)); await pause(); }
+// The light switch by the front door; the knight's glass case keeps its own light, and so do the reading lamp and the piano's, which lights its pages.
+const lights = makeLights(scene, world, { sfx: audio.sfx, skip: [knight?.root], stays: { at: meta.reading_lamp, own: { reading: picture('lamp_reading'), entry_soft: picture('lamp_entry_soft'), grand: picture('lamp_grand') }, round: picture('lamp_round'), near: pianoLamp.at && { at: pianoLamp.at, of: sheetMusic.mats } } }); window.__lights = lights;
 widenLightLines(scene, o => lights.adopt(o));
 lightDownlights(scene, meta.downlights, lights.uniforms.bulb);
 // The shell's floors, walls, ceilings and glass finished over their baked light, on top of the light switch's change.
 const finish = makeShellFinish({ scene, renderer, coarse, adopt: o => lights.adopt(o) }); window.__finish = finish;
 const pishiCam = makePishiCam({ renderer, scene, screen: scene.getObjectByName('screen_pishi'), texture: screens.textures.pishi, pishi: creatures.pishi, me, coarse }); window.__pishiCam = pishiCam;
+// The railing's stars, calm from afar: their flat picture is made with what is set out last.
+const railStars = makeRailStars({ scene, renderer, runs: meta.railing }); window.__railStars = railStars;
 const rugs = makeRugs({ scene, house: meta, lamps: lights.uniforms.room, day: () => out3d?.light.dayK ?? 0, renderer, coarse }); window.__rugs = rugs;
 const sunbeams = makeSunbeams({ scene, renderer, camera, sky: out3d, weather: () => (outside.known ? outside.weather : null), lamps: lights.uniforms.room, quality: () => tierName }); window.__sunbeams = sunbeams;
 const saber = makeSaber({ engine, camera, canvas, coarse, knight, meta, audio: audio.saber, store, progress, onExit: () => { mode = 'walk'; me.root.visible = true; },
@@ -471,6 +488,8 @@ let vy = 0, grounded = true, facing = meta.spawn?.facing ?? Math.PI / 2, mode = 
 let crouchHeld = false, lastCrouchTap = 0, rollT = 0, showStats = params.has('stats');
 const LAND_ON_THE_RUN = 0.3;
 let yaw = meta.spawn?.yaw ?? 0, pitch = meta.spawn?.pitch ?? 0.3, dist = coarse ? 4.3 : 3.3, dragging = null, lastLook = 0;
+// ?at=x,y starts me there instead, facing south (the library's wall), to try things out.
+{ const at = (params.get('at') || '').split(',').map(Number); if (at.length === 2 && at.every(Number.isFinite)) { pos.copy(standAt([...at, 0])); facing = prevFacing = 0; yaw = Math.PI; pitch = 0.12; } }
 // Where click-to-walk is heading: the waypoints still to reach, and what to do on arrival.
 let route = null;
 const things = makeInteract(meta.interact || []);
@@ -509,7 +528,7 @@ things.items.push(deskBits.spot, jar.spot); window.__desk = deskBits; window.__j
 const followPose = makeFollowCam(col, meta.regions);
 const follow = () => followPose(pos, yaw, pitch, dist, me.crouchK, petView.loose), petView = makePetView(makePetLook(followPose, col, makeCollision({ ...meta, colliders: sightBoxes(meta) })));
 const desk = makeDesk({ camera, me, meta, coarse, follow });
-const gaze = makeGaze({ camera, me, follow, coarse });
+const gaze = makeGaze({ camera, me, follow, coarse, meta });
 const deskHands = makeDeskHands({ scene, world, me, renderer, camera, lamp: () => lights.k, playing: () => { const g = screens.desktop.games.playing; return !!(g && !g.paused && !g.done); } }); window.__deskHands = deskHands;
 window.__deskMouse = makeDeskMouse({ scene, world });
 // The computer's desktop, laid over the monitor while I sit at it.
@@ -649,16 +668,20 @@ function tickSit(dt) {
   if (m.t >= 1) { sitMove = null; yawGoal = null; m.then(); if (m.thenStand) stand(m.keep); }
 }
 
-// ---------- the painting up close ----------
+// ---------- a piece up close: the painting on the mezzanine and the library's six ----------
 // I walk to where it is looked at from and turn to it while the camera comes round behind me, then the camera glides
-// past me to the painting (gaze.js). What there is to say about it comes once the camera is back with me.
-// Seen from my place the painting is straight ahead of a camera turned to FRONT.
+// past me to it (gaze.js). What there is to say about it comes once the camera is back with me.
+// Seen from my place it is straight ahead of a camera turned to FRONT.
 const FRONT = Math.PI;
 let cameFrom = 0;
 const toGaze = () => mode === 'walk' && route?.how.face !== undefined && !route.how.seat;
-function lookClose() {
+let gazeWords = null;
+function lookClose(id) {
   if (toGaze()) return leaveGaze();
   if (rollT > 0) return;
+  gaze.pick(id);
+  // The last piece's words are not this one's.
+  notes.drop(gazeWords);
   wardrobe.hide();
   if (dressCam) { ({ yaw, pitch, dist } = dressCam.to); dressCam = null; }
   cameFrom = yaw; keys.clear();
@@ -677,7 +700,7 @@ function leaveGaze(moving = false) {
   mode = 'walk'; lastLook = performance.now();
   if (!moving) yaw = cameFrom;
   $('use').textContent = 'Use'; $('prompt').classList.remove('on');
-  gaze.leave(camera.position, camLook, () => toast(persia.poke(gaze.id)));
+  gaze.leave(camera.position, camLook, () => { gazeWords = notes.push(persia.poke(gaze.id)); });
 }
 
 // ---------- things you walk up to and press E on ----------
@@ -755,15 +778,16 @@ function act(it, close = false) {
   if (it.id === 'secret') {
     // The range behind it arrives a moment after the house; the bookcase waits for it.
     if (!range.built) return toast('This copy of the house is out of date. Reload the page, then pull the book again.');
-    if (!range.ready) { rangeAsked = true; range.load().then(() => { if (!world.doors.secret.open) act(it); }, e => { rangeFailed(e); toast('The range could not be fetched.'); }); return toast('One moment.'); }
-    const d = world.toggleDoor('secret');
-    audio.sfx.door('bookcase', at);
+    if (!range.ready) { rangeAsked = true; range.load(true).then(() => { if (!world.doors.secret.open) act(it); }, e => { rangeFailed(e); toast('The range could not be fetched.'); }); return toast('One moment.'); }
+    const from = world.doors.secret.t, d = world.toggleDoor('secret');
+    audio.sfx.door('bookcase', at, { open: d.open, from });
+    Object.assign(it, bookcasePrompt(d.open));
     if (d.open) earn('secret');
-    return toast(d.open ? 'The bookcase swings open.' : 'The bookcase swings shut.');
+    return toast(d.open ? 'The bookcase opens.' : 'The bookcase closes.');
   }
   if (it.id === 'wardrobe') { world.openWardrobe(performance.now() / 1000); audio.sfx.door('wardrobe', at); return wardrobe.show(); }
   if (it.id === 'holiday') return notes.push({ kind: 'msg', icon: 'day', ...dayCard(new Date(), params.get('holiday')) });
-  if (it.id === gaze.id) return lookClose();
+  if (gaze.has(it.id)) return lookClose(it.id);
   { const said = persia.poke(it.id); if (said) return toast(said); }
   if (it.id === 'bh22' || it.id === 'pishi' || it.id === 'jessi') {
     if (!close && creatures.beyond(it.id, pos)) return walkToPet(it.id, () => act(it, true));
@@ -1328,7 +1352,7 @@ function step(stamp) {
     world.daylight(k);
   }
   hello.tick(); rugs.tick();
-  lights.tick(dt, out3d ? out3d.light.dayK : 0, pos);
+  shine.tick(); lights.tick(dt, out3d ? out3d.light.dayK : 0, pos);
   // After the switch, so the sun takes this frame's lamp level back out, not the last one's.
   if (out3d) sunbeams.tick(dt);
   grand.tick(); pianoMode.tick(dt); pianoLamp.tick(dt, audio.piano.playing, pianoMode.struck); sheetMusic.tick(dt, pianoMode.sheet, pianoMode.active);
@@ -1401,8 +1425,8 @@ const asked = setDown(engine.askShaders()), looks = paintAhead(Object.keys(LIGHT
 // seconds at most, all of them together.
 // The backgammon set on the balcony gets 4 of them: after that it comes in later.
 const setOut = setOutNard().catch(e => { if (!e.late) console.warn('[loft] the backgammon set could not be set out', e); });
-await Promise.all([persia.setTable({ small: coarse || tierName === 'low' }), persia.hangWalls(), rugs.wait(4000), Promise.race([setOut, patience(4000)])].map(setDown));
-await Promise.all([asked, looks, Promise.race([screens.painted, patience(4000)]), Promise.race([pianoMode.ahead().catch(e => console.warn('[loft] the piano was not made ready ahead', e)), patience(6000)])]);
+await Promise.all([persia.setTable({ small: coarse || tierName === 'low' }), persia.hangWalls(), rugs.wait(4000), pause().then(railStars.make), Promise.race([setOut, patience(4000)])].map(setDown));
+await Promise.all([asked, looks, Promise.race([screens.painted, patience(4000)]), rehearseBook(), Promise.race([pianoMode.ahead().catch(e => console.warn('[loft] the piano was not made ready ahead', e)), patience(6000)])]);
 await allDone();
 // The room warming up (the checks wait for this mark to lose the graphics context mid-way).
 $('gate').dataset.stage = 'warming';
