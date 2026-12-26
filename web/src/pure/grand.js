@@ -37,3 +37,6 @@ export function strings(lines) {
   });
   return new Float32Array(out);
 }
+
+// What a key turns about as it goes down (its height and how far south, in the page's metres), and how far when it is all the way down.
+export const hinge = ({ axle: [ay, az], dip, at: [, gy, gz] }) => ({ y: gz + az, z: -(gy + ay), drop: Math.atan(dip / (ay + 1.04)) });

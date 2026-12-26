@@ -85,7 +85,7 @@ import { makeLantern } from './src/lantern.js';
 import { makeHearth } from './src/hearth.js';
 import { makeHoloBoard } from './src/holoboard.js';
 import { blendsOnScreen } from './src/softshadow.js';
-import { tierStep, ease, makeQualityNotice, refreshFrom } from './src/pure/tier.js';
+import { tierStep, makeQualityNotice, refreshFrom } from './src/pure/tier.js';
 import { SIT_BACK, SIT_WAY, STAND_UP, UP_IN, HURRY, moved, onPath } from './src/pure/sitway.js';
 import { dayCard } from './src/pure/calendar.js';
 import { lastMoved, waits } from './src/pure/still.js';

@@ -58,3 +58,11 @@ export function windowFor(midis, whites, from) {
   return fit(f);
 }
 export function windowEnd(from, whites) { let hi = from; for (let i = 1; i < whites && hi < HIGH; i++) hi = step(hi, 1); return hi; }
+
+// The flat top of a key of the grand (blender/zones/grand.py), in metres from the middle of the keyboard's back end and the height the
+// house counts its keys from: [left, right, back, front, up].
+const ALL = keyboard(), WIDE_88 = 1.36;
+export function topOf(m) {
+  const { x, w, black } = ALL.at(m), in_ = black ? 0.0031 : 0.0008, l = (x - 0.5) * WIDE_88 + in_, r = (x + w - 0.5) * WIDE_88 - in_;
+  return black ? [l, r, 0.003, 0.0735, 0.0185] : [l, r, 0.003, 0.159, -0.001];
+}

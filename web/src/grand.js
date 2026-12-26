@@ -3,7 +3,7 @@
 // bench, which I pull in to sit.
 import * as THREE from 'three';
 import { b2t } from './engine.js';
-import { SHINE, WOOD, strings } from './pure/grand.js';
+import { SHINE, WOOD, strings, hinge } from './pure/grand.js';
 import { rims } from './pure/softedges.js';
 
 const PARTS = 101, WIDE = 1024;
@@ -52,7 +52,7 @@ function lacquered(map, U, meta, soft = false) {
   const m = new THREE.MeshBasicMaterial({ name: soft ? 'M_GrandEdges' : 'M_Grand', map, fog: true, ...(soft && { transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }) });
   m.map.anisotropy = 8;
   m.userData.lamp = 'room'; m.userData.lampOver = true;
-  const { axle: [ay, az], dip, at: [, gy, gz] } = meta.grand, drop = Math.atan(dip / (ay + 1.04));
+  const { at: [, gy, gz] } = meta.grand, axle = hinge(meta.grand);
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = `${soft ? EDGE_VERT : 'attribute vec4 aFinish;'} uniform float uDot, uCalm, uKeys[${PARTS}]; uniform vec3 uBack[${SHINE.length}]; uniform vec4 uHow[${SHINE.length}];
@@ -62,7 +62,7 @@ vec3 turned(vec3 p, vec3 mid, float a) { float c = cos(a), s = sin(a); p -= mid;
   vec3 lies = transformed;
   int part = int(aFinish.y + 0.5), kind = int(aFinish.x + 0.5);
   if (part > 0 && part < 89 && uKeys[part] > 0.0) {
-    float by = uKeys[part] * ${drop.toFixed(6)}; vec3 mid = vec3(0.0, ${(gz + az).toFixed(5)}, ${(-(gy + ay)).toFixed(5)});
+    float by = uKeys[part] * ${axle.drop.toFixed(6)}; vec3 mid = vec3(0.0, ${axle.y.toFixed(5)}, ${axle.z.toFixed(5)});
     transformed = turned(transformed, mid, by); facing = turned(facing, vec3(0.0), by);${soft ? `
     one = turned(one, mid, by); two = turned(two, mid, by); faceA = turned(faceA, vec3(0.0), by); faceB = turned(faceB, vec3(0.0), by);` : ''}
   }
