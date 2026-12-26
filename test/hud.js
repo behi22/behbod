@@ -61,11 +61,12 @@ const settle = p => p.waitForTimeout(900);
     __loft.notes.push({ kind: 'ach', title: 'Played the piano', count: __loft.progress.list().length, of: 23 });
     await new Promise(r => setTimeout(r, 700));
     const c = document.querySelector('#lane .nt'), r = c.getBoundingClientRect();
-    return { cls: c.className, eb: c.querySelector('.eb').textContent, tt: c.querySelector('.tt').textContent, live: document.getElementById('toast').textContent, box: [r.left, r.top, r.right, r.bottom].map(Math.round), w: innerWidth, h: innerHeight };
+    return { cls: c.className, eb: c.querySelector('.eb').textContent, tt: c.querySelector('.tt').textContent, live: document.getElementById('toast').textContent, bar: getComputedStyle(c.querySelector('.bar')).willChange, box: [r.left, r.top, r.right, r.bottom].map(Math.round), w: innerWidth, h: innerHeight };
   });
   check('an achievement comes in at the top left, saying what and how many, and is read out whole', /nt-ach/.test(ach.cls) && /open/.test(ach.cls) && /^Achievement\d+ of 23$/.test(ach.eb) && ach.tt === 'Played the piano' && ach.live === 'Achievement: Played the piano' && ach.box[0] === 0 && ach.box[1] < 80 && ach.box[2] <= 420, JSON.stringify(ach));
   const middle = ach.box[2] < ach.w / 3 || ach.box[3] < ach.h / 3;
   check('nothing comes in over the middle of the view', middle, JSON.stringify(ach.box));
+  check('its line keeps the glow it was painted with as it shrinks', ach.bar === 'transform', ach.bar);
   const who = await p.evaluate(async () => {
     __loft.toast('BH-22 brought you a glass of tea.');
     await new Promise(r => setTimeout(r, 500));

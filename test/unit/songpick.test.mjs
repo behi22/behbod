@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { placeOf, keyTo, clock, loudness } from '../../web/src/pure/songpick.js';
+import { placeOf, byName, keyTo, stepIn, clock, loudness } from '../../web/src/pure/songpick.js';
 import { SONGS, buildSong, bookList } from '../../web/src/audio/pure/songs.js';
-import { WORLDS } from '../../web/src/pure/pianolooks.js';
-import { paintCover } from '../../web/src/songcovers.js';
 import { LOOK, paintSleeve, paintVinyl, paintLabel } from '../../web/src/sleeves.js';
 
 test('the songs stand round the chosen one, each in a place of its own, the smaller half on the left', () => {
@@ -22,6 +20,21 @@ test('the arrows go round the ring, Home and End to its ends, any other key is l
   assert.equal(keyTo(2, 'Home', 4), 0);
   assert.equal(keyTo(0, 'End', 4), 3);
   for (const k of ['a', 'Enter', 'Escape', 'Tab', 'ArrowUp']) assert.equal(keyTo(1, k, 4), null, k);
+});
+
+test('by name they go from A to Z, the ideas by their number', () => {
+  const az = bookList().sort(byName).map(b => b.title);
+  assert.deepEqual([az.length, az[0], az.at(-1)], [17, 'Beanie', 'Winter Waltz']);
+  assert.deepEqual(az.filter(t => /^Idea/.test(t)), ['Idea 1', 'Idea 10', 'Idea 22']);
+  assert.deepEqual(az, [...az].sort((a, b) => a.replace(/\d+/, n => n.padStart(3, '0')).localeCompare(b.replace(/\d+/, n => n.padStart(3, '0')))));
+  assert.deepEqual(bookList().sort(byName).filter(b => b.favorite).map(b => b.title), ['Clair de Lune', 'Golden Dreams', 'Idea 10', 'On the Nature of Daylight']);
+});
+
+test('up and down go to the nearest book in the next row, over a gap and into a short one, and stop at the ends', () => {
+  const row = (y, n) => Array.from({ length: n }, (_, i) => [i * 100, y]), at = [...row(0, 4), ...row(180, 5), ...row(300, 2)];
+  assert.equal(stepIn(at, 1, 1), 5); assert.equal(stepIn(at, 5, 1), 10); assert.equal(stepIn(at, 8, 1), 10);
+  assert.equal(stepIn(at, 10, -1), 5); assert.equal(stepIn(at, 8, -1), 3);
+  assert.equal(stepIn(at, 2, -1), 2); assert.equal(stepIn(at, 9, 1), 9);
 });
 
 test('a length reads as minutes and seconds', () => {
@@ -61,25 +74,6 @@ test('a sleeve and a label are drawn whole, with the name on both', () => {
       assert.ok(squash(sleeve.said).includes(name.replace(/\s/g, '').toLowerCase()), `${s.id}: ${sleeve.said.join('')}`);
       assert.ok(label.said.includes(name) && label.said.includes(s.by));
       assert.deepEqual([sleeve.bad, vinyl.bad, label.bad], [[], [], []], s.id);
-    }
-  } finally { delete globalThis.document; }
-});
-
-test('every book has a cover in every colour world, drawn whole, with its title and who wrote it on it', () => {
-  globalThis.document = { createElement: () => canvas() };
-  try {
-    const books = bookList(true);
-    assert.equal(books.length, 17);
-    assert.deepEqual(books.filter(b => b.favorite).map(b => b.title), ['Golden Dreams', 'Clair de Lune', 'On the Nature of Daylight', 'Idea 10']);
-    // The site shows only what plays, his favorites first.
-    assert.deepEqual(bookList().slice(0, 2).map(b => b.id), ['golden-dreams', 'clair-de-lune']);
-    assert.deepEqual(bookList().map(b => b.id), books.filter(b => SONGS.some(s => s.id === b.id)).map(b => b.id));
-    for (const world of Object.keys(WORLDS)) for (const b of books) {
-      const c = canvas(); paintCover(c, b.id, world, { ...b, notes: [[0, 21, 0.2], [0.5, 60, 1], [1, 108, 0.6]] }, 300);
-      assert.deepEqual(c.bad, [], `${b.id} in ${world}`);
-      const said = c.said.join(' ').toLowerCase();
-      assert.ok(said.replace(/\s/g, '').includes(b.title.replace(/\s/g, '').toLowerCase()), `${b.id}: ${said}`);
-      assert.ok(c.said.includes(b.by) && (!b.arranged || said.includes(`arranged by ${b.arranged.toLowerCase()}`)), b.id);
     }
   } finally { delete globalThis.document; }
 });

@@ -8,6 +8,8 @@ import { FILMS, loopOf, stillOf, wantLive } from './pure/screening.js';
 // name in the corner, while you are near it and in front of it. Further away, or round the side, it holds a still of
 // the one it is on. Nothing is fetched until you first come near; the full player (E) pauses it.
 const W = 800, H = 450;
+// One grey picture, packed as the loops are.
+const GREY = { codec: 'avc1.42001f', hardwareAcceleration: 'prefer-hardware', codedWidth: 256, codedHeight: 144, description: 'AUIEDP/hAB9nQgQM6KCAnf+AAIAAoQEBAUAAAAMAQAAADyPCIRlgAQAEaM48gA==', data: 'AAAAcWWIhAF5O+++++++++++++++uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuv' };
 
 export function makeWallLoops({ meta, camera }) {
   const c = document.createElement('canvas');
@@ -37,10 +39,11 @@ export function makeWallLoops({ meta, camera }) {
     return stills[i];
   };
   const cover = (src, sw, sh) => { const k = Math.max(W / sw, H / sh), cw = W / k, ch = H / k; g.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, W, H); };
-  function draw() {
+  function draw(grey) {
     g.fillStyle = '#05070b'; g.fillRect(0, 0, W, H);
     const im = still(at);
-    if (playing && v.readyState >= 2 && !v.seeking) cover(v, v.videoWidth, v.videoHeight);
+    if (grey) cover(grey, grey.displayWidth, grey.displayHeight);
+    else if (playing && v.readyState >= 2 && !v.seeking) cover(v, v.videoWidth, v.videoHeight);
     else if (im.complete && im.naturalWidth) cover(im, im.naturalWidth, im.naturalHeight);
     g.drawImage(fade, 0, 260);
     const f = FILMS[at];
@@ -68,6 +71,18 @@ export function makeWallLoops({ meta, camera }) {
   draw();
   // The names use the house's fonts; draw them again once those have come.
   document.fonts?.ready.then(() => { if (!playing) draw(); });
+  // The first film ever drawn here holds the graphics card 60 ms, so a grey one is while the house loads.
+  async function ahead() {
+    const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), { data, description, ...how } = GREY, got = [];
+    const d = new VideoDecoder({ output: f => got.push(f), error() {} });
+    d.configure({ ...how, description: bytes(description) });
+    d.decode(new EncodedVideoChunk({ type: 'key', timestamp: 0, data: bytes(data) }));
+    await d.flush(); d.close();
+    if (!playing) draw(got[0]);
+    got[0].close();
+    setTimeout(() => { if (!playing) draw(); }, 200);
+  }
+  if (typeof VideoDecoder === 'function') ahead().catch(() => {});
 
   return {
     texture,

@@ -19,7 +19,7 @@ const tail = lamp => `vec3 lampOwn = step(uOwnLo, vLampW) * step(vLampW, uOwnHi)
   gl_FragColor.rgb *= mix(vec3(1.0), ${lamp}, step(-vLampW.z, ${GLASS_Y.toFixed(2)}) * (1.0 - ${OWN_LIGHT.toFixed(2)} * lampOwn.x * lampOwn.y * lampOwn.z));
 #include <colorspace_fragment>`;
 // What a lamp that stays on keeps lit. The piano's own light is a picture (blender/lib/lamplight.py, drawn by grand.js); the loose
-// things by it, its pages and the words on its keys, take it from how near they lie to the lamp and how they face it.
+// pages on its desk take it from how near they lie to the lamp and how they face it.
 const KEPT = 'min(vec3(1.0), uLamp + uKept * lampKept())';
 const keptIn = {
   near: `uniform float uKept;

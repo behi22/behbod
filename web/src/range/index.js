@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { b2t } from '../engine.js';
 import { U, patched } from './lit.js';
 import { loadRangeRoom, breathe, prepare } from './room.js';
-import { breathe as breath } from '../pure/slices.js';
+import { breathe as breath, whenIdle } from '../pure/slices.js';
 import { makeGun } from './gun.js';
 import { makeFx } from './fx.js';
 import { makeTargets } from './targets.js';
+import { foeShapes } from './foes.js';
 import { makeHud } from './hud.js';
 import { makeFlashlight } from './flashlight.js';
 import { makeBolts } from './bolts.js';
@@ -68,6 +69,8 @@ export function makeRange({ engine, camera, meta, canvas, coarse, visible, sfx, 
       // The bench's top and the floor are what a spent case lands on.
       const b0 = b2t(R.strafe[0] - 1, R.line[1] - 0.3, 0), b1 = b2t(R.strafe[1] + 1, R.line[1] + 0.3, 0);
       fx = makeFx(r.stage, { tops: [{ x0: Math.min(b0.x, b1.x), x1: Math.max(b0.x, b1.x), z0: Math.min(b0.z, b1.z), z1: Math.max(b0.z, b1.z), y: R.bench }], onCasing: (p, k) => sfx?.casing(p, k) });
+      // Small pieces, so their waits are short: someone may be standing at the bookcase.
+      await foeShapes({ low: coarse || !engine.tier.post, rest: () => whenIdle(50) });
       targets = makeTargets(r.stage, fx, meta, { sfx, low: coarse || !engine.tier.post });
       // A breath after each heavy piece: built all at once they held a slowed phone for over half a second.
       await breathe();

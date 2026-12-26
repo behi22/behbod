@@ -101,7 +101,7 @@ const loadFrames = [];
 let houseLoading = true;
 { let last = null; const probe = t => { if (last !== null) loadFrames.push(t - last); last = t; if (houseLoading) requestAnimationFrame(probe); }; requestAnimationFrame(probe); }
 // The visitor's own storage holds their look and progress; private windows and blocked storage just forget them.
-const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* forgotten */ } } };
+const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* forgotten */ } }, drop: k => { try { localStorage.removeItem(k); } catch (e) { /* not there */ } } };
 
 const engine = makeEngine(canvas, coarse);
 const { renderer, scene, camera } = engine;
@@ -317,9 +317,9 @@ const scope = makeTelescope(scene, camera, meta, {
 const pianoLamp = makePianoLamp({ scene, bulb: world.pianoParts.lamp });
 const sheetMusic = makeSheetMusic({ scene, meta, sheet: world.pianoParts.sheet, texture: screens.textures.sheet, leaf: screens.textures.sheet_leaf });
 const grand = makeGrand({ scene, meta, pictures: grandPictures, lamps: { get value() { return lights.uniforms.room.value; } }, kept: { get value() { return lights.kept; } }, tube: world.pianoParts.lamp, day: () => out3d?.light.dayK ?? 0, plain: () => (TIERS[tierName]?.samples ? 0 : tierName === 'low' ? 1 : 2) });
-const pianoLights = makePianoLights({ scene, meta, grand }), pianoView = makePianoView({ meta, camera, front: pianoLights.front });
+const pianoLights = makePianoLights({ scene, meta, grand }), pianoView = makePianoView({ meta, camera });
 const pianoMode = makePianoMode(audio.piano, { onExit: ({ keep }) => stand(keep), onPlay: () => earn('piano'), onSilent: () => toast('Turn the sound on (top right) to hear a song.'), onLearned: title => toast(`You played ${title} all the way through.`), toast, store,
-  panels: () => panels, lights: pianoLights, coarse, soundOn: () => sound.on, host: document.querySelector('.hud'), params });
+  panels: () => panels, lights: pianoLights, coarse, soundOn: () => sound.on, host: document.querySelector('.hud'), params, room: () => { engine.render(0); return canvas; } });
 window.__piano = { grand, lamp: pianoLamp, sheet: sheetMusic, lights: pianoLights, mode: pianoMode };
 const panels = makePanels(store);
 const fleet = makeFleet(scene, meta);
@@ -368,8 +368,8 @@ const knightReady = await readyKnight(renderer);
 const knight = makeKnight(scene, meta, [scene], { renderer });
 knightReady();
 built(0.9); await pause();
-// The light switch by the front door; the knight's glass case keeps its own light, and the piano's lamp lights its pages and keys.
-const lights = makeLights(scene, world, { sfx: audio.sfx, skip: [knight?.root], stays: pianoLamp.at && { near: { at: pianoLamp.at, of: [...sheetMusic.mats, pianoLights.words.material] } } }); window.__lights = lights;
+// The light switch by the front door; the knight's glass case keeps its own light, and the piano's lamp lights its pages.
+const lights = makeLights(scene, world, { sfx: audio.sfx, skip: [knight?.root], stays: pianoLamp.at && { near: { at: pianoLamp.at, of: sheetMusic.mats } } }); window.__lights = lights;
 widenLightLines(scene, o => lights.adopt(o));
 lightDownlights(scene, meta.downlights, lights.uniforms.bulb);
 // The shell's floors, walls, ceilings and glass finished over their baked light, on top of the light switch's change.
@@ -611,7 +611,7 @@ function stand(keep = false) {
   // Asked to stand while still sitting down: finish sitting, then stand straight back up.
   if (mode === 'sit' && sitMove) { sitMove.thenStand = sitMove.fast = true; sitMove.keep = keep; return; }
   if (mode !== 'sit') return;
-  pianoMode.exit(keep); me.root.visible = true;
+  pianoMode.exit(keep);
   mode = 'rising';
   // Up first, then a step back out to where I stood, clear of the seat.
   sitMove = { clip: seat.clips[2], from: pos.clone(), to: standAt(seat.at), f0: facing, f1: facing, t: 0, by: STAND_UP, path: seat.path, secs: seat.secs && seat.secs * UP_IN, up: true, then: () => {
@@ -888,17 +888,15 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { keys.delete(e.code); if (pianoMode.active) pianoMode.keyup(e); if (mode === 'range') range.key(e, false); if (mode === 'saber') saber.key(e, false); });
 addEventListener('blur', () => { keys.clear(); if (pianoMode.active) pianoMode.release(); });
-addEventListener('pointermove', () => pianoMode.stir(), { passive: true });
 canvas.addEventListener('pointerdown', e => {
   // At the firing line the range reads the mouse itself, and so does the saber.
   if (mode === 'range' || mode === 'saber') return;
-  if (mode === 'sit' && pianoMode.press(e, camera)) { canvas.setPointerCapture(e.pointerId); return; }
   dragging = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: 0 }; canvas.setPointerCapture(e.pointerId);
   if (mode === 'pens') { aim(e); pens.aimAt(ray.ray); pens.shoot(); }
 });
 canvas.addEventListener('pointermove', e => {
   if (mode === 'pens' && e.pointerType === 'mouse') { aim(e); pens.aimAt(ray.ray); }
-  if (pianoMode.drag(e, camera) || !dragging || e.pointerId !== dragging.id) return;
+  if (!dragging || e.pointerId !== dragging.id) return;
   const dx = e.clientX - dragging.x, dy = e.clientY - dragging.y;
   dragging.x = e.clientX; dragging.y = e.clientY; dragging.moved += Math.abs(dx) + Math.abs(dy);
   if (mode === 'desk' && desk.range) { desk.pan(dx); return; }
@@ -908,14 +906,14 @@ canvas.addEventListener('pointermove', e => {
 });
 canvas.addEventListener('pointerup', e => {
   // Only the finger that started the drag counts, so a second finger never turns into a tap.
-  if (pianoMode.lift(e) || !dragging || e.pointerId !== dragging.id) return;
+  if (!dragging || e.pointerId !== dragging.id) return;
   if (dragging.moved < 6 && mode === 'walk') tapMove(e);
   else if (dragging.moved < 6 && mode === 'sit') { aim(e); const who = creatures.hit(ray); if (who === 'bh22' && creatures.storyOffer()) openBook('fire'); else if (who === 'pishi' && creatures.hands?.lap) creatures.act('pishi', cctx); }
   // At the desk Aria answers a click on her, and Ferdowsi's note gives its line in English.
   else if (dragging.moved < 6 && mode === 'desk') { aim(e); if (aria?.hit(ray)) toast(aria.say()); else if (shah.noteHit(ray)) toast(shah.noteSay); }
   dragging = null;
 });
-canvas.addEventListener('pointercancel', e => { pianoMode.lift(e); if (dragging && e.pointerId === dragging.id) dragging = null; });
+canvas.addEventListener('pointercancel', e => { if (dragging && e.pointerId === dragging.id) dragging = null; });
 canvas.addEventListener('wheel', e => {
   if (mode === 'scope') { scope.wheel(e.deltaY, e.deltaMode); return; }
   if (mode === 'gaze') return;
@@ -1263,10 +1261,7 @@ function step(stamp) {
         yaw += dy * k; pitch += (g.pitch - pitch) * k; dist += (g.dist - dist) * k;
         if (dressCam.closing && Math.abs(dy) < 0.005 && Math.abs(g.dist - dist) < 0.005) dressCam = null;
       } else [yaw, pitch, dist] = petView.tick(dt, hers?.quiet ? null : hers, pos, [yaw, pitch, dist], lastLook, performance.now());
-      const over = mode === 'sit' && pianoMode.active && pianoMode.look.view;
-      const tp = over && over !== 'front' ? pianoView(over, dt, pianoMode.middle, pianoMode.floor) : follow();
-      // Over the keys one looks through his eyes: his own head would stand in front of them.
-      if (over) me.root.visible = over !== 'over' || camera.position.distanceTo(tp.p) > 0.75;
+      const tp = mode === 'sit' && pianoMode.active ? pianoView() : follow();
       // Both our heads in the picture; a phone's is so narrow that it looks right between them.
       if (petView.aim) tp.l.lerp(petted.body.bone('head').getWorldPosition(herHead).lerp(cctx.head, camera.aspect < 1 ? 0.5 : 0.3), (camera.aspect < 1 ? 1 : 0.6) * petView.aim);
       camera.position.lerp(tp.p, Math.min(1, 7 * dt));
@@ -1400,6 +1395,7 @@ camera.position.copy(start.p); camLook.copy(start.l);
 lights.adopt();
 built(1);
 if (tvMatch) soon('match', () => tvMatch.first());
+soon('flaps', screens.firstFlaps);
 const asked = setDown(engine.askShaders()), looks = paintAhead(Object.keys(LIGHTS), pause);
 // The coffee table is laid, the wall pieces are up and the rugs lie before anyone comes in; a file that is slow holds the door for 8
 // seconds at most, all of them together.

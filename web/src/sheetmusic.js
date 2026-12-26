@@ -5,6 +5,8 @@ import { SONGS } from './audio/pure/songs.js';
 import { penOf } from './pure/pen.js';
 
 const COLS = 14;
+// The pictures the desk lets pass before a new song's two pages come up on it, a page to a picture: the screen at the piano prints its own first.
+const LATER = 6;
 const FACING = { '-Y': [0, 0, 1], '+Y': [0, 0, -1], '-X': [-1, 0, 0], '+X': [1, 0, 0] };
 
 // The sheet music on the piano's desk shows the song playing, or being learned, from its first pages, and turns a page
@@ -54,7 +56,7 @@ export function makeSheetMusic({ scene, meta, sheet, texture, leaf: leafTex }) {
   leaf.visible = false;
   scene.add(leaf);
 
-  let sc = score(sheetState.song), shown = 0, run = null, turn = null;
+  let sc = score(sheetState.song), shown = 0, run = null, turn = null, due = [];
   // Pages are drawn ahead, in spare time, so a new song or a turn only copies them: the next two pages of the song under
   // way and, while you sit at the piano, the first two of every song. A page not ready when it is needed is drawn then.
   const ready = new Map(), pool = [], queue = [], planned = { playing: false, seated: false, shown: -1, song: '' };
@@ -105,10 +107,9 @@ export function makeSheetMusic({ scene, meta, sheet, texture, leaf: leafTex }) {
   }
   function open(left, right) {
     sheetState.left = left; sheetState.right = right;
-    base.drawImage(page(sc.id, left), 0, 0);
-    base.drawImage(page(sc.id, right), PAGE.w, 0);
-    texture.needsUpdate = true;
+    due = [...Array(LATER).fill(() => {}), () => base.drawImage(page(sc.id, left), 0, 0), () => { base.drawImage(page(sc.id, right), PAGE.w, 0); texture.needsUpdate = true; }];
   }
+  const settle = () => { while (due.length) due.shift()(); };
   function show(id) {
     turn = null; leaf.visible = false;
     sheetState.song = id; sc = score(id); shown = 0;
@@ -119,6 +120,7 @@ export function makeSheetMusic({ scene, meta, sheet, texture, leaf: leafTex }) {
   const half = (from, fromX, to, toX) => to.drawImage(from, fromX, 0, PAGE.w, PAGE.h, toX, 0, PAGE.w, PAGE.h);
   function begin(to, synced) {
     const next = sc.spreads[to];
+    settle();
     half(desk, PAGE.w, lg, PAGE.w);
     lg.drawImage(page(sc.id, next.left), 0, 0);
     leafTex.needsUpdate = true;
@@ -147,6 +149,7 @@ export function makeSheetMusic({ scene, meta, sheet, texture, leaf: leafTex }) {
     // seated: someone is at the piano, so a song may start.
     tick(dt, src, seated = false) {
       if (src && (src.id !== sc.id || src.run !== run)) { run = src.run; show(src.id); }
+      due.shift()?.();
       if (!!src !== planned.playing || seated !== planned.seated || shown !== planned.shown || sc.id !== planned.song) plan(!!src, seated);
       if (!turn && src) {
         const target = src.live ? spreadAt(sc, src.at) : spreadOfBar(sc, barAt(sc, src.at));

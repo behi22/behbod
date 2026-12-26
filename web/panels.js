@@ -253,6 +253,13 @@ export function makePanels(surface, ctx) {
     });
   };
   add('about', 1020, 580, g => drawBoard(g, Date.now()));
+  // A row caught mid-turn, from upright to quite flat and back, sent to the graphics card while the house loads, then the
+  // board as it stands painted over it: the first letter pressed quite flat holds the card 100 ms.
+  const firstFlaps = () => {
+    for (let i = 0; i < WIDE; i++) flap(S.about.g, FX + i * (FW + FG), FY, 'B', 'D', i / WIDE);
+    S.about.t.needsUpdate = true;
+    draws.about(Date.now());
+  };
   live.push({ every: 0, last: 0, f(now) {
     if (now >= nextFlip && !ctx.awake('about')) nextFlip = now + 2600;
     if (now >= nextFlip) {
@@ -374,7 +381,7 @@ export function makePanels(surface, ctx) {
 
   function redraw(key) { draws[key]?.(Date.now()); }
   return {
-    S,
+    S, firstFlaps,
     tick(now) { for (const l of live) if (now - l.last > l.every) { l.last = now; l.f(now); } },
     // Once the web fonts arrive, draw everything again so the text uses them.
     redrawAll() { for (const f of Object.values(draws)) f(Date.now()); },

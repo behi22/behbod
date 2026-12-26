@@ -1,21 +1,25 @@
-// The piano's screen on a computer and a phone: sitting down is free play on all 88 keys, with a recording to hear again;
-// the songs are books, opened from there and back; a song played for you shows both hands, and can be moved in, slowed and
-// repeated; a lesson waits or keeps time, with the letters in one row or two; standing up fades the song out, or leaves it
-// on with a way to stop it anywhere; the three screens and the records (?songs=vinyl); everything whole at every size.
-//   LOFT_URL=http://127.0.0.1:8957 node test/songs.js [free|books|listen|learn|stand|ways|over|fit|vinyl|phone|all] [picture folder]
+// The piano's screen on a computer and a phone: sitting down is free play on all 88 keys, with letters and a MIDI keyboard of
+// one's own; the songs are books, opened from there and back; a song played for you is on its open pages, every note lit as it
+// sounds, and can be moved in, slowed and repeated; a lesson waits or keeps time; standing up fades the song out, or leaves it
+// on with a way to stop it anywhere; the records (?songs=vinyl), the song book in both its
+// layouts (?menu=a|b) and every binding (?books=); everything whole at every size, in every look.
+//   LOFT_URL=http://127.0.0.1:8957 node test/songs.js [free|midi|books|bound|listen|pages|learn|stand|fit|phone|mix|vinyl|all] [picture folder]
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810', ONLY = process.argv[2] || 'all', SHOTS = process.argv[3] || null;
 const want = k => ONLY === 'all' || ONLY === k;
 const DESK = { viewport: { width: 1280, height: 800 } };
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
-const SIZES = [[1440, 900], [1212, 645], [1920, 1080], [1024, 600], [820, 1180]], PHONES = [[390, 844], [360, 640], [320, 568], [844, 390], [667, 375]], OVER = [[1536, 730], [1280, 620], [1920, 950], [1440, 900], [1366, 650], [1024, 600]];
+const LOOK3 = { top: ['line', 'glass', 'dial'], leave: [0, 1, 2], foot: ['line', 'islands', 'icons'], letters: ['rail', 'keys', 'light'] };
+const SIZES = [[1440, 900], [1212, 645], [1920, 1080], [1024, 600], [820, 1180]], PHONES = [[390, 844], [360, 640], [320, 568], [844, 390], [667, 375]];
+// The other looks (pure/pianolooks.js), a few of them together.
+const LOOKS = ['', 'top=glass&foot=islands&letters=keys&leave=1&name=1', 'top=dial&foot=icons&letters=light&leave=2&name=2'];
 let fails = 0;
 const check = (name, ok, detail = '') => { if (!ok) fails++; console.log(`${name}${!ok && detail ? ' ' + detail : ''} ${ok ? 'PASS' : 'FAIL'}`); };
 const until = (p, f, arg, ms = 15000) => p.waitForFunction(f, arg, { timeout: ms }).then(() => true, () => false);
 
-async function sit(b, opts, query, sound = true) {
-  const ctx = await b.newContext(opts), p = await ctx.newPage(), errs = [];
+async function sit(b, opts, query, sound = true, before = null) {
+  const ctx = await b.newContext(opts), p = await ctx.newPage(), errs = []; if (before) await p.addInitScript(before);
   p.on('pageerror', e => errs.push(e.message));
   p.on('console', m => { if (m.type() === 'error' && !/favicon|youtube|open-meteo/.test(m.text() + (m.location()?.url || ''))) errs.push(m.text().slice(0, 160)); });
   await p.goto(`${BASE}/?q=low&auto&matchday=off&${query}`);
@@ -32,11 +36,13 @@ const button = (p, text) => p.locator('.ps button:visible', { hasText: text }).f
 const take = (p, id, to) => p.evaluate(([i, t]) => __loft.pianoMode.take(i, t), [id, to]);
 const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/piano-${name}.png` }); };
 // What is off the screen, cut short, too small for a finger or on top of something else.
-const fits = (p, finger) => p.evaluate(touch => {
+const fits = (p, finger) => p.evaluate(async touch => {
+  // Once everything has come to rest, however busy the computer is.
+  await Promise.race([Promise.all(document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))), new Promise(r => setTimeout(r, 4000))]);
   const R = document.querySelector('.pn-books') || document.querySelector('.ps'), book = R.matches('.pn-books'), bad = [];
-  const list = [...R.querySelectorAll(book ? 'h2, .up, .bk-info h3, .bk-info p, .bk-act button, .bk-shelf' : '.ps-song, .ps-modes, .ps-out button, .ps-time, .ps-row button, .ps-loud, .ps-keys, .ps-map')].filter(e => e.getClientRects().length).map(e => [e.className || e.textContent.slice(0, 20), e, e.getBoundingClientRect()]);
+  const list = [...R.querySelectorAll(book ? 'h2, .up, .bk-info h3, .bk-info p, .bk-act button, .bk-shelf' : '.ps-song, .ps-turn button, .ps-up button, .ps-time, .ps-row button, .ps-keys, .ps-map, .ps:not([data-letters="light"]) .ps-rail')].filter(e => e.getClientRects().length).map(e => [e.className || e.textContent.slice(0, 20), e, e.getBoundingClientRect()]);
   if (!book) { const s = document.getElementById('snd'); list.push(['sound', s, s.getBoundingClientRect()]); }
-  const art = R.querySelector('.bk-item.on .bk-cover'); if (art) list.push(['cover', art, art.getBoundingClientRect()]);
+  const art = R.querySelector('.bk-item.on .bd-cover'); if (art) { const r = art.getBoundingClientRect(), painted = [0.019, 0.034, 0.019, 0.0135]; list.push(['cover', art, new DOMRect(r.x + r.width * painted[0], r.y + r.height * painted[1], r.width * (1 - painted[0] - painted[2]), r.height * (1 - painted[1] - painted[3]))]); } // the book itself, not the clear margin round it in its picture (ROUND in bookform.js)
   for (const [n, e, r] of list) {
     if (r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) bad.push(`${n} is off the screen`);
     if (e.matches('button') && e.scrollWidth > e.clientWidth + 1) bad.push(`"${e.textContent}" is cut`);
@@ -47,78 +53,131 @@ const fits = (p, finger) => p.evaluate(touch => {
   return [...new Set(bad)];
 }, finger);
 
-// The real keys as they lie on the screen: their far edge, the front of the whites down to the wood, both ends, and how tall
-// the letters stand; and what is free for them, from the last thing above to the first below.
-const lie = p => p.evaluate(() => {
-  const { camera } = __loft, root = __piano.lights.root, V = camera.position.constructor, at = (x, y, z) => { const v = root.localToWorld(new V(x, y, z)).project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; };
-  const strip = root.getObjectByName('piano_words'), pic = strip.material.map.image, ink = strip.visible ? pic.getContext('2d').getImageData(0, 92, pic.width, 128).data : [], rows = []; for (let i = 3; i < ink.length; i += 4) if (ink[i] > 128) rows.push(((i >> 2) / pic.width) | 0);
-  const down = r => at(0, 0, 0.1002 + (r / 128) * 0.0598)[1];
-  const ends = [-0.68, 0.68].flatMap(x => [at(x, 0, 0), at(x, -0.0225, 0.16)]), seen = [...document.querySelectorAll('.ps-top > *, .ps-map, .ps-keys, .ps-foot')].filter(e => e.getClientRects().length).map(e => [e, e.getBoundingClientRect()]);
-  const above = seen.filter(([e]) => e.parentNode.matches('.ps-top')), below = seen.filter(([e]) => !e.parentNode.matches('.ps-top'));
-  return { far: Math.min(...ends.map(e => e[1])), near: Math.max(...ends.map(e => e[1])), left: Math.min(...ends.map(e => e[0])), right: Math.max(...ends.map(e => e[0])), letter: rows.length ? down(rows.at(-1) + 1) - down(rows[0]) : null, from: Math.max(...above.map(([, r]) => r.bottom)), to: Math.min(...below.map(([, r]) => r.top)), wide: innerWidth };
-});
-
 const RUN = {
   async free(b) {
-    const { ctx, p, errs } = await sit(b, DESK, 'way=fall');
-    const at = await p.evaluate(() => ({ mode: __loft.pianoMode.mode, menu: !!document.querySelector('.pn'), keys: document.querySelectorAll('.ps-k').length, on: document.querySelector('.ps-modes [aria-pressed="true"]').textContent }));
-    check('free: sitting down is free play, with no menu in the way and all 88 keys', at.mode === 'free' && !at.menu && at.keys === 88 && at.on === 'Free play', JSON.stringify(at));
+    const { ctx, p, errs } = await sit(b, DESK, '');
+    const at = await p.evaluate(() => ({ mode: __loft.pianoMode.mode, menu: !!document.querySelector('.pn'), keys: document.querySelectorAll('.ps-k').length, on: document.querySelector('.ps-turn [aria-checked="true"]').textContent, gone: [...document.querySelectorAll('.ps button')].map(b => b.textContent).filter(t => /record|more|hear|names/i.test(t)) }));
+    check('free: sitting down is free play, with no menu in the way and all 88 keys, and nothing to record, no More and no note names', at.mode === 'free' && !at.menu && at.keys === 88 && at.on === 'Free play' && !at.gone.length, JSON.stringify(at));
+    const edge = await p.evaluate(() => { const k = document.querySelector('.ps-keys'), r = k.getBoundingClientRect(); return [r.top, r.width]; }), top = await p.screenshot({ clip: { x: 0, y: edge[0], width: edge[1], height: 3 } });
+    const brightest = await p.evaluate(async url => { const i = new Image(); i.src = url; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); let m = 0; const d = g.getImageData(0, 0, c.width, 2).data; for (let j = 0; j < d.length; j += 4) m = Math.max(m, d[j]); return m; }, `data:image/png;base64,${top.toString('base64')}`);
+    check('free: along the top the keys go into the dark, with no white line', brightest < 90, String(brightest));
     for (const k of ['a', 'd', 'g']) await p.keyboard.down(k);
     await p.waitForTimeout(150); const chord = (await state(p)).lit.sort((x, y) => x - y);
     await p.keyboard.down('Space'); for (const k of ['a', 'd', 'g']) await p.keyboard.up(k);
     await p.waitForTimeout(80); const held = [await p.evaluate(() => __loft.audio.piano.sustain), (await state(p)).foot];
     await p.keyboard.up('Space'); const let_ = await p.evaluate(() => __loft.audio.piano.sustain);
     check('free: three letters are a chord, and Space is the pedal for as long as it is held', chord.join() === '60,64,67' && held.join() === 'true,true' && !let_, JSON.stringify({ chord, held, let_ }));
+    // Pressed, a black key is dark still, and a D and its D sharp are two notes on the page.
+    await p.waitForTimeout(2500); await p.keyboard.down('KeyS'); await p.keyboard.down('KeyE'); await p.waitForTimeout(250);
+    const light = async m => { const r = await p.evaluate(k => { const q = document.querySelector(`.ps-k[data-m="${k}"]`).getBoundingClientRect(); return { x: q.x + 2, y: q.y + 12, width: q.width - 4, height: q.height - 16 }; }, m), url = `data:image/png;base64,${(await p.screenshot({ clip: r })).toString('base64')}`; return p.evaluate(async u => { const i = new Image(); i.src = u; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let s = 0; for (let j = 0; j < d.length; j += 4) s += 0.21 * d[j] + 0.72 * d[j + 1] + 0.07 * d[j + 2]; return Math.round(s / (d.length / 4)); }, url); };
+    const dark = [await light(63), await light(61)], pressed = await p.evaluate(() => { const y = m => document.querySelector(`.ps-k[data-m="${m}"]`).getBoundingClientRect().bottom; return [y(63) - y(61), y(62) - y(60), __loft.pianoMode.state.page.lit.join()]; });
+    await shot(p, 'free'); await p.keyboard.up('KeyS'); await p.keyboard.up('KeyE');
+    check('free: a black key held down is dark, lit and lower than the rest, and so is a white one lower; both stand lit on the page', dark[0] < 95 && dark[0] > dark[1] + 6 && pressed[0] > 2 && pressed[1] > 2 && pressed[2] === '62,63', JSON.stringify({ dark, pressed }));
+    // The letters: each on its own key, moved along, for two hands, and not shown at all.
+    const seen = () => p.evaluate(() => { const R = document.querySelector('.ps-rail').getClientRects().length, keys = [...document.querySelectorAll('.ps-k')].map(k => [+k.dataset.m, k.getBoundingClientRect(), k.matches('.ps-x')]); return R ? [...document.querySelectorAll('.ps-part b')].map(b => { const r = b.getBoundingClientRect(), x = r.x + r.width / 2, k = keys.find(([, q, black]) => black === b.matches('.k') && x > q.left && x < q.right); return [b.textContent, k?.[0]]; }) : []; });
+    const CODE = l => ({ ';': 'Semicolon', ',': 'Comma', '.': 'Period', '/': 'Slash' }[l] || (/[0-9]/.test(l) ? `Digit${l}` : `Key${l}`)), wrong = [], reached = new Set();
+    const tryAll = async () => { await p.waitForTimeout(320); for (const [l, m] of await seen()) { const now = await p.evaluate(async ([code, key]) => { const send = t => dispatchEvent(new KeyboardEvent(t, { code, key, bubbles: true, cancelable: true })); send('keydown'); await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); const lit = __loft.pianoMode.state.lit; send('keyup'); await new Promise(requestAnimationFrame); return lit; }, [CODE(l), l.toLowerCase()]); reached.add(m); if (now.join() !== String(m)) wrong.push([l, m, now]); } };
     for (let i = 0; i < 6; i++) await p.keyboard.press('ArrowLeft');
-    await p.keyboard.press('KeyH'); const low = await p.evaluate(() => document.querySelector('.ps-letters output').textContent);
-    for (let i = 0; i < 12; i++) await p.keyboard.press('ArrowRight');
-    const high = await p.evaluate(() => document.querySelector('.ps-letters output').textContent);
-    check('free: the letters reach the lowest key and the highest', /^A0 to/.test(low) && /to C8$/.test(high), `${low}; ${high}`);
+    for (let i = 0; i < 9; i++) { await tryAll(); await p.keyboard.press('ArrowRight'); }
+    check('free: in every part of the piano each letter plays the key it stands over, from the lowest to the highest', !wrong.length && reached.size === 88, JSON.stringify({ wrong: wrong.slice(0, 5), reached: reached.size }));
+    await button(p, 'Two hands').click(); for (let i = 0; i < 9; i++) await p.keyboard.press('ArrowLeft'); for (let i = 0; i < 4; i++) await p.keyboard.press('ArrowRight'); await tryAll(); await p.locator('.ps-part button[aria-label="Letters an octave higher"]:visible').last().click(); await tryAll();
+    const two = (await state(p)).octaves; check('free: for two hands the same, and one hand is moved without the other', !wrong.length && two[1] - two[0] === 2, JSON.stringify({ wrong: wrong.slice(0, 5), two }));
+    await button(p, 'Off').click(); await p.waitForTimeout(100); const none = await seen(); await p.keyboard.down('KeyQ'); await p.waitForTimeout(80); const still = (await state(p)).lit.length; await p.keyboard.up('KeyQ');
+    check('free: off, no letter is shown, and the keyboard still plays', !none.length && still === 1, JSON.stringify([none, still])); await button(p, 'One hand').click();
     // Soft at the top of a key, loud at its end; sliding along strikes one after another.
     const vel = await p.evaluate(() => { const got = [], P = __loft.audio.piano, on = P.noteOn; P.noteOn = (m, v) => { got.push([m, +v.toFixed(2)]); on(m, v); }; const K = document.querySelector('.ps-keys'), k = document.querySelector('.ps-k[data-m="60"]').getBoundingClientRect(), box = K.getBoundingClientRect(), send = (t, x, y, id = 1) => K.dispatchEvent(new PointerEvent(t, { clientX: x, clientY: y, pointerId: id, button: 0, bubbles: true }));
       const x = k.x + k.width / 2, set = K.setPointerCapture; K.setPointerCapture = () => {}; send('pointerdown', x, box.top + box.height * 0.7); send('pointerup', x, box.top); send('pointerdown', x, box.bottom - 2); for (let i = 1; i < 5; i++) send('pointermove', x + k.width * i, box.bottom - 2); send('pointerup', x, box.bottom); K.setPointerCapture = set; P.noteOn = on; return got; });
     check('free: pressed near its end a key is louder, and sliding along plays each white key', vel[0][0] === 60 && vel[1][0] === 60 && vel[1][1] > vel[0][1] && vel.slice(1).map(v => v[0]).join() === '60,62,64,65,67', JSON.stringify(vel));
-    await button(p, 'Record').click(); await p.keyboard.press('KeyA', { delay: 120 }); await p.keyboard.press('KeyG', { delay: 120 }); await p.waitForTimeout(100); await button(p, 'Stop').click();
-    const kept = await p.evaluate(() => JSON.parse(localStorage.getItem('loft.piano.mine')).notes.length);
-    await button(p, 'Hear yours').click();
-    const again = await until(p, () => __loft.audio.piano.song?.id === 'mine' && __loft.pianoMode.state.lit.length > 0);
-    await shot(p, 'mine');
-    check('free: what I play is recorded, kept in the browser, and played back to me', kept === 2 && again, JSON.stringify({ kept, again }));
+    // Loudness opens over its button; Esc shuts it and not the piano.
+    await button(p, 'Loudness').click(); await p.keyboard.press('ArrowLeft'); const loud = await p.evaluate(() => [__loft.audio.piano.level, document.querySelector('.ps-pop').hidden]); await p.keyboard.press('Escape'); await p.waitForTimeout(100);
+    check('free: Loudness is set on the spot, and Esc shuts it, not the piano', loud[0] < 1 && !loud[1] && await p.evaluate(() => document.querySelector('.ps-pop').hidden && __loft.mode === 'sit'), JSON.stringify(loud));
+    // The switch: the picked one in the middle, the others beside it, by mouse and by the arrow keys.
+    const turned = () => p.evaluate(() => { const W = innerWidth / 2, R = [...document.querySelectorAll('.ps-turn button')].map(b => { const r = b.getBoundingClientRect(); return [b.dataset.do, Math.round(r.x + r.width / 2 - W), +getComputedStyle(b).opacity, b.getAttribute('aria-checked')]; }).sort((x, y) => x[1] - y[1]); return R; });
+    await take(p, 'golden-dreams', 'listen'); await p.waitForTimeout(700); const L = await turned(); await p.locator('.ps-turn [data-do="learn"]').click(); await p.mouse.move(300, 400); await p.waitForTimeout(700); const N = await turned();
+    await p.evaluate(() => document.querySelector('.ps-turn [aria-checked="true"]').focus()); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(700); const F = await turned();
+    check('free: what is picked stands in the middle, the two others faded beside it; pressed or by the arrows, they move round', [[L, 'free,listen,learn'], [N, 'listen,learn,free'], [F, 'learn,free,listen']].every(([r, order]) => r.map(x => x[0]).join() === order && Math.abs(r[1][1]) < 3 && r[1][2] === 1 && r[1][3] === 'true' && r[0][2] < 0.8 && r[2][2] < 0.8), JSON.stringify([L, N, F]));
     check('free: no page errors', !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
   },
+  async midi(b) {
+    // A made-up MIDI keyboard, in place of the browser's own way to one.
+    const made = () => { const inputs = new Map(), ports = { inputs, onstatechange: null }; window.__midi = { asked: 0, refuse: true, plug() { const i = { id: 'x', name: 'Made-up 88', state: 'connected', onmidimessage: null }; inputs.set('x', i); ports.onstatechange?.({ port: i }); }, pull() { const i = inputs.get('x'); i.state = 'disconnected'; inputs.delete('x'); ports.onstatechange?.({ port: i }); }, send(...d) { inputs.get('x').onmidimessage?.({ data: Uint8Array.from(d) }); } }; navigator.requestMIDIAccess = async () => { __midi.asked++; if (__midi.refuse) throw new DOMException('no', 'NotAllowedError'); return ports; }; navigator.permissions.query = async () => ({ state: 'prompt' }); };
+    const { ctx, p, errs } = await sit(b, DESK, '', true, made), says = () => p.evaluate(() => document.getElementById('toast').textContent), lit = () => p.evaluate(async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); return [__loft.pianoMode.state.lit.join(), document.querySelectorAll('.ps-k.on').length, __loft.audio.piano.sustain]; });
+    const first = await p.evaluate(() => __midi.asked); await button(p, 'MIDI keyboard').click(); await p.waitForTimeout(150); const no = await says();
+    await p.evaluate(() => { __midi.refuse = false; }); await button(p, 'MIDI keyboard').click(); await p.waitForTimeout(150); const none = await says();
+    await p.evaluate(() => __midi.plug()); await p.waitForTimeout(80); const on = await p.evaluate(() => [...document.querySelectorAll('.ps-row button')].find(e => /MIDI/.test(e.textContent)).getAttribute('aria-pressed'));
+    check('midi: asked for only at a press; refused it says so, with none plugged in too, and one plugged in later joins by itself', first === 0 && /did not let/.test(no) && /No MIDI keyboard found/.test(none) && on === 'true', JSON.stringify({ first, no, none, on }));
+    const heard = await p.evaluate(() => { const got = [], P = __loft.audio.piano, was = P.noteOn; P.noteOn = (m, v) => { got.push([m, +v.toFixed(2)]); was(m, v); }; __midi.send(0x90, 21, 127); __midi.send(0x90, 61, 20); __midi.send(0x90, 108, 64); P.noteOn = was; return got; }), three = await lit();
+    await p.evaluate(() => { __midi.send(0x90, 21, 0); __midi.send(0x80, 108, 0); __midi.send(0xb0, 64, 127); }); const one = await lit(); await p.evaluate(() => __midi.pull()); const pulled = await lit();
+    check('midi: it plays the keys as hard as struck, velocity 0 lets go, its pedal is the pedal, and pulled out nothing stays down', heard.map(h => h[0]).join() === '21,61,108' && heard[0][1] > heard[2][1] && heard[2][1] > heard[1][1] && three.join() === '21,61,108,3,false' && one.join() === '61,1,true' && pulled.join() === ',0,false', JSON.stringify({ heard, three, one, pulled }));
+    await p.evaluate(() => __midi.plug()); await take(p, 'fur-elise', 'learn'); await p.waitForTimeout(1200); const s0 = await state(p); await p.evaluate(m => __midi.send(0x90, m, 80), s0.need[0]); await p.waitForTimeout(100); const s1 = await state(p);
+    check('midi: a lesson is played on it', s1.step === s0.step + 1 && s1.by === 'midi', JSON.stringify([s0.step, s1.step, s1.by]));
+    await p.evaluate(m => __midi.send(0x80, m, 0), s0.need[0]); await p.keyboard.press('Escape'); await until(p, () => __loft.mode === 'walk'); await p.evaluate(() => __midi.send(0x90, 60, 90)); const after = await p.evaluate(() => __loft.pianoMode.state.lit.length);
+    check('midi: away from the piano it plays nothing', after === 0, String(after));
+    check('midi: no page errors', !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
+  },
   async books(b) {
-    const { ctx, p, errs } = await sit(b, DESK, 'way=fall&shelf=all');
+    const { ctx, p, errs } = await sit(b, DESK, '');
     await p.keyboard.press('Enter');
     await until(p, () => document.querySelector('.pn-books')); await p.waitForTimeout(900); await shot(p, 'books');
-    const at = await p.evaluate(() => { const R = document.querySelector('.pn-books'); return { parts: [...R.querySelectorAll('h4')].map(h => [h.textContent, h.nextSibling.children.length]), title: R.querySelector('h3').textContent, by: R.querySelector('.bk-info p').textContent, persian: /[\u0600-\u06ff]/.test(R.textContent), ribbons: R.querySelectorAll('.bk-rib').length, up: R.querySelector('.up').textContent }; });
-    check("books: Behbod's four favorites on a shelf of their own, thirteen others; the name in English, with who wrote it", JSON.stringify(at.parts) === '[["Behbod\'s favorites",4],["All the others",13]]' && at.title === 'Golden Dreams' && /Javad Maroufi.*Arranged by Behbod/.test(at.by) && !at.persian && at.ribbons === 4 && at.up === 'EscBack', JSON.stringify(at));
-    const seen = []; for (let i = 0; i < 17; i++) { await p.keyboard.press('ArrowRight'); seen.push(await p.evaluate(() => [document.querySelector('.bk-info h3').textContent, document.querySelector('.bk-info b').textContent])); }
+    const at = await p.evaluate(() => { const R = document.querySelector('.pn-books'), names = [...R.querySelectorAll('.bk-row button')].map(e => e.getAttribute('aria-label')); return { names, parts: R.querySelectorAll('h4').length, title: R.querySelector('h3').textContent, by: R.querySelector('.bk-info p').textContent, persian: /[\u0600-\u06ff]/.test(R.textContent), up: R.querySelector('.up').textContent, over: R.querySelectorAll('.prompt, .pring').length, play: R.querySelector('.bk-main').textContent, key: !!R.querySelector('.bk-main kbd') }; });
+    const plain = at.names.map(n => n.replace(', a favorite', '')), az = [...plain].sort((x, y) => x.localeCompare(y, 'en', { numeric: true }));
+    check("books: one row of seventeen from A to Z, Behbod's four favorites marked; it opens at Golden Dreams, with who wrote it", at.names.length === 17 && plain.join() === az.join() && !at.parts && at.names.filter(n => /favorite/.test(n)).length === 4 && at.title === 'Golden Dreams' && /Javad Maroufi.*Arranged by Behbod/.test(at.by) && !at.persian && at.up === 'EscBack', JSON.stringify(at));
+    check('books: nothing hangs over the book; Enter is on the play button', !at.over && at.play === 'Play' && at.key, JSON.stringify(at));
+    const mark = await p.evaluate(() => [...document.querySelectorAll('.bk-row button')].map(t => { const s = t.querySelector('.bk-small'); return [t.getAttribute('aria-current') === 'true', getComputedStyle(s.querySelector('canvas')).opacity, getComputedStyle(s, '::after').opacity].join(); }));
+    check('books: the open one is marked on the shelf by a line round it, in full colour like the rest', mark.filter(m => m === 'true,1,1').length === 1 && mark.filter(m => m === 'false,1,0').length === 16, JSON.stringify(mark));
+    const seen = []; for (let i = 0; i < 17; i++) { await p.keyboard.press('ArrowRight'); seen.push(await p.evaluate(() => [document.querySelector('.bk-info h3').textContent, document.querySelector('.bk-by').textContent])); }
     check('books: the arrows go round all seventeen and home again, each with who wrote it', new Set(seen.map(s => s[0])).size === 17 && seen.at(-1)[0] === 'Golden Dreams' && seen.every(s => s[1].length > 5), JSON.stringify(seen.at(-1)));
-    // The ring on the open book's top edge, the E just over it.
-    await p.waitForTimeout(800);
-    const mark = await p.evaluate(() => { const q = document.querySelector('.bk .prompt').getBoundingClientRect(), o = document.querySelector('.bk .pring').getBoundingClientRect(), t = document.querySelector('.bk-item.on .bk-board').getBoundingClientRect(); return [o.x + 6 - (t.x + t.width / 2), o.y + 6 - t.y, o.y - q.bottom]; });
-    check('books: the ring is on the top edge of the open book, the E just over it', Math.abs(mark[0]) < 3 && Math.abs(mark[1]) < 3 && mark[2] > 0 && mark[2] < 40, JSON.stringify(mark));
     await p.locator('.bk-row button[aria-label="North Shore Lights"]').click(); await p.waitForTimeout(300);
-    const own = await p.evaluate(() => [document.querySelector('.bk-info p').textContent, document.querySelectorAll('.bk-act button').length, document.querySelectorAll('.bk-item.plays').length]);
-    check('books: every one of the seventeen can be heard and learned, his own pieces under his own name', /Behbod/.test(own[0]) && !/arranged/i.test(own[0]) && own[1] === 2 && own[2] === 17, JSON.stringify(own));
-    const tabs = []; for (let i = 0; i < 20; i++) { await p.keyboard.press('Tab'); tabs.push(await p.evaluate(() => (document.activeElement.closest('.pn-books') ? 1 : 0))); }
+    const own = await p.evaluate(() => [document.querySelector('.bk-info p').textContent, document.querySelectorAll('.bk-act button').length]);
+    check('books: his own pieces are under his own name, to hear and to learn', /By Behbod/.test(own[0]) && !/arranged/i.test(own[0]) && own[1] === 2, JSON.stringify(own));
+    const tabs = []; for (let i = 0; i < 12; i++) { await p.keyboard.press('Tab'); tabs.push(await p.evaluate(() => (document.activeElement.closest('.pn-books') ? 1 : 0))); }
     await p.keyboard.press('Escape');
     check('books: Tab stays in the menu, Esc goes back to the piano, still seated', tabs.every(Boolean) && await p.evaluate(() => !document.querySelector('.pn') && __loft.mode === 'sit'));
-    await ctx.close();
-    const site = await sit(b, DESK, '');
-    await site.p.keyboard.press('Enter'); await until(site.p, () => document.querySelector('.pn-books'));
-    check('books: on the site all seventeen are on the shelves, his favorites first', await site.p.evaluate(() => { const L = [...document.querySelectorAll('.bk-row button')].map(e => e.getAttribute('aria-label')); return L.length === 17 && L.slice(0, 4).join() === 'Golden Dreams,Clair de Lune,On the Nature of Daylight,Idea 10'; }));
-    check('books: no page errors', !errs.length && !site.errs.length, [...errs, ...site.errs].slice(0, 3).join(' | ')); await site.ctx.close();
+    // The other way of laying them out: his favorites on a shelf of their own, the arrows going up and down the rows too.
+    await p.evaluate(() => { __loft.pianoMode.set({ menu: 'b' }); __loft.pianoMode.songs(); }); await p.waitForTimeout(900); await shot(p, 'books-b');
+    const two = await p.evaluate(() => { const T = document.querySelector('.bk-shelf'); return [...T.querySelectorAll('.bk-part')].map(d => [d.querySelector('h4').textContent, [...d.querySelectorAll('button')].map(e => e.getAttribute('aria-label').replace(', a favorite', ''))]); });
+    const name = () => p.evaluate(() => document.querySelector('.bk-info h3').textContent), way = []; for (const k of ['ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowUp']) { await p.keyboard.press(k); way.push(await name()); }
+    check('books: favorites first, then the others, each from A to Z', two.length === 2 && two[0].join('|') === 'Closest to my heart|Clair de Lune,Golden Dreams,Idea 10,On the Nature of Daylight' && two[1][0] === 'All the others' && two[1][1].length === 13 && two[1][1][0] === 'Beanie', JSON.stringify(two));
+    check('books: up and down go to the row over and under, and stop at the ends', way[0] === two[1][1][1] && way[1] === two[1][1][6] && way[2] === way[0] && way[3] === 'Golden Dreams' && way[4] === 'Golden Dreams', JSON.stringify(way));
+    check('books: no page errors', !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
+  },
+  // Every book in every binding (?books=...): each picture in, the chosen one open and its pages out, the rest shut.
+  async bound(b) {
+    const { ctx, p, errs } = await sit(b, DESK, 'books=cloth');
+    const look = () => p.evaluate(() => {
+      const turned = e => { const m = new DOMMatrix(getComputedStyle(e).transform); return Math.round(Math.atan2(-m.m13, m.m11) * 180 / Math.PI); }, items = [...document.querySelectorAll('.bk-item')], on = document.querySelector('.bk-item.on');
+      const blank = [...document.querySelectorAll('.bd-cover > canvas, .bd-body canvas, .bk-row canvas')].filter(c => { const g = c.getContext('2d').getImageData(c.width >> 1, c.height >> 1, 1, 1).data; return c.width < 100 || g[3] < 250; }).length;
+      const c = on.querySelector('.bd-cover').getBoundingClientRect(), s = document.querySelector('.bk-stage').getBoundingClientRect(), pages = [...on.querySelectorAll('.bd-page')].map(e => e.getBoundingClientRect());
+      // What is painted, not the clear margin round it in the picture.
+      const drawn = e => { const r = e.getBoundingClientRect(), v = e.querySelector('canvas'); if (e.matches('.bd-page')) return r; const q = document.createElement('canvas'); q.width = 100; q.height = 100; const g = q.getContext('2d'); g.drawImage(v, 0, 0, 100, 100); const d = g.getImageData(0, 0, 100, 100).data, X = [], Y = []; for (let k = 0; k < 1e4; k++) if (d[k * 4 + 3] > 128) { X.push(k % 100); Y.push(k / 100 | 0); } const x0 = Math.min(...X), y0 = Math.min(...Y), x1 = Math.max(...X) + 1, y1 = Math.max(...Y) + 1; return { left: r.left + r.width * x0 / 100, right: r.left + r.width * x1 / 100, top: r.top + r.height * y0 / 100, bottom: r.top + r.height * y1 / 100 }; };
+      const out = [...on.querySelectorAll('.bd-body, .bd-cover, .bd-page')].map(e => [e.className, drawn(e)]).filter(([, r]) => r.left < 2 || r.right > innerWidth - 2 || r.left < s.left - 2 || r.right > s.right + 2 || r.top < s.top - 2 || r.bottom > s.bottom + 2).map(([n, r]) => [n, r.left - s.left, r.top - s.top, s.right - r.right, s.bottom - r.bottom].map(v => (v > 0 || v < 0 ? Math.round(v) : v)).join(' '));
+      const others = [...new Set(items.filter(i => i !== on).map(i => turned(i.querySelector('.bd-cover'))))];
+      return { title: document.querySelector('.bk-info h3').textContent, blank, others: others.length, open: turned(on.querySelector('.bd-cover')) - others[0], pages: Math.round(Math.max(...pages.map(r => r.right)) - c.right), out };
+    });
+    // Lines right across a patch of plain sky are the cloth's threads beating against the dots of the small picture.
+    const lines = () => p.evaluate(() => { const out = {}; for (const n of ['Idea 1', 'Idea 10']) { const c = [...document.querySelectorAll('.bk-row button')].find(b => b.querySelector('.bk-tag').textContent === n).querySelector('canvas'), x = Math.round(c.width * 0.05), y = Math.round(c.height * 0.06), w = Math.round(c.width * 0.22), h = Math.round(c.height * 0.16), d = c.getContext('2d').getImageData(x, y, w, h).data, X = new Float64Array(w), Y = new Float64Array(h); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const g = d[(j * w + i) * 4 + 1]; X[i] += g / h; Y[j] += g / w; } const f = a => Math.sqrt(a.slice(2).reduce((s, v, k) => s + (v - 2 * a[k + 1] + a[k]) ** 2, 0) / (a.length - 2)); out[n] = [+f(X).toFixed(2), +f(Y).toFixed(2)]; } return out; });
+    for (const set of ['cloth', 'leather', 'lacquer']) {
+      await p.evaluate(s => { const m = __loft.pianoMode; document.querySelector('.pn-books .up')?.click(); m.set({ books: s }); return m.warm(); }, set); await p.evaluate(() => __loft.pianoMode.songs()); await p.waitForTimeout(1600); await shot(p, `bound-${set}`);
+      const at = await look(); check(`bound: ${set}: every book has its pictures, Golden Dreams stands open with its pages out and the others are shut`, at.title === 'Golden Dreams' && !at.blank && at.others === 1 && Math.abs(at.open) > 30 && at.pages > 100 && !at.out.length, JSON.stringify(at));
+      if (set === 'cloth') { const l = await lines(); check('bound: cloth: no thread pattern on the small books', Object.values(l).flat().every(v => v < 1.6), JSON.stringify(l)); }
+    }
+    await p.keyboard.press('ArrowRight'); await p.waitForTimeout(1500); const next = await look();
+    check('bound: the arrow shuts it and opens the next one', next.title === 'Hotline Bling' && next.others === 1 && Math.abs(next.open) > 30, JSON.stringify(next));
+    for (const menu of ['a', 'b']) {
+      await p.evaluate(m => { document.querySelector('.pn-books .up').click(); __loft.pianoMode.set({ menu: m }); __loft.pianoMode.songs(); }, menu); await p.waitForTimeout(900);
+      for (const [w, h] of [...SIZES, ...PHONES]) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(900); const at = await look(); check(`bound: ${menu}, ${w}x${h}: the open book is whole`, !at.out.length, JSON.stringify(at.out)); }
+    }
+    check('bound: no page errors', !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
   },
   async listen(b) {
-    const { ctx, p, errs } = await sit(b, DESK, 'way=fall');
-    await p.keyboard.press('Enter'); await until(p, () => document.querySelector('.pn-books')); await p.keyboard.press('KeyE');
+    const { ctx, p, errs } = await sit(b, DESK, '');
+    await p.keyboard.press('Enter'); await until(p, () => document.querySelector('.pn-books')); await p.keyboard.press('Enter');
     const plays = await until(p, () => __loft.audio.piano.playing && document.querySelector('.ps-k.on'));
     // The first bars are the left hand's alone: looked at where both play, for three seconds.
     await p.evaluate(() => __loft.audio.piano.seek(20)); await p.waitForTimeout(300);
-    const both = await p.evaluate(async () => { const seen = new Set(), wrong = [], D = __loft.audio.piano.song.data, until = performance.now() + 3000; while (performance.now() < until) { await new Promise(requestAnimationFrame); const t = __loft.audio.piano.song.at, lit = __loft.pianoMode.state.lit; for (const k of document.querySelectorAll('.ps-k.on')) seen.add(getComputedStyle(k).getPropertyValue('--k')); const due = D.notes.filter(n => n.t + 0.06 < t && t < n.t + n.hold - 0.12).map(n => n.midi); for (const m of due) if (!lit.includes(m)) wrong.push([m, +t.toFixed(2)]); } return { hands: seen.size, wrong: wrong.slice(0, 5), title: document.querySelector('.ps-say b').textContent }; });
+    const both = await p.evaluate(async () => { const seen = new Set(), wrong = [], D = __loft.audio.piano.song.data, until = performance.now() + 3000; while (performance.now() < until) { await new Promise(requestAnimationFrame); const t = __loft.audio.piano.song.at, lit = __loft.pianoMode.state.lit; for (const k of document.querySelectorAll('.ps-k.on')) seen.add(getComputedStyle(k).getPropertyValue('--rgb')); const due = D.notes.filter(n => n.t + 0.06 < t && t < n.t + n.hold - 0.12).map(n => n.midi); for (const m of due) if (!lit.includes(m)) wrong.push([m, +t.toFixed(2)]); } return { hands: seen.size, wrong: wrong.slice(0, 5), title: document.querySelector('.ps-song b').textContent }; });
     await shot(p, 'listen');
-    check('listen: E in the books plays it; both hands light in their own colour, and every note due is lit', plays && both.hands === 2 && !both.wrong.length && both.title === 'Golden Dreams', JSON.stringify(both));
+    check('listen: Enter in the books plays it; both hands light in their own colour, and every note due is lit', plays && both.hands === 2 && !both.wrong.length && both.title === 'Golden Dreams', JSON.stringify(both));
     await p.keyboard.press('Space'); await p.waitForTimeout(200); const a = await state(p); await p.waitForTimeout(500); const c = await state(p);
     await p.keyboard.press('ArrowRight'); const f = await state(p); await p.keyboard.press('Space'); await p.waitForTimeout(500); const g = await state(p);
     check('listen: Space pauses where it is and goes on from there, the arrows move five seconds', !a.playing && a.at === c.at && Math.abs(f.at - c.at - 5) < 0.3 && g.playing && g.at > f.at, JSON.stringify([a.at, c.at, f.at, g.at]));
@@ -130,29 +189,31 @@ const RUN = {
     await button(p, 'Repeat a part').click(); await p.waitForTimeout(1200); await button(p, 'Repeat to here').click();
     const loop = (await state(p)).loop, inLoop = await p.evaluate(async l => { let ok = true, back = 0, was = 0; const t0 = performance.now(); while (performance.now() - t0 < 1000 * Math.min(12, (l[1] - l[0]) / 0.8 + 1.5)) { await new Promise(r => setTimeout(r, 60)); const t = __loft.audio.piano.song?.at ?? -1; if (t < l[0] - 0.4 || t > l[1] + 0.4) ok = false; if (t < was - 0.5) back++; was = t; } return { ok, back }; }, loop);
     check('listen: a part repeats between two bar lines', !!loop && loop[1] > loop[0] && inLoop.ok && inLoop.back >= 1, JSON.stringify({ loop, inLoop }));
+    await take(p, 'golden-dreams', 'listen'); const held = await until(p, () => document.querySelector('.ps-ped.down')); await p.locator('[data-do="free"]').click(); await p.waitForTimeout(400);
+    check('listen: back in free play the pedal the song held is up again', held && await p.evaluate(() => { const b = document.querySelector('.ps-ped'); return !b.classList.contains('down') && b.getAttribute('aria-pressed') === 'false'; }));
     check('listen: no page errors', !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
   },
   async learn(b) {
-    const { ctx, p, errs } = await sit(b, DESK, 'way=fall');
+    const { ctx, p, errs } = await sit(b, DESK, '');
     await take(p, 'fur-elise', 'learn'); await p.waitForTimeout(1800);
-    const s0 = await state(p), first = await p.evaluate(() => ({ next: [...document.querySelectorAll('.ps-k.next')].map(k => [+k.dataset.m, k.textContent]), said: document.querySelector('.ps-live').textContent }));
+    const s0 = await state(p), first = await p.evaluate(() => ({ next: [...document.querySelectorAll('.ps-k.next')].map(k => { const r = k.getBoundingClientRect(), x = r.x + r.width / 2, l = [...document.querySelectorAll(k.matches('.ps-x') ? '.ps-part b.k' : '.ps-part b:not(.k)')].find(e => { const q = e.getBoundingClientRect(); return Math.abs(q.x + q.width / 2 - x) < 3; }); return [+k.dataset.m, l?.textContent]; }), said: document.querySelector('.ps-live').textContent }));
     await shot(p, 'learn');
     const letter = { ';': 'Semicolon', "'": 'Quote' }[first.next[0]?.[1]] || `Key${first.next[0]?.[1]}`;
     await p.keyboard.press('KeyZ'.replace('Z', 'M')); const wrong = (await state(p)).step; await p.keyboard.press(letter); await p.waitForTimeout(100); const s1 = await state(p);
     check('learn: it waits with the next key lit and its letter on it; another key does nothing, the right one moves on', first.next.length === 1 && /[A-Z;']/.test(first.next[0][1]) && wrong === s0.step && s1.step === s0.step + 1 && /^E 5.*Right hand, 1 of/.test(first.said), JSON.stringify({ first, s: [s0.step, wrong, s1.step] }));
-    await button(p, 'Both hands').click(); await p.waitForTimeout(1500);
-    const two = await p.evaluate(() => [__loft.pianoMode.state.octaves.length, document.querySelectorAll('.ps-k span').length]);
+    await button(p, 'Both').click(); await p.waitForTimeout(1500);
+    const two = await p.evaluate(() => [__loft.pianoMode.state.octaves.length, document.querySelectorAll('.ps-part b').length]);
     check('learn: for both hands the letters are two rows, one for each', two[0] === 2 && two[1] >= 28, JSON.stringify(two));
-    await take(p, 'golden-dreams', 'learn'); await button(p, 'Left hand').click(); await p.waitForTimeout(400);
+    await take(p, 'golden-dreams', 'learn'); await button(p, 'Left').click(); await p.waitForTimeout(400);
     await p.evaluate(() => { const r = document.querySelector('.ps-wave input'); r.value = 500; r.dispatchEvent(new Event('input')); }); await p.waitForTimeout(2500);
     const hard = await state(p);
     check('learn: in a hard song what the letters cannot reach is shown and taken by the house', hard.need.length + hard.given.length > 0, JSON.stringify([hard.need, hard.given]));
-    await button(p, 'Keeps time').click(); const t0 = await state(p); await p.waitForTimeout(2000); const t1 = await state(p);
+    await button(p, 'Waits for me').click(); const t0 = await state(p); await p.waitForTimeout(2000); const t1 = await state(p);
     check('learn: keeping time it goes on without me', t1.at > t0.at + 1.2 && t1.step > t0.step, JSON.stringify([t0.at, t1.at]));
     check('learn: no page errors', !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
   },
   async stand(b) {
-    const { ctx, p, errs } = await sit(b, DESK, 'way=fall');
+    const { ctx, p, errs } = await sit(b, DESK, '');
     check('stand: with nothing playing there is only one way to stand up', await p.evaluate(() => document.querySelector('.ps-leave').hidden));
     await take(p, 'golden-dreams', 'listen'); await until(p, () => __loft.audio.piano.playing); await p.waitForTimeout(700);
     await p.keyboard.press('Escape'); await p.waitForTimeout(500); const fading = await p.evaluate(() => __loft.audio.piano.playing);
@@ -185,58 +246,72 @@ const RUN = {
     check('stand: P stops it from anywhere', await until(p, () => !__loft.audio.piano.song && !document.querySelector('.pc-chip'), null, 4000));
     check('stand: no page errors', !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
   },
-  async ways(b) {
-    for (const way of ['fall', 'pages', 'keys']) {
-      const { ctx, p, errs } = await sit(b, DESK, `way=${way}`);
-      const ink = () => p.evaluate(w => { if (w === 'keys') return __piano.lights.light.geometry.instanceCount; const c = w === 'fall' ? document.querySelector('.ps-fall') : document.querySelector('.ps-leaf canvas + canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 90) n++; return n; }, way);
-      await take(p, 'golden-dreams', 'listen'); await until(p, () => __loft.audio.piano.playing); await p.waitForTimeout(3000);
-      let most = 0; for (let i = 0; i < 10; i++) { most = Math.max(most, await ink()); await p.waitForTimeout(150); }
-      check(`ways, ${way}: the song's notes are drawn`, most > (way === 'keys' ? 4 : 20), String(most));
-      if (way === 'keys') { const still = await until(p, () => document.querySelector('.ps').classList.contains('quiet'), null, 9000); await p.mouse.move(400, 300); await p.mouse.move(420, 310); check('ways, keys: listening, the buttons step aside, and come back when the mouse moves', still && await until(p, () => !document.querySelector('.ps').classList.contains('quiet'), null, 1500)); }
-      await shot(p, `way-${way}`);
-      check(`ways, ${way}: no page errors`, !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
-    }
-  },
-  async over(b) {
-    const whole = at => at.far >= at.from && at.near <= at.to - 4 && at.left >= 0 && at.right <= at.wide, say = at => JSON.stringify(at, (k, v) => (typeof v === 'number' ? Math.round(v) : v));
-    for (const [kind, opts, sizes] of [['desk', { viewport: { width: 1536, height: 730 } }, OVER], ['phone', { ...PHONE, viewport: { width: 844, height: 390 } }, PHONES.filter(([w, h]) => w > h)]]) {
-      const { ctx, p, errs } = await sit(b, opts, 'way=keys');
-      for (const [w, h] of sizes) {
-        await p.setViewportSize({ width: w, height: h }); const bad = [];
-        for (const to of ['free', 'listen', 'learn']) {
-          if (to === 'free') await p.locator('[data-do="free"]').click(); else await take(p, 'golden-dreams', to);
-          await p.waitForTimeout(1500); const at = await lie(p); if (!whole(at) || (kind === 'desk' && to !== 'listen' && !(at.letter >= 9))) bad.push(`${to} ${say(at)}`);
-          if (w === 1536 || w === 1280 || w === 844) await shot(p, `over-${w}-${to}`);
-          // With every button out as well.
-          if (kind === 'desk' && await p.locator('.ps-more').isVisible()) { await p.locator('.ps-more').click(); await p.waitForTimeout(1500); const all = await lie(p); if (!whole(all)) bad.push(`${to}, all buttons ${say(all)}`); await p.locator('.ps-more').click(); }
-        }
-        check(`over, ${kind} ${w} by ${h}: the real keys and their letters are whole above the buttons`, !bad.length, bad.join('; '));
+  async pages(b) {
+    const { ctx, p, errs } = await sit(b, DESK, '');
+    // Printed all at once, a new song's pages here and on the piano's desk held one picture 70 ms. The desk's own are printed in spare time.
+    await until(p, () => __piano.sheet.state.ready.length > 30, null, 20000);
+    const print = await p.evaluate(async () => {
+      const C = CanvasRenderingContext2D.prototype, { createLinearGradient: shade, drawImage: lay } = C, desk = __loft.screens.textures.sheet.image, W = desk.width / 2, did = { page: [], desk: [] }; let n = 0;
+      C.createLinearGradient = function (...a) { if ((a[0] === W || a[2] === W) && this.canvas.width !== W) did.page.push(n); return shade.apply(this, a); }; C.drawImage = function (...a) { if (this.canvas === desk) did.desk.push(n); return lay.apply(this, a); };
+      __loft.pianoMode.take('idea22', 'listen'); for (; n < 40; n++) await new Promise(requestAnimationFrame);
+      C.createLinearGradient = shade; C.drawImage = lay; return did;
+    });
+    check('pages: a new song prints its pages one to a picture, and the desk follows with one at a time', print.page.length > 1 && print.desk.length === 2 && new Set([...print.page, ...print.desk]).size === print.page.length + 2, JSON.stringify(print));
+    // Every picture of the screen for a while (a note held on while its page is turned stays lit on its key): what sounds by the piano's own clock, what is lit on the page and on the keys, and
+    // whether each light is on a head of the page that is open.
+    const watch = ms => p.evaluate(async for_ => {
+      const P = __loft.audio.piano, S = __loft.pianoMode, late = [], wrong = new Set(), seen = new Map(), t0 = performance.now(); let frames = 0, off = 0, heads = 0, longest = 0, was = t0, before = t0;
+      while (performance.now() - t0 < for_) {
+        await new Promise(requestAnimationFrame); await new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
+        const now = performance.now(); longest = Math.max(longest, now - was); before = was; was = now; const s = P.song; if (!s || s.paused) continue; frames++;
+        const st = S.state, D = s.data.notes, lit = new Set(st.page.lit), t = st.at;
+        for (let i = 0; i < D.length && D[i].t <= t; i++) if (D[i].t >= s.since - 0.001 && t < D[i].t + Math.max(0.06, D[i].hold - 0.04)) { const ago = (t - D[i].t) / s.rate, both = lit.has(i) && st.lit.includes(D[i].midi); if (both && !seen.has(i)) { seen.set(i, st.page.keys.join()); if (D[i].t > s.since + 0.03 && ago * 1000 < now - t0) late.push(ago); } const turnedAway = seen.has(i) && seen.get(i) !== st.page.keys.join() && st.lit.includes(D[i].midi); if (!both && !turnedAway && ago > (now - before) / 1000 + 0.012) wrong.add(`note ${i} at ${t.toFixed(2)}: page ${lit.has(i)}, pages ${st.page.keys} turned ${st.page.turned}, key ${st.lit.includes(D[i].midi)}`); }
+        for (const i of lit) if (!(D[i].t <= t && t < D[i].t + Math.max(0.06, D[i].hold))) wrong.add(`note ${i} lit at ${t.toFixed(2)}, struck at ${D[i].t}`);
+        // The lights drawn, against the ink under them.
+        if (frames % 6 === 0) for (const slot of document.querySelectorAll('.ps-book > .ps-slot')) { const [a, o] = slot.querySelectorAll('canvas'); if (!o) continue; const g = o.getContext('2d').getImageData(0, 0, o.width, o.height).data, q = a.getContext('2d'); for (let y = 0; y < o.height; y += 3) for (let x = 0; x < o.width; x += 3) if (g[(y * o.width + x) * 4 + 3] > 250) { heads++; if (q.getImageData(x, y, 1, 1).data[0] > 200) off++; } }
       }
-      if (kind === 'desk') {
-        await p.setViewportSize({ width: 1536, height: 730 }); await p.locator('[data-do="free"]').click(); await p.waitForTimeout(1500);
-        const steps = await p.evaluate(async () => { const { camera } = __loft, V = camera.position.constructor, y = () => (1 - __piano.lights.root.localToWorld(new V(0, 0, 0.16)).project(camera).y) / 2 * innerHeight, ys = [y()]; __loft.pianoMode.take('golden-dreams', 'learn'); const t = performance.now(); while (performance.now() - t < 1600) { await new Promise(requestAnimationFrame); ys.push(y()); } return ys; });
-        const all = Math.abs(steps.at(-1) - steps[0]), most = Math.max(...steps.slice(1).map((y, i) => Math.abs(y - steps[i])));
-        check('over: from free play to a lesson the picture glides up, it does not jump', all > 10 && most < all * 0.35, JSON.stringify([all, most, steps.length]));
-      }
-      check(`over, ${kind}: no page errors`, !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
-    }
+      late.sort((x, y) => x - y); return { frames, struck: late.length, mean: Math.round((late.reduce((x, y) => x + y, 0) / late.length) * 1000), worst: Math.round(late.at(-1) * 1000), wrong: [...wrong].slice(0, 4), wrongs: wrong.size, heads, off, longest: Math.round(longest) };
+    }, ms);
+    const good = r => r.struck > 3 && !r.wrongs && r.heads > 20 && r.off < r.heads * 0.15, all = [];
+    const at = (id, t) => p.evaluate(([i, x]) => { __loft.pianoMode.take(i, 'listen'); if (x) document.querySelector('.ps-wave input') && __loft.audio.piano.seek(x); }, [id, t]);
+    for (const [id, t] of [['golden-dreams', 0], ['fur-elise', 20], ['clair-de-lune', 150], ['idea10', 60]]) { await at(id, t); await p.waitForTimeout(250); all.push([id, await watch(7000)]); }
+    await shot(p, 'pages');
+    check('pages: every note is lit on its open page and its key is down while it sounds, from the first note and after a jump', all.every(([, r]) => good(r)), JSON.stringify(all)); console.log(JSON.stringify(all));
+    for (let i = 0; i < 9; i++) await p.keyboard.press('Minus'); await p.waitForTimeout(400); const slow = await watch(6000); await p.keyboard.press('Space'); await p.waitForTimeout(700); const still = await p.evaluate(() => [__loft.pianoMode.state.sounds.join(), __loft.pianoMode.state.page.lit.map(String).sort().join() === __loft.pianoMode.state.sounds.map(String).sort().join()]); await p.keyboard.press('Space'); const on = await watch(6000);
+    check('pages: the same at 40 %, held still on what sounds, and gone on with after a pause', (await state(p)).rate === 0.4 && good(slow) && good(on) && still[1], JSON.stringify({ slow, still, on })); console.log(JSON.stringify({ slow, on }));
+    // Page by page through a whole song: each turn begins after the last note on the page and is over before the next.
+    for (let i = 0; i < 12; i++) await p.keyboard.press('Equal');
+    const turn = await p.evaluate(async () => { const P = __loft.audio.piano, S = __loft.pianoMode; S.take('fur-elise', 'listen'); const D = P.song.data; let part = 0, whole = 0; const t0 = performance.now(); P.seek(8); let was = '', k = []; while (performance.now() - t0 < 15000) { await new Promise(requestAnimationFrame); const o = S.state.page; if (o.turned > 0 && o.turned < 1) part++; if (o.keys.join() !== was) { was = o.keys.join(); k.push(was); } } return { part, k, D: D.notes.length, whole }; });
+    check('pages: the leaf is seen turning', turn.part > 5 && turn.k.length >= 2, JSON.stringify(turn));
+    check('pages: no page errors', !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
   },
   async fit(b) {
-    const { ctx, p } = await sit(b, DESK, 'way=fall&shelf=all');
-    for (const [w, h] of SIZES) {
-      await p.setViewportSize({ width: w, height: h }); const bad = [];
-      for (const to of ['free', 'listen', 'learn']) { if (to === 'free') await p.locator('[data-do="free"]').click(); else await take(p, 'golden-dreams', to); await p.waitForTimeout(500); bad.push(...(await fits(p, false)).map(x => `${to}: ${x}`)); }
-      await p.keyboard.press('Enter'); await p.waitForTimeout(700); for (let i = 0; i < 4; i++) { bad.push(...(await fits(p, false)).map(x => `books: ${x}`)); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(650); } await p.keyboard.press('Escape');
-      check(`fit, ${w} by ${h}: everything whole and clear of the rest`, !bad.length, [...new Set(bad)].slice(0, 6).join('; '));
+    for (const look of LOOKS) {
+      const { ctx, p } = await sit(b, DESK, look);
+      for (const [w, h] of SIZES) {
+        await p.setViewportSize({ width: w, height: h }); const bad = [];
+        for (const to of ['free', 'listen', 'learn']) { if (to === 'free') await p.locator('[data-do="free"]').click(); else await take(p, 'golden-dreams', to); await p.waitForTimeout(500); bad.push(...(await fits(p, false)).map(x => `${to}: ${x}`)); }
+        if (!look) for (const menu of ['a', 'b']) { await p.evaluate(m => __loft.pianoMode.set({ menu: m }), menu); await p.keyboard.press('Enter'); await p.waitForTimeout(700); for (let i = 0; i < 4; i++) { bad.push(...(await fits(p, false)).map(x => `books, ${menu}: ${x}`)); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(650); } await p.keyboard.press('Escape'); }
+        check(`fit, ${w} by ${h}${look && `, ${look}`}: everything whole and clear of the rest`, !bad.length, [...new Set(bad)].slice(0, 6).join('; '));
+      }
+      await ctx.close();
     }
-    await ctx.close();
   },
   async phone(b) {
-    const { ctx, p, errs } = await sit(b, PHONE, 'way=fall&shelf=all');
+    for (const look of LOOKS.slice(1)) {
+      const { ctx, p } = await sit(b, PHONE, look);
+      for (const [w, h] of PHONES) {
+        await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(400); const bad = [];
+        for (const to of ['free', 'listen', 'learn']) { if (to === 'free') await p.locator('[data-do="free"]').tap(); else await take(p, 'golden-dreams', to); await p.waitForTimeout(500); bad.push(...(await fits(p, true)).map(x => `${to}: ${x}`)); }
+        check(`phone, ${w} by ${h}, ${look}: everything whole, clear of the rest and a finger's size`, !bad.length, [...new Set(bad)].slice(0, 6).join('; '));
+      }
+      await ctx.close();
+    }
+    const { ctx, p, errs } = await sit(b, PHONE, '');
     for (const [w, h] of PHONES) {
       await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(400); const bad = [];
       for (const to of ['free', 'listen', 'learn']) { if (to === 'free') await p.locator('[data-do="free"]').tap(); else await take(p, 'golden-dreams', to); await p.waitForTimeout(500); bad.push(...(await fits(p, true)).map(x => `${to}: ${x}`)); if (w === 390 || w === 844) await shot(p, `phone-${w}-${to}`); }
-      await p.locator('.ps-song').tap(); await p.waitForTimeout(700); for (let i = 0; i < 4; i++) { bad.push(...(await fits(p, true)).map(x => `books: ${x}`)); if (!i && (w === 390 || w === 844)) await shot(p, `phone-${w}-books`); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(650); } await p.locator('.pn-books .up').tap();
+      for (const menu of ['a', 'b']) { await p.evaluate(m => __loft.pianoMode.set({ menu: m }), menu); await p.locator('.ps-song').tap(); await p.waitForTimeout(700); for (let i = 0; i < 4; i++) { bad.push(...(await fits(p, true)).map(x => `books, ${menu}: ${x}`)); if (!i && (w === 390 || w === 844)) await shot(p, `phone-${w}-books-${menu}`); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(650); } await p.locator('.pn-books .up').tap(); }
       check(`phone, ${w} by ${h}: everything whole, clear of the rest and a finger's size`, !bad.length, [...new Set(bad)].slice(0, 6).join('; '));
     }
     await p.setViewportSize(PHONE.viewport); await p.waitForTimeout(400); await take(p, 'golden-dreams', 'learn'); await p.waitForTimeout(500);
@@ -244,8 +319,22 @@ const RUN = {
     check('phone: in a lesson the keys slide to where the next note is', seen.length > 5 && seen.every(Boolean), JSON.stringify(seen));
     check('phone: no page errors', !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
   },
+  // Whatever he puts together out of the looks: the top row with each of its words, the bottom row with each way of showing the letters.
+  async mix(b) {
+    for (const [o, sizes, finger] of [[DESK, SIZES, false], [PHONE, PHONES, true]]) {
+      const { ctx, p, errs } = await sit(b, o, ''), bad = [];
+      for (const to of ['listen', 'learn']) {
+        await take(p, 'golden-dreams', to);
+        for (const [w, h] of [...sizes, ...(finger ? [] : [[1030, 730], [1021, 700], [961, 700], [770, 700]])]) {
+          await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(150);
+          for (const x of LOOK3.top) for (const y of LOOK3.leave) { const set = to === 'listen' ? { top: x, leave: y } : { foot: LOOK3.foot[y], letters: LOOK3.letters[LOOK3.top.indexOf(x)] }; await p.evaluate(v => __loft.pianoMode.set(v), set); await p.waitForTimeout(60); bad.push(...(await fits(p, finger)).map(z => `${w} by ${h} ${Object.values(set)}: ${z}`)); }
+        }
+      }
+      check(`mix, ${finger ? 'phone' : 'desk'}: every look goes with every other`, !bad.length && !errs.length, [...new Set(bad)].slice(0, 12).join('; ') + errs.slice(0, 2).join(' | ')); await ctx.close();
+    }
+  },
   async vinyl(b) {
-    const { ctx, p, errs } = await sit(b, DESK, 'way=fall&songs=vinyl');
+    const { ctx, p, errs } = await sit(b, DESK, 'songs=vinyl');
     await p.keyboard.press('Enter'); const open = await until(p, () => document.querySelector('.pn-songs .sp-vinyl')); await p.waitForTimeout(1500); await shot(p, 'records');
     const at = await p.evaluate(() => ({ title: document.querySelector('.sp-info h3').textContent, up: document.querySelector('.pn-songs .up').textContent, drawn: [...document.querySelectorAll('.sp-item canvas')].every(c => c.width > 0 && c.getContext('2d').getImageData(c.width / 2 | 0, c.height * 0.1 | 0, 1, 1).data[3] > 0) }));
     await p.keyboard.press('ArrowRight'); const next = await p.evaluate(() => document.querySelector('.sp-info h3').textContent); await p.waitForTimeout(700); await p.keyboard.press('KeyE');

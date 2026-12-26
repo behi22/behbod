@@ -6,9 +6,6 @@ export const isBlack = m => BLACK.has(m % 12);
 // How far a black key sits from the middle of the gap it covers, in white keys: C sharp and F sharp to the left, D sharp and
 // A sharp to the right, as on a real piano.
 const LEAN = { 1: -0.1, 3: 0.1, 6: -0.13, 8: 0, 10: 0.13 }, WIDE = 0.58;
-const NAMES = ['C', 'C\u266f', 'D', 'D\u266f', 'E', 'F', 'F\u266f', 'G', 'G\u266f', 'A', 'A\u266f', 'B'];
-// The Cs carry their octave (C4 is middle C), so the names also say where you are on the keyboard.
-export const noteName = m => NAMES[m % 12] + (m % 12 === 0 ? Math.floor(m / 12) - 1 : '');
 const SAID = ['C', 'C sharp', 'D', 'D sharp', 'E', 'F', 'F sharp', 'G', 'G sharp', 'A', 'A sharp', 'B'];
 export const saidName = m => `${SAID[m % 12]} ${Math.floor(m / 12) - 1}`;
 

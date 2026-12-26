@@ -22,7 +22,7 @@ export function stepsOf(notes, part) {
 // that far). `play(note)`: the house plays one of its own. `tell(kind, step)`: 'step' a new one waits, 'hit', 'miss', 'end', 'again'.
 export function makeLesson(data, { part = 'tune', waits = true, rate = 1, loop = null, from = 0, reach = m => m, play = () => {}, tell = () => {} } = {}) {
   const { notes } = data, all = stepsOf(notes, part), mine = new Set(all.flatMap(s => s.notes));
-  let i = 0, at = 0, k = 0, need = new Set(), got = new Set(), given = [], hits = 0, misses = 0, ended = false;
+  let i = 0, at = 0, since = 0, k = 0, need = new Set(), got = new Set(), given = [], hits = 0, misses = 0, ended = false;
   const first = t => { const j = all.findIndex(s => s.t >= t - TOGETHER); return j < 0 ? all.length : j; };
   function open() {
     need = new Set(); got = new Set(); given = [];
@@ -33,7 +33,7 @@ export function makeLesson(data, { part = 'tune', waits = true, rate = 1, loop =
     tell('step', s);
   }
   function go(t) {
-    at = t; i = first(t); k = 0; ended = false;
+    at = since = t; i = first(t); k = 0; ended = false;
     while (k < notes.length && notes[k].t < t - 1e-6) k++;
     open();
   }
@@ -51,7 +51,8 @@ export function makeLesson(data, { part = 'tune', waits = true, rate = 1, loop =
   go(loop ? loop[0] : from);
   return {
     data, part,
-    get at() { return at; }, get step() { return all[i] || null; }, get index() { return i; }, get count() { return all.length; },
+    // `since`: where it was begun or last moved to; what was struck before that is not heard.
+    get at() { return at; }, get since() { return since; }, get step() { return all[i] || null; }, get index() { return i; }, get count() { return all.length; },
     get need() { return [...need].filter(m => !got.has(m)); }, get given() { return given.map(n => notes[n].midi); }, get got() { return [...got]; },
     get hits() { return hits; }, get misses() { return misses; }, get ended() { return ended; },
     get waits() { return waits; }, set waits(v) { waits = v; }, get rate() { return rate; }, set rate(v) { rate = v; },

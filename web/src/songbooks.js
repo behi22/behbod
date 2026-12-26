@@ -1,164 +1,176 @@
-// The piano's songs as books of music: the chosen one large, its cover a little open and its pages coming out, the others
-// closed beside it, and below them the whole shelf in two parts, Behbod's favorites and the rest. A swipe, the arrows, a
-// wheel, or a click on any book goes to it; E, or a click on the open one, plays it.
+// The song book: the chosen song's book large and open, its music coming out of it, and all the others closed on their shelves.
+// Two ways of laying it out: one row from A to Z under the open book, or his favorites first and the others under them beside it.
+// The arrows, a wheel, a swipe or a click on a small book opens it; Enter, the play button or a click on the open one plays it.
 import { bookList } from './audio/pure/songs.js';
-import { placeOf, keyTo, clock } from './pure/songpick.js';
+import { byName, keyTo, stepIn, clock } from './pure/songpick.js';
 import { songData } from './audio/pure/songdata.js';
 import { score } from './pure/sheet.js';
 import { drawFront, drawSide, FRONT, PAGE } from './sheetdraw.js';
-import { COVER, paintCover, clothOf } from './songcovers.js';
-import { WORLDS } from './pure/pianolooks.js';
 import { fontsListed } from './fonts.js';
+import { ROUND } from './pure/bookform.js';
+import { boundBook, boundSmall, boundFront, boundStyle, boundReady } from './boundbooks.js';
 
-const PAPER = '#f4f1e8', BIG = 560, SMALL = 132, SHEET = 460;
-const HEART = '<path d="M12 21s-8.500-5.300-10.300-10.400C.4 6.900 2.800 3.500 6.300 3.500c2.300 0 4.300 1.300 5.700 3.400 1.400-2.100 3.400-3.400 5.700-3.400 3.500 0 5.900 3.400 4.600 7.100C20.500 15.700 12 21 12 21z"/>';
-const PLAY = '<path d="M7 4.600v14.800a1 1 0 0 0 1.500.86l12-7.400a1 1 0 0 0 0-1.720l-12-7.400A1 1 0 0 0 7 4.600z"/>';
-const KEYS = '<path fill-rule="evenodd" d="M4.500 4h15A1.500 1.500 0 0 1 21 5.500v13a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18.500v-13A1.500 1.500 0 0 1 4.500 4zM5 6v12h3.400v-5H7.300V6zm5.700 0v7H9.900v5h4.200v-5h-.8V6zm6 0v7h-1.100v5H19V6z"/>';
+const PAPER = '#f4f1e8', SHEET = 520;
+const HEART = '<path d="M12 21s-8.5-5.3-10.3-10.4C.4 6.9 2.8 3.5 6.3 3.5c2.3 0 4.3 1.3 5.7 3.4 1.4-2.1 3.4-3.4 5.7-3.4 3.5 0 5.9 3.4 4.6 7.1C20.5 15.7 12 21 12 21z"/>';
+const PLAY = '<path d="M7 4.6v14.8a1 1 0 0 0 1.5.86l12-7.4a1 1 0 0 0 0-1.72l-12-7.4A1 1 0 0 0 7 4.6z"/>';
+const KEYS = '<path fill-rule="evenodd" d="M4.5 4h15A1.5 1.5 0 0 1 21 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-13A1.5 1.5 0 0 1 4.5 4zM5 6v12h3.4v-5H7.3V6zm5.7 0v7H9.9v5h4.2v-5h-.8V6zm6 0v7h-1.1v5H19V6z"/>';
+const RETURN = '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M20 5v6a3 3 0 0 1-3 3H5m5-5-5 5 5 5"/>';
 
 const CSS = `
-.pn.pn-books { --a: #3ee6c4; padding: 0; place-items: stretch; background: radial-gradient(110% 80% at 50% 26%, color-mix(in srgb, var(--g0, #0f2a33) 97%, transparent), var(--g1, #060a11)); }
-.pn.pn-books .pn-box { width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; background: none; display: flex; flex-direction: column; overflow: hidden; padding: calc(18px + env(safe-area-inset-top, 0px)) 0 calc(14px + env(safe-area-inset-bottom, 0px)); font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; -webkit-tap-highlight-color: transparent; }
-.pn.pn-books .pn-box > h2 { flex: none; align-self: flex-start; margin: 0 28px; font: 800 20px/1.2 'Archivo', 'Arial Black', sans-serif; letter-spacing: 0; color: #fff; } .pn.pn-books .pn-box > h2 > button { display: none; }
-.pn.pn-books button:focus-visible { outline: 2px solid var(--a); outline-offset: 3px; }
-.pn.pn-books .up { display: flex; position: fixed; top: calc(14px + env(safe-area-inset-top, 0px)); right: calc(16px + env(safe-area-inset-right, 0px)); left: auto; bottom: auto; transform: none; margin: 0; height: 44px; align-items: center; border: 1px solid var(--glass-line); font: 700 13px/1 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; padding: 0 16px 0 10px; background: var(--glass); color: #f1f5fb; } .pn.pn-books .up:hover { background: rgba(5,7,11,.8); }
-.bk { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center; user-select: none; -webkit-user-select: none; }
-.bk-stage { position: relative; flex: 1 1 0; min-height: 0; align-self: stretch; container-type: size; overflow: hidden; touch-action: pan-y; cursor: grab; } .bk-stage.drag { cursor: grabbing; }
-.bk-item, .bk .prompt, .pn .bk .pring { --w: min((100cqh - var(--head) - 26px) * .70696, var(--wide), 380px); --h: calc(var(--w) / .70696); --t: calc(var(--head) + (100cqh - var(--head) - 26px - var(--h)) / 2); --rx: calc(50% - var(--out) / 2 * var(--w)); --ry: var(--t); } .bk-stage { --head: 52px; --out: .5; --wide: 36cqw; }
-.bk-item { position: absolute; left: calc(50% - var(--w) / 2); top: var(--t); width: var(--w); height: var(--h); z-index: calc(100 - var(--d)); cursor: pointer; transition: transform .55s cubic-bezier(.2,.75,.2,1), filter .4s, opacity .3s;
-  transform: translateX(calc(var(--side) * (1.42 + (var(--d) - 1) * .56) * var(--w))) scale(calc(.8 - var(--d) * .04)); }
-.bk-item:not(.on) { filter: brightness(.62) saturate(.9); } .bk-item.on.plays { transform: translateX(calc(var(--out) / -2 * var(--w))); } .bk-item.on { transform: none; } .bk-item.far { visibility: hidden; }
-.bk-board, .bk-page, .bk-cover { position: absolute; inset: 0; }
-.bk-board { border-radius: 2px 5px 5px 2px; background: var(--cloth); box-shadow: 0 30px 44px -18px rgba(0,0,0,.9), 0 10px 18px -6px rgba(0,0,0,.6); }
-.bk-page { inset: 1.2% 1.6% 1.2% 1%; background: ${PAPER}; border-radius: 1px 3px 3px 1px; box-shadow: 0 0 0 .5px rgba(60,45,25,.4), 0 6px 14px rgba(0,0,0,.28); transition: transform .7s cubic-bezier(.3,.7,.2,1); transform-origin: 0 100%; overflow: hidden; } .bk-page canvas { display: block; width: 100%; height: 100%; }
-.bk-item.on .bk-page:nth-child(2) { transform: translate(57%, 1.2%) rotate(3.4deg); transition-delay: .1s; } .bk-item.on .bk-page:nth-child(3) { transform: translate(50%, .2%) rotate(1.7deg); transition-delay: .06s; } .bk-item.on .bk-page:nth-child(4) { transform: translate(42%, -.6%); }
-.bk-cover { transform-origin: 0 50%; transition: transform .6s cubic-bezier(.3,.7,.2,1); transform: perspective(1500px) rotateY(0deg); } .bk-cover canvas { display: block; width: 100%; height: 100%; border-radius: 2px 5px 5px 2px; box-shadow: 1px 0 0 rgba(255,255,255,.14), 9px 5px 18px -6px rgba(0,0,0,.7); }
-.bk-item.on.plays .bk-cover { transform: perspective(1500px) rotateY(-17deg); }
-.bk-rib { position: absolute; right: 9%; top: -1.5%; width: 11%; aspect-ratio: 30 / 62; background: linear-gradient(90deg, color-mix(in srgb, var(--a) 72%, #000), var(--a) 30%, var(--a) 70%, color-mix(in srgb, var(--a) 72%, #000)); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%); display: flex; justify-content: center; padding-top: 3.4%; color: #05100f; } .bk-rib svg { width: 58%; height: auto; align-self: flex-start; }
-.bk .prompt { left: var(--rx); top: calc(var(--ry) - 24px); transform: translate(-50%, -100%); z-index: 210; } .pn .bk .pring { display: block; left: calc(var(--rx) - 6px); top: calc(var(--ry) - 6px); z-index: 210; } .pn .bk .pring:not(.on) { display: none; }
-.bk-info { flex: none; min-height: 88px; padding: 0 20px; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; }
-.bk-info h3 { margin: 0; font: 900 clamp(26px, 3.2vw, 44px)/1.05 'Archivo', 'Arial Black', sans-serif; color: #fff; } .bk-info p { margin: 0; display: flex; flex-wrap: wrap; justify-content: center; column-gap: 20px; font-size: 14px; line-height: 1.5; color: #cfd8e4; } .bk-info p b { font-weight: 700; color: #fff; }
-.bk-act { flex: none; display: flex; justify-content: center; gap: 12px; margin-top: 12px; min-height: 48px; align-items: center; color: #cfd8e4; font-size: 14px; }
-.pn.pn-books .bk-act button { display: inline-flex; align-items: center; gap: 9px; height: 48px; padding: 0 22px; white-space: nowrap; border-radius: 12px; font: 700 14px/1 'JetBrains Mono', ui-monospace, monospace; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.24); color: #fff; } .pn.pn-books .bk-act button:hover { background: rgba(255,255,255,.15); }
-.pn.pn-books .bk-act .bk-main { background: var(--a); border-color: var(--a); color: #061014; } .pn.pn-books .bk-act .bk-main:hover { background: color-mix(in srgb, var(--a) 80%, #fff); } .bk-act svg { flex: none; }
-.bk-shelf { flex: none; box-sizing: border-box; max-width: 100%; margin-top: 16px; padding: 0 28px 4px; display: flex; gap: 34px; overflow-x: auto; scrollbar-width: none; scroll-behavior: smooth; } .bk-shelf::-webkit-scrollbar { display: none; }
-.bk-part { flex: none; } .bk-part h4 { margin: 0 0 7px 4px; display: flex; align-items: center; gap: 8px; font: 700 13px/1 'JetBrains Mono', ui-monospace, monospace; color: #e8eef6; white-space: nowrap; } .bk-part h4 svg { color: var(--a); }
-.bk-row { display: flex; gap: 6px; border-bottom: 3px solid rgba(255,255,255,.2); }
-.pn.pn-books .bk-row button { position: relative; flex: none; width: 60px; height: 82px; padding: 5px 5px 0; border: 0; border-radius: 6px 6px 0 0; background: none; } .bk-row canvas { display: block; width: 50px; height: 71px; margin-top: 6px; border-radius: 1px 3px 0 0; box-shadow: 2px 0 0 -1px #e9e5da, 3px 0 6px rgba(0,0,0,.5); transition: transform .25s; } .bk-row button:hover canvas { transform: translateY(-4px); } .bk-row button[aria-current="true"] canvas { transform: translateY(-5px); box-shadow: 0 0 0 2px var(--g1, #060a11), 0 0 0 4px var(--a); }
-@media (max-width: 760px) {
-  .bk-stage { --out: .4; --wide: 58cqw; } .pn.pn-books .pn-box > h2 { margin-left: 16px; } .bk-info { min-height: 96px; padding: 0 14px; } .bk-info p { font-size: 13px; column-gap: 14px; } .bk-act { gap: 8px; } .bk-shelf { padding: 0 14px 4px; gap: 22px; margin-top: 12px; }
+.pn.pn-books { --ink: #f4f1e8; --soft: #c4c0b8; --line: rgba(244,241,232,.24); --heart: #ff9c86; --full: #f4f1e8; --over: #1e1d20; --veil: 32,30,33; padding: 0; place-items: stretch; background: rgb(var(--veil)); }
+.pn.pn-books[data-menu="b"] { --ink: #16222e; --soft: #4d5b66; --line: rgba(22,34,46,.26); --heart: #b23b34; --full: #16222e; --over: #f4f1e8; --veil: 239,235,225; }
+.pn.pn-books .pn-box { position: relative; width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; background: none; padding: 0; overflow: hidden; color: var(--ink); font: 400 14px/1.4 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; -webkit-tap-highlight-color: transparent; }
+.pn.pn-books .pn-box > h2 { position: absolute; z-index: 5; left: calc(32px + env(safe-area-inset-left, 0px)); top: calc(24px + env(safe-area-inset-top, 0px)); margin: 0; font: 800 19px/1.2 'Archivo', 'Arial Black', sans-serif; letter-spacing: 0; color: var(--ink); } .pn.pn-books .pn-box > h2 > button { display: none; }
+.pn.pn-books button { font: 700 14px/1 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; color: var(--ink); touch-action: manipulation; } .pn.pn-books button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.pn.pn-books .up { display: flex; align-items: center; gap: 8px; position: absolute; z-index: 5; top: calc(18px + env(safe-area-inset-top, 0px)); right: calc(24px + env(safe-area-inset-right, 0px)); left: auto; bottom: auto; transform: none; margin: 0; height: 34px; padding: 0 12px 0 7px; border-radius: 9px; border: 1px solid var(--line); background: none; font-size: 13px; } .pn.pn-books .up:hover, .pn.pn-books .bk-act button + button:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.pn.pn-books .up b, .bk-act kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 5px; border: 1px solid; border-radius: 5px; font: 700 11px/1 'JetBrains Mono', ui-monospace, monospace; color: inherit; background: none; opacity: .8; }
+.bk { position: absolute; inset: 0; display: grid; box-sizing: border-box; padding: calc(60px + env(safe-area-inset-top, 0px)) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); user-select: none; -webkit-user-select: none; }
+.bk-room { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; } .bk-veil { position: absolute; inset: 0; background: radial-gradient(46% 52% at var(--at), var(--pool), transparent), linear-gradient(rgba(var(--veil),.80), rgba(var(--veil),var(--mid)) 24%, rgba(var(--veil),var(--mid)) 56%, rgba(var(--veil),.93) 84%); --mid: .62; --pool: rgba(244,241,232,.13); } .bk.b .bk-veil { background: radial-gradient(46% 52% at var(--at), var(--pool), transparent), linear-gradient(90deg, rgba(var(--veil),.90) 34%, rgba(var(--veil),var(--mid)) 60%); --mid: .80; --pool: rgba(255,255,255,.45); }
+.bk-stage { grid-area: book; position: relative; z-index: 2; min-width: 0; min-height: 0; container-type: size; touch-action: pan-y; cursor: grab; } .bk-stage.drag { cursor: grabbing; }
+.bk-item { --w: min(100cqh / 1.72, 100cqw / var(--span), 470px); position: absolute; left: 50%; top: 50%; width: 0; height: 0; visibility: hidden; } .bk-item.on, .bk-item.goes { visibility: visible; } .bk-item.on { z-index: 2; }
+.bk-lean { position: absolute; transition: transform .8s cubic-bezier(.35,.05,.15,1); } .bk-item.open .bk-lean { transform: translateX(calc(var(--w) * var(--lean))); }
+.bk { --span: 2.12; --fan: 1; --lean: -.41; }
+.bk-info { grid-area: words; z-index: 3; min-width: 0; } .bk-info h3 { margin: 0; font: 900 var(--name)/1.04 'Archivo', 'Arial Black', sans-serif; color: var(--ink); text-wrap: balance; } .bk-info p { margin: 10px 0 0; font-size: 14px; line-height: 1.55; color: var(--soft); } .bk-info p span { display: block; } .bk-info p .bk-by { color: var(--ink); font-weight: 700; }
+.bk-act { grid-area: do; z-index: 3; display: flex; align-items: center; gap: 10px; }
+.pn.pn-books .bk-act button { display: inline-flex; align-items: center; gap: 9px; height: 40px; padding: 0 14px; white-space: nowrap; border-radius: 10px; border: 1px solid var(--line); background: none; } .pn.pn-books .bk-act .bk-main { padding: 0 10px 0 13px; background: var(--full); border-color: var(--full); color: var(--over); } .pn.pn-books .bk-act .bk-main:hover { background: color-mix(in srgb, var(--full) 86%, var(--heart)); } .bk-act svg { flex: none; } .bk-act kbd { padding: 0 4px; opacity: .72; }
+.bk-shelf { grid-area: shelf; z-index: 1; min-width: 0; min-height: 0; scrollbar-width: none; } .bk-shelf::-webkit-scrollbar { display: none; }
+.bk-part h4 { display: flex; align-items: center; gap: 8px; margin: 0; font: 700 14px/1 'JetBrains Mono', ui-monospace, monospace; color: var(--ink); white-space: nowrap; } .bk-part h4 svg { color: var(--heart); }
+.pn.pn-books .bk-row button { flex: none; display: flex; flex-direction: column; align-items: center; gap: 9px; width: calc(var(--s) + 16px); padding: calc(var(--s) * .05 + 4px) 0 0; border: 0; border-radius: 6px; background: none; } .pn.pn-books .bk-row button:focus-visible { outline-offset: -1px; }
+.bk-small { position: relative; flex: none; width: var(--s); height: calc(var(--s) * 1.4145); border-radius: 1px 3px 3px 1px; transition: transform .25s; } .bk-small canvas { position: absolute; left: -2%; top: calc(var(--s) * -.05); width: 104%; height: calc(var(--s) * 1.4845); }
+.bk-small::before { content: ''; position: absolute; inset: 1.4% -2.5px 1.4% 4px; border-radius: 1px; background: repeating-linear-gradient(90deg, #efeadd 0 1px, #cfc8b8 1px 2px); box-shadow: 0 9px 14px -5px rgba(0,0,0,.55), 0 2px 4px rgba(0,0,0,.35); } .bk-small::after { content: ''; position: absolute; inset: -6px -8px -6px -6px; border: 2px solid var(--ink); border-radius: 6px; opacity: 0; transition: opacity .2s; }
+.bk-row button:hover .bk-small { transform: translateY(-4px); } .bk-row button[aria-current="true"] .bk-small { transform: translateY(-5px); } .bk-row button[aria-current="true"] .bk-small::after { opacity: 1; }
+.bk-tag { width: 100%; box-sizing: border-box; padding: 0 3px; font: 400 12px/1.25 'JetBrains Mono', ui-monospace, monospace; letter-spacing: -.02em; color: var(--soft); text-align: center; text-wrap: balance; } .bk-row button[aria-current="true"] .bk-tag { color: var(--ink); font-weight: 700; }
+.bk.a { --at: 65% 42%; --s: clamp(84px, (100vw - 80px) / 17 - 16px, 104px); --name: clamp(34px, 3.6vw, 58px); grid-template: "words book" 1.3fr "do book" 1fr "shelf shelf" auto / minmax(0, 31%) minmax(0, 1fr); padding-left: 0; padding-right: 0; }
+.bk.a .bk-info { align-self: end; padding: 0 0 0 64px; } .bk.a .bk-act { align-self: start; padding: 24px 0 0 64px; } .bk.a .bk-shelf { overflow: auto hidden; padding: 14px 36px 16px; margin-top: 6px; -webkit-mask-image: var(--ends); mask-image: var(--ends); --ends: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); } .bk.a .bk-row { position: relative; display: flex; width: max-content; margin: 0 auto; } .bk.a .bk-row::before { content: ''; position: absolute; left: -100vw; right: -100vw; top: calc(var(--s) * 1.4645 + 5px); height: 1px; background: var(--line); }
+.bk.b { --at: 70% 42%; --s: clamp(76px, min((100vh - 360px) / 5.66, 46vw / 5 - 18px), 132px); --name: clamp(28px, 2.6vw, 42px); grid-template: "shelf book" minmax(0, 1fr) "shelf words" auto "shelf do" auto / auto minmax(0, 1fr); }
+.bk.b .bk-shelf { overflow: hidden auto; padding: 6px 20px 20px 24px; display: flex; flex-direction: column; justify-content: safe center; gap: 16px; -webkit-mask-image: var(--ends); mask-image: var(--ends); --ends: linear-gradient(#000 calc(100% - 28px), transparent); } .bk.b .bk-part { flex: none; } .bk.b .bk-part h4 { padding: 0 0 8px 8px; } .bk.b .bk-row { display: grid; grid-template-columns: repeat(5, calc(var(--s) + 16px)); row-gap: 8px; } .bk.b .bk-row button { gap: 7px; }
+.bk.b .bk-info { text-align: center; padding: 8px 24px 0; } .bk.b .bk-info p { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 18px; margin-top: 8px; } .bk.b .bk-act { justify-content: center; padding: 16px 0 34px; }
+@media (max-width: 860px) and (min-height: 521px) {
+  .bk { --span: 1.62; --fan: .58; --lean: -.23; padding-top: calc(56px + env(safe-area-inset-top, 0px)); } .pn.pn-books .pn-box > h2 { left: 18px; top: calc(20px + env(safe-area-inset-top, 0px)); } .pn.pn-books .up { right: 12px; top: calc(8px + env(safe-area-inset-top, 0px)); }
+  .bk.a, .bk.b { --name: 27px; grid-template: "book" minmax(0, 1fr) "words" auto "do" auto "shelf" auto / minmax(0, 1fr); } .bk.a .bk-info, .bk.b .bk-info { text-align: center; padding: 4px 18px 0; } .bk-info p, .bk.b .bk-info p { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 14px; margin-top: 6px; font-size: 13px; } .bk.a .bk-act, .bk.b .bk-act { justify-content: center; padding: 12px 0 0; }
+  .bk-tag { font-size: 11px; } .bk.a { --s: 78px; } .bk.a .bk-shelf { padding: 10px 10px 12px; margin-top: 8px; }
+  .bk.b { --s: calc((100vw - 28px) / 4 - 14px); grid-template-rows: minmax(0, 1.15fr) auto auto minmax(0, 1fr); } .bk.b .bk-shelf { display: block; padding: 16px 14px 20px; margin-top: 14px; border-top: 1px solid var(--line); } .bk.b .bk-part + .bk-part { margin-top: 18px; } .bk.b .bk-row { grid-template-columns: repeat(4, 1fr); row-gap: 14px; padding-top: 5px; } .pn.pn-books .bk.b .bk-row button { width: auto; }
 }
-@media (max-width: 360px) { .pn.pn-books .bk-act button { padding: 0 12px; font-size: 13px; } }
-@media (max-height: 760px) and (min-width: 761px) { .bk-info { min-height: 72px; } .bk-shelf { margin-top: 10px; } .bk-act { margin-top: 8px; } }
-@media (max-height: 520px) and (orientation: landscape) {
-  .pn.pn-books .pn-box { padding-top: 8px; padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px)); } .pn.pn-books .pn-box > h2 { position: absolute; left: 47.4%; top: 22px; margin-left: 20px; }
-  .bk { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1fr); grid-template-rows: 1fr auto auto; } .bk-stage { grid-row: 1 / 4; justify-self: stretch; --wide: 56cqw; --out: .4; } .bk-info { align-self: end; min-height: 0; padding-top: 56px; } .bk-info h3 { font-size: 24px; } .bk-act { justify-self: center; } .bk-shelf { justify-self: stretch; margin-top: 8px; padding: 0 12px 2px 0; } .bk-part h4 { margin-bottom: 2px; }
-  .pn.pn-books .bk-row button { width: 50px; height: 60px; } .bk-row canvas { width: 38px; height: 50px; object-fit: cover; object-position: top; }
+@media (min-width: 600px) and (max-width: 860px) and (min-height: 521px) { .bk { --fan: 1; --span: 2.12; --lean: -.41; } .bk.b { --s: 92px; } .bk.b .bk-row { grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); } }
+@media (max-height: 520px) {
+  .bk { padding-top: calc(8px + env(safe-area-inset-top, 0px)); } .pn.pn-books .pn-box > h2 { top: 14px; font-size: 15px; left: calc(20px + env(safe-area-inset-left, 0px)); } .pn.pn-books .up { top: 8px; right: calc(12px + env(safe-area-inset-right, 0px)); } .bk-info p { font-size: 12px; margin-top: 6px; } .bk-tag { display: none; }
+  .bk.a { --s: 46px; --name: 22px; grid-template-columns: minmax(0, 40%) minmax(0, 1fr); } .bk.a .bk-info { padding: 36px 0 0 20px; } .bk.a .bk-act { padding: 12px 0 0 20px; } .bk.a .bk-shelf { padding: 6px 14px 8px; margin-top: 0; } .pn.pn-books .bk.a .bk-row button { width: 56px; }
+  .bk.b { --s: 58px; --name: 19px; --span: 2.2; grid-template-columns: 300px minmax(0, 1fr); } .bk.b .bk-shelf { display: block; margin-top: 32px; padding: 8px 8px 12px 14px; } .bk.b .bk-part + .bk-part { margin-top: 12px; } .bk.b .bk-row { grid-template-columns: repeat(4, 1fr); row-gap: 4px; padding-top: 3px; } .pn.pn-books .bk.b .bk-row button { width: auto; } .bk.b .bk-info { padding: 2px 10px 0; } .bk.b .bk-info p { margin-top: 3px; } .bk.b .bk-act { padding: 6px 0 10px; }
 }
-@media (pointer: coarse) { .bk .bk-stage { --head: 20px; } .pn .bk .pring { display: none; } .pn.pn-books .up { padding: 0 20px; } .pn.pn-books .up b { display: none; } }
-@media (prefers-reduced-motion: reduce) { .bk-item, .bk-page, .bk-cover, .bk-row canvas { transition: none !important; } .bk-shelf { scroll-behavior: auto; } }
+@media (pointer: coarse) { .pn.pn-books .up { height: 44px; padding: 0 16px; } .pn.pn-books .up b, .bk-act kbd { display: none; } .pn.pn-books .bk-act button, .pn.pn-books .bk-act .bk-main { height: 44px; padding: 0 17px; } }
+@media (prefers-reduced-motion: reduce) { .bk-lean, .bk-small, .bk-small::after { transition: none !important; } }
 `;
 const el = (tag, cls = '', ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
 const button = (cls, fn, ...kids) => { const b = el('button', cls, ...kids); b.type = 'button'; b.addEventListener('click', fn); return b; };
-const icon = (d, s = 18) => { const i = el('i'); i.innerHTML = `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="currentColor" aria-hidden="true">${d}</svg>`; return i.firstChild; };
+const icon = (d, s = 16) => { const i = el('i'); i.innerHTML = `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="currentColor" aria-hidden="true">${d}</svg>`; return i.firstChild; };
 
-// Every picture is painted once, when its letters are in, and kept for the visit.
-const FONTS = [["500 40px 'Noto Nastaliq Urdu'", '\u062e'], ["900 40px 'Archivo'", 'A'], ["700 15px 'JetBrains Mono'", 'A'], ["76px 'Allura'", 'E']];
+// Every page is painted once, when its letters are in, and kept for the visit.
+const FONTS = [["900 40px 'Archivo'", 'A'], ["700 15px 'JetBrains Mono'", 'A']];
 let letters = null, line = Promise.resolve();
 const lettersIn = () => letters ||= fontsListed().then(() => Promise.race([Promise.allSettled(FONTS.map(([f, t]) => document.fonts.load(f, t))), new Promise(r => setTimeout(r, 4000))]));
 const kept = new Map(), rest = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
-function painted(key, w, h, paint) {
-  let c = kept.get(key);
-  if (!c) { c = Object.assign(document.createElement('canvas'), { width: w, height: h }); kept.set(key, c); line = line.then(lettersIn).then(rest).then(() => paint(c)); }
+// A song's first pages: its title page, and the one after it.
+function sheet(b, n) {
+  const key = `${b.id}:${n}`; let c = kept.get(key);
+  if (!c) {
+    c = Object.assign(document.createElement('canvas'), { width: SHEET, height: Math.round((SHEET * FRONT.h) / FRONT.w) }); kept.set(key, c);
+    line = line.then(lettersIn).then(rest).then(() => {
+      const g = c.getContext('2d'), sc = score(b.id), k = c.width / PAGE.w;
+      if (!n) { drawFront(g, sc, c.width); return; }
+      g.fillStyle = PAPER; g.fillRect(0, 0, c.width, c.height);
+      g.setTransform(k, 0, 0, k, 0, (c.height - PAGE.h * k) / 2); drawSide(g, sc, n, 'right', 0);
+    });
+  }
   return c;
 }
-const tall = (w, of = COVER) => Math.round((w * of.h) / of.w);
-const details = b => { const d = b.id === 'golden-dreams' ? songData(b.id) : null; return { ...b, notes: d?.notes.map(n => [n.t / d.duration, n.midi, n.vel]) }; };
-const cover = (b, world) => painted(`${world}:${b.id}`, BIG, tall(BIG), c => paintCover(c, b.id, world, details(b), BIG));
-const small = (b, world, as) => { const big = cover(b, world); return painted(`${world}:${b.id}:${as}`, SMALL, tall(SMALL), c => { const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(big, 0, 0, c.width, c.height); }); };
-// A song's first pages: its title page, and the one after it.
-const sheet = (b, n) => painted(`page:${b.id}:${n}`, SHEET, tall(SHEET, FRONT), c => {
-  const g = c.getContext('2d'), sc = score(b.id), k = c.width / PAGE.w;
-  if (!n) { drawFront(g, sc, c.width); return; }
-  g.fillStyle = PAPER; g.fillRect(0, 0, c.width, c.height);
-  g.setTransform(k, 0, 0, k, 0, (c.height - PAGE.h * k) / 2); drawSide(g, sc, n, 'right', 0);
-});
-// With no song chosen the piano shows a plain book, a note on its cloth.
-const plain = world => painted(`${world}:plain`, SMALL, tall(SMALL), c => {
-  const g = c.getContext('2d'), P = clothOf('fur-elise', world), W = c.width, H = c.height; g.fillStyle = P.bg; g.fillRect(0, 0, W, H); g.fillStyle = P.c; g.fillRect(0, 0, 10, H);
-  g.strokeStyle = P.ink; g.lineWidth = 1.5; g.strokeRect(20, 12, W - 32, H - 24); g.fillStyle = P.a; g.beginPath(); g.ellipse(58, 118, 17, 12, -0.4, 0, Math.PI * 2); g.fill(); g.fillRect(70, 56, 5, 62); g.beginPath(); g.moveTo(72, 56); g.quadraticCurveTo(78, 76, 100, 84); g.quadraticCurveTo(92, 70, 75, 66); g.fill();
-});
-
-function style() { if (!document.getElementById('bk-css')) { const s = el('style', '', CSS); s.id = 'bk-css'; document.head.append(s); } }
+const bookOf = (b, binding) => boundBook(binding, b.id, [null, sheet(b, 1), sheet(b, 0)]);
+function style() { boundStyle(); if (!document.getElementById('bk-css')) { const s = el('style', '', CSS); s.id = 'bk-css'; document.head.append(s); } }
 
 // The small book on the piano's screen: the song's, or a plain one.
-export function bookThumb(id, world) { const b = bookList(true).find(x => x.id === id); return b ? small(b, world, 'desk') : plain(world); }
-// Paints every book ahead, behind the film: those that open, or the whole shelf. Done when it resolves.
-export function warmBooks(world, whole) {
-  style(); plain(world);
-  for (const b of bookList(whole)) { small(b, world, 'desk'); small(b, world, 'shelf'); if (b.plays) for (const n of [0, 1]) sheet(b, n); }
-  return line;
+export const bookThumb = (id, binding) => boundFront(binding, id);
+// Paints every book ahead, behind the film. Done when it resolves.
+export function warmBooks(binding) {
+  style(); boundFront(binding, null);
+  for (const b of bookList()) { boundFront(binding, b.id); boundSmall(binding, b.id); bookOf(b, binding); }
+  return Promise.all([line, boundReady()]);
 }
 
-// `nodes` go into the panel, `key` takes its keys and says whether it used one. `heart` is the name of the favorites'
-// shelf, `all` whether books that do not open are shown too, `start` the song it opens at.
-export function songBooks({ world, heart, all = false, start = null, onListen, onLearn, onBack }) {
-  style();
-  const books = bookList(all), n = books.length, W = WORLDS[world];
-  let cur = Math.max(0, books.findIndex(b => b.id === start));
-  const root = el('div', 'bk'), stage = el('div', 'bk-stage'), info = el('div', 'bk-info'), act = el('div', 'bk-act'), shelf = el('div', 'bk-shelf');
-  root.setAttribute('role', 'region'); root.setAttribute('aria-label', 'Books of songs'); info.setAttribute('aria-live', 'polite');
-  const items = books.map((b, i) => {
-    const it = el('div', `bk-item${b.plays ? ' plays' : ''}`), front = el('div', 'bk-cover', cover(b, world)), P = clothOf(b.id, world);
-    it.dataset.i = i; it.style.setProperty('--cloth', P.c); it.setAttribute('role', 'img'); it.setAttribute('aria-label', `The book of ${b.title}, ${b.by}`);
-    it.append(el('div', 'bk-board')); if (b.plays) it.append(el('div', 'bk-page'), el('div', 'bk-page', sheet(b, 1)), el('div', 'bk-page', sheet(b, 0)));
-    if (b.favorite) front.append(el('span', 'bk-rib', icon(HEART)));
-    it.append(front);
-    return it;
-  });
-  const prompt = el('div', 'prompt on', el('b', '', 'E'), 'Listen'), ring = el('div', 'pring on'); prompt.setAttribute('aria-hidden', 'true');
-  stage.append(...items, prompt, ring);
-  const thumbs = books.map((b, i) => { const t = button('', () => go(i), small(b, world, 'shelf')); t.setAttribute('aria-label', b.title); return t; });
-  const part = (name, mark, list) => el('div', 'bk-part', el('h4', '', ...(mark ? [icon(HEART, 14)] : []), name), el('div', 'bk-row', ...list));
-  const hearts = thumbs.filter((_, i) => books[i].favorite), others = thumbs.filter((_, i) => !books[i].favorite);
-  if (hearts.length) shelf.append(part(heart, true, hearts)); if (others.length) shelf.append(part('All the others', false, others));
-  const back = button('up on', onBack, el('b', '', 'Esc'), 'Back');
-  root.append(stage, info, act, shelf, back);
-  const listen = () => { if (books[cur].plays) onListen(books[cur].id); };
+// The room as it stands behind the books: one still, soft with distance, so it costs nothing while they move.
+function stillOf(view) {
+  const k = view.height / view.width, on = w => { const c = el('canvas'); c.width = w; c.height = Math.max(1, Math.round(w * k)); return c; };
+  // Halved down to a thumbnail and doubled up again, each step smooth: a wide, even blur every browser has.
+  let was = view, c = null;
+  for (const w of [640, 320, 160, 80, 40, 80, 160, 320, 640]) { c = on(w); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(was, 0, 0, c.width, c.height); was = c; }
+  c.className = 'bk-room'; return c;
+}
 
-  function layout() {
-    items.forEach((it, i) => {
-      const d = placeOf(i, cur, n), was = it.at, round = was !== undefined && Math.abs(d - was) > n / 2;
-      // The one that goes round the back fades in on the other side instead of flying across.
-      if (round) { it.style.transition = 'none'; it.style.opacity = '0'; }
-      it.at = d; it.style.setProperty('--d', Math.abs(d)); it.style.setProperty('--side', Math.sign(d)); it.classList.toggle('far', Math.abs(d) > 3);
-      if (round) { it.getBoundingClientRect(); it.style.transition = ''; it.style.opacity = ''; }
-      it.classList.toggle('on', !d); it.setAttribute('aria-hidden', String(!!d));
-    });
-    thumbs.forEach((t, i) => t.setAttribute('aria-current', String(i === cur)));
-    const t = thumbs[cur], b = books[cur], d = b.plays ? songData(b.id) : null, m = t.offsetLeft - shelf.offsetLeft;
-    if (m < shelf.scrollLeft + 20 || m + t.offsetWidth > shelf.scrollLeft + shelf.clientWidth - 20) shelf.scrollLeft = m - shelf.clientWidth / 2 + t.offsetWidth / 2;
-    prompt.classList.toggle('on', b.plays); ring.classList.toggle('on', b.plays);
-    info.replaceChildren(el('h3', '', b.title), el('p', '', el('b', '', `By ${b.by}`), ...(b.arranged ? [el('span', '', `Arranged by ${b.arranged}`)] : []), ...(d ? [el('span', '', clock(d.duration))] : [])));
-    act.replaceChildren(...(b.plays ? [button('bk-main', listen, icon(PLAY), 'Listen'), button('', () => onLearn(books[cur].id), icon(KEYS), 'Learn to play it')] : [el('span', '', 'Only the cover for now')]));
+// `nodes` go into the panel, `key` takes its keys and says whether it used one. `heart` is the name of the favorites' shelf,
+// `start` the song it opens at, `room` gives the picture of the house to stand in front of.
+export function songBooks({ binding, menu = 'a', heart, start = null, room = null, onListen, onLearn, onBack }) {
+  style();
+  const az = bookList().sort(byName), books = menu === 'b' ? [...az.filter(b => b.favorite), ...az.filter(b => !b.favorite)] : az, n = books.length, still = matchMedia('(prefers-reduced-motion: reduce)');
+  let cur = Math.max(0, books.findIndex(b => b.id === (start || 'golden-dreams'))), opens = 0, went = -1e9;
+  const root = el('div', `bk ${menu}`), stage = el('div', 'bk-stage'), info = el('div', 'bk-info'), act = el('div', 'bk-act'), shelf = el('div', 'bk-shelf');
+  root.setAttribute('role', 'region'); root.setAttribute('aria-label', 'Books of songs'); info.setAttribute('aria-live', 'polite');
+  const items = books.map((b, i) => { const it = el('div', 'bk-item', el('div', 'bk-lean', bookOf(b, binding))); it.dataset.i = i; it.setAttribute('role', 'img'); it.setAttribute('aria-label', `The book of ${b.title}, ${b.by}`); return it; });
+  stage.append(...items);
+  const thumbs = books.map((b, i) => { const t = button('', () => go(i), el('span', 'bk-small', boundSmall(binding, b.id)), el('span', 'bk-tag', b.title)); t.setAttribute('aria-label', b.favorite ? `${b.title}, a favorite` : b.title); return t; });
+  const part = (name, mark, list) => el('div', 'bk-part', ...(name ? [el('h4', '', ...(mark ? [icon(HEART, 14)] : []), name)] : []), el('div', 'bk-row', ...list));
+  if (menu === 'b') shelf.append(part(heart, true, thumbs.filter((_, i) => books[i].favorite)), part('All the others', false, thumbs.filter((_, i) => !books[i].favorite))); else shelf.append(part('', false, thumbs));
+  const listen = () => onListen(books[cur].id), main = button('bk-main', listen, icon(PLAY, 15), 'Play', el('kbd', '', icon(RETURN, 12)));
+  root.append(...(room ? [stillOf(room())] : []), el('div', 'bk-veil'), stage, info, act, shelf, button('up on', onBack, el('b', '', 'Esc'), 'Back')); act.append(main, button('', () => onLearn(books[cur].id), icon(KEYS), 'Learn it'));
+
+  // Where the shelf has to stand for the chosen book to be seen on it.
+  function reach() {
+    const t = thumbs[cur], box = shelf.getBoundingClientRect(), r = t.getBoundingClientRect(), x = r.left - box.left, y = r.top - box.top, by = { left: 0, top: 0 };
+    if (x < 60 || x + r.width > box.width - 60) by.left = x + r.width / 2 - box.width / 2; if (y < 40 || y + r.height > box.height - 16) by.top = y + r.height / 2 - box.height / 2;
+    return by;
   }
-  function go(i) { const j = (i + n) % n; if (j !== cur) { cur = j; layout(); } }
+  // From its place on the shelf to the table, or back.
+  function fly(i, home) {
+    const s = stage.getBoundingClientRect(), t = thumbs[i].firstChild.getBoundingClientRect(), w = items[i].querySelector('.bd-floor').offsetWidth / ROUND.floor, far = `translate(${(t.left + t.width / 2 - s.left - s.width / 2).toFixed(1)}px, ${(t.top + t.height / 2 - s.top - s.height / 2).toFixed(1)}px) scale(${(t.width / w).toFixed(4)})`;
+    const steps = [{ transform: far, opacity: 0 }, { opacity: 1, offset: 0.22 }, { transform: 'none', opacity: 1 }];
+    return items[i].animate(home ? steps.map(k => ({ ...k, ...(k.offset ? { offset: 1 - k.offset } : {}) })).reverse() : steps, { duration: home ? 380 : 480, easing: home ? 'cubic-bezier(.5,0,.8,.6)' : 'cubic-bezier(.2,.7,.2,1)' });
+  }
+  function show() {
+    const b = books[cur], d = songData(b.id);
+    thumbs.forEach((t, i) => { t.setAttribute('aria-current', String(i === cur)); t.tabIndex = i === cur ? 0 : -1; }); items.forEach((it, i) => { it.classList.toggle('on', i === cur); it.setAttribute('aria-hidden', String(i !== cur)); if (i !== cur) it.classList.remove('open'); });
+    info.replaceChildren(el('h3', '', b.title), el('p', '', el('span', 'bk-by', `By ${b.by}`), ...(b.arranged ? [el('span', '', `Arranged by ${b.arranged}`)] : []), el('span', '', clock(d.duration))));
+  }
+  const openUp = ms => { clearTimeout(opens); opens = setTimeout(() => items[cur].classList.add('open'), ms); };
+  function go(i) {
+    if (i === null || i === cur) return;
+    const was = cur, now = performance.now(), quick = still.matches || now - went < 170; went = now; for (const it of items) for (const a of it.getAnimations()) a.cancel();
+    items.forEach(it => it.classList.remove('goes')); cur = i; shelf.scrollBy({ ...reach(), behavior: 'instant' }); show();
+    if (!quick) { items[was].classList.add('goes'); fly(was, true).onfinish = () => items[was].classList.remove('goes'); }
+    if (!still.matches) fly(cur, false); openUp(still.matches ? 0 : 360);
+    if (thumbs.includes(document.activeElement)) thumbs[cur].focus({ preventScroll: true });
+  }
 
   let x0 = null, moved = false, ended = -1e9, wheel = 0;
-  stage.addEventListener('click', e => { const it = e.target.closest?.('.bk-item'); if (!it || performance.now() - ended < 250) return; if (+it.dataset.i === cur) listen(); else go(+it.dataset.i); });
+  stage.addEventListener('click', e => { if (e.target.closest?.('.bk-item') && performance.now() - ended > 250) listen(); });
   stage.addEventListener('pointerdown', e => { if (e.button > 0) return; x0 = e.clientX; moved = false; });
-  stage.addEventListener('pointermove', e => { if (x0 === null) return; const dx = e.clientX - x0; if (!moved && Math.abs(dx) > 8) { moved = true; stage.classList.add('drag'); stage.setPointerCapture?.(e.pointerId); } if (Math.abs(dx) >= 60) { go(cur - Math.sign(dx)); x0 = e.clientX; } });
+  stage.addEventListener('pointermove', e => { if (x0 === null) return; const dx = e.clientX - x0; if (!moved && Math.abs(dx) > 8) { moved = true; stage.classList.add('drag'); stage.setPointerCapture?.(e.pointerId); } if (Math.abs(dx) >= 60) { go((cur - Math.sign(dx) + n) % n); x0 = e.clientX; } });
   const up = () => { if (moved) ended = performance.now(); x0 = null; moved = false; stage.classList.remove('drag'); };
   stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
-  stage.addEventListener('wheel', e => { e.preventDefault(); wheel += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY; if (Math.abs(wheel) >= 50) { go(cur + Math.sign(wheel)); wheel = 0; } }, { passive: false });
+  stage.addEventListener('wheel', e => { e.preventDefault(); wheel += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY; if (Math.abs(wheel) >= 50) { go((cur + Math.sign(wheel) + n) % n); wheel = 0; } }, { passive: false });
+  if (menu === 'a') shelf.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); shelf.scrollLeft += e.deltaY; } }, { passive: false });
 
-  layout();
-  queueMicrotask(() => { const p = root.closest('.pn'); if (p) for (const [k, v] of [['--a', W.accent], ['--g0', W.ground[0]], ['--g1', W.ground[1]]]) p.style.setProperty(k, v); });
+  show();
+  // It is seen closed first, then opens.
+  requestAnimationFrame(() => { shelf.scrollBy({ ...reach(), behavior: 'instant' }); requestAnimationFrame(() => openUp(still.matches ? 0 : 160)); });
+  queueMicrotask(() => { const p = root.closest('.pn'); if (p) p.dataset.menu = menu; });
   return {
     nodes: [root],
     key(e) {
       if (e.altKey || e.ctrlKey || e.metaKey) return false;
-      if (e.code === 'KeyE') { if (!e.repeat) listen(); return true; }
-      const to = keyTo(cur, e.key, n); if (to === null) return false;
+      if (e.key === 'Enter') {
+        const f = document.activeElement, i = thumbs.indexOf(f); if (i < 0 && f !== main && root.contains(f)) return false;
+        // Still held from opening the menu, it says nothing here.
+        if (!e.repeat) { if (i >= 0 && i !== cur) go(i); else listen(); } return true;
+      }
+      const to = menu === 'b' && /^Arrow(Up|Down)$/.test(e.key) ? stepIn(thumbs.map(t => { const r = t.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }), cur, e.key === 'ArrowUp' ? -1 : 1) : keyTo(cur, e.key, n);
+      if (to === null) return false;
       go(to); return true;
     },
   };
