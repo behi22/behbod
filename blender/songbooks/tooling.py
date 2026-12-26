@@ -196,7 +196,7 @@ def lit(name, a, u, v):
     glow, sat, con, mid = GRADE.get(name, (0.0, 1.14, 1.12, 0.45)); return grade(bloom(a, 0.66, (5, 18, 58), tuple(glow * k for k in (0.5, 0.42, 0.36))) if glow else a, sat, con, mid)
 
 
-LAMP, FOOT = (0.5, 0.3), (0.5, 0.55)
+LAMP, FOOT = (0.691, 0.235), (0.50, 0.503)
 GRADE = {'experience': (0.5, 1.15, 1.10, 0.46), 'witcher': (0.8, 1.14, 1.14, 0.36), 'northshore': (1.0, 1.20, 1.12, 0.34), 'careless': (0.5, 1.12, 1.14, 0.40), 'lighthouse': (0.8, 1.14, 1.08, 0.42), 'elise': (0.35, 1.14, 1.06, 0.52), 'beanie': (0.7, 1.14, 1.08, 0.46), 'pier': (0.7, 1.20, 1.14, 0.46), 'balloons': (0.35, 1.18, 1.10, 0.48), 'stairs': (0.7, 1.14, 1.14, 0.42), 'chair': (0.6, 1.10, 1.10, 0.46), 'waltz': (0.9, 1.16, 1.10, 0.40)}
 UNDER = {'experience': '#4a3a5c', 'witcher': '#241814', 'northshore': '#101c34', 'careless': '#2a0c18', 'lighthouse': '#2a2a4a', 'elise': '#6a5a4c', 'beanie': '#24365a', 'pier': '#3a4650', 'balloons': '#7a5464', 'stairs': '#2c2c38', 'chair': '#4a4a50', 'waltz': '#1c2a4a'}
 # The scene, the tooling, the skin and ribbon, and the words.
