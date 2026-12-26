@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MAPS, makeMap, SHELL } from '../../web/src/pure/finish.js';
+import { MAPS, makeMap, SHELL, BOARD } from '../../web/src/pure/finish.js';
 
 const mean = a => a.reduce((s, v) => s + v, 0) / a.length;
 // How much a map changes from one column to the next inside it, and across its edge into the next copy.
@@ -49,4 +49,7 @@ test("the shell's measures match the Blender build that made it", () => {
   assert.deepEqual(/for i, y in enumerate\(\(([\d., ]+)\)\):\n\s+box\(f'beam\{i\}'/.exec(shell)[1].split(',').map(Number), SHELL.BEAMS);
   const beam = /box\(f'beam\{i\}', \(W, ([\d.]+), ([\d.]+)\)/.exec(shell).slice(1).map(Number);
   assert.deepEqual([beam[0] / 2, beam[1]], [SHELL.BEAM_HALF, SHELL.BEAM_DEPTH]);
+  assert.deepEqual(nums(/^PIT = \(([\d.]+), ([\d.]+), ([\d.]+), ([\d.]+)\)/m), SHELL.PIT);
+  assert.equal(nums(/^PIT_Z, DAIS_Z, STUDIO_Z, MEZZ_Z = ([-\d.]+)/m)[0], SHELL.PIT_Z);
+  for (const at of SHELL.PIT) assert.ok(Math.abs(at / BOARD.W - Math.round(at / BOARD.W)) < 1e-9, `a whole board in the lounge's corner at ${at}`);
 });
