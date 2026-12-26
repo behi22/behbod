@@ -2,13 +2,14 @@
 // one's own; the songs are books, opened from there and back; a song played for you is on its open pages, every note lit as it
 // sounds, and can be moved in, slowed and repeated; a lesson waits or keeps time; standing up fades the song out, or leaves it
 // on with a way to stop it anywhere; the records (?songs=vinyl); everything whole at every size, in every look.
-//   LOFT_URL=http://127.0.0.1:8957 node test/songs.js [free|midi|books|listen|pages|learn|stand|fit|phone|vinyl|all] [picture folder]
+//   LOFT_URL=http://127.0.0.1:8957 node test/songs.js [free|midi|books|listen|pages|learn|stand|fit|phone|mix|vinyl|all] [picture folder]
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810', ONLY = process.argv[2] || 'all', SHOTS = process.argv[3] || null;
 const want = k => ONLY === 'all' || ONLY === k;
 const DESK = { viewport: { width: 1280, height: 800 } };
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
+const LOOK3 = { top: ['line', 'glass', 'dial'], leave: [0, 1, 2], foot: ['line', 'islands', 'icons'], letters: ['rail', 'keys', 'light'] };
 const SIZES = [[1440, 900], [1212, 645], [1920, 1080], [1024, 600], [820, 1180]], PHONES = [[390, 844], [360, 640], [320, 568], [844, 390], [667, 375]];
 // The other looks (pure/pianolooks.js), a few of them together.
 const LOOKS = ['', 'top=glass&foot=islands&letters=keys&leave=1&name=1', 'top=dial&foot=icons&letters=light&leave=2&name=2'];
@@ -157,6 +158,8 @@ const RUN = {
     await button(p, 'Repeat a part').click(); await p.waitForTimeout(1200); await button(p, 'Repeat to here').click();
     const loop = (await state(p)).loop, inLoop = await p.evaluate(async l => { let ok = true, back = 0, was = 0; const t0 = performance.now(); while (performance.now() - t0 < 1000 * Math.min(12, (l[1] - l[0]) / 0.8 + 1.5)) { await new Promise(r => setTimeout(r, 60)); const t = __loft.audio.piano.song?.at ?? -1; if (t < l[0] - 0.4 || t > l[1] + 0.4) ok = false; if (t < was - 0.5) back++; was = t; } return { ok, back }; }, loop);
     check('listen: a part repeats between two bar lines', !!loop && loop[1] > loop[0] && inLoop.ok && inLoop.back >= 1, JSON.stringify({ loop, inLoop }));
+    await take(p, 'golden-dreams', 'listen'); const held = await until(p, () => document.querySelector('.ps-ped.down')); await p.locator('[data-do="free"]').click(); await p.waitForTimeout(400);
+    check('listen: back in free play the pedal the song held is up again', held && await p.evaluate(() => { const b = document.querySelector('.ps-ped'); return !b.classList.contains('down') && b.getAttribute('aria-pressed') === 'false'; }));
     check('listen: no page errors', !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
   },
   async learn(b) {
@@ -222,7 +225,7 @@ const RUN = {
         await new Promise(requestAnimationFrame); await new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
         const now = performance.now(); longest = Math.max(longest, now - was); before = was; was = now; const s = P.song; if (!s || s.paused) continue; frames++;
         const st = S.state, D = s.data.notes, lit = new Set(st.page.lit), t = st.at;
-        for (let i = 0; i < D.length && D[i].t <= t; i++) if (D[i].t >= s.since - 0.001 && t < D[i].t + Math.max(0.06, D[i].hold - 0.04)) { const ago = (t - D[i].t) / s.rate, both = lit.has(i) && st.lit.includes(D[i].midi); if (both && !seen.has(i)) { seen.set(i, st.page.keys.join()); if (D[i].t > s.since + 0.03) late.push(ago); } const turnedAway = seen.has(i) && seen.get(i) !== st.page.keys.join() && st.lit.includes(D[i].midi); if (!both && !turnedAway && ago > (now - before) / 1000 + 0.012) wrong.add(`note ${i} at ${t.toFixed(2)}: page ${lit.has(i)}, pages ${st.page.keys} turned ${st.page.turned}, key ${st.lit.includes(D[i].midi)}`); }
+        for (let i = 0; i < D.length && D[i].t <= t; i++) if (D[i].t >= s.since - 0.001 && t < D[i].t + Math.max(0.06, D[i].hold - 0.04)) { const ago = (t - D[i].t) / s.rate, both = lit.has(i) && st.lit.includes(D[i].midi); if (both && !seen.has(i)) { seen.set(i, st.page.keys.join()); if (D[i].t > s.since + 0.03 && ago * 1000 < now - t0) late.push(ago); } const turnedAway = seen.has(i) && seen.get(i) !== st.page.keys.join() && st.lit.includes(D[i].midi); if (!both && !turnedAway && ago > (now - before) / 1000 + 0.012) wrong.add(`note ${i} at ${t.toFixed(2)}: page ${lit.has(i)}, pages ${st.page.keys} turned ${st.page.turned}, key ${st.lit.includes(D[i].midi)}`); }
         for (const i of lit) if (!(D[i].t <= t && t < D[i].t + Math.max(0.06, D[i].hold))) wrong.add(`note ${i} lit at ${t.toFixed(2)}, struck at ${D[i].t}`);
         // The lights drawn, against the ink under them.
         if (frames % 6 === 0) for (const slot of document.querySelectorAll('.ps-book > .ps-slot')) { const [a, o] = slot.querySelectorAll('canvas'); if (!o) continue; const g = o.getContext('2d').getImageData(0, 0, o.width, o.height).data, q = a.getContext('2d'); for (let y = 0; y < o.height; y += 3) for (let x = 0; x < o.width; x += 3) if (g[(y * o.width + x) * 4 + 3] > 250) { heads++; if (q.getImageData(x, y, 1, 1).data[0] > 200) off++; } }
@@ -275,6 +278,20 @@ const RUN = {
     const seen = []; for (let i = 0; i < 25; i++) { const s = await state(p); if (s.ended) break; if (s.need.length) { seen.push(await p.evaluate(ms => ms.every(m => { const r = document.querySelector(`.ps-k[data-m="${m}"]`)?.getBoundingClientRect(); return r && r.left >= -0.5 && r.right <= innerWidth + 0.5; }), s.need)); await p.evaluate(ms => { for (const m of ms) { const K = document.querySelector('.ps-keys'), d = document.querySelector(`.ps-k[data-m="${m}"]`), r = d.getBoundingClientRect(), a = { clientX: r.x + r.width / 2, clientY: d.classList.contains('ps-x') ? r.y + 20 : r.bottom - 8, pointerId: 7, bubbles: true }; const was = K.setPointerCapture; K.setPointerCapture = () => {}; K.dispatchEvent(new PointerEvent('pointerdown', a)); K.dispatchEvent(new PointerEvent('pointerup', a)); K.setPointerCapture = was; } }, s.need); } await p.waitForTimeout(120); }
     check('phone: in a lesson the keys slide to where the next note is', seen.length > 5 && seen.every(Boolean), JSON.stringify(seen));
     check('phone: no page errors', !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
+  },
+  // Whatever he puts together out of the looks: the top row with each of its words, the bottom row with each way of showing the letters.
+  async mix(b) {
+    for (const [o, sizes, finger] of [[DESK, SIZES, false], [PHONE, PHONES, true]]) {
+      const { ctx, p, errs } = await sit(b, o, ''), bad = [];
+      for (const to of ['listen', 'learn']) {
+        await take(p, 'golden-dreams', to);
+        for (const [w, h] of [...sizes, ...(finger ? [] : [[1030, 730], [1021, 700], [961, 700], [770, 700]])]) {
+          await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(150);
+          for (const x of LOOK3.top) for (const y of LOOK3.leave) { const set = to === 'listen' ? { top: x, leave: y } : { foot: LOOK3.foot[y], letters: LOOK3.letters[LOOK3.top.indexOf(x)] }; await p.evaluate(v => __loft.pianoMode.set(v), set); await p.waitForTimeout(60); bad.push(...(await fits(p, finger)).map(z => `${w} by ${h} ${Object.values(set)}: ${z}`)); }
+        }
+      }
+      check(`mix, ${finger ? 'phone' : 'desk'}: every look goes with every other`, !bad.length && !errs.length, [...new Set(bad)].slice(0, 12).join('; ') + errs.slice(0, 2).join(' | ')); await ctx.close();
+    }
   },
   async vinyl(b) {
     const { ctx, p, errs } = await sit(b, DESK, 'songs=vinyl');

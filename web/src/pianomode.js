@@ -69,7 +69,7 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, toas
     song = shuffle.after(song); rest = 0; loop = loopFrom = null;
     listen(0); if (!active) chip.show(data().title);
   }
-  function letGo() { wait(); if (lesson) rest = lesson.at; else if (piano.song) rest = piano.song.at; piano.stopSong(); lesson = null; pedal(false); }
+  function letGo() { wait(); if (lesson) rest = lesson.at; else if (piano.song) rest = piano.song.at; piano.stopSong(); lesson = null; pedal(false); screen?.pedal(false); }
   function listen(from = rest) {
     const d = data(); if (!d) return;
     wait();
