@@ -13,7 +13,7 @@ const calm = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-mot
 export function makePages() {
   const L = el('ps-slot'), R = el('ps-slot'), front = el('ps-slot'), back = el('ps-slot'), flip = el('ps-flip', front, back), book = el('ps-book', L, R, flip), root = el('ps-pages', book); root.setAttribute('aria-hidden', 'true');
   const followers = new WeakMap(), pages = [];
-  let scale = 1, single = false, wide = 0, uses = 0, turned = -1, written = null;
+  let scale = 1, single = false, wide = 0, uses = 0, turned = -1, written = null, shown = null, prints = 0;
   function fit() {
     const r = root.getBoundingClientRect(), shape = PAGE.w / PAGE.h; if (!r.width) return;
     single = r.width < r.height * 1.05;
@@ -30,7 +30,7 @@ export function makePages() {
     if (!p) {
       const spare = pages.filter(q => !keep.includes(q)).sort((a, b) => a.used - b.used)[0];
       if (pages.length < AHEAD) { const page = document.createElement('canvas'), over = document.createElement('canvas'), box = el('ps-sheet', page, over); for (const c of [page, over]) { c.width = Math.round(PAGE.w * scale); c.height = Math.round(PAGE.h * scale); } p = { box, page, over, g: page.getContext('2d'), o: over.getContext('2d'), heads: [], lit: '' }; pages.push(p); } else p = spare;
-      p.key = key; p.lit = ''; p.o.setTransform(1, 0, 0, 1, 0, 0); p.o.clearRect(0, 0, p.over.width, p.over.height); draw(p);
+      prints++; p.key = key; p.lit = ''; p.o.setTransform(1, 0, 0, 1, 0, 0); p.o.clearRect(0, 0, p.over.width, p.over.height); draw(p);
     }
     p.used = ++uses; return p;
   }
@@ -57,18 +57,23 @@ export function makePages() {
     // `song`: its data, or null for what you play yourself (`own`); `lit`: whose each sounding note is, by its place in the song.
     draw(v) {
       if (!wide || (!v.song && v.seen === written)) return;
-      written = v.song ? null : v.seen;
+      written = v.song ? null : v.seen; if (!v.song) shown = null;
       if (v.song) {
-        const sc = score(v.song.id), F = followers.get(v.song) || followers.set(v.song, follow(v.song, sc)).get(v.song), now = F.open(v.at, single), { n } = now, k = calm.matches ? 0 : now.turn;
+        const had = prints, sc = score(v.song.id), F = followers.get(v.song) || followers.set(v.song, follow(v.song, sc)).get(v.song), now = F.open(v.at, single), { n } = now, k = calm.matches ? 0 : now.turn;
         const many = single ? sc.pages.length : sc.spreads.length, two = m => (single ? [m, null] : [2 * m, 2 * m + 1]);
         const [a, b] = two(n), next = n + 1 < many ? two(n + 1) : null;
         if (k && next) {
           put(L, printed(sc, F, single ? next[0] : a)); if (!single) put(R, printed(sc, F, next[1])); put(front, printed(sc, F, single ? a : b)); if (!single) put(back, printed(sc, F, next[0]));
-        } else { put(L, printed(sc, F, a)); if (!single) put(R, printed(sc, F, b)); }
+        } else {
+          // A new song's two pages are printed one to a picture and come up together, also when its buttons move the book in between.
+          if (shown !== sc.id && !single && !k && ![a, b].some(m => pages.some(p => p.key === `${sc.id}:${m}`))) { printed(sc, F, a); return; }
+          shown = sc.id;
+          put(L, printed(sc, F, a)); if (!single) put(R, printed(sc, F, b));
+        }
         turn(k);
         for (const p of inUse()) lights(p, v);
-        // The next pages are drawn before they are needed, one at a time.
-        if (!k && next) for (const m of next) if (m !== null && !pages.some(p => p.key === `${sc.id}:${m < sc.pages.length ? m : 'none right'}`)) { printed(sc, F, m); break; }
+        // The next pages are drawn before they are needed, one at a time, in a picture that printed nothing else.
+        if (!k && next && prints === had) for (const m of next) if (m !== null && !pages.some(p => p.key === `${sc.id}:${m < sc.pages.length ? m : 'none right'}`)) { printed(sc, F, m); break; }
         return;
       }
       // Your own notes, two lines to a page: the pages the last one is on.

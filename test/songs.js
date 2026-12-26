@@ -248,6 +248,15 @@ const RUN = {
   },
   async pages(b) {
     const { ctx, p, errs } = await sit(b, DESK, '');
+    // Printed all at once, a new song's pages here and on the piano's desk held one picture 70 ms. The desk's own are printed in spare time.
+    await until(p, () => __piano.sheet.state.ready.length > 30, null, 20000);
+    const print = await p.evaluate(async () => {
+      const C = CanvasRenderingContext2D.prototype, { createLinearGradient: shade, drawImage: lay } = C, desk = __loft.screens.textures.sheet.image, W = desk.width / 2, did = { page: [], desk: [] }; let n = 0;
+      C.createLinearGradient = function (...a) { if ((a[0] === W || a[2] === W) && this.canvas.width !== W) did.page.push(n); return shade.apply(this, a); }; C.drawImage = function (...a) { if (this.canvas === desk) did.desk.push(n); return lay.apply(this, a); };
+      __loft.pianoMode.take('idea22', 'listen'); for (; n < 40; n++) await new Promise(requestAnimationFrame);
+      C.createLinearGradient = shade; C.drawImage = lay; return did;
+    });
+    check('pages: a new song prints its pages one to a picture, and the desk follows with one at a time', print.page.length > 1 && print.desk.length === 2 && new Set([...print.page, ...print.desk]).size === print.page.length + 2, JSON.stringify(print));
     // Every picture of the screen for a while (a note held on while its page is turned stays lit on its key): what sounds by the piano's own clock, what is lit on the page and on the keys, and
     // whether each light is on a head of the page that is open.
     const watch = ms => p.evaluate(async for_ => {
