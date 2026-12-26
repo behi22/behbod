@@ -16,14 +16,6 @@ export function keyTo(cur, key, n) {
   return to === undefined ? null : to % n;
 }
 
-// The book over or under the chosen one where they stand in rows: `at` their middles, `way` -1 for up. The last row leads nowhere.
-export function stepIn(at, cur, way) {
-  const [x, y] = at[cur], on = at.map((p, i) => [i, p[0], (p[1] - y) * way]).filter(p => p[2] > 4);
-  if (!on.length) return cur;
-  const row = Math.min(...on.map(p => p[2]));
-  return on.filter(p => p[2] < row + 4).reduce((a, b) => (Math.abs(b[1] - x) < Math.abs(a[1] - x) ? b : a))[0];
-}
-
 export const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 // How loud each of `bins` equal parts of a song is, 0 to 1 with the loudest at 1: a record's grooves are cut by it.

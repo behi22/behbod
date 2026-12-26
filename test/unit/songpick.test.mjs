@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { placeOf, byName, keyTo, stepIn, clock, loudness } from '../../web/src/pure/songpick.js';
+import { placeOf, byName, keyTo, clock, loudness } from '../../web/src/pure/songpick.js';
 import { SONGS, buildSong, bookList } from '../../web/src/audio/pure/songs.js';
 import { LOOK, paintSleeve, paintVinyl, paintLabel } from '../../web/src/sleeves.js';
 
@@ -28,13 +28,6 @@ test('by name they go from A to Z, the ideas by their number', () => {
   assert.deepEqual(az.filter(t => /^Idea/.test(t)), ['Idea 1', 'Idea 10', 'Idea 22']);
   assert.deepEqual(az, [...az].sort((a, b) => a.replace(/\d+/, n => n.padStart(3, '0')).localeCompare(b.replace(/\d+/, n => n.padStart(3, '0')))));
   assert.deepEqual(bookList().sort(byName).filter(b => b.favorite).map(b => b.title), ['Clair de Lune', 'Golden Dreams', 'Idea 10', 'On the Nature of Daylight']);
-});
-
-test('up and down go to the nearest book in the next row, over a gap and into a short one, and stop at the ends', () => {
-  const row = (y, n) => Array.from({ length: n }, (_, i) => [i * 100, y]), at = [...row(0, 4), ...row(180, 5), ...row(300, 2)];
-  assert.equal(stepIn(at, 1, 1), 5); assert.equal(stepIn(at, 5, 1), 10); assert.equal(stepIn(at, 8, 1), 10);
-  assert.equal(stepIn(at, 10, -1), 5); assert.equal(stepIn(at, 8, -1), 3);
-  assert.equal(stepIn(at, 2, -1), 2); assert.equal(stepIn(at, 9, 1), 9);
 });
 
 test('a length reads as minutes and seconds', () => {

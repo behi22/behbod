@@ -1,7 +1,7 @@
 // The screen at the piano: on top the song book, what to do and the ways to stand up; the song on its pages; the keyboard; and
 // the few things that go with each. It says what was pressed (`on`) and shows what it is told; what happens is pianomode.js's.
 import { clock, loudness } from './pure/songpick.js';
-import { LEAVE, NAMES, WORLDS, WORLD } from './pure/pianolooks.js';
+import { COLOURS } from './pure/pianolooks.js';
 import { makeKeyboard, KEYS_CSS } from './pianokeyboard.js';
 
 const CSS = `
@@ -28,20 +28,11 @@ body[data-piano] .corner { z-index: 33; top: calc(10px + env(safe-area-inset-top
 .ps-turn button { position: absolute; left: 50%; top: 0; height: 44px; padding: 0 14px; border: 0; background: none; white-space: nowrap; font: 800 20px/44px 'Archivo', 'Arial Black', sans-serif; color: #fff; --x: calc(var(--at) * 128px); transform: translateX(-50%) translateX(var(--x)); transition: transform .34s cubic-bezier(.25, .9, .3, 1), font-size .34s cubic-bezier(.25, .9, .3, 1), opacity .34s; }
 .ps-turn button:not([aria-checked="true"]) { font-size: 14.5px; padding: 0 8px; opacity: .58; } .ps-turn button:not([aria-checked="true"]):hover { opacity: 1; }
 .ps-turn button.round { animation: ps-round .34s ease-in-out; } @keyframes ps-round { 50% { opacity: 0; } }
-.ps-turn i { position: absolute; left: 50%; pointer-events: none; }
-.ps[data-top="line"] .ps-turn i { bottom: 2px; width: 26px; height: 3px; margin-left: -13px; border-radius: 2px; background: var(--a); }
-.ps[data-top="glass"] .ps-turn i { top: 1px; width: 154px; height: 42px; margin-left: -77px; box-sizing: border-box; border-radius: 21px; border: 1px solid rgba(255, 255, 255, .28); background: linear-gradient(rgba(255, 255, 255, .2), rgba(255, 255, 255, .06) 48%, rgba(255, 255, 255, .1)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 5px 16px rgba(0, 0, 0, .4); }
-.ps[data-top="glass"] .ps-turn button { font: 700 15px/44px 'JetBrains Mono', ui-monospace, monospace; --x: calc(var(--at) * 134px); } .ps[data-top="glass"] .ps-turn button:not([aria-checked="true"]) { font-size: 13px; }
-.ps[data-top="dial"] .ps-turn { width: 400px; --deg: 16deg; } .ps[data-top="dial"] .ps-turn button { font-size: 18px; transform-origin: 50% 420px; transform: translateX(-50%) rotate(calc(var(--at) * var(--deg))); top: 5px; } .ps[data-top="dial"] .ps-turn button:not([aria-checked="true"]) { font-size: 14px; }
-.ps[data-top="dial"] .ps-turn i { top: -4px; width: 0; height: 0; margin-left: -6px; border: 6px solid transparent; border-top: 8px solid var(--a); border-bottom: 0; }
-.ps-turn canvas { display: none; } .ps[data-top="dial"] .ps-turn canvas { display: block; position: absolute; left: 0; top: 0; width: 100%; height: 44px; pointer-events: none; }
+.ps-turn i { position: absolute; left: 50%; bottom: 2px; width: 26px; height: 3px; margin-left: -13px; border-radius: 2px; background: var(--a); pointer-events: none; }
 
 .ps-up { justify-self: end; display: flex; flex-direction: column; align-items: center; gap: 4px; } .ps-up > span { font-size: 12px; font-weight: 700; line-height: 14px; color: #fff; }
 .ps-up > div { display: flex; gap: 6px; } .ps-up button { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border: 1px solid var(--edge); border-radius: 8px; background: rgba(8, 11, 17, .66); font-size: 12px; font-weight: 700; white-space: nowrap; } .ps-up button:hover { border-color: var(--a); color: #fff; } .ps-up kbd { padding: 2px 4px; }
 .ps-up:not(.two) button { height: 36px; font-size: 13px; padding: 0 13px; }
-.ps[data-top="glass"] .ps-song { height: 42px; padding: 0 18px 0 14px; border-radius: 21px; border: 1px solid rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .08); } .ps[data-top="glass"] .ps-song:hover { background: rgba(255, 255, 255, .16); } .ps[data-top="glass"] .ps-song b { font: 700 14px/1.2 'JetBrains Mono', ui-monospace, monospace; text-decoration: none; } .ps[data-top="glass"] .ps-song small { display: none; } .ps[data-top="glass"] .ps-art canvas, .ps[data-top="glass"] .ps-art img { width: 22px; height: 30px; }
-.ps[data-top="glass"] .ps-up button { border-radius: 18px; border-color: rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .08); } .ps[data-top="glass"] .ps-up button:hover { background: rgba(255, 255, 255, .18); }
-.ps[data-top="dial"] .ps-top { align-items: start; } .ps[data-top="dial"] .ps-song { height: 50px; padding: 0 18px 0 12px; border-radius: 0 0 6px 6px; background: linear-gradient(90deg, rgba(0, 0, 0, .3), transparent 9px), #24435a; box-shadow: 0 6px 14px rgba(0, 0, 0, .4), inset 0 -1px 0 rgba(255, 255, 255, .16); } .ps[data-top="dial"] .ps-song:hover { background-color: #2d5470; } .ps[data-top="dial"] .ps-song b { text-decoration: none; } .ps[data-top="dial"] .ps-art { display: none; } .ps[data-top="dial"] .ps-song small { color: #bfe0ee; } .ps[data-top="dial"] .ps-up { margin-top: 8px; }
 
 .ps-stage { position: relative; flex: 1 1 0; min-height: 0; }
 .ps-pages { position: absolute; inset: 2px 16px 12px; display: flex; justify-content: center; align-items: center; perspective: 2400px; }
@@ -60,27 +51,24 @@ body[data-piano] .corner { z-index: 33; top: calc(10px + env(safe-area-inset-top
 .ps-seg { display: inline-flex; align-items: center; } .ps-seg > span { padding: 0 6px 0 8px; color: var(--dim); font-weight: 700; display: inline-flex; align-items: center; gap: 8px; } .ps-seg button { height: 38px; padding: 0 9px; border: 0; background: none; font-weight: 700; white-space: nowrap; color: #aeb9c9; } .ps-seg button:hover { color: #fff; } .ps-seg button[aria-checked="true"] { color: #fff; box-shadow: inset 0 -2px 0 var(--a); }
 .ps-step { display: inline-flex; align-items: center; } .ps-step button { width: 34px; height: 38px; padding: 0; border: 0; border-radius: 8px; background: none; font-size: 19px; line-height: 1; color: #dbe2ec; } .ps-step button:hover { background: rgba(255, 255, 255, .08); } .ps-step output { min-width: 96px; text-align: center; font-weight: 700; white-space: nowrap; }
 .ps-pop { position: absolute; right: 18px; bottom: calc(100% + 8px); display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--edge); background: #0b0f16; box-shadow: 0 10px 26px rgba(0, 0, 0, .5); } .ps-pop input { width: 190px; height: 44px; margin: 0; accent-color: var(--a); } .ps-pop output { min-width: 42px; text-align: right; font-weight: 700; }
-.ps[data-foot="islands"] .ps-foot { background: none; padding: 8px 18px 12px; } .ps[data-foot="islands"] .ps-time { padding: 2px 18px 2px 3px; border: 1px solid rgba(255, 255, 255, .1); border-radius: 23px; background: rgba(9, 12, 18, .9); } .ps[data-foot="islands"] .ps-g { justify-self: start; padding: 3px 8px; border-radius: 23px; background: rgba(9, 12, 18, .9); border: 1px solid rgba(255, 255, 255, .1); } .ps[data-foot="islands"] .ps-g.r { justify-self: end; } .ps[data-foot="islands"] .ps-g.m:has(.ps-ped) { padding: 0; border: 0; background: none; } .ps[data-foot="islands"] .ps-b { border-radius: 19px; } .ps[data-foot="islands"] .ps-ped { height: 44px; border-radius: 22px; padding: 0 26px; }
-.ps[data-foot="icons"] .ps-foot { background: linear-gradient(#1a1d23, #0d0f13 5px, #090b0f); } .ps[data-foot="icons"] .ps-row { display: flex; justify-content: center; gap: 6px; } .ps[data-foot="icons"] .ps-g { gap: 2px; } .ps[data-foot="icons"] .ps-g > .ps-b:not(.ps-ped), .ps[data-foot="icons"] .ps-seg.l { height: 44px; } .ps[data-foot="icons"] .ps-g > .ps-b:not(.ps-ped) { flex-direction: column; gap: 4px; padding: 0 12px; font-size: 11px; line-height: 1; } .ps[data-foot="icons"] .ps-main { width: 40px; height: 40px; padding: 0; border-radius: 50%; } .ps[data-foot="icons"] .ps-main > :not(svg) { display: none; } .ps[data-foot="icons"] .ps-time { width: min(1100px, 100%); margin: 0 auto; } .ps[data-foot="icons"] .ps-ped { margin: 0 14px; } .ps[data-foot="icons"] .ps-pop { right: 50%; transform: translateX(50%); }
 
-@media (max-width: 1240px) { .ps-b kbd, .ps-song kbd { display: none; } .ps-turn { width: 330px; } .ps-turn button { --x: calc(var(--at) * 112px); } .ps-top { gap: 10px; } .ps-step .w { display: none; } .ps-step output { min-width: 50px; } .ps[data-top="glass"] .ps-turn button { --x: calc(var(--at) * 112px); } .ps[data-top="glass"] .ps-turn i { width: 132px; margin-left: -66px; } }
+@media (max-width: 1240px) { .ps-b kbd, .ps-song kbd { display: none; } .ps-turn { width: 330px; } .ps-turn button { --x: calc(var(--at) * 112px); } .ps-top { gap: 10px; } .ps-step .w { display: none; } .ps-step output { min-width: 50px; } }
 @media (max-width: 1290px) { .ps[data-mode="learn"] .ps-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 10px; } .ps[data-mode="learn"] .ps-g { justify-content: center; } }
 @media (max-width: 1020px) { .ps-song small, .ps-up.two > span, .ps-up.two kbd { display: none; } .ps-up.two button { width: 76px; height: 42px; padding: 0 6px; justify-content: center; font-size: 11.5px; line-height: 1.2; white-space: normal; } }
 @media (max-width: 760px) {
-  .ps-top { height: auto; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; padding: 6px 58px 2px 8px; } .ps-turn { grid-column: 1 / -1; grid-row: 2; justify-self: center; margin-right: -50px; } .ps-song { gap: 8px; } .ps-song b { font-size: 15px; } .ps-song:has(+ .ps-turn + .two) .ps-art { display: none; } .ps-song:has(+ .ps-turn + .two) b { font-size: 12.5px !important; line-height: 1.2; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; } .ps[data-top="glass"] .ps-song:has(+ .ps-turn + .two), .ps[data-top="dial"] .ps-song:has(+ .ps-turn + .two) { padding: 0 8px; } .ps[data-top="dial"] .ps-top { padding-top: 0; }
-  .ps-up { position: relative; gap: 0; } .ps-up.two > span { display: block; position: absolute; top: 1px; font-size: 11px; line-height: 12px; } .ps-up button, .ps[data-top="glass"] .ps-up button { height: 44px; padding: 0 3px; border: 0; background: none; font-size: 11.5px; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: rgba(255, 255, 255, .4); } .ps-up.two button { width: auto; height: 44px; padding: 11px 3px 0 !important; white-space: nowrap; } .ps-up:not(.two) button { height: 44px; padding: 0 8px; }
-  .ps-foot { padding: 4px 8px 8px; } .ps-row, .ps[data-foot="icons"] .ps-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 8px; } .ps-g, .ps-g.r { justify-content: center; } .ps-b, .ps-step, .ps-step button, .ps-seg, .ps-seg button { height: 44px; } .ps-step button { width: 44px; } .ps-b { min-width: 44px; padding: 0 9px; } .ps-seg button { padding: 0 9px; } .ps-seg > span { display: none; }
-  .ps-pages { inset: 2px 6px 8px; } .ps-main { width: 44px; padding: 0; } .ps-main span { display: none; } .ps-pop, .ps[data-foot="icons"] .ps-pop { right: 50%; transform: translateX(50%); }
+  .ps-top { height: auto; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; padding: 6px 58px 2px 8px; } .ps-turn { grid-column: 1 / -1; grid-row: 2; justify-self: center; margin-right: -50px; } .ps-song { gap: 8px; } .ps-song b { font-size: 15px; } .ps-song:has(+ .ps-turn + .two) .ps-art { display: none; } .ps-song:has(+ .ps-turn + .two) b { font-size: 12.5px; line-height: 1.2; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .ps-up { position: relative; gap: 0; } .ps-up.two > span { display: block; position: absolute; top: 1px; font-size: 11px; line-height: 12px; } .ps-up button { height: 44px; padding: 0 3px; border: 0; background: none; font-size: 11.5px; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: rgba(255, 255, 255, .4); } .ps-up.two button { width: auto; height: 44px; padding: 11px 3px 0; white-space: nowrap; } .ps-up:not(.two) button { height: 44px; padding: 0 8px; }
+  .ps-foot { padding: 4px 8px 8px; } .ps-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 8px; } .ps-g, .ps-g.r { justify-content: center; } .ps-b, .ps-step, .ps-step button, .ps-seg, .ps-seg button { height: 44px; } .ps-step button { width: 44px; } .ps-b { min-width: 44px; padding: 0 9px; } .ps-seg button { padding: 0 9px; } .ps-seg > span { display: none; }
+  .ps-pages { inset: 2px 6px 8px; } .ps-main { width: 44px; padding: 0; } .ps-main span { display: none; } .ps-pop { right: 50%; transform: translateX(50%); }
   body[data-piano] .corner { top: calc(6px + env(safe-area-inset-top, 0px)); right: 8px; } body[data-piano] .lane { top: calc(108px + env(safe-area-inset-top, 0px)); }
 }
 @media (max-height: 520px) and (orientation: landscape) {
-  .ps-top { height: 50px; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); padding: 0 58px 0 8px; gap: 6px; } .ps-turn { grid-column: auto; grid-row: auto; margin: 0 -50px 0 0; width: 268px; } .ps-turn button { font-size: 16px; --x: calc(var(--at) * 86px); padding: 0 6px; } .ps-turn button:not([aria-checked="true"]) { font-size: 12px; } .ps[data-top="glass"] .ps-turn button { font-size: 13px; --x: calc(var(--at) * 96px); } .ps[data-top="glass"] .ps-turn i { width: 108px; margin-left: -54px; } .ps[data-top="dial"] .ps-turn { width: 268px; --deg: 11.5deg; } .ps[data-top="dial"] .ps-turn button:not([aria-checked="true"]) { font-size: 12px; } .ps-song b { font-size: 14px; }
-  .ps-foot { flex-flow: row wrap; align-items: center; gap: 0 8px; padding: 2px 8px 4px; } .ps-time { flex: 1 1 320px; } .ps-main { width: 44px; padding: 0; } .ps-main span { display: none; } .ps-row, .ps[data-foot="icons"] .ps-row { flex: 0 1 auto; display: flex; flex-wrap: nowrap; gap: 2px; } .ps-g { flex-wrap: nowrap; } .ps[data-mode="learn"] .ps-row, .ps[data-mode="free"] .ps-row { flex-wrap: nowrap; margin: 0 auto; } .ps:not([data-foot="icons"]) .ps-b .w { display: none; } .ps[data-foot="islands"] .ps-foot { padding: 2px 8px 4px; } .ps[data-foot="islands"] .ps-time, .ps[data-foot="islands"] .ps-g { padding-block: 0; } .ps-b, .ps-step, .ps-step button, .ps-seg, .ps-seg button { height: 44px; } .ps-step button { width: 44px; } .ps-b { min-width: 44px; padding: 0 7px; } .ps-seg > span, .ps-step .w { display: none; } .ps-step output { min-width: 42px; }
-  .ps-up.two > span { display: none; } .ps-up.two button { width: 72px; height: 42px; padding: 0 5px !important; white-space: normal; text-decoration: none; } .ps-up:not(.two) button { height: 42px; }
+  .ps-top { height: 50px; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); padding: 0 58px 0 8px; gap: 6px; } .ps-turn { grid-column: auto; grid-row: auto; margin: 0 -50px 0 0; width: 268px; } .ps-turn button { font-size: 16px; --x: calc(var(--at) * 86px); padding: 0 6px; } .ps-turn button:not([aria-checked="true"]) { font-size: 12px; } .ps-song b { font-size: 14px; }
+  .ps-foot { flex-flow: row wrap; align-items: center; gap: 0 8px; padding: 2px 8px 4px; } .ps-time { flex: 1 1 320px; } .ps-main { width: 44px; padding: 0; } .ps-main span { display: none; } .ps-row { flex: 0 1 auto; display: flex; flex-wrap: nowrap; gap: 2px; } .ps-g { flex-wrap: nowrap; } .ps[data-mode="learn"] .ps-row, .ps[data-mode="free"] .ps-row { flex-wrap: nowrap; margin: 0 auto; } .ps-b .w { display: none; } .ps-b, .ps-step, .ps-step button, .ps-seg, .ps-seg button { height: 44px; } .ps-step button { width: 44px; } .ps-b { min-width: 44px; padding: 0 7px; } .ps-seg > span, .ps-step .w { display: none; } .ps-step output { min-width: 42px; }
+  .ps-up.two > span { display: none; } .ps-up.two button { width: 72px; height: 42px; padding: 0 5px; white-space: normal; text-decoration: none; } .ps-up:not(.two) button { height: 42px; }
   body[data-piano] .corner { top: calc(3px + env(safe-area-inset-top, 0px)); right: 8px; } body[data-piano] .lane { top: calc(56px + env(safe-area-inset-top, 0px)); }
 }
-@media (max-width: 760px) and (orientation: landscape) { .ps[data-foot="icons"] .ps-b .w { display: none; } }
-@media (max-width: 340px) { .ps-top { padding: 6px 52px 2px 2px; gap: 0; } .ps-up.two button { font-size: 11px; padding: 11px 1px 0 !important; } .ps-song:has(+ .ps-turn + .two) .ps-art { display: grid; } .ps-song:has(+ .ps-turn + .two) > span { display: none; } .ps .ps-song.ps-song:has(+ .ps-turn + .two) { padding: 0; min-width: 44px; justify-content: center; } }
+@media (max-width: 340px) { .ps-top { padding: 6px 52px 2px 2px; gap: 0; } .ps-up.two button { font-size: 11px; padding: 11px 1px 0; } .ps-song:has(+ .ps-turn + .two) .ps-art { display: grid; } .ps-song:has(+ .ps-turn + .two) > span { display: none; } .ps-song:has(+ .ps-turn + .two) { padding: 0; min-width: 44px; justify-content: center; } }
 @media (pointer: coarse) { .ps kbd { display: none; } }
 @media (prefers-reduced-motion: reduce) { .ps-turn button { transition: none; animation: none !important; } }
 ${KEYS_CSS}
@@ -99,12 +87,11 @@ const DO = [['free', 'Free play'], ['listen', 'Listen'], ['learn', 'Learn']];
 
 export function pianoStyle() { if (!document.getElementById('ps-css')) { const s = el('style', '', CSS); s.id = 'ps-css'; document.head.append(s); } }
 
-// `look`: the choices (pure/pianolooks.js); `stage`: the pages; `on`: what each press does.
-export function makePianoScreen({ look, stage, on, coarse, midi, host = null }) {
+// `stage`: the pages; `on`: what each press does.
+export function makePianoScreen({ stage, on, coarse, midi, host = null }) {
   pianoStyle();
-  const W = WORLDS[WORLD], root = el('section', 'ps'); root.setAttribute('aria-label', 'The piano');
-  for (const k of ['top', 'foot', 'press', 'letters']) root.dataset[k] = look[k];
-  for (const [k, v] of [['--a', W.accent], ['--r', W.right], ['--l', W.left]]) root.style.setProperty(k, v);
+  const root = el('section', 'ps'); root.setAttribute('aria-label', 'The piano');
+  for (const [k, v] of [['--a', COLOURS.accent], ['--r', COLOURS.right], ['--l', COLOURS.left]]) root.style.setProperty(k, v);
   const btn = (cls, fn, ...kids) => { const b = el('button', cls, ...kids); b.type = 'button'; b.addEventListener('click', e => { fn(); if (e.detail) b.blur(); }); return b; };
   // A button's words may not fit a small screen: its name stays.
   const say = (b, label) => { b.setAttribute('aria-label', label); return b; }, name_ = (b, text) => { const w = b.querySelector('.w'); if (w.textContent !== text) { w.textContent = text; say(b, text); } }, press = (b, v) => b.setAttribute('aria-pressed', String(!!v)), kbd = t => el('kbd', '', t);
@@ -118,14 +105,14 @@ export function makePianoScreen({ look, stage, on, coarse, midi, host = null }) 
 
   // On top: the song book, the three things to do turning round the one picked, the ways to stand up.
   const art = el('i', 'ps-art'), title = el('b'), small = el('small'), song = btn('ps-song', () => on.songs(), art, el('span', '', small, title), kbd('Enter'));
-  const turn = el('div', 'ps-turn'), modes = pick(turn, 'What to do', DO, k => on.mode(k)), ticks = el('canvas'); turn.prepend(ticks, el('i'));
+  const turn = el('div', 'ps-turn'), modes = pick(turn, 'What to do', DO, k => on.mode(k)); turn.prepend(el('i'));
   modes.all.forEach((b, k) => { b.dataset.do = k; });
-  const [stopWord, keepWord] = LEAVE[look.leave], stopText = el('span'), stop = btn('ps-stand', () => on.stand(false), kbd('Esc'), stopText), keep = btn('ps-leave', () => on.stand(true), keepWord), upName = el('span', '', 'Stand up'), up = el('div', 'ps-up', upName, el('div', '', stop, keep));
+  const stopText = el('span'), stop = btn('ps-stand', () => on.stand(false), kbd('Esc'), stopText), keep = btn('ps-leave', () => on.stand(true), 'Leave it playing'), upName = el('span', '', 'Stand up'), up = el('div', 'ps-up', upName, el('div', '', stop, keep));
   up.setAttribute('role', 'group'); up.setAttribute('aria-label', 'Stand up');
   const top = el('header', 'ps-top', song, turn, up);
 
   const place = el('div', 'ps-stage', stage.el), word = el('div', 'ps-word'), live = el('div', 'ps-live'); live.setAttribute('aria-live', 'polite'); word.hidden = true; place.append(word, live);
-  const wide = () => root.clientWidth || innerWidth, keys = makeKeyboard({ on, ink: W.ink, look, wide });
+  const wide = () => root.clientWidth || innerWidth, keys = makeKeyboard({ on, ink: COLOURS.ink, wide });
 
   // At the foot: where one is in the song, and what goes with each thing to do, the pedal in the middle under the keys.
   const t0 = el('span'), t1 = el('span'), wave = el('canvas'), seek = el('input'); Object.assign(seek, { type: 'range', min: 0, max: 1000, step: 1 }); seek.setAttribute('aria-label', 'Where in the song');
@@ -154,11 +141,7 @@ export function makePianoScreen({ look, stage, on, coarse, midi, host = null }) 
     modes.all.forEach((b, k) => { const d = (ORDER.indexOf(k) - i + n) % n, at = d === n - 1 ? -1 : d, was = b.style.getPropertyValue('--at'); if (was !== '' && Math.abs(at - was) === 2) { b.classList.remove('round'); void b.offsetWidth; b.classList.add('round'); } b.style.setProperty('--at', at); });
     modes.set(mode);
   }
-  function drawTicks() {
-    if (look.top !== 'dial') return; const w = ticks.clientWidth, deg = parseFloat(getComputedStyle(turn).getPropertyValue('--deg')); if (!w) return; ticks.width = w * 2; ticks.height = 88; const g = ticks.getContext('2d'); g.scale(2, 2); g.lineCap = 'round';
-    for (let i = -9; i <= 9; i++) { const a = (i * deg) / 6, r = (a * Math.PI) / 180, long_ = i % 6 ? 4 : 7, x = Math.sin(r), y = Math.cos(r); g.strokeStyle = `rgba(255,255,255,${0.62 - Math.abs(i) / 18})`; g.lineWidth = i % 6 ? 1.2 : 2; g.beginPath(); g.moveTo(w / 2 + x * 424, 426 - y * 424); g.lineTo(w / 2 + x * (424 - long_), 426 - y * (424 - long_)); g.stroke(); }
-  }
-  const fits = new ResizeObserver(() => { keys.build(); stage.fit(); waveOf = ''; drawTicks(); if (state.mode) show({}); }); fits.observe(root); fits.observe(place);
+  const fits = new ResizeObserver(() => { keys.build(); stage.fit(); waveOf = ''; if (state.mode) show({}); }); fits.observe(root); fits.observe(place);
   (host || document.body).append(root); if (!host) document.body.dataset.piano = '';
 
   function drawWave(data, loop) {
@@ -166,7 +149,7 @@ export function makePianoScreen({ look, stage, on, coarse, midi, host = null }) 
     const n = Math.floor(w / 5), key = `${data.id}:${n}:${loop}`; if (key === waveOf) return; waveOf = key;
     wave.width = w * 2; wave.height = 60; const g = wave.getContext('2d'); g.scale(2, 2);
     loudness(data, n).forEach((v, i) => { const h = 2 + v * 22, t = (i / n) * data.duration; g.fillStyle = loop && (t < loop[0] || t > loop[1]) ? 'rgba(255,255,255,.14)' : 'rgba(255,255,255,.4)'; g.fillRect(i * 5, 15 - h / 2, 3, h); });
-    if (loop) { g.fillStyle = W.accent; for (const t of loop) g.fillRect((t / data.duration) * w - 1, 0, 2, 30); }
+    if (loop) { g.fillStyle = COLOURS.accent; for (const t of loop) g.fillRect((t / data.duration) * w - 1, 0, 2, 30); }
     shade.width = wave.width; shade.height = 60; shade.getContext('2d').drawImage(wave, 0, 0); seenAt = -1;
   }
   const shade = el('canvas'); let seenAt = -1;
@@ -175,17 +158,17 @@ export function makePianoScreen({ look, stage, on, coarse, midi, host = null }) 
     const now = clock(Math.max(0, at)); if (t0.textContent !== now) t0.textContent = now; if (!holding) seek.value = Math.round((at / data.duration) * 1000);
     const x = Math.round((at / data.duration) * wave.width); if (x === seenAt || !waveOf) return; seenAt = x;
     seek.setAttribute('aria-valuetext', `${now} of ${clock(data.duration)}`);
-    const g = wave.getContext('2d'); g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, wave.width, 60); g.drawImage(shade, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = W.accent; g.fillRect(0, 0, x, 60); g.globalCompositeOperation = 'source-over'; g.fillStyle = '#fff'; g.fillRect(Math.max(0, Math.min(wave.width - 4, x - 2)), 0, 4, 60); g.restore();
+    const g = wave.getContext('2d'); g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, wave.width, 60); g.drawImage(shade, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = COLOURS.accent; g.fillRect(0, 0, x, 60); g.globalCompositeOperation = 'source-over'; g.fillStyle = '#fff'; g.fillRect(Math.max(0, Math.min(wave.width - 4, x - 2)), 0, 4, 60); g.restore();
   }
   // Everything that changes when something is pressed.
   function show(change) {
     const was = state; state = { ...state, ...change };
-    const s = state, d = s.data, free = s.mode === 'free', name = NAMES[look.name];
+    const s = state, d = s.data, free = s.mode === 'free', name = 'Song book';
     root.dataset.mode = s.mode; if (was.mode !== s.mode) { seat(s.mode); FOOT[s.mode].forEach((list, i) => groups[i].replaceChildren(...list)); }
     title.textContent = d && !free ? d.title : name; small.textContent = d && !free ? name : ''; small.hidden = !small.textContent; song.setAttribute('aria-label', d && !free ? `${name}. Now ${d.title}, ${d.credit}` : name);
     const pic = d && !free ? s.cover?.(d.id) : null; if (pic ? art.firstChild !== pic : !art.querySelector('svg')) art.replaceChildren(pic || icon(I.book, 22));
     // With nothing playing there is one way to stand up, and it says so itself.
-    up.classList.toggle('two', !!s.music); upName.hidden = keep.hidden = !s.music; stopText.textContent = s.music ? stopWord : 'Stand up';
+    up.classList.toggle('two', !!s.music); upName.hidden = keep.hidden = !s.music; stopText.textContent = s.music ? 'Stop the music' : 'Stand up';
     time.hidden = free || !d; duet.hidden = !d?.duet; pedal.disabled = !free; rows.el.hidden = coarse; plug.hidden = !midi; for (const g of groups) g.hidden = [...g.children].every(c => c.hidden);
     if (d) { long = d.duration; t1.textContent = clock(long); if (!time.hidden) drawWave(d, s.loop); parts.show(s.parts || []); }
     playWord.textContent = s.playing ? 'Pause' : 'Play'; say(play, playWord.textContent); if (play.dataset.is !== playWord.textContent) { play.dataset.is = playWord.textContent; play.querySelector('svg')?.remove(); play.prepend(icon(s.playing ? I.pause : I.play)); }
