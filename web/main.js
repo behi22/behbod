@@ -1374,6 +1374,7 @@ camera.position.copy(start.p); camLook.copy(start.l);
 lights.adopt();
 built(1);
 if (tvMatch) soon('match', () => tvMatch.first());
+soon('flaps', screens.firstFlaps);
 const asked = setDown(engine.askShaders()), looks = paintAhead(Object.keys(LIGHTS), pause);
 // The coffee table is laid, the wall pieces are up and the rugs lie before anyone comes in; a file that is slow holds the door for 8
 // seconds at most, all of them together.

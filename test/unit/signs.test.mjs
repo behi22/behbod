@@ -48,3 +48,15 @@ test('a stand shows what has been won, and only that, and keeps it through a ful
   panels.showUnlocks(['kit', 'gold', 'visor', 'vault']);
   for (const k of ['unlock_kit', 'unlock_gold', 'unlock_visor']) assert.deepEqual(words[k].filter(t => /LOCKED/.test(t)), ['UNLOCKED'], k);
 });
+
+test('while the house loads a row of the about board goes to the graphics card mid-turn, down to quite flat, then the board as it stands', () => {
+  const did = [], logged = { g: new Proxy({}, { get: (_, k) => (...a) => { did.push([k, ...a]); return {}; }, set: () => true }), t: { set needsUpdate(on) { did.push(['sent']); } } };
+  const panels = makePanels((w, h) => (w === 1020 ? { ...fakeSurface(w, h), ...logged, t: logged.t } : fakeSurface(w, h)), { weather: () => 'clear', videos: () => [], projects: [] });
+  did.length = 0; panels.firstFlaps();
+  const sent = did.flatMap(([k], i) => (k === 'sent' ? [i] : [])), leaves = did.flatMap(([k, , y], i) => (k === 'scale' ? [{ i, y, letter: did.slice(i).find(([w]) => w === 'fillText')?.[1] }] : []));
+  assert.equal(sent.length, 2);
+  assert.equal(leaves.map(l => l.letter).join(''), 'BBBBBBBDDDDDDD');
+  assert.deepEqual([Math.min(...leaves.map(l => l.y)), Math.max(...leaves.map(l => l.y))], [0.02, 1]);
+  assert.ok(leaves.every(l => l.i < sent[0]));
+  assert.ok(did.slice(sent[0], sent[1]).some(([k, word]) => k === 'fillText' && word === 'ABOUT'));
+});
