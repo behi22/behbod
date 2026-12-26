@@ -76,10 +76,10 @@ function tileNoise(size, cells, seed) {
   }
   return out;
 }
-function layers(size, seed, octaves) {
+function* layers(size, seed, octaves) {
   const out = new Float32Array(size * size);
   let total = 0;
-  for (const [cells, weight] of octaves) { const n = tileNoise(size, cells, seed + cells * 31); for (let i = 0; i < out.length; i++) out[i] += n[i] * weight; total += weight; }
+  for (const [cells, weight] of octaves) { const n = tileNoise(size, cells, seed + cells * 31); for (let i = 0; i < out.length; i++) out[i] += n[i] * weight; total += weight; yield; }
   for (let i = 0; i < out.length; i++) out[i] /= total;
   return out;
 }
@@ -107,35 +107,27 @@ function normals(size, height, strength) {
 
 // The three kinds of surface detail: `map` tints the colour, `rough` (its green channel) scales the roughness,
 // `normal` roughens the surface. Each is a picture of `size` pixels that repeats every `metres`. Drawing them is
-// the heaviest sum in making the rooms ready, so `pause` (if given) is awaited between the kinds.
-export async function makeDetail(size = 256, pause) {
+// the heaviest sum in making the rooms ready, so it is written as steps, for stepsInSlices.
+export function* detailSteps(size = 256) {
   // Poured concrete and paint: slow mottling, fine pores.
-  const slow = layers(size, 11, [[4, 1], [9, 0.6], [22, 0.3]]), fine = layers(size, 23, [[40, 1], [90, 0.5]]);
-  const mottle = {
-    metres: 3.2,
-    map: picture(size, i => { const v = 255 * (0.78 + 0.22 * slow[i] + 0.03 * (fine[i] - 0.5)); return [v, v, v]; }, true),
-    rough: picture(size, i => { const v = 255 * Math.min(1, 0.8 + 0.2 * slow[i]); return [v, v, v]; }, false),
-    normal: normals(size, fine.map((v, i) => v * 0.3 + slow[i] * 0.7), 0.6),
-  };
-  await pause?.();
+  const slow = yield* layers(size, 11, [[4, 1], [9, 0.6], [22, 0.3]]), fine = yield* layers(size, 23, [[40, 1], [90, 0.5]]);
+  const mottle = { metres: 3.2 };
+  mottle.map = picture(size, i => { const v = 255 * (0.78 + 0.22 * slow[i] + 0.03 * (fine[i] - 0.5)); return [v, v, v]; }, true); yield;
+  mottle.rough = picture(size, i => { const v = 255 * Math.min(1, 0.8 + 0.2 * slow[i]); return [v, v, v]; }, false); yield;
+  mottle.normal = normals(size, fine.map((v, i) => v * 0.3 + slow[i] * 0.7), 0.6); yield;
   // A sealed floor: polished where it is walked on, duller in patches.
-  const wear = layers(size, 37, [[3, 1], [7, 0.7], [16, 0.35]]);
-  const floor = {
-    metres: 4.5,
-    map: picture(size, i => { const v = 255 * (0.82 + 0.18 * wear[i]); return [v, v, v]; }, true),
-    rough: picture(size, i => { const v = 255 * Math.min(1, 0.5 + 0.9 * Math.pow(wear[i], 1.5)); return [v, v, v]; }, false),
-    normal: normals(size, wear, 0.5),
-  };
-  await pause?.();
+  const wear = yield* layers(size, 37, [[3, 1], [7, 0.7], [16, 0.35]]), floor = { metres: 4.5 };
+  floor.map = picture(size, i => { const v = 255 * (0.82 + 0.18 * wear[i]); return [v, v, v]; }, true); yield;
+  floor.rough = picture(size, i => { const v = 255 * Math.min(1, 0.5 + 0.9 * Math.pow(wear[i], 1.5)); return [v, v, v]; }, false); yield;
+  floor.normal = normals(size, wear, 0.5); yield;
   // Brushed steel: fine streaks one way.
-  const streak = new Float32Array(size * size), lines = tileNoise(size, size / 2, 5), drift = tileNoise(size, 8, 9);
+  const streak = new Float32Array(size * size), lines = tileNoise(size, size / 2, 5); yield;
+  const drift = tileNoise(size, 8, 9), brushed = { metres: 0.6 };
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) streak[y * size + x] = lines[y * size] * 0.75 + drift[y * size + x] * 0.25;
-  const brushed = {
-    metres: 0.6,
-    map: picture(size, i => { const v = 255 * (0.88 + 0.12 * streak[i]); return [v, v, v]; }, true),
-    rough: picture(size, i => { const v = 255 * (0.7 + 0.3 * streak[i]); return [v, v, v]; }, false),
-    normal: normals(size, streak, 0.5),
-  };
+  yield;
+  brushed.map = picture(size, i => { const v = 255 * (0.88 + 0.12 * streak[i]); return [v, v, v]; }, true); yield;
+  brushed.rough = picture(size, i => { const v = 255 * (0.7 + 0.3 * streak[i]); return [v, v, v]; }, false); yield;
+  brushed.normal = normals(size, streak, 0.5);
   for (const d of [mottle, floor, brushed]) for (const t of [d.map, d.rough, d.normal]) t.repeat.setScalar(1 / d.metres);
   return { mottle, floor, brushed };
 }
