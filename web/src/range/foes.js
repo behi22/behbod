@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lit } from './lit.js';
 import { spring, springStep, kick, critical } from '../pure/springs.js';
 import { penOf } from '../pure/pen.js';
+import { inSlices } from '../pure/slices.js';
 
 // Every robot has its own materials, so each can flash when hit and run hot when hurt; its meshes are shared by the pool.
 const PAL = { shell: 0xece7dd, cream: 0xd3ccbf, orange: 0xff6a1c, char: 0x2a2d34, ink: 0x131519, steel: 0x8a919b };
@@ -57,28 +58,28 @@ function walkerGeo(q) {
     put(sph(0.078, 14, 10), cream, [0, -0.31, 0], [0, 0, 0], [0.86, 1.1, 0.78]),
     put(cap(0.024, 0.045, 8), cream, [0.055, -0.285, 0], [0, 0, -0.5]),
   ];
-  const slats = [0, 1, 2].map(i => put(rb(0.012, 0.018, 0.17, 0.006), steel, [0.222, 0.06 + i * 0.04, 0]));
+  const slats = () => [0, 1, 2].map(i => put(rb(0.012, 0.018, 0.17, 0.006), steel, [0.222, 0.06 + i * 0.04, 0]));
   return {
-    pelvis: merge([put(rb(0.26, 0.16, 0.3, 0.06), char), put(rb(0.3, 0.05, 0.35, 0.02), orange, [0, 0.07, 0]),
+    pelvis: () => merge([put(rb(0.26, 0.16, 0.3, 0.06), char), put(rb(0.3, 0.05, 0.35, 0.02), orange, [0, 0.07, 0]),
       put(sph(0.07, 12, 8), char, [0, -0.05, 0.12]), put(sph(0.07, 12, 8), char, [0, -0.05, -0.12])]),
-    torso: merge([put(lathe(egg, 28), shell, [0, 0, 0], [0, 0, 0], [0.84, 1, 1]), put(tor(0.214, 0.026, 32, 8), orange, [0, -0.12, 0], [PI / 2, 0, 0], [0.84, 1, 1]),
+    torso: () => merge([put(lathe(egg, 28), shell, [0, 0, 0], [0, 0, 0], [0.84, 1, 1]), put(tor(0.214, 0.026, 32, 8), orange, [0, -0.12, 0], [PI / 2, 0, 0], [0.84, 1, 1]),
       put(tor(0.088, 0.02, 24, 8), char, [0, 0.02, 0.255]), put(tor(0.088, 0.02, 24, 8), char, [0, 0.02, -0.255]),
-      put(rb(0.03, 0.15, 0.2, 0.012), ink, [0.205, 0.1, 0]), ...slats,
+      put(rb(0.03, 0.15, 0.2, 0.012), ink, [0.205, 0.1, 0]), ...slats(),
       put(rb(0.13, 0.3, 0.3, 0.05), cream, [-0.2, 0.03, 0]), put(rb(0.145, 0.06, 0.31, 0.025), orange, [-0.2, 0.19, 0]),
       put(cyl(0.028, 0.028, 0.08, 10), char, [-0.27, -0.05, 0.08], [0, 0, PI / 2]), put(cyl(0.028, 0.028, 0.08, 10), char, [-0.27, -0.05, -0.08], [0, 0, PI / 2]),
       put(cyl(0.065, 0.075, 0.1, 14), char, [0, 0.33, 0])]),
-    core: merge([put(disc(0.072), 0xffffff, [0, 0.02, 0.258]), put(disc(0.072), 0xffffff, [0, 0.02, -0.258], [0, PI, 0])]),
-    head: merge([put(rb(0.3, 0.25, 0.33, 0.085), shell), put(rb(0.22, 0.045, 0.335, 0.02), orange, [-0.02, 0.12, 0]),
+    core: () => merge([put(disc(0.072), 0xffffff, [0, 0.02, 0.258]), put(disc(0.072), 0xffffff, [0, 0.02, -0.258], [0, PI, 0])]),
+    head: () => merge([put(rb(0.3, 0.25, 0.33, 0.085), shell), put(rb(0.22, 0.045, 0.335, 0.02), orange, [-0.02, 0.12, 0]),
       put(cyl(0.072, 0.072, 0.04, 20), orange, [-0.01, 0, 0.175], [PI / 2, 0, 0]), put(cyl(0.072, 0.072, 0.04, 20), orange, [-0.01, 0, -0.175], [PI / 2, 0, 0]),
       put(cyl(0.04, 0.04, 0.012, 14), char, [-0.01, 0, 0.199], [PI / 2, 0, 0]), put(cyl(0.04, 0.04, 0.012, 14), char, [-0.01, 0, -0.199], [PI / 2, 0, 0]),
       put(rb(0.1, 0.03, 0.2, 0.012), char, [0.12, -0.125, 0]), put(cyl(0.009, 0.012, 0.16, 8), char, [-0.07, 0.205, 0])]),
-    face: put(rb(0.035, 0.175, 0.255, 0.045), 0xffffff, [0.135, 0, 0]),
-    eyes: merge([put(rb(0.012, 0.06, 0.045, 0.012), 0xffffff, [0, 0, 0.06]), put(rb(0.012, 0.06, 0.045, 0.012), 0xffffff, [0, 0, -0.06])]),
-    lamps: merge([put(tor(0.048, 0.008, 18, 6), 0xffffff, [-0.01, 0, 0.207]), put(tor(0.048, 0.008, 18, 6), 0xffffff, [-0.01, 0, -0.207]), put(sph(0.026, 10, 8), 0xffffff, [-0.07, 0.295, 0])]),
-    armL: merge(side(1)), armR: merge(side(-1)), fore: merge(fore()),
-    thigh: merge([put(sph(0.08, 14, 10), char), put(cap(0.074, 0.22), char, [0, -0.2, 0]), put(rb(0.05, 0.22, 0.13, 0.02), cream, [0.06, -0.2, 0])]),
-    shin: merge([put(sph(0.072, 12, 8), char), put(rb(0.07, 0.1, 0.13, 0.03), orange, [0.065, 0.005, 0]), put(cyl(0.078, 0.1, 0.3, 16), shell, [0, -0.18, 0])]),
-    foot: merge([put(rb(0.28, 0.1, 0.17, 0.045), char, [0.045, -0.03, 0]), put(rb(0.1, 0.085, 0.175, 0.04), orange, [0.15, -0.03, 0]), put(rb(0.29, 0.025, 0.18, 0.01), ink, [0.045, -0.072, 0])]),
+    face: () => put(rb(0.035, 0.175, 0.255, 0.045), 0xffffff, [0.135, 0, 0]),
+    eyes: () => merge([put(rb(0.012, 0.06, 0.045, 0.012), 0xffffff, [0, 0, 0.06]), put(rb(0.012, 0.06, 0.045, 0.012), 0xffffff, [0, 0, -0.06])]),
+    lamps: () => merge([put(tor(0.048, 0.008, 18, 6), 0xffffff, [-0.01, 0, 0.207]), put(tor(0.048, 0.008, 18, 6), 0xffffff, [-0.01, 0, -0.207]), put(sph(0.026, 10, 8), 0xffffff, [-0.07, 0.295, 0])]),
+    armL: () => merge(side(1)), armR: () => merge(side(-1)), fore: () => merge(fore()),
+    thigh: () => merge([put(sph(0.08, 14, 10), char), put(cap(0.074, 0.22), char, [0, -0.2, 0]), put(rb(0.05, 0.22, 0.13, 0.02), cream, [0.06, -0.2, 0])]),
+    shin: () => merge([put(sph(0.072, 12, 8), char), put(rb(0.07, 0.1, 0.13, 0.03), orange, [0.065, 0.005, 0]), put(cyl(0.078, 0.1, 0.3, 16), shell, [0, -0.18, 0])]),
+    foot: () => merge([put(rb(0.28, 0.1, 0.17, 0.045), char, [0.045, -0.03, 0]), put(rb(0.1, 0.085, 0.175, 0.04), orange, [0.15, -0.03, 0]), put(rb(0.29, 0.025, 0.18, 0.01), ink, [0.045, -0.072, 0])]),
   };
 }
 
@@ -95,17 +96,17 @@ function droneGeo(q) {
       put(cyl(0.006, 0.006, 0.05, 6), char, [sx * 0.08, -0.03, sz * 0.08])]);
   };
   return {
-    hull: merge([put(sph(0.19, 26, 10, 0, PI / 2), orange, [0, 0, 0], [0, 0, 0], [1, 0.72, 1.06]), put(sph(0.19, 26, 8, PI / 2, PI / 2), char, [0, 0, 0], [0, 0, 0], [1, 0.6, 1.06]),
+    hull: () => merge([put(sph(0.19, 26, 10, 0, PI / 2), orange, [0, 0, 0], [0, 0, 0], [1, 0.72, 1.06]), put(sph(0.19, 26, 8, PI / 2, PI / 2), char, [0, 0, 0], [0, 0, 0], [1, 0.6, 1.06]),
       put(tor(0.19, 0.02, 34, 8), shell, [0, 0, 0], [PI / 2, 0, 0], [1, 1.06, 1]), put(tor(0.088, 0.024, 26, 8), ink, [0, -0.01, -0.192]),
       put(disc(0.03, 16), ink, [0, -0.01, -0.233], [0, PI, 0]), put(rb(0.025, 0.085, 0.12, 0.012), shell, [0, 0.15, 0.06]),
       put(cap(0.013, 0.2, 8), char, [0.085, -0.16, 0], [PI / 2, 0, 0]), put(cap(0.013, 0.2, 8), char, [-0.085, -0.16, 0], [PI / 2, 0, 0]),
       ...[[0.085, 0.06], [0.085, -0.06], [-0.085, 0.06], [-0.085, -0.06]].map(([x, z]) => put(cyl(0.008, 0.008, 0.07, 6), char, [x, -0.125, z])),
       put(cyl(0.024, 0.02, 0.05, 10), char, [0, 0, 0.205], [PI / 2, 0, 0])]),
-    eye: put(sph(0.074, 18, 12), 0xffffff, [0, -0.01, -0.19], [0, 0, 0], [1, 1, 0.55]),
-    lamps: merge([...ROTORS.map(({ sx, sz }) => put(sph(0.014, 8, 6), sz < 0 ? TEAL : RED, [sx * 0.362, 0.035, sz * 0.215])), put(sph(0.016, 8, 6), AMBER, [0, 0.2, 0.06])]),
-    rotor: Object.fromEntries(ROTORS.map(r => [`${r.sx}${r.sz}`, rotor(r)])),
-    blade: merge([put(rb(0.2, 0.006, 0.022, 0.003), char, [0, 0.03, 0]), put(cyl(0.012, 0.012, 0.02, 8), char, [0, 0.028, 0])]),
-    blur: put(disc(0.1, 20), 0xffffff, [0, 0.03, 0], [-PI / 2, 0, 0]),
+    eye: () => put(sph(0.074, 18, 12), 0xffffff, [0, -0.01, -0.19], [0, 0, 0], [1, 1, 0.55]),
+    lamps: () => merge([...ROTORS.map(({ sx, sz }) => put(sph(0.014, 8, 6), sz < 0 ? TEAL : RED, [sx * 0.362, 0.035, sz * 0.215])), put(sph(0.016, 8, 6), AMBER, [0, 0.2, 0.06])]),
+    rotor: () => Object.fromEntries(ROTORS.map(r => [`${r.sx}${r.sz}`, rotor(r)])),
+    blade: () => merge([put(rb(0.2, 0.006, 0.022, 0.003), char, [0, 0.03, 0]), put(cyl(0.012, 0.012, 0.02, 8), char, [0, 0.028, 0])]),
+    blur: () => put(disc(0.1, 20), 0xffffff, [0, 0.03, 0], [-PI / 2, 0, 0]),
   };
 }
 
@@ -121,11 +122,18 @@ function glowDot() {
   return (dot = new THREE.CanvasTexture(c));
 }
 
+// Each shape is built once, when first asked for.
+const once = parts => Object.defineProperties({}, Object.fromEntries(Object.entries(parts).map(([k, make]) => { let made; return [k, { enumerable: true, get: () => (made ??= make()) }]; })));
 const cache = new Map();
-export function makeFoeKit({ low = false } = {}) {
+function shapesOf(low) {
   const q = low ? 0.45 : 1;
-  if (!cache.has(q)) cache.set(q, { walker: walkerGeo(q), drone: droneGeo(q) });
-  const G = cache.get(q);
+  if (!cache.has(q)) cache.set(q, { walker: once(walkerGeo(q)), drone: once(droneGeo(q)) });
+  return cache.get(q);
+}
+// Built ahead a few at a time: all at once they hold the house 60 ms.
+export const foeShapes = ({ low = false, rest }) => inSlices(Object.values(shapesOf(low)).flatMap(robot => Object.keys(robot).map(k => () => robot[k])), shape => shape(), { rest, budget: 2 });
+export function makeFoeKit({ low = false } = {}) {
+  const G = shapesOf(low);
   const vinyl = () => lit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.04, emissive: 0x000000 }));
   const gloss = lit(new THREE.MeshStandardMaterial({ color: 0x0c0f13, roughness: 0.14, metalness: 0.3 }));
   const glow = rgb => new THREE.MeshBasicMaterial({ color: new THREE.Color(...rgb), fog: false });
