@@ -18,6 +18,8 @@ def take(root, cpu=0):
     for o in bpy.data.objects:
         if any(s.material and s.material.name.startswith('G_') for s in o.material_slots) or o.name in ('backdrop', 'screen_sheet'):
             o.hide_render = True
+    # The screens light the bake as blank white ones; in the lacquer they are what they show, mostly dark.
+    bpy.data.materials['E_screen'].node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value = 0.3
     c = bpy.data.cameras.new('room')
     c.type = 'PANO'
     (c if hasattr(c, 'panorama_type') else c.cycles).panorama_type = 'EQUIRECTANGULAR'

@@ -9,6 +9,7 @@ blender -b --factory-startup -P blender/build_world.py -- reuse only=shell box=-
 blender -b --factory-startup -P blender/build_world.py -- only=gallery,shell   (bake just these zones; the rest stay as they are)
 blender -b --factory-startup -P blender/build_world.py -- rugs cpu=12   (the light on each rug, about a quarter of an hour; only=rug_lounge,kilim for some)
 blender -b --factory-startup -P blender/build_world.py -- room cpu=10   (the picture of the room in the grand piano's lacquer)
+blender -b --factory-startup -P blender/build_world.py -- veneer   (the picture of its walnut's grain)
 blender -b --factory-startup -P blender/build_world.py -- meta  (only write web/assets/world.json, for the layout checks)
 blender -b --factory-startup -P blender/build_world.py -- only=studio cpu=8   (bake on 8 processor cores instead of the graphics chip)
 blender -b --factory-startup -P blender/build_world.py -- sealed  (check that no ray gets through the walls, ceiling or floor; no bake)
@@ -64,6 +65,10 @@ CPU = next((int(a[4:]) for a in ARGS if a.startswith('cpu=')), 0)
 if 'room' in ARGS:
     from lib import roompic
     roompic.take(ROOT, CPU)
+    sys.exit(0)
+if 'veneer' in ARGS:
+    from zones import grand
+    grand.veneer(ROOT)
     sys.exit(0)
 if 'rugs' in ARGS:
     from lib import ruglight

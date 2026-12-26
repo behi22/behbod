@@ -432,6 +432,9 @@ def lid(S, tilt=32):
     far = [(-x, y) for x, y in corner[::-1]]
     flap = slab('piano_lid_front', [(0.755, FOLD + 0.004), *corner, *far, (-0.755, FOLD + 0.004)], z + thick + 0.0025, z + 2 * thick + 0.0025, [S.lacquer, S.burr], r=0.004, top=1)
     rod = pipe('piano_lid_joint', [(-0.75, FOLD + 0.001, z + thick + 0.0008), (0.75, FOLD + 0.001, z + thick + 0.0008)], 0.0038, S.brass, seg=8)
+    mid = P((0, 0, 0))
+    for o in (leaf, flap):
+        o.data.attributes.new('drawn', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', [v for p in o.data.vertices for v in (p.co.y - mid.y, p.co.x - mid.x - AXIS[0], 0)])
     for o in (leaf, flap, rod):
         moved(o, turn)
     for i, y in enumerate((-0.36, 0.10, 0.52)):
@@ -490,15 +493,12 @@ def lyre(S):
 
 # ---------- woods ----------
 def wood(name, dark, light, rough=0.3, grain='Y', figure=0.6, scale=1.0):
-    """Veneer with its grain along x, y, z, or along the case (`drawn`); `figure` curls it from straight to burr."""
+    """Plain wood with its grain along x, y or z; `figure` curls it."""
     def build(nt, b):
         n, k = nt.nodes, nt.links
-        src = n.new('ShaderNodeAttribute') if grain == 'drawn' else n.new('ShaderNodeTexCoord')
-        if grain == 'drawn':
-            src.attribute_name = 'drawn'
         mp = n.new('ShaderNodeMapping')
-        mp.inputs['Scale'].default_value = tuple((1.1 if c == {'drawn': 'X'}.get(grain, grain) else 9.0) * scale for c in 'XYZ')
-        k.new(src.outputs['Vector' if grain == 'drawn' else 'Object'], mp.inputs['Vector'])
+        mp.inputs['Scale'].default_value = tuple((1.1 if c == grain else 9.0) * scale for c in 'XYZ')
+        k.new(n.new('ShaderNodeTexCoord').outputs['Object'], mp.inputs['Vector'])
         big, fine = n.new('ShaderNodeTexNoise'), n.new('ShaderNodeTexNoise')
         big.inputs['Scale'].default_value, big.inputs['Detail'].default_value, big.inputs['Distortion'].default_value = 1.6, 7, figure * 2.2
         fine.inputs['Scale'].default_value, fine.inputs['Detail'].default_value = 26, 3
@@ -517,6 +517,63 @@ def wood(name, dark, light, rough=0.3, grain='Y', figure=0.6, scale=1.0):
         k.new(fine.outputs['Fac'], mix.inputs['B'])
         k.new(mix.outputs['Result'], b.inputs['Base Color'])
         b.inputs['Roughness'].default_value, b.inputs['Specular IOR Level'].default_value = rough, 0.22
+    return node_mat(name, build)
+
+
+def figured(name, dark, light):
+    """Figured walnut lying flat, its grain along y: clouds of dark and light, the year lines that follow them, and the pores, short
+    dark strokes less than a millimetre wide."""
+    def build(nt, b):
+        n, k = nt.nodes, nt.links
+
+        def sums(op, *v):
+            m = n.new('ShaderNodeMath')
+            m.operation = op
+            for i, a in enumerate(v):
+                if isinstance(a, (int, float)):
+                    m.inputs[i].default_value = a
+                else:
+                    k.new(a, m.inputs[i])
+            return m.outputs[0]
+
+        def noise(at, detail, curl=0.0, rough=0.5):
+            t = n.new('ShaderNodeTexNoise')
+            t.inputs['Scale'].default_value, t.inputs['Detail'].default_value, t.inputs['Distortion'].default_value, t.inputs['Roughness'].default_value = 1, detail, curl, rough
+            k.new(at, t.inputs['Vector'])
+            return t.outputs['Fac']
+
+        def place(x, y):
+            c = n.new('ShaderNodeCombineXYZ')
+            k.new(x, c.inputs[0]), k.new(y, c.inputs[1])
+            return c.outputs[0]
+
+        def fade(v, a, c):
+            m = n.new('ShaderNodeMapRange')
+            m.interpolation_type = 'SMOOTHSTEP'
+            k.new(v, m.inputs['Value'])
+            m.inputs['From Min'].default_value, m.inputs['From Max'].default_value = a, c
+            return m.outputs['Result']
+        s = n.new('ShaderNodeSeparateXYZ')
+        k.new(n.new('ShaderNodeTexCoord').outputs['Object'], s.inputs[0])
+        x, y = s.outputs[0], s.outputs[1]
+        figure = place(sums('MULTIPLY', x, 7.9), sums('MULTIPLY', y, 0.97))
+        cloud, calm = noise(figure, 7, 3.3, 0.56), noise(figure, 1.5, 3.3)
+        ramp = n.new('ShaderNodeValToRGB')
+        e = ramp.color_ramp.elements
+        e[0].position, e[1].position, e[0].color, e[1].color = 0.375, 0.65, (*dark, 1), (*light, 1)
+        ramp.color_ramp.elements.new(0.52).color = (*[(a + c) / 2 * 0.86 for a, c in zip(dark, light)], 1)
+        k.new(cloud, ramp.inputs['Fac'])
+        year = sums('FRACT', sums('MULTIPLY', calm, 34))
+        year = sums('MULTIPLY', fade(year, 0.45, 0.93), sums('SUBTRACT', 1, fade(year, 0.93, 1.0)))
+        # The pores run with the figure, not straight through it.
+        run = sums('ADD', x, sums('MULTIPLY', calm, 0.05))
+        pores = fade(noise(place(sums('MULTIPLY', run, 430), sums('MULTIPLY', y, 16)), 1), 0.60, 0.68)
+        streak = noise(place(sums('MULTIPLY', run, 210), sums('MULTIPLY', y, 3.2)), 3)
+        shade = sums('MULTIPLY', sums('MULTIPLY', sums('SUBTRACT', 1, sums('MULTIPLY', year, 0.42)), sums('SUBTRACT', 1, sums('MULTIPLY', pores, 0.55))), sums('ADD', 0.55, sums('MULTIPLY', streak, 0.9)))
+        out = n.new('ShaderNodeVectorMath')
+        out.operation = 'SCALE'
+        k.new(ramp.outputs['Color'], out.inputs[0]), k.new(shade, out.inputs['Scale'])
+        k.new(out.outputs[0], b.inputs['Base Color'])
     return node_mat(name, build)
 
 
@@ -696,8 +753,19 @@ def legs(S):
 
 # How the page shines each of them (web/src/pure/grand.js: SHINE, in this order) and how fine its light is: 1 is as fine as the
 # keys', the black case has nothing on it to be fine about. Metals are paints here, or the bake would show them black.
-FINISH = {'gr_lacquer': (1, 0.28), 'gr_burr': (2, 0.95), 'gr_burr_round': (2, 0.85), 'gr_brass': (3, 0.9), 'gr_gold': (4, 0.7), 'gr_white': (5, 0.9), 'gr_black': (6, 0.8), 'gr_hide': (7, 0.9),
+# The third number: which way along `drawn` (along the grain, across it) the page cannot tell from where a face is.
+FINISH = {'gr_lacquer': (1, 0.28), 'gr_burr': (2, 0.4, 1), 'gr_burr_round': (8, 0.4, 0), 'gr_brass': (3, 0.9), 'gr_gold': (4, 0.7), 'gr_white': (5, 0.9), 'gr_black': (6, 0.8), 'gr_hide': (7, 0.9),
           'gr_board': (0, 0.35), 'gr_beam': (0, 0.2), 'gr_felt': (0, 1), 'gr_cloth': (0, 0.8), 'gr_head': (0, 0.8), 'gr_steel': (3, 1), 'gr_dark': (6, 1), 'gr_blue': (6, 1), 'gr_orange': (0, 1), 'gr_cover': (0, 1), 'gr_ribbon': (0, 1), 'paper': (0, 1)}
+
+
+# The walnut under the lid and round the inside is baked in its plain colour: the light map is far too coarse for its grain, which
+# the page lays on from a picture of its own.
+WALNUT = (0.1439, 0.0631, 0.0245)
+
+
+def veneer(root):
+    from lib import veneer as picture
+    picture.take(root, 'grand_wood', figured('gr_veneer', (0.050, 0.018, 0.008), (0.360, 0.163, 0.062)), WALNUT, (2.0, 1.6), (1024, 2048), 0.35)
 
 
 BENCH = 100         # the bench's number among the moving parts; a key's is its place from the left, 1 to 88
@@ -706,13 +774,12 @@ BENCH = 100         # the bench's number among the moving parts; a key's is its 
 class Style:
     """What each part is made of."""
     def __init__(self, M):
-        burr = ((0.050, 0.018, 0.008), (0.330, 0.150, 0.058), 0.2)
         for k, v in dict(lacquer=((0.006, 0.006, 0.007), 0.24), gold=((0.62, 0.36, 0.10), 0.5), white=((0.83, 0.81, 0.75), 0.4), black=((0.010, 0.010, 0.011), 0.4), brass=((0.72, 0.47, 0.16), 0.5), steel=((0.55, 0.56, 0.58), 0.5),
                          felt=((0.30, 0.012, 0.018), 0.95), cloth=((0.62, 0.58, 0.50), 0.95), head=((0.012, 0.012, 0.013), 0.6), dark=((0.022, 0.022, 0.025), 0.6), ribbon=((0.20, 0.012, 0.020), 0.7), cover=((0.055, 0.075, 0.130), 0.85),
                          blue=((0.035, 0.075, 0.17), 0.5), orange=((0.80, 0.20, 0.02), 0.5), hide=((0.030, 0.012, 0.010), 0.6)).items():
             setattr(self, k, principled('gr_' + k, *v))
         self.paper = M['paper']
-        self.burr, self.burr_round = wood('gr_burr', *burr, 'Y', 1.5, 0.55), wood('gr_burr_round', *burr, 'drawn', 1.5, 0.55)
+        self.burr, self.burr_round = principled('gr_burr', WALNUT, 0.4), principled('gr_burr_round', WALNUT, 0.4)
         self.board, self.beam = wood('gr_board', (0.44, 0.25, 0.10), (0.62, 0.39, 0.18), 0.4, 'Y', 0.12, 2.2), wood('gr_beam', (0.30, 0.17, 0.08), (0.42, 0.25, 0.12), 0.5, 'X', 0.2)
 
 
