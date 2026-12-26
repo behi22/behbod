@@ -90,6 +90,27 @@ def pit_steps(M, E):
             _run(f'pit_step{i}_cap', [(xa + 0.018, zt - 0.03), (xb, zt - 0.03), (xb, zt), (xa + 0.018, zt)], sy0, sy1, M['step_oak'], hidden=(0, 1, 3))
 
 
+def pit_edging(M):
+    """Round the lounge's other edges: the steps' brass bar on the hall floor's edge, without its light, and an oak
+    skirting where the boards of the walls meet the floor. Mitred in the corners, both end against the steps."""
+    x0, y0, x1, y1 = PIT
+    _, sy0, _, sy1 = PIT_STEPS
+
+    def along(name, poly, mat, hidden):
+        # A (how far into the lounge, z) outline run round the walls from one side of the steps to the other.
+        bm = bmesh.new()
+        rows = [[bm.verts.new(P(at)) for at in ((x1 - d, sy0, z), (x1 - d, y0 + d, z), (x0 + d, y0 + d, z), (x0 + d, y1 - d, z), (x1 - d, y1 - d, z), (x1 - d, sy1, z))] for d, z in poly]
+        n = len(poly)
+        for i in (i for i in range(n) if i not in hidden):
+            for a in range(5):
+                # Wound to look into the lounge; an open run gives Blender nothing to tell its outside by.
+                bm.faces.new((rows[i][a], rows[(i + 1) % n][a], rows[(i + 1) % n][a + 1], rows[i][a + 1]))
+        return link(name, bm, mat)
+    with zone('edging', px=2048, samples=2, gap=8):
+        along('pit_bar', [(0, 0), (0.019, 0), (0.021, -0.002), (0.021, -0.038), (0.019, -0.04), (0, -0.04)], M['step_brass'], (5,))
+        along('pit_skirt', [(0, PIT_Z + 0.07), (0.009, PIT_Z + 0.07), (0.014, PIT_Z + 0.064), (0.014, PIT_Z), (0, PIT_Z)], M['step_oak'], (3, 4))
+
+
 def build(M, E, G):
     # Its walls are wide and plain, where bake grain shows most: four times the samples.
     with zone('shell', px=4096, samples=4):
@@ -103,6 +124,7 @@ def build(M, E, G):
         box('floor_pit', (x1 - x0, y1 - y0, 0.2), ((x0 + x1) / 2, (y0 + y1) / 2, PIT_Z - 0.1), M['floor_dark'])
         floor(x0, y0, x1, y1, PIT_Z)
         pit_steps(M, E)
+        pit_edging(M)
         for i, z in enumerate((-0.15, -0.30)):
             floor(sx1 - 0.3 * (i + 1), sy0, sx1 - 0.3 * i, sy1, z)
         collider('pit_edge_n', (x0, y1, -1), (x1, y1 + 0.05, 0.0), structure=True)

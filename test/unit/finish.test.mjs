@@ -51,6 +51,5 @@ test("the shell's measures match the Blender build that made it", () => {
   assert.deepEqual([beam[0] / 2, beam[1]], [SHELL.BEAM_HALF, SHELL.BEAM_DEPTH]);
   assert.deepEqual(nums(/^PIT = \(([\d.]+), ([\d.]+), ([\d.]+), ([\d.]+)\)/m), SHELL.PIT);
   assert.equal(nums(/^PIT_Z, DAIS_Z, STUDIO_Z, MEZZ_Z = ([-\d.]+)/m)[0], SHELL.PIT_Z);
-  assert.equal(Number(/^PLATE = ([\d.]+)/m.exec(shell)[1]), SHELL.PLATE);
   for (const at of SHELL.PIT) assert.ok(Math.abs(at / BOARD.W - Math.round(at / BOARD.W)) < 1e-9, `a whole board in the lounge's corner at ${at}`);
 });

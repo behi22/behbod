@@ -9,18 +9,14 @@ import { SHELL, TINT, MAPS, BOARD } from './pure/finish.js';
 const NAMES = Object.keys(MAPS);
 const f = n => n.toFixed(3);
 
-// The sunken lounge's walls: boards standing side by side under the edge of the hall's floor, each its own shade and its
+// The sunken lounge's walls: boards standing side by side between the edge bar and the skirting, each its own shade and its
 // own piece of the grain. A gap thinner than a dot of the picture fades by as much, so it never crawls. g: up the wall and
 // along it, in metres; dx, dy: how far g goes in one dot of the picture.
 const BOARDS = `float finGap(float d, float p) { return clamp(((${f(BOARD.GAP)} + p) * 0.5 - abs(d)) / p, 0.0, 1.0) * min(1.0, ${f(BOARD.GAP)} / p); }
 vec3 finBoards(vec2 g, vec2 dx, vec2 dy) {
   float at = g.y / ${f(BOARD.W)}, id = floor(at), r = fract(sin(id * 12.9898) * 43758.5453);
-  bool lip = g.x > ${f(-SHELL.PLATE)};
-  vec2 p = max(abs(dx) + abs(dy), 1e-5);
-  float k = (lip ? textureGrad(u_walnut, g.yx / t_walnut, dx.yx / t_walnut, dy.yx / t_walnut)
-    : textureGrad(u_walnut, (g + vec2(r * 2.4, r * 0.6)) / t_walnut, dx / t_walnut, dy / t_walnut)).r * 2.0;
-  if (!lip) k *= 0.9 + 0.2 * r;
-  float gap = max(lip ? 0.0 : finGap((at - floor(at + 0.5)) * ${f(BOARD.W)}, p.y), finGap(g.x + ${f(SHELL.PLATE)}, p.x));
+  float k = textureGrad(u_walnut, (g + vec2(r * 2.4, r * 0.6)) / t_walnut, dx / t_walnut, dy / t_walnut).r * 2.0 * (0.9 + 0.2 * r);
+  float gap = finGap((at - floor(at + 0.5)) * ${f(BOARD.W)}, max(abs(dx.y) + abs(dy.y), 1e-5));
   return vec3(k * mix(1.0, ${f(BOARD.DARK)}, gap)) * vec3(${TINT.oak.map(f).join(', ')});
 }
 `;

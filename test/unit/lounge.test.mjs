@@ -95,6 +95,18 @@ test('the club chairs in the video corner have no two faces lying on each other,
 const bounds = pts => ({ lo: [0, 1, 2].map(i => Math.min(...pts.map(v => v[i]))), hi: [0, 1, 2].map(i => Math.max(...pts.map(v => v[i]))) });
 const normal = t => { const n = cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])), L = Math.hypot(...n); return n.map(v => v / L); };
 
+test('a brass bar and a skirting run round the lounge from one side of the steps to the other, and lie on nothing', () => {
+  const tris = triangles('edging'), [x0, y0, x1, y1] = [2.4, 7, 9.8, 13.6], near = (a, b) => Math.abs(a - b) < 1e-4;
+  const long = (axis, at, z) => tris.some(t => t.p.every(v => near(v[axis], at) && v[2] > z[0] - 1e-4 && v[2] < z[1] + 1e-4));
+  for (const [d, z] of [[0.021, [-0.038, -0.002]], [0.014, [-0.45, -0.386]]]) for (const [axis, at] of [[0, x0 + d], [0, x1 - d], [1, y0 + d], [1, y1 - d]]) assert.ok(long(axis, at, z), `nothing ${d} m off the wall at ${at}`);
+  // Every piece shows its face to the lounge or up, never to the wall it stands against.
+  const mid = [(x0 + x1) / 2, (y0 + y1) / 2];
+  assert.equal(tris.filter(t => { const n = normal(t); return n[2] < 0.5 && n[2] > -0.99 && n[0] * (mid[0] - t.p[0][0]) + n[1] * (mid[1] - t.p[0][1]) < 0.01; }).length, 0, 'a face looks into the wall');
+  assert.ok(tris.every(t => t.p.every(v => v[0] < x1 - 0.022 || v[1] < 8.8001 || v[1] > 11.7999)), 'the steps stay free');
+  const shared = lyingOnEachOther([...tris, ...triangles('steps')]);
+  assert.equal(shared.size, 0, [...shared].map(([k, a]) => `${k}: ${(a * 1e4).toFixed(1)} cm2`).join('; '));
+});
+
 test('the three light lines on the pit\'s steps sit alike, each flush in the face of its brass nosing, and nothing on the steps lies on anything else', () => {
   const tris = triangles('steps'), baked = tris.filter(t => t.name === 'steps_baked');
   for (const name of ['pit_edge_led', 'pit_step0_led', 'pit_step1_led']) {
