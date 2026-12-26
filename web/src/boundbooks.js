@@ -39,13 +39,13 @@ function picture(key, url, px, draw = (g, img, c) => g.drawImage(img, 0, 0, c.wi
   return c;
 }
 const scaled = k => img => { const s = Math.min(1, keptAt(Math.min(innerWidth, innerHeight) <= 520, devicePixelRatio) * k / img.width); return [Math.round(img.width * s), Math.round(img.height * s)]; };
-const file = (set, id) => `${set}/${bindingOf(id)}`;
+const file = id => `cloth/${bindingOf(id)}`;
 const front = [ROUND.side / (1 + 2 * ROUND.side), ROUND.head / (F.h + ROUND.head + ROUND.foot), 1 / (1 + 2 * ROUND.side), F.h / (F.h + ROUND.head + ROUND.foot)];
 const cut = (img, [x, y, a, b]) => [x * img.width, y * img.height, a * img.width, b * img.height];
 
 // One song's book, the first page on top; `pages` only for one that opens.
-export function boundBook(set, id, pages = []) {
-  const f = file(set, id), at = `${set}:${id}:`;
+export function boundBook(id, pages = []) {
+  const f = file(id), at = `${id}:`;
   return el('div', 'bd', el('div', 'bd-floor'), ...(pages.length ? [el('div', 'bd-floor')] : []),
     el('div', 'bd-body', picture(`${at}body`, `${f}-body.webp`, scaled(F.wide))), ...pages.map((p, n) => el('div', `bd-page p${n + 1}`, ...(p ? [p] : []))),
     // The board's own edge, seen once it turns: the last of its front, darker, with room beside it so the line stays smooth.
@@ -53,8 +53,8 @@ export function boundBook(set, id, pages = []) {
 }
 // The closed book on the shelf: its cover laid flat, its ribbon over the head of it, from a picture made for this size. The large one's weave
 // would beat against the screen's dots.
-export const boundSmall = (set, id) => picture(`${set}:${id}:small`, `${file(set, id)}-small.webp`, img => { const w = Math.min(img.width, Math.round(140 * Math.max(1, Math.min(2, devicePixelRatio)))); return [w, Math.round((w * img.height) / img.width)]; });
+export const boundSmall = id => picture(`${id}:small`, `${file(id)}-small.webp`, img => { const w = Math.min(img.width, Math.round(140 * Math.max(1, Math.min(2, devicePixelRatio)))); return [w, Math.round((w * img.height) / img.width)]; });
 // Its front alone, for the piano's screen; a plain one with no song chosen.
-export const boundFront = (set, id) => picture(`${set}:${id}:front`, `${file(set, id)}-small.webp`, () => [132, 187], (g, img, c) => g.drawImage(img, ...cut(img, front), 0, 0, c.width, c.height));
+export const boundFront = id => picture(`${id}:front`, `${file(id)}-small.webp`, () => [132, 187], (g, img, c) => g.drawImage(img, ...cut(img, front), 0, 0, c.width, c.height));
 export function boundStyle() { if (!document.getElementById('bd-css')) { const s = el('style', '', CSS); s.id = 'bd-css'; document.head.append(s); } }
 export const boundReady = () => Promise.all(all);

@@ -32,10 +32,12 @@ export function makePrompt({ el, ring, scene, camera }) {
       v.set(p.x, p.y, p.z).project(camera);
       if (v.z > 1 || Math.abs(v.x) > 0.94 || v.y > 0.86 || v.y < -0.9) return low(true);
       const W = innerWidth, H = innerHeight, x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H;
+      const lx = Math.min(W - EDGE - w, Math.max(EDGE, x - w / 2)), ly = Math.max(EDGE, y - LIFT - h);
+      // Not over the bar of a song left playing, at the top right.
+      if (ly < 60 && lx + w > W - 430 && document.querySelector('.pc-chip')) return low(true);
       low(false);
       if (Math.abs(x - px) < 0.4 && Math.abs(y - py) < 0.4) return;
       px = x; py = y;
-      const lx = Math.min(W - EDGE - w, Math.max(EDGE, x - w / 2)), ly = Math.max(EDGE, y - LIFT - h);
       el.style.transform = `translate3d(${lx.toFixed(1)}px, ${ly.toFixed(1)}px, 0)`;
       ring.style.transform = `translate3d(${(x - 6).toFixed(1)}px, ${(y - 6).toFixed(1)}px, 0)`;
     },

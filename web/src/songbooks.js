@@ -10,7 +10,7 @@ import { fontsListed } from './fonts.js';
 import { ROUND } from './pure/bookform.js';
 import { boundBook, boundSmall, boundFront, boundStyle, boundReady } from './boundbooks.js';
 
-const PAPER = '#f4f1e8', SHEET = 520, SET = 'cloth';
+const PAPER = '#f4f1e8', SHEET = 520;
 const HEART = '<path d="M12 21s-8.5-5.3-10.3-10.4C.4 6.9 2.8 3.5 6.3 3.5c2.3 0 4.3 1.3 5.7 3.4 1.4-2.1 3.4-3.4 5.7-3.4 3.5 0 5.9 3.4 4.6 7.1C20.5 15.7 12 21 12 21z"/>';
 const PLAY = '<path d="M7 4.6v14.8a1 1 0 0 0 1.5.86l12-7.4a1 1 0 0 0 0-1.72l-12-7.4A1 1 0 0 0 7 4.6z"/>';
 const KEYS = '<path fill-rule="evenodd" d="M4.5 4h15A1.5 1.5 0 0 1 21 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-13A1.5 1.5 0 0 1 4.5 4zM5 6v12h3.4v-5H7.3V6zm5.7 0v7H9.9v5h4.2v-5h-.8V6zm6 0v7h-1.1v5H19V6z"/>';
@@ -75,15 +75,17 @@ function sheet(b, n) {
   }
   return c;
 }
-const bookOf = b => boundBook(SET, b.id, [null, sheet(b, 1), sheet(b, 0)]);
+const bookOf = b => boundBook(b.id, [null, sheet(b, 1), sheet(b, 0)]);
 function style() { boundStyle(); if (!document.getElementById('bk-css')) { const s = el('style', '', CSS); s.id = 'bk-css'; document.head.append(s); } }
 
 // The small book on the piano's screen: the song's, or a plain one.
-export const bookThumb = id => boundFront(SET, id);
+export const bookThumb = boundFront;
+// The same, given once its picture is in.
+export const bookPicture = id => { const c = bookThumb(id); return boundReady().then(() => c); };
 // Paints every book ahead, behind the film. Done when it resolves.
 export function warmBooks() {
   style(); bookThumb(null);
-  for (const b of bookList()) { bookThumb(b.id); boundSmall(SET, b.id); bookOf(b); }
+  for (const b of bookList()) { bookThumb(b.id); boundSmall(b.id); bookOf(b); }
   return Promise.all([line, boundReady()]);
 }
 
@@ -106,7 +108,7 @@ export function songBooks({ start = null, room = null, onListen, onLearn, onBack
   root.setAttribute('role', 'region'); root.setAttribute('aria-label', 'Books of songs'); info.setAttribute('aria-live', 'polite');
   const items = books.map((b, i) => { const it = el('div', 'bk-item', el('div', 'bk-lean', bookOf(b))); it.dataset.i = i; it.setAttribute('role', 'img'); it.setAttribute('aria-label', `The book of ${b.title}, ${b.by}`); return it; });
   stage.append(...items);
-  const thumbs = books.map((b, i) => { const t = button('', () => go(i), el('span', 'bk-small', boundSmall(SET, b.id)), el('span', 'bk-tag', b.title)); t.setAttribute('aria-label', b.favorite ? `${b.title}, a favorite` : b.title); return t; });
+  const thumbs = books.map((b, i) => { const t = button('', () => go(i), el('span', 'bk-small', boundSmall(b.id)), el('span', 'bk-tag', b.title)); t.setAttribute('aria-label', b.favorite ? `${b.title}, a favorite` : b.title); return t; });
   shelf.append(el('div', 'bk-row', ...thumbs));
   const listen = () => onListen(books[cur].id), main = button('bk-main', listen, icon(PLAY, 15), 'Play', el('kbd', '', icon(RETURN, 12)));
   root.append(...(room ? [stillOf(room())] : []), el('div', 'bk-veil'), stage, info, act, shelf, button('up on', onBack, el('b', '', 'Esc'), 'Back')); act.append(main, button('', () => onLearn(books[cur].id), icon(KEYS), 'Learn it'));
