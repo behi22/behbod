@@ -2,7 +2,7 @@
 import math
 import cv2
 import numpy as np
-from paint import bend, blur, line, oval, put, TAU
+from paint import bend, blur, oval, put, TAU
 
 
 def leaf(x, y, L, a, fat=0.3, hook=0.25, flip=1):
@@ -11,26 +11,9 @@ def leaf(x, y, L, a, fat=0.3, hook=0.25, flip=1):
     return put(np.concatenate([mid + n, (mid - n)[::-1]]), x, y, 1, a)
 
 
-def split(x, y, L, a, flip=1):
-    """The split leaf of Persian scrolls: one long hooked half, one short curled one."""
-    return [leaf(x, y, L, a - 0.12 * flip, 0.26, 0.42, flip), leaf(x + math.cos(a) * L * 0.08, y + math.sin(a) * L * 0.08, L * 0.62, a + 0.75 * flip, 0.32, -0.5, flip), oval(x, y, L * 0.075)]
-
-
 def scroll(x, y, r, a0, turns=1.35, way=1, inner=0.16, n=90):
     """A spiral that starts on its outer ring at angle a0 and winds in."""
     t = np.linspace(0, 1, n); R = r * (1 - (1 - inner) * t ** 0.85); a = a0 + way * turns * TAU * t; return np.stack([x + np.cos(a) * R, y + np.sin(a) * R], 1)
-
-
-def vine(pts, w0, w1, every, size, way=1, first=0.08, last=0.93, kinds=('leaf',), seed=0):
-    """A stem with leaves by turns on either side: [outlines]."""
-    P = np.asarray(pts, np.float32); s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]); out = [line(P, w0, w1)]; d = np.gradient(P, axis=0); k = 0; at = s[-1] * first
-    while at < s[-1] * last:
-        i = min(len(P) - 1, int(np.searchsorted(s, at))); a = math.atan2(d[i, 1], d[i, 0]); side = 1 if k % 2 else -1; z = size * (1 - 0.45 * at / s[-1]); kind = kinds[k % len(kinds)]
-        if kind == 'leaf': out.append(leaf(P[i, 0], P[i, 1], z, a + side * 0.75, 0.34, 0.3, -side))
-        elif kind == 'split': out += split(P[i, 0], P[i, 1], z * 1.25, a + side * 0.55, -side)
-        elif kind == 'bud': q = P[i] + z * 0.8 * np.array([math.cos(a + side * 1.1), math.sin(a + side * 1.1)]); out += [line(bend([P[i], (P[i] + q) / 2 + side * z * 0.08, q]), w0 * 0.6, w0 * 0.5), oval(q[0], q[1], z * 0.17)]
-        at += every * (1 - 0.35 * at / s[-1]); k += 1
-    return out
 
 
 def star(x, y, r, n=8, inner=0.62, a=0.0):
@@ -69,9 +52,6 @@ def swell(P, d, ss=3):
     k = np.ones(5) / 5; c = np.stack([np.convolve(np.pad(c[:, i], 2, 'wrap'), k, 'valid') for i in (0, 1)], 1); return (c[::2] + 0.5) / ss + at
 
 
-def ruled_round(P, d, w): return [swell(P, d + w / 2), swell(P, d - w / 2)]
-
-
 def rect(x0, y0, x1, y1, r=0, n=8):
     if not r: return np.float32([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
     out = []
@@ -82,38 +62,3 @@ def rect(x0, y0, x1, y1, r=0, n=8):
 def rim(P, w):
     """The outline itself as a band `w` wide."""
     return [around(P, w / 2), around(P, -w / 2)]
-
-
-def along(P, step, close=True):
-    """Points every `step` along a line, and which way it goes there."""
-    P = np.asarray(P, np.float32); P = np.concatenate([P, P[:1]]) if close else P; s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]); n = max(1, round(s[-1] / step)); q = np.linspace(0, s[-1], n, endpoint=not close); X = np.stack([np.interp(q, s, P[:, i]) for i in (0, 1)], 1); e = np.stack([np.interp(q + 1, s, P[:, i]) - np.interp(q - 1, s, P[:, i]) for i in (0, 1)], 1); return X, np.arctan2(e[:, 1], e[:, 0])
-
-
-def packed(free, rmax, rmin, half=None, gap=5, seed=0):
-    """Circles that fill the open part of a mask, largest first, each touching what is there: [(x, y, r, angle towards its neighbour)]."""
-    k = 4; m = cv2.resize(free, None, fx=1 / k, fy=1 / k, interpolation=cv2.INTER_AREA) > 0.6
-    if half: m[:, int(half / k):] = False
-    m = np.pad(m, 1); out = []; r = np.random.default_rng(seed)
-    while len(out) < 900:
-        d = cv2.distanceTransform(m.astype(np.uint8), cv2.DIST_L2, 5); top = d.max()
-        if top * k < rmin: break
-        q = min(top, rmax / k); ys, xs = np.where(d >= q * 0.985); 
-        if out: near = np.min([np.hypot(xs * k - a, ys * k - b) - c for a, b, c, _ in out[-40:]], 0); i = int(np.argmin(near + r.random(len(xs)) * 2))
-        else: i = int(r.integers(len(xs)))
-        x, y, R = float(xs[i] - 1) * k, float(ys[i] - 1) * k, float(q) * k
-        a = 0.0
-        if out: j = int(np.argmin([math.hypot(x - o[0], y - o[1]) - o[2] - R for o in out])); a = math.atan2(out[j][1] - y, out[j][0] - x)
-        out.append((x, y, R - gap, a)); cv2.circle(m_ := m.astype(np.uint8), (int(xs[i]), int(ys[i])), int(round(q)), 0, -1); m = m_ > 0
-    return out
-
-
-def filigree(free, rmax=105, rmin=17, half=None, w=5.5, seed=0):
-    """Scrolls that fill the open part of a mask, a flower or a curl at the heart of each: [stems and leaves], [(x, y, r) of the flowers]."""
-    S, F = [], []
-    for i, (x, y, r, a) in enumerate(packed(free, rmax, rmin, half, 4, seed)):
-        way = 1 if i % 2 else -1
-        if r > 40:
-            S += vine(scroll(x, y, r * 0.97, a, 1.42 if r > 70 else 1.15, way, 0.20), w, w * 0.6, r * 0.56, r * 0.50, way, 0.04, 0.93, ('split', 'leaf', 'bud', 'leaf'), i); F.append((x, y, r * 0.24))
-        elif r > 21: S += [line(scroll(x, y, r * 0.95, a, 0.95, way, 0.12, 40), w * 0.85, w * 0.7), oval(x, y, r * 0.2)] + [leaf(x + math.cos(a + way * t) * r * 0.86, y + math.sin(a + way * t) * r * 0.86, r * 0.62, a + way * (t + 1.0), 0.36, 0.3, way) for t in (1.0, 2.6, 4.0)]
-        elif r > 9: S += flower(x, y, r, 5, a)
-    return S, F

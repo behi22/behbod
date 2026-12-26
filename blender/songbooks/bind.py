@@ -1,5 +1,5 @@
 """Binds a book from its maps and takes its pictures:
-  blender -b --factory-startup -P bind.py -- <build folder> <dots a unit> <set> <song...>
+  blender -b --factory-startup -P bind.py -- <build folder> <dots a unit> <song...>
 The board's width is 1. A front and a spine map each have colour, height, and a picture of roughness, metal and varnish."""
 import json
 import math
@@ -11,9 +11,9 @@ import numpy as np
 from mathutils import Matrix
 
 ARGS = sys.argv[sys.argv.index('--') + 1:]
-OUT, PX, SET, SONGS = Path(ARGS[0]), int(ARGS[1]), ARGS[2], ARGS[3:]
+OUT, PX, SONGS = Path(ARGS[0]), int(ARGS[1]), ARGS[2:]
 sys.path.insert(0, str(Path(__file__).parent))
-from book import B, H, TB, TP, T, spine_path
+from book import B, H, HEART, TB, TP, T, heart, spine_path
 R = math.radians
 
 
@@ -57,12 +57,23 @@ if __name__ == '__main__':
         """The cover's own stuff, from its maps."""
         m = bpy.data.materials.new(name); m.use_nodes = True; n, l = m.node_tree.nodes, m.node_tree.links; b = n['Principled BSDF']
         def tex(f, data): t = n.new('ShaderNodeTexImage'); t.image = bpy.data.images.load(str(d / f'{part}-{f}.png')); t.image.colorspace_settings.name = 'Non-Color' if data else 'sRGB'; t.extension = 'EXTEND'; t.interpolation = 'Cubic'; return t
-        l.new(tex('colour', False).outputs[0], b.inputs['Base Color']); s = n.new('ShaderNodeSeparateColor'); l.new(tex('stuff', True).outputs[0], s.inputs[0]); l.new(s.outputs[0], b.inputs['Roughness']); k = n.new('ShaderNodeMath'); k.operation = 'MULTIPLY'; k.inputs[1].default_value = 0.88 if SET == 'cloth' else 0.60; l.new(s.outputs[1], k.inputs[0]); l.new(k.outputs[0], b.inputs['Metallic']); v = n.new('ShaderNodeMath'); v.operation = 'MULTIPLY'; v.inputs[1].default_value = 0.55; l.new(s.outputs[2], v.inputs[0]); l.new(v.outputs[0], b.inputs['Coat Weight'])
+        l.new(tex('colour', False).outputs[0], b.inputs['Base Color']); s = n.new('ShaderNodeSeparateColor'); l.new(tex('stuff', True).outputs[0], s.inputs[0]); l.new(s.outputs[0], b.inputs['Roughness']); k = n.new('ShaderNodeMath'); k.operation = 'MULTIPLY'; k.inputs[1].default_value = 0.88; l.new(s.outputs[1], k.inputs[0]); l.new(k.outputs[0], b.inputs['Metallic']); v = n.new('ShaderNodeMath'); v.operation = 'MULTIPLY'; v.inputs[1].default_value = 0.55; l.new(s.outputs[2], v.inputs[0]); l.new(v.outputs[0], b.inputs['Coat Weight'])
         u = n.new('ShaderNodeBump'); u.inputs['Distance'].default_value = 0.008; u.inputs['Strength'].default_value = 1.0; l.new(tex('fine.hi', True).outputs[0], u.inputs['Height']); l.new(u.outputs[0], b.inputs['Normal'])
-        if SET == 'lacquer': b.inputs['Coat Roughness'].default_value = 0.09; b.inputs['Coat IOR'].default_value = 1.5
-        elif SET == 'leather': b.inputs['Coat Roughness'].default_value = 0.34
-        else: b.inputs['Sheen Weight'].default_value = 0.10; b.inputs['Sheen Roughness'].default_value = 0.4; b.inputs['Coat Roughness'].default_value = 0.3
+        b.inputs['Sheen Weight'].default_value = 0.10; b.inputs['Sheen Roughness'].default_value = 0.4; b.inputs['Coat Roughness'].default_value = 0.3
         return m
+
+    def stitched(m, col, long, colour, weave, bump):
+        """The heart on a ribbon so long: thread laid from its middle out and up, a little proud of the satin, which it draws in round it."""
+        n, l = m.node_tree.nodes, m.node_tree.links; b = n['Principled BSDF']; w, h = 384, round(384 * long / 0.086); X, Y = np.meshgrid((np.arange(w) + 0.5) / w - 0.5, (np.arange(h) + 0.5) / h); half = 0.027; X, Y = X * 0.086 / half, (Y - 0.862) * long / half + HEART
+        near = (np.abs(X) < 1.5) & (np.abs(Y) < 1.6); P = np.stack([X[near], Y[near]], 1); A = heart(); C = np.roll(A, -1, 0); E = C - A; Q = P[:, None] - A[None]; far = np.linalg.norm(Q - np.clip((Q * E).sum(-1) / (E * E).sum(-1), 0, 1)[..., None] * E, axis=-1).min(1)
+        cut = (A[:, 1] > P[:, 1:]) != (C[:, 1] > P[:, 1:]); inside = (cut & (P[:, :1] < E[:, 0] * (P[:, 1:] - A[:, 1]) / np.where(E[:, 1] == 0, 1e-9, E[:, 1]) + A[:, 0])).sum(1) % 2 == 1; d = np.full((h, w), -9.0); d[near] = np.where(inside, far, -far)
+        lay = np.clip(d / 0.05 + 0.5, 0, 1); rise = np.sqrt(np.clip(1 - (1 - np.clip(d / 0.42, 0, 1)) ** 2, 0, 1)); one = np.abs(np.cos((Y + 0.55 * np.abs(X)) * math.pi / 0.21)) ** 0.5; pull = np.exp(-np.clip(-d, 0, 9) / 0.10) * (1 - lay)
+        def picture(name, rgba): i = bpy.data.images.new(name, w, h, alpha=True, float_buffer=True, is_data=True); i.alpha_mode = 'CHANNEL_PACKED'; i.pixels.foreach_set(np.stack(rgba, -1).astype(np.float32).ravel()); i.update(); i.pack(); t = n.new('ShaderNodeTexImage'); t.image = i; t.extension = 'EXTEND'; return t
+        full = np.ones((h, w)); thr = picture('thread', [full * c * (0.78 + 0.27 * one) for c in lin(col)[:3]] + [lay]); up = picture('stitch', [lay * rise * (0.72 + 0.28 * one), pull, full, full]); s = n.new('ShaderNodeSeparateColor'); l.new(up.outputs[0], s.inputs[0])
+        def node(kind, **k): q = n.new(kind); [setattr(q, a, v) for a, v in k.items()]; return q
+        deep = node('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); deep.inputs[7].default_value = (0.45, 0.45, 0.45, 1); l.new(s.outputs[1], deep.inputs[0]); l.new(colour.outputs[2], deep.inputs[6]); mix = node('ShaderNodeMix', data_type='RGBA'); l.new(thr.outputs[1], mix.inputs[0]); l.new(deep.outputs[2], mix.inputs[6]); l.new(thr.outputs[0], mix.inputs[7]); l.new(mix.outputs[2], b.inputs['Base Color'])
+        clear = node('ShaderNodeMath', operation='SUBTRACT'); clear.inputs[0].default_value = 1; l.new(thr.outputs[1], clear.inputs[1]); left = node('ShaderNodeMath', operation='MULTIPLY'); l.new(weave.outputs[0], left.inputs[0]); l.new(clear.outputs[0], left.inputs[1]); l.new(left.outputs[0], bump.inputs['Height'])
+        over = node('ShaderNodeBump'); over.inputs['Strength'].default_value = 1.0; over.inputs['Distance'].default_value = 0.0013; l.new(s.outputs[0], over.inputs['Height']); l.new(bump.outputs[0], over.inputs['Normal']); l.new(over.outputs[0], b.inputs['Normal'])
 
     def sample(a, x, y):
         """The height at fractions x, y of a map (y from the top)."""
@@ -80,12 +91,12 @@ if __name__ == '__main__':
         if back: P[..., 2] = -T - P[..., 2]
         return grid(name, P, uv, m)
 
-    PATH, NRM, LONG = spine_path(SET)
+    PATH, NRM, LONG = spine_path()
     for song in SONGS:
         for o in [o for o in bpy.data.objects if o.type == 'MESH' and o != ROOM]: bpy.data.objects.remove(o)
         for k in (bpy.data.meshes, bpy.data.materials, bpy.data.images):
             for x in [x for x in k if not x.users]: k.remove(x)
-        d = OUT / f'{SET}-{song}'; look = json.loads((d / 'look.json').read_text()); front, spine = mapped('front', d, 'front'), mapped('spine', d, 'spine'); hf, hs = np.load(d / 'front-height.npy'), np.load(d / 'spine-height.npy')
+        d = OUT / song; look = json.loads((d / 'look.json').read_text()); front, spine = mapped('front', d, 'front'), mapped('spine', d, 'spine'); hf, hs = np.load(d / 'front-height.npy'), np.load(d / 'spine-height.npy')
         cover = [board('front', hf, front)]; body = [board('back', None, spine, True)]
         y, zy = edge(H, 0.010, 900, 0.02); inn = np.minimum(zy, 0); n = len(PATH); s = np.linspace(1, 0, n); Y = np.repeat(y[:, None], n, 1); h = sample(hs, np.repeat(s[None], len(y), 0), 1 - Y / H) + inn[:, None] * 0.8; Q = PATH[None] + NRM[None] * h[..., None]
         body.append(grid('spine', np.stack([Q[..., 0], Y, Q[..., 1]], -1), np.stack([np.repeat(s[None], len(y), 0), Y / H], -1), spine))
@@ -104,6 +115,7 @@ if __name__ == '__main__':
             way = np.array(way); k = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(way, axis=0), axis=1))]); y0 = np.stack([np.interp(np.linspace(0, k[-1], 90), k, way[:, i]) for i in (0, 1)], 1)
             P = np.array([[(0.845 + 0.043 * v + 0.007 * math.sin(i * 0.05), yy + 0.036 * (1 - abs(v)) * max(0, (i - 80) / 9), zz + 0.0012 * math.cos(v * 2 + i * 0.12)) for v in np.linspace(-1, 1, 13)] for i, (yy, zz) in enumerate(y0)])
             satin = plain('satin', look['ribbon'], 0.42, None, 0.0, 0.25); n, l = satin.node_tree.nodes, satin.node_tree.links; b = n['Principled BSDF']; c_, r_, m_, bp = (n.new(k) for k in ('ShaderNodeTexCoord', 'ShaderNodeTexWave', 'ShaderNodeMix', 'ShaderNodeBump')); r_.bands_direction = 'Y'; r_.inputs['Scale'].default_value = 44; r_.inputs['Distortion'].default_value = 0.5; m_.data_type = 'RGBA'; m_.inputs[6].default_value = tuple(x * 0.74 for x in lin(look['ribbon'])[:3]) + (1,); m_.inputs[7].default_value = lin(look['ribbon']); l.new(c_.outputs['UV'], r_.inputs['Vector']); l.new(r_.outputs[0], m_.inputs[0]); l.new(m_.outputs[2], b.inputs['Base Color']); bp.inputs['Strength'].default_value = 0.3; bp.inputs['Distance'].default_value = 0.002; l.new(r_.outputs[0], bp.inputs['Height']); l.new(bp.outputs[0], b.inputs['Normal'])
+            if not song.endswith('-smooth'): stitched(satin, look['heart'], k[-1], m_, r_, bp)
             o = grid('ribbon', P, np.stack(np.meshgrid(np.linspace(0, 1, 13), np.linspace(0, 1, 90)), -1), satin); k = o.modifiers.new('s', 'SOLIDIFY'); k.thickness = 0.0010; k.offset = 1; cover.append(o)
         for o in cover + body: o.matrix_world = BOOK @ o.matrix_world
         def take(name, seen, cov):
@@ -114,7 +126,7 @@ if __name__ == '__main__':
             for o in cover: o.visible_shadow = o.visible_diffuse = o.visible_glossy = seen is cover
             for o, m in zip(cover, base): o.matrix_world = BOOK @ HINGE @ Matrix.Rotation(R(-cov), 4, 'Y') @ HINGE.inverted() @ BOOK.inverted() @ m
             S.render.filepath = str(d / f'{name}.png'); bpy.ops.render.render(write_still=True)
-        base = [o.matrix_world.copy() for o in cover]; take('closed', cover, 0); song.endswith('-smooth') or take('body', body, B['open']); print('bound', SET, song, flush=True)
+        base = [o.matrix_world.copy() for o in cover]; take('closed', cover, 0); song.endswith('-smooth') or take('body', body, B['open']); print('bound', song, flush=True)
     if not (OUT / 'shadow-closed.png').exists():
         m = plain('floor', '#808080'); f = grid('floor', np.array([[(-4, -H / 2 - 0.001, 3), (4, -H / 2 - 0.001, 3)], [(-4, -H / 2 - 0.001, -4), (4, -H / 2 - 0.001, -4)]], float), np.zeros((2, 2, 2)), m); f.matrix_world = STAND; f.is_shadow_catcher = True; x, y = S.render.resolution_x, S.render.resolution_y; S.render.resolution_x, S.render.resolution_y = round(2.4 * PX * 0.4), round(B['tall'] * PX * 0.4); 
         for o in cover + body: o.visible_camera = o.is_holdout = False; o.visible_shadow = True

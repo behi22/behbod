@@ -1,7 +1,6 @@
-"""C. Illustrated cloth: woven boards printed with one picture that runs over the spine and the front, parts of it raised, its
+"""Illustrated cloth: woven boards printed with one picture that runs over the spine and the front, parts of it raised, its
 lights in silver or coloured foil, the title in a face that fits the song: python cloth.py <build> [song...]
 `idea1-smooth` is the same board without its threads, for the small pictures: threads and dots beat into a grid there."""
-import lacquer
 import math
 import sys
 from pathlib import Path
@@ -9,11 +8,11 @@ import cv2
 import numpy as np
 from book import FRONT, spine_size
 from brush import lined, mix, Paint
-from ornament import flower, leaf, rect, rim, scroll, star, swell
+from ornament import arch, flower, leaf, rect, rim, scroll, star, swell
 from paint import bend, blur, clamp, grid, line, noise, oval, over, put, smooth, TAU
 from stuff import bound_with, letters, SAID, word
 
-S0, H_ = spine_size('cloth'); W = FRONT[0]; ALL = S0 + W; MID = S0 + W // 2
+S0, H_ = spine_size(); W = FRONT[0]; ALL = S0 + W; MID = S0 + W // 2
 SILVER = (0.88, 0.90, 0.92)
 SONGS = {
     'golden-dreams': dict(cloth='#1d2459', hb=['#f0dfe6', '#3b3f86'], ribbon='#d98aa8', back='Golden Dreams', face='Cormorant Upright:wght@600'),
@@ -55,6 +54,38 @@ class Print(Paint):
         if not threads: low = np.full_like(up, (low ** 1.4).mean() ** (1 / 1.4)); up, own = 1 - low, np.ones_like(own)
         self.rgb = np.clip(self.rgb * (1 + 0.10 * (own - 1) * 2 * (1 - f) - 0.40 * low ** 1.4 * (1 - 0.75 * f) + 0.03 * noise(w, h, 330, 5, seed + 5))[..., None], 0, 1); self.up += up * 0.0017 * (1 - 0.80 * f) + f * (0.00075 * noise(w, h, 95, 3, seed + 9) + 0.00022 * noise(w, h, 26, 2, seed + 10)); self.rough = np.where(f > 0.5, self.rough + 0.10 * low, 0.86); self.metal *= 1 - 0.45 * smooth(0.45, 0.8, low)
         x, y = grid(w, h); e = np.minimum(y, h - y); self.rgb *= (0.80 + 0.20 * smooth(0, 60, e))[..., None]
+
+
+def cypress(c, x, base, h, w, m, r):
+    c.shape(lined([(x, base), (x, base - h * 0.2)], 15, 11), '#4a3036', line='#1a1014', clip=m); t = np.linspace(0, 1, 40); s = np.sin(np.clip(t * 1.0 + 0.03, 0, 1) ** 0.62 * math.pi) ** 0.8; R = np.stack([x + w * s, base - h * 0.08 - h * 0.92 * t], 1); c.shape(np.concatenate([R, R[::-1] * [-1, 1] + [2 * x, 0]]), '#1f6a5a', '#0e3a3c', 0.3, '#081f24', 3, 0.8, clip=m)
+    for i in range(30):
+        yy = base - h * 0.10 - h * 0.86 * i / 30; ww = w * float(np.interp((i + 0.4) / 30, t, s)); n = max(1, int(ww * 2 / 17))
+        for j in range(n): px = x - ww + (j + 0.5 + 0.25 * (i % 2)) * 2 * ww / (n + 0.25); c.shape(leaf(px, yy, 21, -math.pi / 2 + (px - x) / w * 0.55, 0.42, 0.1), mix('#2f8a70', '#8fd0a8', clamp((x - px) / w * 0.5 + 0.35 + 0.2 * r.random())), line='#0c302f', wide=1.5, clip=m)
+
+
+def palace(c, m, mid, base):
+    """A pavilion of glazed tile with an arch, a gallery over it, and a lit room."""
+    ink = '#1b1a3a'; wall, tile, rose = '#e9dde2', '#2a8aa0', '#d1476b'
+    def tiles(x0, y0, x1, y1, s, a, b, d):
+        c.shape(rect(x0, y0, x1, y1), a, line=ink, wide=2.6, clip=m); nx, ny = int((x1 - x0) / s), int((y1 - y0) / s)
+        for j in range(ny):
+            for i in range(nx): px, py = x0 + (i + 0.5) * (x1 - x0) / nx, y0 + (j + 0.5) * (y1 - y0) / ny; c.shape(star(px, py, s * 0.47, 8, 0.72), b, clip=m); c.shape(oval(px, py, s * 0.14, n=10), d, clip=m)
+    def opening(cx, by, w, h):
+        c.shape(arch(cx, by, w + 9, h + 12), '#f4eef4', line=ink, wide=2.6, clip=m); P = arch(cx, by, w, h); c.shape(P, '#ffb79f', '#d8566e', -math.pi / 2, ink, 2.6, clip=m); q = c.mask([P]) * m
+        for k in range(5): c.lines([rim(oval(cx, by - h + w * 0.95, w * (1.5 - k * 0.27), n=40), 1.8)], '#ffe6da', 0.5, q)
+        c.shape(rect(cx - w, by - h * 0.20, cx + w, by), '#8a2a48', '#5a1732', math.pi / 2, ink, 1.6, clip=q)
+        for i in range(int(w / 6)): c.shape(star(cx - w + (i + 0.5) * 12, by - h * 0.10, 6, 4, 0.4), '#f6bccb', clip=q)
+        c.leafed([oval(cx, by - h * 0.60, w * 0.10, h * 0.055, n=20), lined([(cx, by - h), (cx, by - h * 0.62)], 2.4)], q)
+    def shelf(x0, x1, y0, y1, n): c.shape(rect(x0, y0, x1, y1), '#24407c', '#14265a', math.pi / 2, ink, 2.4, clip=m); c.leafed([star(x0 + (i + 0.5) * (x1 - x0) / n, (y0 + y1) / 2, 7, 4, 0.4) for i in range(n)], m)
+    tiles(mid - 330, base - 236, mid + 330, base, 30, wall, '#7fb7c4', rose); [opening(mid + s * 232, base, 58, 176) for s in (-1, 1)]; shelf(mid - 346, mid + 346, base - 256, base - 234, 23)
+    tiles(mid - 146, base - 330, mid + 146, base, 24, tile, '#bfe3e4', '#f3c3cf'); opening(mid, base, 92, 268); shelf(mid - 162, mid + 162, base - 352, base - 328, 11)
+    tiles(mid - 116, base - 452, mid + 116, base - 352, 22, wall, '#e8a5b4', '#24407c'); [opening(mid + s * 72, base - 352, 25, 74) for s in (-1, 0, 1)]
+    c.shape([(mid - 150, base - 450), (mid + 150, base - 450), (mid + 126, base - 474), (mid - 126, base - 474)], '#24407c', line=ink, clip=m); c.shape(bend([(mid - 128, base - 473), (mid - 92, base - 520), (mid - 30, base - 556), (mid, base - 598), (mid + 30, base - 556), (mid + 92, base - 520), (mid + 128, base - 473)]), tile, '#155a78', math.pi / 2, ink, 2.6, 0.5, clip=m)
+    c.lines([lined(bend([(mid + k * 38, base - 476), (mid + k * 25, base - 524), (mid + k * 4, base - 566)]), 2.4, 1.4) for k in (-2, -1, 0, 1, 2)], '#8fd0d6', clip=m); c.leafed([oval(mid, base - 604, 8, n=16), lined([(mid, base - 596), (mid, base - 636)], 6, 1.5)], m)
+
+
+# A head from the side, from its brow to its shoulders.
+FACE = [(-0.62, -0.56), (-0.40, -0.92), (0.02, -1.08), (0.40, -0.98), (0.585, -0.76), (0.625, -0.54), (0.605, -0.40), (0.640, -0.27), (0.735, -0.10), (0.790, -0.005), (0.745, 0.040), (0.665, 0.050), (0.655, 0.095), (0.715, 0.140), (0.700, 0.185), (0.650, 0.205), (0.695, 0.240), (0.680, 0.300), (0.625, 0.330), (0.620, 0.390), (0.640, 0.470), (0.560, 0.565), (0.380, 0.570), (0.215, 0.600), (0.170, 0.740), (0.200, 0.940), (0.330, 1.120), (0.62, 1.26), (0.95, 1.40), (0.95, 1.75), (-0.98, 1.75), (-0.98, 1.36), (-0.62, 1.20), (-0.44, 1.00), (-0.42, 0.72), (-0.52, 0.42), (-0.70, 0.10), (-0.745, -0.26)]
 
 
 def sprite(fn, w, h):
@@ -105,9 +136,9 @@ def golden(c, L):
         B_, tips = crown(px, py, h, seed, 6, 0.55); [c.shape(lined(b, a, e), '#3a2440') for b, a, e in B_]; t = [tips[i] for i in r.integers(len(tips), size=int(h * 2.3))]
         for p, a in t: d = r.normal(size=2) * h * 0.035; c.lines([oval(p[0] + d[0] + math.cos(b) * h * 0.012, p[1] + d[1] + math.sin(b) * h * 0.012, h * 0.0105, n=8) for b in np.arange(5) * TAU / 5 + a], cols[int(r.integers(len(cols)))])
     tree(ix - 292, gy + 20, 330, 5, ('#f6b9cc', '#ffe3ea', '#e8809e')); tree(ix + 300, gy + 24, 300, 9, ('#ffffff', '#f3dff0', '#c9a5dc'))
-    def house(p): old = lacquer.CX; lacquer.CX = 450; lacquer.palace(p, np.ones((p.h, p.w), np.float32), 700); lacquer.CX = old
+    def house(p): palace(p, np.ones((p.h, p.w), np.float32), 450, 700)
     stick(c, sprite(house, 900, 720), ix, gy + 8, 0.66, 0.5, 700 / 720)
-    def cyp(p): lacquer.cypress(p, 110, 545, 520, 80, None, np.random.default_rng(2))
+    def cyp(p): cypress(p, 110, 545, 520, 80, None, np.random.default_rng(2))
     cs = sprite(cyp, 220, 560); [stick(c, cs, ix + a, gy + b, k) for a, b, k in ((-212, 26, 0.72), (-150, 40, 0.50), (214, 26, 0.76), (156, 40, 0.52))]
     for i in range(70): px = ix + (r.random() - 0.5) * 620; py = gy + 34 + r.random() * 70; c.lines([leaf(px, py, 18, -math.pi / 2 + d, 0.24, 0.2) for d in (-0.6, 0, 0.6)], ('#6fc09a', '#a9dcb4')[i % 2], clip=bowl); i % 2 or c.shape(oval(px, py - 16, 5.5, n=10), ('#ff9db4', '#ffffff', '#ff7d6a')[i % 3], clip=bowl)
     # Its water runs over the edge and falls to the clouds.
@@ -188,7 +219,7 @@ def mind(c, L):
     """The top of a head come off, and the sea gone out of it over the spine."""
     r = np.random.default_rng(11); x, y = grid(ALL, H_); full = np.ones((H_, ALL), np.float32); c.sky([(0.0, '#e8573a'), (0.6, '#d9402c'), (1.0, '#b32a28')]); line_ = '#0a2230'; K = 640; hx, hy = MID - 6, 1300; X = lambda pts: [(hx + a * K, hy + b * K) for a, b in pts]
     for i in range(26): c.lines([rim(oval(hx - 40, 860, 250 + i * 92, n=200), 3)], '#f28a66', 0.55)
-    F = lacquer.FACE; head = bend(X([(0.60, -0.60)] + F[6:-1] + [(-0.735, -0.30), (-0.70, -0.52)]), True, 14); lid = bend(X([(-0.70, -0.60), (-0.58, -0.82), (-0.36, -0.98), (0.02, -1.08), (0.36, -1.0), (0.56, -0.80), (0.61, -0.66), (0.0, -0.56)]), True, 14)
+    F = FACE; head = bend(X([(0.60, -0.60)] + F[6:-1] + [(-0.735, -0.30), (-0.70, -0.52)]), True, 14); lid = bend(X([(-0.70, -0.60), (-0.58, -0.82), (-0.36, -0.98), (0.02, -1.08), (0.36, -1.0), (0.56, -0.80), (0.61, -0.66), (0.0, -0.56)]), True, 14)
     # The wave: a ribbon of water from inside the skull, up, over and down the spine.
     path = bend([(hx - 30, hy - 250), (hx - 20, hy - 500), (hx - 120, hy - 760), (hx - 380, hy - 930), (hx - 720, hy - 900), (S0 - 210, hy - 640), (S0 - 330, hy - 200), (S0 - 330, hy + 320), (S0 - 300, hy + 1010)], n=30); n = len(path); d = np.gradient(path, axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True); N = np.stack([d[:, 1], -d[:, 0]], 1); s = np.linspace(0, 1, n); wide = np.interp(s, [0, 0.12, 0.3, 0.5, 0.7, 1], [330, 300, 250, 235, 215, 250]); at = lambda i, v: path[i] + N[i] * wide[i] * v
     outer = np.stack([at(i, 1 + 0.05 * math.sin(i * 0.21)) for i in range(n)]); inner = np.stack([at(i, -1 + 0.05 * math.sin(i * 0.17)) for i in range(n)]); wave = np.concatenate([outer, inner[::-1]])
@@ -264,7 +295,7 @@ def make(out, names):
     from prints import BOOKS
     looks, draw, words = ({**mine, **{k: b[i] for k, b in BOOKS.items()}} for i, mine in ((1, SONGS), (0, DRAW), (2, WORDS)))
     for name in names or [*looks, *PLAINS]:
-        d = out / f'cloth-{name}'; n = name.removesuffix('-smooth'); plain = n in PLAINS; q = PLAINS[n] if plain else looks[n]; c = Print(ALL, H_, q['cloth'])
+        d = out / name; n = name.removesuffix('-smooth'); plain = n in PLAINS; q = PLAINS[n] if plain else looks[n]; c = Print(ALL, H_, q['cloth'])
         if plain:
             f = lambda k, w: rim(rect(S0 + k, k, ALL - k, H_ - k), w); c.leafed([f(70, 8), f(92, 3)]); X = [(S0 + 180 + i * 155, 200 + j * 155) for i in range(9) for j in range(13)]; c.leafed([z for i, (a, b) in enumerate(X) for z in (flower(a, b, 30, 6) if i % 2 else [star(a, b, 20, 4, 0.3)])]); c.leafed([rect(0, a, S0, a + 6) for a in (90, 112, H_ - 118, H_ - 96)] + [star(S0 * 0.62, H_ * k, 26, 8, 0.5) for k in (0.2, 0.35, 0.5, 0.65, 0.8)])
         else:
