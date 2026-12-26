@@ -85,12 +85,12 @@ def frames(pts):
     return out
 
 
-def tube_path(name, pts, radii, mat, seg=10, cap0=True, cap1=True, kind='baked'):
+def tube_path(name, pts, radii, mat, seg=10, cap0=True, cap1=True, kind='baked', chart=False):
     """A tube along a path with a radius per point, its ends closed."""
     rings = []
     for p, r, (_, x, y) in zip(pts, radii, frames(pts)):
         rings.append([Vector(p) + (x * math.cos(2 * math.pi * k / seg) + y * math.sin(2 * math.pi * k / seg)) * r for k in range(seg)])
-    return loft(name, rings, mat, cap0=cap0, cap1=cap1, kind=kind)
+    return loft(name, rings, mat, cap0=cap0, cap1=cap1, kind=kind, chart=chart)
 
 
 def piped(name, loop, outs, r, mat):

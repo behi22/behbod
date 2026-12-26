@@ -2,10 +2,10 @@
 crate, the album-art poster wall and the wall screen with weather and the calendar."""
 import math
 import bpy
-from lib.core import zone, box, cyl, plane, tube, collider, point, screen, interact, seat, wallspot, char_light, area, lamp, potted, META
+from lib.core import zone, box, cyl, plane, tube, collider, point, screen, interact, seat, wallspot, char_light, area, lamp, META
 from lib.sitposes import FAMILIES
 from zones.layout import DAIS, DAIS_Z, W
-from zones import corner, grand
+from zones import corner, grand, monstera
 
 
 def build(M, E, G):
@@ -75,7 +75,7 @@ def build(M, E, G):
         with corner.light_map():
             corner.mats(M)
             corner.plant(M, [bpy.data.objects[n] for n in ('window_glass_e', 'glass_sill', 'mullion7', 'mullion8', 'mullion9')])
-        potted('glass_plant', (21.45, 11.45, 0), M, r=0.22, h=0.6, mat='pot_white', leaves=12, size=0.24)
+        monstera.build(M, [o for o in bpy.data.objects if o.name.startswith(('wall_e', 'album_frame', 'screen_albums', 'wallscreen_back', 'screen_wall')) and o.name != 'wall_entry'])
 
         lamp('L_pianolamp', watts, lamp_at, (1.0, 0.75, 0.45), soft=0.05)
         lamp('L_records', 70, (RX, RY - 0.4, 1.4), (1.0, 0.7, 0.45))

@@ -73,7 +73,8 @@ def place(o, finish):
     layer.foreach_set('uv', (uv * most[island][face][:, None]).astype(np.float32).ravel())
 
 
-EDGE = 9            # what a grained thing's rounded edges are told as: its plain colour, and what they are from afar in place of the grain
+EDGE = 9            # what a grained thing's rounded edges are told as: its plain colour, and what they are from afar in place of the grain; the
+                    # things numbered after it carry their grain round their edges
 
 
 def afar(o, kind, part, grained, broad=0.014, near=0.014):
@@ -162,6 +163,7 @@ def tell(o, finish):
     me.attributes['part'].data.foreach_get('value', part)
     me.loops.foreach_get('vertex_index', lv)
     run, thin = afar(o, kind, part, way >= 0)
+    thin &= kind < EDGE
     kind, way = np.where(thin & (way >= 0), EDGE, kind), np.repeat(np.where(thin, -1, way), total)
     if way.max() >= 0:
         at = np.empty(len(me.vertices) * 3, np.float32)

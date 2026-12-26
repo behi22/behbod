@@ -39,13 +39,14 @@ export const SEATS = {
 export const PEN = { home: [21.172, 2.15, 1.21], from: [20.76, 2.88, 0.45], sit: [21.3, 2.247, 1.21], face: -0.9, brink: [21.24, 2.21, 1.21], off: [20.8, 1.75, 0.45], edge: 0.024, toe: 0.0175, fall: [20.92, 2.045, 0.45], reach: [20.7, 2.4, 0.45], pick: [20.93, 2.285, 0.45] };
 
 // The plants BH-22 waters, by the names of their boxes in world.json, which say where each stands: the height of the floor it
-// is on, of its soil above that floor, and how far the soil reaches (blender/lib/core.py potted, lounge_props.py, entry_props.py).
+// is on, of its soil above that floor, and how far the soil reaches (blender/lib/core.py potted, lounge_props.py, entry_props.py,
+// monstera.py); the height of the rim where the soil lies deeper than 3 cm under it.
 export const PLANTS = [
   { name: 'studio_plant', floor: 0.45, soil: 0.495, r: 0.21 },
   { name: 'studio_plant2', floor: 0.45, soil: 0.545, r: 0.23 },
   { name: 'door_plant', floor: 0, soil: 0.4, r: 0.225 },
   { name: 'piano_plant', floor: 0, soil: 0.495, r: 0.21 },
-  { name: 'glass_plant', floor: 0, soil: 0.595, r: 0.23 },
+  { name: 'glass_plant', floor: 0, soil: 0.386, r: 0.187, rim: 0.445 },
   { name: 'entry_plant', floor: 0, soil: 0.39, r: 0.18 },
 ];
 export const SCOPE = { stand: [7.5, 15.8, 0], look: [7.5, 16.7, 1.2] };

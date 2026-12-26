@@ -748,7 +748,7 @@ export function makeCreatures(scene, meta, { findPath, clear, groundAt, fx, onEv
         // The water lands on the soil, a hand's breadth inside the rim on its own side.
         d.copy(r2.pos).sub(pot).setY(0).normalize();
         const soil = pot.clone().addScaledVector(d, plant.r - 0.055); soil.y = pot.y + plant.soil;
-        r2.hose.aim(soil, pot.y + plant.soil + 0.03);
+        r2.hose.aim(soil, pot.y + (plant.rim ?? plant.soil + 0.03));
         r2.waterT = 0; r2.hose.want = 1;
       });
     });

@@ -1,6 +1,6 @@
 // The grand piano: its baked light with a shine laid over it from a picture of the room round it, its 88 keys, all in one drawing,
 // each turned by the graphics card about its own end, its strings, each a soft line that is never thinner than a dot, and the
-// bench, which I pull in to sit.
+// bench, which I pull in to sit. The plant behind it and the stand under the fish tank are drawn by the same shader.
 import * as THREE from 'three';
 import { b2t } from './engine.js';
 import { SHINE, WOOD, strings, hinge } from './pure/grand.js';
@@ -41,7 +41,8 @@ const EDGE_VERT = `attribute vec3 pA, pB; attribute vec4 fA, fB, nA, nB, tA, tB,
   vec4 a = projectionMatrix * viewMatrix * vec4(one, 1.0), b = projectionMatrix * viewMatrix * vec4(two, 1.0);
   bool over = fB.w > 0.5 && dot(faceB, cameraPosition - one) > 0.0;
   vSoft = 1.0 - position.y;
-  if (dot(faceA, cameraPosition - one) <= 0.0 || (over && fA.w < 0.5) || a.w < 0.05 || b.w < 0.05) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+  // The plant from so far that its strands and stalks are smaller than a dot: a strip would lie over all its neighbours.
+  if (dot(faceA, cameraPosition - one) <= 0.0 || (over && fA.w < 0.5) || a.w < 0.05 || b.w < 0.05 || (kind > 9 && a.w * uDot > 0.01)) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
   else {
     vec2 run = (b.xy / b.w - a.xy / a.w) * uPix; run /= max(length(run), 1e-4);
     gl_Position = mix(a, b, position.x);
@@ -67,10 +68,10 @@ vec3 turned(vec3 p, vec3 mid, float a) { float c = cos(a), s = sin(a); p -= mid;
     one = turned(one, mid, by); two = turned(two, mid, by); faceA = turned(faceA, vec3(0.0), by); faceB = turned(faceB, vec3(0.0), by);` : ''}
   }
   float run = (aFinish.z + 256.0 * aFinish.w) / 8192.0;
-  vGrain = kind == 2 ? vec3(${(0.6 - gy).toFixed(4)} - lies.z, run, 1.0) : kind == 8 ? vec3(run, lies.y - ${gz.toFixed(4)}, 1.0) : vec3(0.0);
+  vGrain = kind == 2 ? vec3(${(0.6 - gy).toFixed(4)} - lies.z, run, 1.0) : kind == 8 ? vec3(run, lies.y - ${gz.toFixed(4)}, 1.0) : kind == 11 ? vec3(lies.y, run, 1.0) : kind == 12 ? vec3(lies.x, run, 1.0) : vec3(0.0);
   vAt = (modelMatrix * vec4(transformed, 1.0)).xyz; vBack = uBack[kind]; vHow = uHow[kind];
   // Where nothing smooths the picture, a rounded edge or a bead finer than its dots goes over into the face it lies on.
-  int mark = kind == 2 || kind == 8 ? 0 : int(aFinish.z + 0.5) + 256 * int(aFinish.w + 0.5);
+  int mark = kind == 2 || kind == 8 || kind > 10 ? 0 : int(aFinish.z + 0.5) + 256 * int(aFinish.w + 0.5);
   if (mark > 0 && uCalm > 0.5) {
     float gone = uDot * distance(cameraPosition, vAt);
     gone = (mark & 3) == 1 ? smoothstep(0.0015, 0.004, gone) : smoothstep(0.0025, 0.0055, gone);
@@ -176,24 +177,29 @@ function lines(rows, at, U) {
   return mesh;
 }
 
-// `pictures`: the room and its windows as seen from the piano, the walnut's grain, and what its own lamp gives by itself. `lamps`: the
-// light switch's level for the room; `kept`: how much of its own lamp (`tube`) shows over that. `plain`: 0 where the quality
-// smooths the picture's edges, 1 where it does not, 2 where it can pay for the soft strips.
+// `pictures`: the room and its windows as seen from the piano, the walnut's grain, what its own lamp gives by itself, and the grain of
+// the tank stand's walnut. `lamps`: the light switch's level for the room; `kept`: how much of its own lamp (`tube`) shows over that.
+// `plain`: 0 where the quality smooths the picture's edges, 1 where it does not, 2 where it can pay for the soft strips. The leaves
+// keep theirs on every quality but the lowest.
 export function makeGrand({ scene, meta, pictures, lamps, kept, tube, day = () => 0, plain = () => 0 }) {
   const [px, py, z] = meta.grand.at, keys = new Float32Array(PARTS), sky = new THREE.Vector3();
-  const all = pictures.map(t => t || new THREE.Texture()), [room, glass, wood, own] = all;
+  const all = pictures.map(t => t || new THREE.Texture()), [room, glass, wood, own, planks] = all;
   for (const t of all) { t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; }
-  room.wrapS = glass.wrapS = THREE.RepeatWrapping; wood.wrapS = wood.wrapT = THREE.MirroredRepeatWrapping; glass.colorSpace = THREE.NoColorSpace;
+  room.wrapS = glass.wrapS = THREE.RepeatWrapping;
+  for (const t of [wood, planks]) t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping;
+  glass.colorSpace = THREE.NoColorSpace;
   const U = { uRoom: { value: room }, uGlass: { value: glass }, uWood: { value: wood }, uFrom: { value: b2t(px, py, z + 1.1) }, uSky: { value: sky }, uKeys: { value: keys }, uLamp: lamps, uKept: kept, uKeep: { value: own }, uTube: { value: new THREE.Box3().setFromObject(tube).getCenter(new THREE.Vector3()) }, uDot: { value: 0.001 }, uPix: { value: new THREE.Vector2(1, 1) }, uCalm: { value: 0 },
     uBack: { value: SHINE.map(s => new THREE.Vector3(...s.back)) }, uHow: { value: SHINE.map(s => new THREE.Vector4(s.blur, s.keep, s.own, s.deep || 0)) } };
   const body = scene.getObjectByName('grand_baked'), bench = scene.getObjectByName('grand_bench_baked'), mat = lacquered(body.material.map, U, meta);
-  for (const o of [body, bench]) { const g = o.geometry; g.setAttribute('aFinish', g.attributes.uv1); g.deleteAttribute('uv1'); o.material = mat; }
+  // What only shines the same way: no lamp of its own to keep, no keys.
+  const UO = { ...U, uWood: { value: planks }, uKept: { value: 0 }, uKeys: { value: new Float32Array(PARTS) } }, [plant, stand] = ['monstera_baked', 'tankstand_baked'].map(n => scene.getObjectByName(n));
+  for (const o of [body, bench, plant, stand]) { const g = o.geometry; g.setAttribute('aFinish', g.attributes.uv1); g.deleteAttribute('uv1'); o.material = o === body || o === bench ? mat : lacquered(o.material.map, UO, meta); }
   const wires = lines(strings(meta.grand.strings), meta.grand.at, U);
   scene.add(wires);
-  const softMat = lacquered(mat.map, U, meta, true), edges = [body, bench].map(o => softened(o, softMat));
+  const softMat = lacquered(mat.map, U, meta, true), edges = [body, bench].map(o => softened(o, softMat)), leafEdges = softened(plant, lacquered(plant.material.map, UO, meta, true));
   // The picture's size in dots, and how wide one is a metre away.
   const measure = (r, s, camera) => { const t = r.getRenderTarget(); if (t) U.uPix.value.set(t.width, t.height); else r.getDrawingBufferSize(U.uPix.value); U.uDot.value = 2 / (camera.projectionMatrix.elements[5] * U.uPix.value.y); };
-  for (const o of [body, bench, wires, ...edges]) o.onBeforeRender = measure;
+  for (const o of [body, bench, plant, stand, wires, leafEdges, ...edges]) o.onBeforeRender = measure;
   let dayK = -1, pulled = 0;
   return {
     body, bench, wires, keys,
@@ -202,6 +208,6 @@ export function makeGrand({ scene, meta, pictures, lamps, kept, tube, day = () =
     // How far the bench is pulled in, 0 to 1.
     get pulled() { return pulled; },
     set pulled(k) { if (k === pulled) return; pulled = k; bench.position.z = -meta.grand.bench * k; bench.updateMatrix(); bench.updateMatrixWorld(true); },
-    tick() { const p = plain(); U.uCalm.value = Math.min(p, 1); for (const o of edges) o.visible = p === 2; const d = day(); if (Math.abs(d - dayK) < 0.004) return; dayK = d; sky.fromArray(NIGHT.map((v, i) => v + (DAY[i] - v) * d)); },
+    tick() { const p = plain(); U.uCalm.value = Math.min(p, 1); for (const o of edges) o.visible = p === 2; leafEdges.visible = p !== 1; const d = day(); if (Math.abs(d - dayK) < 0.004) return; dayK = d; sky.fromArray(NIGHT.map((v, i) => v + (DAY[i] - v) * d)); },
   };
 }

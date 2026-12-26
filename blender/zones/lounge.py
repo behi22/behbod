@@ -3,7 +3,7 @@ bag, the aquarium wall, the Vader cube, the window seat, the egg chair, the cat 
 bed, and the space the fleet flies round over the void."""
 import math
 from mathutils import Vector
-from zones import aquarium, corner, lounge_props as F
+from zones import aquarium, corner, tankstand, lounge_props as F
 from lib.core import zone, box, cyl, sphere, plane, collider, floor, point, screen, interact, seat, rug, wallspot, char_light, area, lamp, spot, principled, META
 from zones.layout import PIT, PIT_Z, D
 
@@ -82,7 +82,7 @@ def build(M, E, G):
 
         # The aquarium wall on the entry hall's north side.
         AX0, AX1, AY = 2.6, 4.6, 4.5
-        box('aqua_cabinet', (AX1 - AX0, 0.36, 0.85), ((AX0 + AX1) / 2, AY, 0.425), M['walnut'], bevel=0.008)
+        tankstand.build(M, (AX0 + AX1) / 2, AY)
         box('aqua_water', (AX1 - AX0 - 0.06, 0.34, 0.6), ((AX0 + AX1) / 2, AY, 1.18), G['glass'], kind='glass')
         box('aqua_glow', (AX1 - AX0 - 0.1, 0.02, 0.02), ((AX0 + AX1) / 2, AY, 1.47), E['aqua'], kind='emit')
         box('aqua_lid', (AX1 - AX0, 0.38, 0.06), ((AX0 + AX1) / 2, AY, 1.51), M['black'])

@@ -1,5 +1,6 @@
 // The grand piano as the page draws it over its baked light (blender/zones/grand.py builds it): how each thing it is made of
-// shines, and its strings, which are thinner than a dot of the picture from two steps away and so are drawn, not modelled.
+// shines, with the plant behind it and the stand under the fish tank, which are drawn the same way (monstera.py, tankstand.py), and
+// its strings, which are thinner than a dot of the picture from two steps away and so are drawn, not modelled.
 
 // By the number a corner of the model carries: how much of the room it throws back straight on (red, green, blue), how blurred it
 // does so (in halvings of the room's picture), how much of its baked colour stays, and how light that colour is by itself. `deep`:
@@ -15,6 +16,10 @@ export const SHINE = [
   { back: [0.035, 0.034, 0.033], blur: 4.8, keep: 1, own: 0.0152 },     // leather
   { back: [0.045, 0.045, 0.045], blur: 5.5, keep: 1, own: 0.077, deep: 0.25 }, // walnut round the inside of the case
   { back: [0.045, 0.045, 0.045], blur: 5.5, keep: 1, own: 0.077, deep: 0.25 }, // the walnut's rounded edges, without a grain
+  { back: [0.047, 0.048, 0.048], blur: 4.9, keep: 1, own: 0.06 },       // the monstera's leaves
+  { back: [0.036, 0.036, 0.036], blur: 5.5, keep: 1, own: 0.0815 },     // the tank stand's walnut, its grain upright
+  { back: [0.036, 0.036, 0.036], blur: 5.5, keep: 1, own: 0.0815 },     // and lying along it
+  { back: [0, 0, 0], blur: 9, keep: 1, own: 0.3 },                      // what is woven or wound of strands, the plant's basket, and the undersides of its leaves
 ];
 // The picture of the walnut's grain (blender/zones/grand.py veneer): metres along the grain and across, and how light the plain
 // colour in the baked map is in it.

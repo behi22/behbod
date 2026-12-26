@@ -211,9 +211,9 @@ def bake(zid, px, samples, raw_dir, only=None):
     bpy.data.images.remove(img)
 
 
-def edge_aware(rgb, filled, r=3, band=256):
+def edge_aware(rgb, filled, r=3, band=256, least=0.08):
     # Average each pixel with neighbours of similar brightness inside baked islands, a band of rows at a time so a
-    # 4096 pixel map never needs more than a few hundred megabytes.
+    # 4096 pixel map never needs more than a few hundred megabytes. least: how far apart two dark ones may lie.
     h, w, _ = rgb.shape
     lum = rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
     padc = np.pad(rgb, ((r, r), (r, r), (0, 0)), mode='edge')
@@ -223,7 +223,7 @@ def edge_aware(rgb, filled, r=3, band=256):
     for y0 in range(0, h, band):
         y1 = min(h, y0 + band)
         l0 = lum[y0:y1]
-        spread = 2 * (0.08 + 0.25 * l0) ** 2
+        spread = 2 * (least + 0.25 * l0) ** 2
         acc = np.zeros((y1 - y0, w, 3), np.float32)
         wsum = np.zeros((y1 - y0, w), np.float32)
         for dy in range(2 * r + 1):
@@ -375,7 +375,7 @@ def finish(zid, exposure, out_dir):
     px = px.reshape(h, w, 4)
     rgb = px[:, :, :3]
     filled = px[:, :, 3] > 0.5 if px[:, :, 3].min() < 0.5 else np.any(rgb > 0, axis=2)
-    x = edge_aware(rgb, filled) * exposure
+    x = edge_aware(rgb, filled, least=(GROUPS[zid].get('finish') or {}).get('least', 0.08)) * exposure
     del px, rgb
     for name, k in SHADE.items():
         mask = faces_mask(GROUPS[zid]['object'], name, w, h)

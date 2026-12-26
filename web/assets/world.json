@@ -33,6 +33,10 @@
    "glb": "zones/lounge_soft.glb"
   },
   {
+   "id": "tankstand",
+   "glb": "zones/tankstand.glb"
+  },
+  {
    "id": "corner",
    "glb": "zones/corner.glb"
   },
@@ -43,6 +47,10 @@
   {
    "id": "grand",
    "glb": "zones/grand.glb"
+  },
+  {
+   "id": "monstera",
+   "glb": "zones/monstera.glb"
   },
   {
    "id": "teabar",
@@ -1154,7 +1162,21 @@
    "max": [
     21.714,
     11.714,
-    1.4
+    0.47
+   ],
+   "kind": "solid"
+  },
+  {
+   "name": "glass_plant",
+   "min": [
+    21.1039,
+    10.9887,
+    0.5
+   ],
+   "max": [
+    21.714,
+    11.8546,
+    1.8229
    ],
    "kind": "solid"
   },

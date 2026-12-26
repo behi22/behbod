@@ -78,6 +78,14 @@ test('the hose goes up out of its head, over the rim and down to the soil, out o
   }
 });
 
+test('it reaches over the plaited rim of the basket behind the piano, whose soil lies deeper', () => {
+  const p = PLANTS.find(q => q.name === 'glass_plant'), end = [0, p.soil + 0.055, 0.42 - (p.r - 0.055)], pts = [];
+  hose([0, 0.31, 0], end, p.rim + 0.075, 1, 0.0115, (i, q) => { pts[i] = q; });
+  const over = pts.filter(q => q[2] > 0.42 - 0.227 && q[2] < 0.42 - 0.195);
+  assert.ok(over.length && over.every(q => q[1] > p.rim + 0.012), `${Math.min(...over.map(q => q[1])).toFixed(3)} over a rim at ${p.rim}`);
+  assert.ok(Math.max(...pts.map(q => q[1])) < p.rim + 0.17);
+});
+
 test('every plant it waters is a real one in the house, with floor beside it that it can get to', () => {
   const nav = makeNav({ floors: meta.floors, colliders: meta.colliders }, { off: n => meta.doors.some(d => d.collider === n && n !== 'secret_door') });
   for (const p of PLANTS) {

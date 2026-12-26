@@ -16,9 +16,9 @@ test('every note has its strings, one low down, then two, then three, over the b
   }
 });
 test('every finish the model names is one the page has', () => {
-  const kinds = [...readFileSync('blender/zones/grand.py', 'utf8').matchAll(/'(?:gr_\w+|paper)': \((\d),/g)].map(m => +m[1]);
+  const kinds = ['grand', 'monstera', 'tankstand'].flatMap(f => [...readFileSync(`blender/zones/${f}.py`, 'utf8').matchAll(/'(?:(?:gr|pp|ts)_\w+|paper)': \((\d+),/g)].map(m => +m[1]));
   kinds.push(+/^EDGE = (\d)/m.exec(readFileSync('blender/lib/finish.py', 'utf8'))[1]);
-  assert.ok(kinds.length >= 18 && kinds.every(k => SHINE[k]) && SHINE.every((_, k) => kinds.includes(k)));
+  assert.ok(kinds.length >= 36 && kinds.every(k => SHINE[k]) && SHINE.every((_, k) => kinds.includes(k)));
 });
 test('the walnut carries where its grain runs, so that the picture of it lies on the lid and round the case at its true size', () => {
   const b = readFileSync('web/assets/zones/grand.glb'), n = b.readUInt32LE(12), j = JSON.parse(b.subarray(20, 20 + n)), bin = b.subarray(28 + n);

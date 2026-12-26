@@ -132,7 +132,7 @@ const persiaAt = addPersia(meta, feastAt(new Date(), params.get('holiday')));
 // Where each sitting style puts the hips, and which poses build its motions.
 const sitInfo = await load.json('assets/sitposes.json').catch(() => null);
 // The house's zones come first; a lit zone (the range) is fetched once the house is up.
-const [zoneGltfs, meGltf, grandPictures] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb))), load.glb('assets/behbod_v3.glb'), Promise.all(['grand_room.webp', 'grand_glass.webp', 'grand_wood.webp', 'lamp_grand.webp'].map(n => load.picture('assets/zones/' + n))), fontsListed()]);
+const [zoneGltfs, meGltf, grandPictures] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb))), load.glb('assets/behbod_v3.glb'), Promise.all(['grand_room.webp', 'grand_glass.webp', 'grand_wood.webp', 'lamp_grand.webp', 'tank_wood.webp'].map(n => load.picture('assets/zones/' + n))), fontsListed()]);
 // The backgammon set's file comes in while the house is built; it is set out last.
 const nard = makeNard({ renderer, camera, scene, day: () => out3d?.light.dayK ?? 0, calm: matchMedia('(prefers-reduced-motion: reduce)').matches }); window.__nard = nard;
 nard.ask({ small: coarse || tierName === 'low' });
