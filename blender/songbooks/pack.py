@@ -1,7 +1,7 @@
 """Makes the site's pictures out of the rendered books, each song's together under 90 KB:
   python pack.py <build folder> <the site's songbooks folder> <folder for large pictures, or -> <set> <song...>
-For every song its cover laid flat and the book without it, and where its name is too fine for the row of small books a small cover of its
-own; and the two shadows all of them share."""
+For every song its cover laid flat, the book without it, and a small cover of its own for the row of small books; and the two shadows all
+of them share."""
 import io
 import math
 import sys
@@ -11,7 +11,6 @@ import numpy as np
 from PIL import Image
 from book import B, H, T
 from small import small
-from stuff import SAID
 
 SIDE, HEAD, FOOT, BUDGET, DOTS = 0.02, 0.05, 0.02, 90_000, 760
 
@@ -33,8 +32,8 @@ def webp(a, q, soft=60):
     Image.fromarray(np.dstack([(c[..., ::-1] * 255 + 0.5).astype(np.uint8), al8]), 'RGBA').save(f, 'WEBP', quality=q, alpha_quality=soft, method=6); return f.getvalue()
 
 
-def under(limit, *made):
-    """The first of these pictures, the finest first, that comes under so many bytes at a quality worth looking at."""
+def under(limit, *made, most=0):
+    """The first of these pictures, the finest first, that comes under so many bytes at a quality worth looking at; if none does, under `most`."""
     for low, high in ((52, 88), (40, 52)):
         for a in made:
             best = webp(a, low), low
@@ -44,6 +43,7 @@ def under(limit, *made):
                 if len(b) <= limit: best = b, q; low = q
                 else: high = q
             return best
+    if most: return under(most, *made)
     raise SystemExit(f'over {limit} bytes at the lowest quality')
 
 
@@ -89,14 +89,17 @@ def still(build, whole):
     h, w = whole.shape[:2]; m = round(0.16 * w); sh = shadow(build, 'closed', round(2.4 / B['wide'] * w), h); x = (sh.shape[1] - w) // 2; sh = ended(sh[:, x - m:x + w + m]); top = np.zeros_like(sh); top[:, m:m + w] = whole; return on(top, sh)
 
 
+def shot(kind, song): return f'{song}-smooth' if kind == 'cloth' else song
+
+
 def main(build, site, large, kind, songs):
     build, site = Path(build), Path(site); (site / kind).mkdir(parents=True, exist_ok=True); full = 0
     for n in ('closed', 'open'): a = shadow(build, n, 580, 416); (site / f'shadow-{n}.webp').write_bytes(webp(a, 60, 100))
     for s in songs:
         d = build / f'{kind}-{s}'; closed, body = read(d / 'closed.png'), calm(read(d / 'body.png')); h, w = closed.shape[:2]; W_ = round(B['wide'] * DOTS); H_ = round(B['tall'] * DOTS); whole = on(closed, body)
-        f = flat(closed, DOTS); t = small(build, kind, s, f) if s in SAID else None; t = b'' if t is None else under(9_000, t, grainless(t, 0.10), grainless(t, 0.25))[0]; b, qb = under(24_000 if t else 26_000, sized(body, W_, H_), sized(body, round(W_ * 0.84), round(H_ * 0.84))); less = [sized(f, round(f.shape[1] * k), round(f.shape[0] * k)) for k in (0.84, 0.74)]; c, qc = under(BUDGET - len(b) - len(t), crisp(f), f, grainless(f, 0.05), grainless(f, 0.09), grainless(f, 0.14), *less, grainless(less[1], 0.07), grainless(less[1], 0.16))
-        for name, data in ((s, c), (f'{s}-body', b), *([(f'{s}-small', t)] if t else [])): (site / kind / f'{name}.webp').write_bytes(data)
-        full += len(c) + len(b) + len(t); print(f'{kind} {s}: {(len(c) + len(b) + len(t)) / 1000:.0f} KB (cover {len(c) // 1000} at {qc}, body {len(b) // 1000} at {qb}, small {len(t) // 1000})', flush=True)
+        f = flat(closed, DOTS); t = small(build, kind, s, flat(read(build / f'{kind}-{shot(kind, s)}' / 'closed.png'), DOTS) if kind == 'cloth' else f); t, qt = under(6_500, t, grainless(t, 0.10), grainless(t, 0.25), sized(t, round(t.shape[1] * 0.84), round(t.shape[0] * 0.84)), most=8_500); b, qb = under(19_500, sized(body, W_, H_), sized(body, round(W_ * 0.84), round(H_ * 0.84))); less = [sized(f, round(f.shape[1] * k), round(f.shape[0] * k)) for k in (0.84, 0.74)]; c, qc = under(BUDGET - len(b) - len(t), crisp(f), f, grainless(f, 0.05), grainless(f, 0.09), grainless(f, 0.14), *less, grainless(less[1], 0.07), grainless(less[1], 0.16))
+        for name, data in ((s, c), (f'{s}-body', b), (f'{s}-small', t)): (site / kind / f'{name}.webp').write_bytes(data)
+        full += len(c) + len(b) + len(t); print(f'{kind} {s}: {(len(c) + len(b) + len(t)) / 1000:.0f} KB (cover {len(c) // 1000} at {qc}, body {len(b) // 1000} at {qb}, small {len(t) / 1000:.1f} at {qt})', flush=True)
         if large != '-': Path(large).mkdir(parents=True, exist_ok=True); (Path(large) / f'{kind}-{s}.webp').write_bytes(webp(still(build, whole), 88, 100))
     print(f'{kind}: {full / 1e6:.2f} MB for {len(songs)} books')
 

@@ -26,6 +26,7 @@ def main(build, kind, songs):
         if need: run(sys.executable, HERE / 'skies.py', plates); blender('scenes.py', plates, 1000, *need)
         run(sys.executable, HERE / 'leather.py', build, plates, *songs)
     else: run(sys.executable, HERE / f'{kind}.py', build, *songs)
+    if kind == 'cloth': smooth = [f'{s}-smooth' for s in songs]; run(sys.executable, HERE / 'cloth.py', build, *smooth); blender('bind.py', build, 480, kind, *smooth)
     blender('bind.py', build, 760, kind, *songs); run(sys.executable, HERE / 'pack.py', build, SITE, build / 'large', kind, *songs)
 
 

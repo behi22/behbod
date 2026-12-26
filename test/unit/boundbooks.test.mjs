@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
-import { FORM, SETS, bindingOf, ownSmall, keptAt } from '../../web/src/pure/bookform.js';
+import { FORM, SETS, bindingOf, keptAt } from '../../web/src/pure/bookform.js';
 import { bookList } from '../../web/src/audio/pure/songs.js';
 import { choose, DEFAULTS, MENUS } from '../../web/src/pure/pianolooks.js';
 
@@ -14,7 +14,7 @@ test('the page puts a book together with the measures it was bound and photograp
 
 test('every song has a book of its own in every set, its pictures there and together no more than 90 KB', () => {
   for (const set of SETS) for (const id of [null, ...bookList(true).map(b => b.id)]) {
-    const size = ['', '-body', ...(ownSmall(set, id) ? ['-small'] : [])].reduce((sum, k) => sum + statSync(at(`web/assets/songbooks/${set}/${bindingOf(id)}${k}.webp`)).size, 0);
+    const size = ['', '-body', '-small'].reduce((sum, k) => sum + statSync(at(`web/assets/songbooks/${set}/${bindingOf(id)}${k}.webp`)).size, 0);
     assert.ok(size > 20000 && size <= 90000, `${set} ${id}: ${size} bytes`);
   }
 });

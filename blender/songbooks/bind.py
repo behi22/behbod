@@ -114,7 +114,7 @@ if __name__ == '__main__':
             for o in cover: o.visible_shadow = o.visible_diffuse = o.visible_glossy = seen is cover
             for o, m in zip(cover, base): o.matrix_world = BOOK @ HINGE @ Matrix.Rotation(R(-cov), 4, 'Y') @ HINGE.inverted() @ BOOK.inverted() @ m
             S.render.filepath = str(d / f'{name}.png'); bpy.ops.render.render(write_still=True)
-        base = [o.matrix_world.copy() for o in cover]; take('closed', cover, 0); take('body', body, B['open']); print('bound', SET, song, flush=True)
+        base = [o.matrix_world.copy() for o in cover]; take('closed', cover, 0); song.endswith('-smooth') or take('body', body, B['open']); print('bound', SET, song, flush=True)
     if not (OUT / 'shadow-closed.png').exists():
         m = plain('floor', '#808080'); f = grid('floor', np.array([[(-4, -H / 2 - 0.001, 3), (4, -H / 2 - 0.001, 3)], [(-4, -H / 2 - 0.001, -4), (4, -H / 2 - 0.001, -4)]], float), np.zeros((2, 2, 2)), m); f.matrix_world = STAND; f.is_shadow_catcher = True; x, y = S.render.resolution_x, S.render.resolution_y; S.render.resolution_x, S.render.resolution_y = round(2.4 * PX * 0.4), round(B['tall'] * PX * 0.4); 
         for o in cover + body: o.visible_camera = o.is_holdout = False; o.visible_shadow = True
