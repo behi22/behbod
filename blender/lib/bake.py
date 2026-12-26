@@ -4,7 +4,7 @@ import bpy, bmesh, hashlib, json, math, os, time
 import numpy as np
 from mathutils import Matrix
 from .core import GROUPS, META, SHADE, KNEE
-from .glbtrim import strip_normals
+from .glbtrim import pack, strip_normals
 from .mend import mend
 
 
@@ -433,6 +433,10 @@ def finish(zid, exposure, out_dir):
     GROUPS[zid]['raw'] = None
 
 
+# The zones with the most corners, all in one corner of the house.
+PACKED = ('library', 'library_pieces', 'secret_door', 'reading')
+
+
 def export(zid, out_dir, raw_dir):
     g = GROUPS[zid]
     bpy.ops.object.select_all(action='DESELECT')
@@ -445,6 +449,8 @@ def export(zid, out_dir, raw_dir):
                               export_draco_mesh_compression_enable=False, export_image_format='WEBP', export_image_quality=92, export_yup=True, export_apply=True)
     # The page draws the baked mesh with its light map and works out which way a face looks for itself.
     strip_normals(path)
+    if zid in PACKED:
+        pack(path)
 
 
 def layout_key(zid):
