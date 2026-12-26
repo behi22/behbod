@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SONGS, parsePart, buildSong, barStarts } from '../../web/src/audio/pure/songs.js';
-import { TURN, VALUES, pieces, measures, spell, spelled, keyLetters, accidentals, beams, systemsOf, score, spreadAt, spreadOfBar, barAt } from '../../web/src/pure/sheet.js';
+import { SONGS, parsePart, buildSong } from '../../web/src/audio/pure/songs.js';
+import { VALUES, pieces, measures, spell, spelled, keyLetters, accidentals, beams, systemsOf, score } from '../../web/src/pure/sheet.js';
 import { noteToMidi } from '../../web/src/audio/pure/notes.js';
 
 const EPS = 1e-9;
@@ -148,37 +148,19 @@ test('pages break only where a phrase ends, and the pages turn where the music b
       const line = bar * sc.bpb;
       assert.ok(!tune.some(n => n.at < line - EPS && n.at + n.dur > line + EPS), `${s.id}: a tune note is held over the turn at bar ${bar + 1}`);
     }
-    // Each turn starts TURN seconds before its bar, inside the song, and they never come too fast to follow.
-    const duration = buildSong(s.id).duration;
-    sc.turns.slice(1).forEach((t, i) => {
-      assert.ok(Math.abs(t - (barStarts(s)[turnBars[s.id][i]] - TURN)) < EPS);
-      assert.ok(t > 0 && t + TURN < duration);
-    });
-    const gaps = sc.turns.slice(1).map((t, i, a) => (i ? t - a[i - 1] : t));
-    assert.ok(gaps.every(g => g > 8), `${s.id}: ${gaps.map(g => g.toFixed(1))}`);
     // The last pages may be a single page; every page is shown once, in order.
     assert.deepEqual(sc.spreads.flatMap(sp => [sp.left, sp.right]).filter(x => x !== null), sc.pages.map((_, i) => i));
   }
 });
 
-test('which pages are open: a song by its time (a turn counts from its start), a lesson by its bar', () => {
-  const sc = score('golden-dreams');
-  assert.equal(spreadAt(sc, -0.2), 0);
-  assert.equal(spreadAt(sc, sc.turns[1] - 0.001), 0);
-  assert.equal(spreadAt(sc, sc.turns[1]), 1);
-  assert.equal(spreadAt(sc, sc.turns.at(-1) + 100), sc.spreads.length - 1);
-  assert.equal(spreadOfBar(sc, 7), 0);
-  assert.equal(spreadOfBar(sc, 8), 1);
-  assert.equal(barAt(sc, sc.starts[9]), 9);
-  assert.equal(barAt(sc, sc.starts[9] - 0.01), 8);
-  assert.equal(barAt(sc, 1e6), sc.bars.length - 1);
+test('each bar of a song starts where he played it', () => {
   // Each bar has a length of its own, as he played it.
   const his = score('golden-dreams').starts, len = his.slice(1).map((t, i) => t - his[i]);
   assert.equal(his.length, 112);
   assert.ok(Math.min(...len) > 1.4 && Math.max(...len) < 3.4 && new Set(len.map(l => l.toFixed(2))).size > 20);
   assert.equal(score('nope'), null);
   // The same score object every time: worked out once.
-  assert.equal(score('golden-dreams'), sc);
+  assert.equal(score('golden-dreams'), score('golden-dreams'));
 });
 
 test('the sheet lies on the open pages of the book as the house builds it', async () => {
@@ -212,7 +194,6 @@ test('a song that is only played has pages too: every note once, in its bar, spe
     for (const p of sc.pages) { assert.equal(p.systems.reduce((a, b) => a + b, 0), p.to - p.from); let b = p.from; for (const n of p.systems) { const line = sc.bars.slice(b, b + n); assert.ok(n === 1 || line.reduce((a, x) => a + x.many, 0) <= 32); assert.equal(new Set(line.map(x => x.sharps)).size, 1, 'one signature on a line'); b += n; } }
     // The strikes of a bar follow each other from left to right, never nearer than a head.
     for (const b of sc.bars) for (let i = 1; i < b.marks.length; i++) assert.ok(b.marks[i][0] > b.marks[i - 1][0] && (b.marks[i][1] - b.marks[i - 1][1] >= 0.95 || i === 1), `${s.id}: ${JSON.stringify(b.marks)}`);
-    assert.ok(sc.turns.slice(1).every((t, i) => t > 0 && (!i || t - sc.turns[i] > 3)), `${s.id}: ${sc.turns.map(t => t.toFixed(1))}`);
   }
   // Five flats, four sharps in the middle, five flats again; in its first two bars only the A needs a sign.
   const clair = score('clair-de-lune');

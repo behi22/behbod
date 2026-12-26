@@ -41,14 +41,8 @@ async function sit(p) {
   await p.waitForFunction(() => __loft.mode === 'sit' && document.querySelector('.ps'), null, { timeout: 10000 });
   await p.waitForTimeout(1300);
 }
-const button = (p, text) => p.locator('.ps button', { hasText: text }).first();
 // Has a song played, or taught, as choosing its book does.
 const take = (p, id, to) => p.evaluate(([i, t]) => __loft.pianoMode.take(i, t), [id, to]);
-const hide = (p, hidden) => p.evaluate(h => {
-  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (h ? 'hidden' : 'visible') });
-  Object.defineProperty(document, 'hidden', { configurable: true, get: () => h });
-  document.dispatchEvent(new Event('visibilitychange'));
-}, hidden);
 // A fixed camera's picture (no character), and the pixels inside a box of it.
 const picture = (p, eye, at, fov = 30) => p.evaluate(async ([e, a, fv]) => {
   const L = __loft, c = L.camera.clone(), r = L.renderer, THREE = await import('three');
@@ -74,7 +68,9 @@ const LAMP_VIEW = [[18.75, 10.13, 1.42], [18.48, 10.58, 1.48]];
 const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]], KEYS_VIEW = [[18.55, 10.0, 1.7], [18.55, 10.3, 1.07]], WALL_VIEW = [[20, 9, 1.7], [21.9, 9, 1.9]];
 
 (async () => {
-  const SH = await import('../web/src/pure/sheet.js');
+  const { following } = await import('../web/src/pure/follow.js'), { songData } = await import('../web/src/audio/pure/songdata.js');
+  // When a song's pages turn, two at a time: from when to when.
+  const turnsOf = id => { const d = songData(id), F = following(d), out = []; for (let t = 0, was = 0; t < d.duration; t += 0.002) { const { turn } = F.open(t, false); if (turn && !was) out.push({ from: t }); if (!turn && was) out.at(-1).to = t; was = turn; } return out; };
   const b = await launch(pw.chromium, { channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
   try {
     // ---------- the real keys ----------
@@ -185,33 +181,33 @@ const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]], KEYS_VIEW = [[18
       const later = st1.ready.filter(k => !pre.ready.includes(k));
       check('a new song opens the sheet at its first page', st1.song === 'fur-elise' && st1.spread === 0 && st1.left === 0 && st1.right === 1, JSON.stringify(st1));
       check('seated, the first pages of every song are drawn ahead, and starting one draws no page', firsts.every(k => pre.ready?.includes(k)) && later.every(k => !firsts.includes(k)) && st1.drawn - pre.drawn === later.length, JSON.stringify({ ready: pre.ready, later, drawn: [pre.drawn, st1.drawn] }));
-      const sc = SH.score('fur-elise'), next = sc.spreads[1].from;
+      // Golden Dreams, from a little before its first pages are played out.
+      const turns = turnsOf('golden-dreams'), [first] = turns;
+      await take(p, 'golden-dreams', 'listen'); await p.evaluate(t => __loft.audio.piano.seek(t), first.from - 1.5); await p.waitForTimeout(600);
       const log = await p.evaluate(async until => {
         const out = [];
         while (true) {
           await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
-          const s = __loft.audio.piano.song, st = __piano.sheet.state, leaf = __piano.sheet.leaf;
+          const s = __loft.audio.piano.song, st = __piano.sheet.state, leaf = __piano.sheet.leaf, screen = __loft.pianoMode.state.page;
           if (!s) break;
           const pos = leaf.children[0].geometry.attributes.position;
           let xs = [Infinity, -Infinity], zMin = Infinity;
           for (let i = 0; i < pos.count; i++) { xs = [Math.min(xs[0], pos.getX(i)), Math.max(xs[1], pos.getX(i))]; zMin = Math.min(zMin, pos.getZ(i)); }
-          out.push({ at: s.at, spread: st.spread, p: st.turn ? st.turn.p : null, leaf: leaf.visible, left: st.left, right: st.right, xs, zMin, ready: st.ready, drawn: st.drawn });
+          out.push({ at: s.at, spread: st.spread, p: st.turn ? st.turn.p : null, leaf: leaf.visible, left: st.left, right: st.right, screen: screen.turned, open: screen.keys, xs, zMin, ready: st.ready, drawn: st.drawn });
           if (s.at > until) break;
         }
         return out;
-      }, sc.turns[1] + 2);
+      }, first.to + 1.5);
       const turning = log.filter(r => r.p !== null);
-      const startAt = turning[0]?.at, endAt = log.find(r => r.spread === 1)?.at;
-      check('the first page turn starts just before the first bar on the next pages', Math.abs(startAt - sc.turns[1]) < 0.08, `starts at ${startAt?.toFixed(2)} s, due ${sc.turns[1].toFixed(2)} s`);
-      check('and lands as that bar begins', Math.abs(endAt - sc.starts[next]) < 0.08, `lands at ${endAt?.toFixed(2)} s, the bar at ${sc.starts[next].toFixed(2)} s`);
-      check('it moves with the song\'s clock', turning.every(r => Math.abs(r.p - (r.at - sc.turns[1]) / SH.TURN) < 0.08 || r.p === 1), JSON.stringify(turning.slice(0, 4).map(r => [+r.at.toFixed(2), +r.p.toFixed(2)])));
+      check('the desk turns its page with the screen, neither ahead of the other', turning.length > 3 && log.every(r => Math.abs((r.p || 0) - r.screen) < 1e-6 && r.open[0] === `golden-dreams:${2 * r.spread}`), JSON.stringify(log.filter(r => r.p || r.screen).slice(0, 4)));
+      check('after the last note on the old pages and before the first on the new', turning.every(r => r.at > first.from - 0.01 && r.at < first.to + 0.01), JSON.stringify([first, turning[0]?.at, turning.at(-1)?.at]));
       const W = 0.21;
       check('the page lifts off the desk and lands on the left, staying within the open book', turning.every(r => r.leaf && r.xs[0] >= -W - 1e-3 && r.xs[1] <= W + 1e-3 && r.zMin >= 0.001) && turning.some(r => r.xs[0] < -W * 0.5),
         JSON.stringify(turning.filter((_, i) => i % 6 === 0).map(r => [+r.xs[0].toFixed(3), +r.xs[1].toFixed(3)])));
       check('while it turns, the next right page is already under it; after, both new pages show', turning.every(r => r.left === 0 && r.right === 3) && log.at(-1).left === 2 && log.at(-1).right === 3 && !log.at(-1).leaf, JSON.stringify(log.at(-1)));
       // The two pages the turn shows were drawn in spare time before it, so the turn itself draws none.
       const before = log[log.indexOf(turning[0]) - 1];
-      check('the next two pages are drawn ahead of the turn, and the turn draws none', before?.ready?.includes('fur-elise:2') && before.ready.includes('fur-elise:3') && turning[0].drawn === before.drawn, JSON.stringify({ before: before && { ready: before.ready, drawn: before.drawn }, at: turning[0]?.drawn }));
+      check('the next two pages are drawn ahead of the turn, and the turn draws none', before?.ready?.includes('golden-dreams:2') && before.ready.includes('golden-dreams:3') && turning[0].drawn === before.drawn, JSON.stringify({ before: before && { ready: before.ready, drawn: before.drawn }, at: turning[0]?.drawn }));
       // The leaf is drawn with the desk sheet's own shader: nothing new to build when a page first turns.
       const shared = await p.evaluate(() => { const P = m => __loft.renderer.properties.get(m).currentProgram; const leaf = P(__piano.sheet.leaf.children[0].material), desk = P(__loft.world.pianoParts.sheet.material); return [!!leaf, leaf === desk]; });
       check('the turning page needs no shader of its own', shared[0] && shared[1], JSON.stringify(shared));
@@ -228,52 +224,48 @@ const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]], KEYS_VIEW = [[18
       const halt = await p.evaluate(() => __piano.sheet.state);
       await p.waitForTimeout(1500);
       const halt2 = await p.evaluate(() => [__piano.sheet.state, __piano.sheet.leaf.visible]);
-      check('stopped, the sheet stays still where it is', JSON.stringify(halt) === JSON.stringify(halt2[0]) && halt.spread === 1 && !halt2[1], JSON.stringify(halt2));
+      check('stopped, the sheet stays still where it is', ['song', 'spread', 'left', 'right', 'turn'].every(k => halt[k] === halt2[0][k]) && halt.spread === 1 && !halt2[1], JSON.stringify(halt2));
       await p.locator('.ps button[aria-label="From the start"]').click(); await p.locator('.ps-main').click();
       await p.waitForTimeout(200);
       const again = await p.evaluate(() => __piano.sheet.state);
-      check('starting the song again puts it back on page one', again.song === 'fur-elise' && again.spread === 0 && again.left === 0, JSON.stringify(again));
-      // Learning: the page turns when you reach the first note on the next pages.
+      check('starting the song again puts it back on page one', again.song === 'golden-dreams' && again.spread === 0 && again.left === 0, JSON.stringify(again));
+      // Learning: the page turns when you come to the first note on the next pages, on the desk as on the screen.
       await take(p, 'fur-elise', 'learn');
       await p.waitForTimeout(200);
       const learn0 = await p.evaluate(() => __piano.sheet.state);
-      let turnedAt = null, steps = 0;
+      let apart = 0, steps = 0;
       for (; steps < 260; steps++) {
-        const s = await p.evaluate(() => [__loft.pianoMode.sheet, __piano.sheet.state, __loft.pianoMode.state.need]);
+        const s = await p.evaluate(() => [!!__loft.pianoMode.sheet, __piano.sheet.state, __loft.pianoMode.state.need, __loft.pianoMode.state.page]);
         if (!s[0]) break;
-        if (s[1].turn && turnedAt === null) turnedAt = SH.barAt(sc, s[0].at);
+        if (Math.abs((s[1].turn?.p || 0) - s[3].turned) > 1e-6 || s[3].keys[0] !== `fur-elise:${2 * s[1].spread}`) apart++;
         if (s[1].spread === 1) break;
         await p.evaluate(m => { for (const k of m) { const d = document.querySelector(`.ps-k[data-m="${k}"]`), r = d.getBoundingClientRect(), at = { clientX: r.x + r.width / 2, clientY: d.classList.contains('ps-x') ? r.y + r.height / 2 : r.bottom - 8, pointerId: 1, button: 0, bubbles: true }, on = d.parentNode; try { on.dispatchEvent(new PointerEvent('pointerdown', at)); } finally { on.dispatchEvent(new PointerEvent('pointerup', at)); } } }, s[2]);
         await p.waitForTimeout(25);
       }
       await p.waitForTimeout(1200);
       const learn1 = await p.evaluate(() => [__piano.sheet.state]);
-      check('learning Für Elise opens its first page; the page turns as you reach the first note on the next pages', learn0.song === 'fur-elise' && learn0.spread === 0 && turnedAt === next && learn1[0].spread === 1 && !learn1[0].turn, JSON.stringify({ turnedAt, steps, st: learn1[0] }));
+      check('learning Für Elise opens its first page; the desk and the screen turn together as you reach the first note on the next pages', learn0.song === 'fur-elise' && learn0.spread === 0 && !apart && learn1[0].spread === 1 && !learn1[0].turn, JSON.stringify({ apart, steps, st: learn1[0] }));
       // The turns, step by step, straight to the sheet: back from a hidden tab pages on, it goes straight there.
       await p.keyboard.press('Escape'); await p.waitForTimeout(1500);
       const direct = await p.evaluate(turns => {
         const s = __piano.sheet, out = [];
-        const src = at => ({ id: 'fur-elise', run: 'test', at, live: true });
-        s.tick(0.016, src(0)); out.push(s.state.spread);
-        s.tick(0.016, src(turns[1] + 0.3)); out.push(s.state.turn ? +s.state.turn.p.toFixed(2) : null);
-        s.tick(0.016, src(turns[1] + 0.95)); out.push(s.state.spread);
-        s.tick(0.016, src(turns[2] + 2)); out.push([s.state.spread, !!s.state.turn]);
-        s.tick(0.016, src(turns[3] + 2)); out.push([s.state.spread, !!s.state.turn]);
-        s.tick(0.016, null); out.push(s.state.spread);
+        const src = at => ({ id: 'golden-dreams', at }), mid = i => (turns[i].from + turns[i].to) / 2, tell = () => out.push([s.state.spread, s.state.turn ? +s.state.turn.p.toFixed(2) : 0].join());
+        s.tick(0.016, src(0)); tell(); s.tick(0.016, src(mid(0))); tell(); s.tick(0.016, src(turns[0].to + 0.1)); tell();
+        // Over a turn at one step, then pages on, then back.
+        s.tick(0.016, src(turns[1].to + 0.1)); tell(); s.tick(0.016, src(turns[5].to + 1)); tell(); s.tick(0.016, src(1)); tell();
+        // Stopped in the middle of a turn, it finishes on its own.
+        s.tick(0.016, src(mid(0))); tell(); s.tick(0.1, null); tell(); for (let i = 0; i < 6; i++) s.tick(0.1, null); tell();
         return out;
-      }, sc.turns);
-      check('a turn follows the song\'s time; a jump of pages goes straight there, no turn', direct[0] === 0 && Math.abs(direct[1] - 0.33) < 0.02 && direct[2] === 1 && direct[3].join() === '2,false' && direct[4].join() === '3,false' && direct[5] === 3, JSON.stringify(direct));
+      }, turns);
+      check('a turn follows the song\'s time; a jump of pages, on or back, goes straight there; stopped half way, a page finishes', direct.join(' ') === '0,0 0,0.5 1,0 2,0 6,0 0,0 0,0.5 0,0.7 1,0', direct.join(' '));
       check('sheet: no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
       // From over the bench, at night with the lamps on and off: the page turning is there to see and dims with the room.
       const n = await open(b, DESK, { extra: '&time=22:00' });
-      await n.p.evaluate(() => { const s = __piano.sheet; window.__run = 'n' + Math.random(); s.tick(0.016, { id: 'fur-elise', run: __run, at: 0, live: true }); });
-      await n.p.evaluate(t => { __piano.sheet.tick(0.016, { id: 'fur-elise', run: __run, at: t, live: true }); }, sc.turns[1] + SH.TURN * 0.5);
-      const flat = await picture(n.p, ...SHEET_VIEW);
-      await n.p.evaluate(t => { __piano.sheet.tick(0.016, { id: 'fur-elise', run: __run, at: t, live: true }); }, sc.turns[1] + SH.TURN * 0.5);
-      const lifted = await picture(n.p, ...SHEET_VIEW);
+      const half = (first.from + first.to) / 2, hold = at => n.p.evaluate(t => { Object.defineProperty(__loft.pianoMode, 'sheet', { configurable: true, get: () => ({ id: 'golden-dreams', at: t }) }); }, at).then(() => n.p.waitForTimeout(700));
+      await hold(0); const flat = await picture(n.p, ...SHEET_VIEW);
+      await hold(half); const lifted = await picture(n.p, ...SHEET_VIEW);
       await n.p.evaluate(() => __lights.set(false)); await n.p.waitForTimeout(800);
-      await n.p.evaluate(t => { __piano.sheet.tick(0.016, { id: 'fur-elise', run: __run, at: t, live: true }); }, sc.turns[1] + SH.TURN * 0.5);
       const liftedDark = await picture(n.p, ...SHEET_VIEW);
       let changed = 0;
       for (let i = 0; i < flat.length; i += 4) if (Math.abs(flat[i] - lifted[i]) + Math.abs(flat[i + 1] - lifted[i + 1]) + Math.abs(flat[i + 2] - lifted[i + 2]) > 30) changed++;

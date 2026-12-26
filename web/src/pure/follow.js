@@ -1,9 +1,15 @@
 // The song's pages and its notes, held together: which page each note is written on, which head on it lights while the note
 // sounds, and when the pages turn: after the last note struck on them, before the first one struck on the next.
+import { score } from './sheet.js';
+
 const TURN = 0.5, AFTER = 0.05, BEFORE = 0.02;  // seconds: a turn at its longest, clear of the note before it and of the one after
 
 // Both hands may strike the one key together, each from its own staff.
 const spot = (hand, midi, bar, beat) => `${hand}${midi}:${bar}:${Math.round(beat * 1000)}`, struck = (midi, t) => `${midi}@${t}`;
+
+// One for all who show the song: the screen at the piano and the sheet on its desk turn at the same moment.
+const made = new WeakMap();
+export function following(data) { let F = made.get(data); if (!F) made.set(data, F = follow(data, score(data.id))); return F; }
 
 export function follow(data, sc) {
   const { notes } = data, where = new Map(), page = new Int16Array(notes.length), pageOf = bar => sc.pages.findIndex(p => bar < p.to);

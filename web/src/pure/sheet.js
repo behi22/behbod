@@ -1,9 +1,7 @@
-// The sheet music on the piano's desk: each song written out in bars, laid out on pages two at a time (an open book),
-// and when each page turn starts, in seconds into the song. Pure, so the layout and the timing can be checked.
+// The sheet music on the piano's desk: each song written out in bars, laid out on pages two at a time (an open
+// book). Pure, so the layout can be checked; when its pages turn is in follow.js.
 import { SONGS, parsePart, barStarts, buildSong, creditOf } from '../audio/pure/songs.js';
 
-// How long a page takes to turn; it lands as the first bar of the next pages starts.
-export const TURN = 0.9;
 // The note values a page shows, longest first (whole, dotted half, half, dotted quarter, quarter, eighth).
 export const VALUES = [4, 3, 2, 1.5, 1, 0.5];
 const EPS = 1e-6;
@@ -96,9 +94,7 @@ export function score(id) {
   if (!s) return null;
   const { pages, starts, ...rest } = s.parts ? writtenOut(s) : asPlayed(s), spreads = [];
   for (let i = 0; i < pages.length; i += 2) spreads.push({ left: i, right: i + 1 < pages.length ? i + 1 : null, from: pages[i].from });
-  const out = { id, title: s.title, by: s.by, year: s.year || 0, arranged: s.arranged || '', credit: creditOf(s), marking: s.marking || '', meter: s.meter || null, ...rest, starts, pages, spreads,
-    // When the turn into each set of pages starts, in seconds into the song (none for the first).
-    turns: spreads.map(sp => (sp.from ? starts[sp.from] - TURN : -Infinity)) };
+  const out = { id, title: s.title, by: s.by, year: s.year || 0, arranged: s.arranged || '', credit: creditOf(s), marking: s.marking || '', meter: s.meter || null, ...rest, starts, pages, spreads };
   cache.set(id, out);
   return out;
 }
@@ -181,24 +177,6 @@ export function placeIn(bar, t) {
   const m = bar.marks, end = m.at(-1)[1] || 1;
   for (let i = 1; i < m.length; i++) if (t < m[i][0]) return Math.max(0, m[i - 1][1] + ((t - m[i - 1][0]) / (m[i][0] - m[i - 1][0])) * (m[i][1] - m[i - 1][1])) / end;
   return 1;
-}
-
-// Which pages should be open at `t` seconds into the song, counting a turn as begun.
-export function spreadAt(sc, t) {
-  let i = 0;
-  while (i + 1 < sc.spreads.length && t >= sc.turns[i + 1]) i++;
-  return i;
-}
-// Which pages hold bar `bar`: a lesson turns the page when you reach the first note on the next ones.
-export function spreadOfBar(sc, bar) {
-  let i = 0;
-  while (i + 1 < sc.spreads.length && bar >= sc.spreads[i + 1].from) i++;
-  return i;
-}
-export function barAt(sc, t) {
-  let i = 0;
-  while (i + 1 < sc.bars.length && t >= sc.starts[i + 1] - EPS) i++;
-  return i;
 }
 
 // The sheet is modelled upright (blender/zones/piano.py: screen_sheet); this lays it on the open pages of the book on the piano's

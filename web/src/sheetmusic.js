@@ -1,16 +1,18 @@
 import * as THREE from 'three';
-import { score, spreadAt, spreadOfBar, barAt, ON_PAGES, TURN } from './pure/sheet.js';
+import { score, ON_PAGES } from './pure/sheet.js';
+import { following } from './pure/follow.js';
+import { songData } from './audio/pure/songdata.js';
 import { drawSide, sheetState, PAGE } from './sheetdraw.js';
 import { SONGS } from './audio/pure/songs.js';
 import { penOf } from './pure/pen.js';
 
-const COLS = 14;
+const COLS = 14, TURN = 0.5;          // the strips a turning page bends in, and the seconds a turn takes to finish once the music has stopped
 // The pictures the desk lets pass before a new song's two pages come up on it, a page to a picture: the screen at the piano prints its own first.
 const LATER = 6;
 const FACING = { '-Y': [0, 0, 1], '+Y': [0, 0, -1], '-X': [-1, 0, 0], '+X': [1, 0, 0] };
 
-// The sheet music on the piano's desk shows the song playing, or being learned, from its first pages, and turns a page
-// when the song reaches the next two: the right page lifts off the desk and lands on the left, in step with the song.
+// The sheet music on the piano's desk shows the song playing, or being learned, and turns a page together with the screen at
+// the piano (pure/follow.js): the right page lifts off the desk and lands on the left, in step with the song.
 // While nothing plays, nothing moves.
 export function makeSheetMusic({ scene, meta, sheet, texture, leaf: leafTex }) {
   const at = meta.screens.sheet;
@@ -56,7 +58,7 @@ export function makeSheetMusic({ scene, meta, sheet, texture, leaf: leafTex }) {
   leaf.visible = false;
   scene.add(leaf);
 
-  let sc = score(sheetState.song), shown = 0, run = null, turn = null, due = [];
+  let sc = score(sheetState.song), shown = 0, turn = null, due = [];
   // Pages are drawn ahead, in spare time, so a new song or a turn only copies them: the next two pages of the song under
   // way and, while you sit at the piano, the first two of every song. A page not ready when it is needed is drawn then.
   const ready = new Map(), pool = [], queue = [], planned = { playing: false, seated: false, shown: -1, song: '' };
@@ -110,15 +112,12 @@ export function makeSheetMusic({ scene, meta, sheet, texture, leaf: leafTex }) {
     due = [...Array(LATER).fill(() => {}), () => base.drawImage(page(sc.id, left), 0, 0), () => { base.drawImage(page(sc.id, right), PAGE.w, 0); texture.needsUpdate = true; }];
   }
   const settle = () => { while (due.length) due.shift()(); };
-  function show(id) {
-    turn = null; leaf.visible = false;
-    sheetState.song = id; sc = score(id); shown = 0;
-    open(sc.spreads[0].left, sc.spreads[0].right);
-  }
+  // Straight to a pair of pages, no turn.
+  function show(n) { turn = null; leaf.visible = false; shown = n; open(sc.spreads[n].left, sc.spreads[n].right); }
   // The page being turned is copied onto the leaf with the next left page behind it, which is copied back to the desk
   // when it lands; the next right page goes straight onto the desk.
   const half = (from, fromX, to, toX) => to.drawImage(from, fromX, 0, PAGE.w, PAGE.h, toX, 0, PAGE.w, PAGE.h);
-  function begin(to, synced) {
+  function begin(to) {
     const next = sc.spreads[to];
     settle();
     half(desk, PAGE.w, lg, PAGE.w);
@@ -128,8 +127,7 @@ export function makeSheetMusic({ scene, meta, sheet, texture, leaf: leafTex }) {
     base.drawImage(page(sc.id, next.right), PAGE.w, 0);
     sheetState.right = next.right;
     texture.needsUpdate = true;
-    turn = { to, synced, p: 0 };
-    bend(0);
+    turn = { to, p: 0 };
     leaf.visible = true;
   }
   function land() {
@@ -145,24 +143,22 @@ export function makeSheetMusic({ scene, meta, sheet, texture, leaf: leafTex }) {
     get state() { return { song: sc.id, spread: shown, left: sheetState.left, right: sheetState.right, turn: turn ? { to: turn.to, p: turn.p } : null, ready: [...ready.keys()], drawn }; },
     get leaf() { return leaf; },
     mats: [sheet.material, mat],
-    // src: the song playing ({ id, run, at, live: true }) or the lesson ({ id, run, at, live: false }), or null;
-    // seated: someone is at the piano, so a song may start.
+    // src: the song playing or being learned ({ id, data, at }), or null; seated: someone is at the piano, so a song may start.
     tick(dt, src, seated = false) {
-      if (src && (src.id !== sc.id || src.run !== run)) { run = src.run; show(src.id); }
+      const F = src && following(src.data || songData(src.id));
+      if (src && src.id !== sc.id) { sc = score(src.id); sheetState.song = src.id; show(F.open(src.at, false).n); }
       due.shift()?.();
       if (!!src !== planned.playing || seated !== planned.seated || shown !== planned.shown || sc.id !== planned.song) plan(!!src, seated);
-      if (!turn && src) {
-        const target = src.live ? spreadAt(sc, src.at) : spreadOfBar(sc, barAt(sc, src.at));
-        if (target <= shown) return;
-        // Back from a hidden tab the song may be pages on: go straight there, there is no turn to see.
-        if (target > shown + 1 || (src.live && src.at - sc.turns[target] >= TURN)) { shown = target; open(sc.spreads[shown].left, sc.spreads[shown].right); return; }
-        begin(target, src.live);
-      }
-      if (!turn) return;
-      // A song's turn keeps to the song's clock; a lesson's, or one whose song stopped, finishes on its own.
-      const p = turn.synced && src?.live ? (src.at - sc.turns[turn.to]) / TURN : turn.p + dt / TURN;
-      turn.p = Math.min(1, Math.max(turn.p, p));
-      if (turn.p >= 1) land(); else bend(turn.p);
+      // Once the music has stopped, a page on its way over finishes on its own.
+      if (!src) { if (turn) { turn.p = Math.min(1, turn.p + dt / TURN); if (turn.p === 1) land(); else bend(turn.p); } return; }
+      const { n, turn: p } = F.open(src.at, false);
+      // A turn shorter than one picture is over before it was seen.
+      if (!turn && n === shown + 1 && ready.has(keyOf(sc.id, sc.spreads[n].left))) begin(n);
+      if (turn && n === turn.to) land();
+      if (n !== shown || (turn && !p)) show(n);
+      if (!p) return;
+      if (!turn) begin(n + 1);
+      turn.p = p; bend(p);
     },
   };
 }

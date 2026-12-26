@@ -1,7 +1,7 @@
 // The song's own pages, open and large, each note lit while it sounds; what you play yourself is written out note by note as it
 // goes. A page turns in the moment between the last note on it and the first one on the next.
 import { score } from './pure/sheet.js';
-import { follow } from './pure/follow.js';
+import { following } from './pure/follow.js';
 import { drawSide, PAGE } from './sheetdraw.js';
 import { drawNotePage, placeNotes, headAt, NOTEPAGE, SPAN } from './notepage.js';
 import { WORLDS, WORLD } from './pure/pianolooks.js';
@@ -12,7 +12,7 @@ const calm = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-mot
 
 export function makePages() {
   const L = el('ps-slot'), R = el('ps-slot'), front = el('ps-slot'), back = el('ps-slot'), flip = el('ps-flip', front, back), book = el('ps-book', L, R, flip), root = el('ps-pages', book); root.setAttribute('aria-hidden', 'true');
-  const followers = new WeakMap(), pages = [];
+  const pages = [];
   let scale = 1, single = false, wide = 0, uses = 0, turned = -1, written = null, shown = null, prints = 0;
   function fit() {
     const r = root.getBoundingClientRect(), shape = PAGE.w / PAGE.h; if (!r.width) return;
@@ -59,7 +59,7 @@ export function makePages() {
       if (!wide || (!v.song && v.seen === written)) return;
       written = v.song ? null : v.seen; if (!v.song) shown = null;
       if (v.song) {
-        const had = prints, sc = score(v.song.id), F = followers.get(v.song) || followers.set(v.song, follow(v.song, sc)).get(v.song), now = F.open(v.at, single), { n } = now, k = calm.matches ? 0 : now.turn;
+        const had = prints, sc = score(v.song.id), F = following(v.song), now = F.open(v.at, single), { n } = now, k = calm.matches ? 0 : now.turn;
         const many = single ? sc.pages.length : sc.spreads.length, two = m => (single ? [m, null] : [2 * m, 2 * m + 1]);
         const [a, b] = two(n), next = n + 1 < many ? two(n + 1) : null;
         if (k && next) {

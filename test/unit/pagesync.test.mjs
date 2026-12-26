@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { SONGS } from '../../web/src/audio/pure/songs.js';
 import { songData, finder } from '../../web/src/audio/pure/songdata.js';
 import { score } from '../../web/src/pure/sheet.js';
-import { follow } from '../../web/src/pure/follow.js';
+import { follow, following } from '../../web/src/pure/follow.js';
 import { drawSide } from '../../web/src/sheetdraw.js';
 import { placeNotes, NOTEPAGE } from '../../web/src/notepage.js';
 
@@ -38,6 +38,13 @@ test('all seventeen songs, at every speed: when a note is struck its pages lie o
       const next = F.open(n.t + 0.017, single); assert.ok(next.n === part(F.page[i]) && !next.turn, `${id}: note ${i} is gone a picture later`);
     });
     assert.equal(F.open(0, false).n, 0); assert.equal(F.open(1e6, false).n, score(id).spreads.length - 1);
+  }
+});
+
+test('the screen and the sheet on the desk ask the same clock, and no two turns follow each other faster than a hand', () => {
+  for (const { id } of SONGS) {
+    const d = songData(id), F = following(d); assert.equal(following(songData(id)), F, id);
+    let was = -Infinity, n = 0; for (let t = 0; t < d.duration; t += 0.01) { const now = F.open(t, false).n; if (now === n) continue; assert.ok(now === n + 1 && t - was > 3, `${id}: ${n} to ${now} at ${t.toFixed(2)}, the last at ${was.toFixed(2)}`); n = now; was = t; }
   }
 });
 
