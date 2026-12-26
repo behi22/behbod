@@ -154,9 +154,12 @@ const RUN = {
       const others = [...new Set(items.filter(i => i !== on).map(i => turned(i.querySelector('.bd-cover'))))];
       return { title: document.querySelector('.bk-info h3').textContent, blank, others: others.length, open: turned(on.querySelector('.bd-cover')) - others[0], pages: Math.round(Math.max(...pages.map(r => r.right)) - c.right), out };
     });
+    // Lines right across a patch of plain sky are the cloth's threads beating against the dots of the small picture.
+    const lines = () => p.evaluate(() => { const out = {}; for (const n of ['Idea 1', 'Idea 10']) { const c = [...document.querySelectorAll('.bk-row button')].find(b => b.querySelector('.bk-tag').textContent === n).querySelector('canvas'), x = Math.round(c.width * 0.05), y = Math.round(c.height * 0.06), w = Math.round(c.width * 0.22), h = Math.round(c.height * 0.16), d = c.getContext('2d').getImageData(x, y, w, h).data, X = new Float64Array(w), Y = new Float64Array(h); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const g = d[(j * w + i) * 4 + 1]; X[i] += g / h; Y[j] += g / w; } const f = a => Math.sqrt(a.slice(2).reduce((s, v, k) => s + (v - 2 * a[k + 1] + a[k]) ** 2, 0) / (a.length - 2)); out[n] = [+f(X).toFixed(2), +f(Y).toFixed(2)]; } return out; });
     for (const set of ['cloth', 'lacquer']) {
       await p.evaluate(s => { const m = __loft.pianoMode; document.querySelector('.pn-books .up')?.click(); m.set({ books: s }); return m.warm(); }, set); await p.evaluate(() => __loft.pianoMode.songs()); await p.waitForTimeout(1600); await shot(p, `bound-${set}`);
       const at = await look(); check(`bound: ${set}: every book has its pictures, Golden Dreams stands open with its pages out and the others are shut`, at.title === 'Golden Dreams' && !at.blank && at.others === 1 && Math.abs(at.open) > 30 && at.pages > 100 && !at.out.length, JSON.stringify(at));
+      if (set === 'cloth') { const l = await lines(); check('bound: cloth: no thread pattern on the small books', Object.values(l).flat().every(v => v < 1.6), JSON.stringify(l)); }
     }
     await p.keyboard.press('ArrowRight'); await p.waitForTimeout(1500); const next = await look();
     check('bound: the arrow shuts it and opens the next one', next.title === 'Hotline Bling' && next.others === 1 && Math.abs(next.open) > 30, JSON.stringify(next));

@@ -13,20 +13,21 @@ from ornament import along, flower, rect, rim, ruled_round, star, swell
 from paint import blur, hexc, over
 from stuff import leather, letters, SAID, tooled, word
 
-W, H_ = FRONT; CX = W / 2; WIDE, SIDE, HEAD, FOOT = 208, 0.02, 0.05, 0.02
-# The cloth covers whose own names are too fine to read small; every other one is only made smaller.
-CLOTH = {'clair-de-lune': ((844, 196, 740, 200), (700, 236, 960, 290), (844, 346, 560, 54), '#eef3ff'), 'daylight': ((920, 330, 640, 300), (730, 330, 860, 430), (920, 526, 340, 38), '#1f3f58')}
+W, H_ = FRONT; CX = W / 2; WIDE, SIDE, HEAD, FOOT = {'cloth': 264}, 0.02, 0.05, 0.02
+# The cloth covers whose own names are too fine or too faint to read small: each word's place as bound and as it is here, if it stays, and the
+# new colour. Every other one is only made smaller.
+CLOTH = {'clair-de-lune': ({'title': ((844, 196, 740, 200), (700, 236, 960, 290)), 'by': ((844, 346, 560, 54), None)}, '#eef3ff'), 'daylight': ({'title': ((920, 330, 640, 300), (730, 330, 860, 430)), 'by': ((920, 526, 340, 38), None)}, '#143048'),
+         'idea22': ({'t0': ((800, 196, 560, 104), (800, 196, 620, 120)), 't1': ((800, 430, 900, 290), (800, 450, 900, 320))}, '#fff4e4')}
 
 
-def wants(kind, song): return kind != 'cloth' or song in CLOTH
 def rows(t): w = t.replace('\n', ' ').split(' '); return t if len(t) < 14 or len(w) < 2 else '\n'.join(min(((' '.join(w[:i]), ' '.join(w[i:])) for i in range(1, len(w))), key=lambda p: max(map(len, p))))
 def lit(c):
     a = np.clip(c.rgb, 0, 1); lo = cv2.GaussianBlur(c.up, (0, 0), 2.4); return np.clip(a * (1 + 2.4 * np.clip((lo - np.roll(lo, (4, 4), (0, 1))) * 60, -0.3, 0.3))[..., None], 0, 1)
 
 
 def full(flat):
-    """The bound cover laid flat, at the size it was drawn, without the room left round it."""
-    f = flat.shape[1] / (1 + 2 * SIDE); a = (flat[..., :3] / np.maximum(flat[..., 3:], 1e-3))[..., ::-1]; return cv2.warpAffine(a, np.float32([[W / f, 0, -SIDE * W], [0, W / f, -HEAD * W]]), (W, H_), flags=cv2.INTER_CUBIC)
+    """The bound cover laid flat, at the size it was drawn, without the room left round it: its colour, and where it is."""
+    f = flat.shape[1] / (1 + 2 * SIDE); al = flat[..., 3:]; a = np.dstack([(flat[..., :3] / np.maximum(al, 1e-3))[..., ::-1], al]); a = cv2.warpAffine(a, np.float32([[W / f, 0, -SIDE * W], [0, W / f, -HEAD * W]]), (W, H_), flags=cv2.INTER_CUBIC); return a[..., :3], np.clip(a[..., 3], 0, 1)
 
 
 def moved(a, P, box):
@@ -60,34 +61,35 @@ def on_board(build, kind, n, a):
         plate = cartouche(CX, H_ - 330, 880, 380); p = c.mask([swell(plate, 24)]); over(rgb, q['deep'], p); over(rgb, q['corner'], c.mask([plate])); ink = c.mask([ruled_round(plate, 22, 9), ruled_round(plate, 0, 5)]); y, high = H_ - 330, 330
     if 'n' in L: ink = np.maximum(ink, np.maximum(word(W, H_, L['n'], CX, y - high * 0.13, wide=1000, tall=high * 0.60), word(W, H_, L['t'], CX, y + high * 0.33, wide=760, tall=high * 0.17)))
     else: ink = np.maximum(ink, word(W, H_, L['t'], CX, y, wide=1180, tall=high * (0.74 if '\n' in rows(q['title']) else 0.52)))
-    fat = np.clip(cv2.GaussianBlur(ink, (0, 0), 1.6) * 2.2, 0, 1); rgb *= (1 - 0.55 * blur(np.roll(fat, (7, 5), (0, 1)), 5) * (1 - fat))[..., None]; over(rgb, '#e9eef2', fat); return rgb, q['ribbon']
+    fat = np.clip(cv2.GaussianBlur(ink, (0, 0), 1.6) * 2.2, 0, 1); rgb *= (1 - 0.55 * blur(np.roll(fat, (7, 5), (0, 1)), 5) * (1 - fat))[..., None]; over(rgb, '#e9eef2', fat); return rgb
 
 
 def on_cloth(build, n, a):
-    old, new, by, col = CLOTH[n]; import cloth as T
-    L = letters(build / 'letters-c', {'t': T.WORDS[n]['title'], 'by': {'face': 'Jost:wght@500', 'text': SAID[n]['credit'], 'size': 150, 'space': 0.06}}); k = 0.3; gone = np.maximum(word(W, H_, L['t'], *old), rect_mask(by)); s = cv2.resize(a, None, fx=k, fy=k, interpolation=cv2.INTER_AREA); m = cv2.resize(cv2.dilate(gone, np.ones((25, 25))), s.shape[1::-1]) > 0.05
-    s = cv2.inpaint((np.clip(s, 0, 1) * 255).astype(np.uint8), m.astype(np.uint8), 7, cv2.INPAINT_TELEA).astype(np.float32) / 255; rgb = cv2.resize(s, (W, H_), interpolation=cv2.INTER_CUBIC); t = np.clip(cv2.GaussianBlur(word(W, H_, L['t'], *new), (0, 0), 3) * 2.6, 0, 1); over(rgb, col, t); return rgb, json.loads((build / f'cloth-{n}/look.json').read_text())['ribbon']
-
-
-def rect_mask(b): m = np.zeros((H_, W), np.float32); m[int(b[1] - b[3]):int(b[1] + b[3]), int(b[0] - b[2] / 2 - 20):int(b[0] + b[2] / 2 + 20)] = 1; return m
+    from cloth import WORDS; from prints import BOOKS
+    words, col = CLOTH[n]; says = {**WORDS, **{s: b[2] for s, b in BOOKS.items()}}[n] | {'by': {'face': 'Jost:wght@500', 'text': SAID[n]['credit'], 'size': 130, 'space': 0.07}}; L = letters(build / 'letters-c', {f'{n}-{k}': says[k] for k in words})
+    at = lambda i: np.maximum.reduce([word(W, H_, L[f'{n}-{k}'], *p[i]) for k, p in words.items() if p[i]]); k = 0.3; gone = cv2.dilate(at(0), np.ones((25, 25))); s = cv2.resize(a, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+    s = cv2.inpaint((np.clip(s, 0, 1) * 255).astype(np.uint8), (cv2.resize(gone, s.shape[1::-1]) > 0.05).astype(np.uint8), 7, cv2.INPAINT_TELEA).astype(np.float32) / 255; m = blur(gone, 5)[..., None]; rgb = a * (1 - m) + cv2.resize(s, (W, H_), interpolation=cv2.INTER_CUBIC) * m
+    over(rgb, col, np.clip(cv2.GaussianBlur(at(1), (0, 0), 3) * 2.6, 0, 1)); return rgb
 
 
 def small(build, kind, n, flat):
     """The picture itself, colour times alpha, as wide as the others are with the room round them."""
-    build = Path(build); a = full(flat)
-    if not wants(kind, n): return None
-    rgb, ribbon = on_board(build, kind, n, a) if kind != 'cloth' else on_cloth(build, n, a); h = round((H_ / W + HEAD + FOOT) * W); w = round((1 + 2 * SIDE) * W); ox, oy = round(SIDE * W), round(HEAD * W); out = np.zeros((h, w, 4), np.float32)
-    x = np.arange(W) / W; groove = 0 if kind == 'cloth' else 1; rgb = np.clip(rgb * (1 - groove * 0.42 * np.exp(-((x - 0.050) / 0.010) ** 2) + groove * 0.10 * np.exp(-((x - 0.072) / 0.012) ** 2))[None, :, None], 0, 1); out[oy:oy + H_, ox:ox + W, :3] = rgb; out[oy:oy + H_, ox:ox + W, 3] = 1
-    if SAID[n]['favorite']:
+    build = Path(build); a, there = full(flat); ribbon = json.loads((build / f'{kind}-{n}/look.json').read_text())['ribbon']
+    if n not in SAID: rgb = a
+    elif kind == 'cloth': rgb = on_cloth(build, n, a) if n in CLOTH else a
+    else: rgb = on_board(build, kind, n, a); there = np.ones_like(there)
+    h = round((H_ / W + HEAD + FOOT) * W); w = round((1 + 2 * SIDE) * W); ox, oy = round(SIDE * W), round(HEAD * W); out = np.zeros((h, w, 4), np.float32)
+    x = np.arange(W) / W; groove = int(kind != 'cloth' and n in SAID); rgb = np.clip(rgb * (1 - groove * 0.42 * np.exp(-((x - 0.050) / 0.010) ** 2) + groove * 0.10 * np.exp(-((x - 0.072) / 0.012) ** 2))[None, :, None], 0, 1); out[oy:oy + H_, ox:ox + W] = np.dstack([rgb * there[..., None], there])
+    if SAID.get(n, {}).get('favorite'):
         # His favorites' ribbon, broader than the bound one so it is still seen.
         x0, x1, y0, y1 = ox + 1268, ox + 1432, 6, oy + 470; P = np.float32([(x0, y0), (x1, y0), (x1, y1), ((x0 + x1) / 2, y1 - 84), (x0, y1)]); m = np.zeros((h, w), np.float32); cv2.fillPoly(m, [np.int32(P)], 1.0, cv2.LINE_AA); s = blur(np.roll(m, (16, 14), (0, 1)), 14) * 0.6 * out[..., 3]; out[..., :3] *= (1 - s)[..., None]
         t = np.clip((np.arange(w) - x0) / (x1 - x0), 0, 1); v = 0.86 + 0.30 * np.sin(t * math.pi) ** 2 - 0.10 * t; r = np.clip(np.broadcast_to(hexc(ribbon), out[..., :3].shape) * v[None, :, None], 0, 1); out[..., :3] = out[..., :3] * (1 - m[..., None]) + r * m[..., None]; out[..., 3] = np.maximum(out[..., 3], m)
-    size = (round((1 + 2 * SIDE) * WIDE), round((H_ / W + HEAD + FOOT) * WIDE)); return cv2.resize(out, size, interpolation=cv2.INTER_AREA)[..., [2, 1, 0, 3]]
+    wide = WIDE.get(kind, 208); size = (round((1 + 2 * SIDE) * wide), round((H_ / W + HEAD + FOOT) * wide)); return cv2.resize(out, size, interpolation=cv2.INTER_AREA)[..., [2, 1, 0, 3]]
 
 
 if __name__ == '__main__':
     import pack
     build, kind = Path(sys.argv[1]), sys.argv[2]; S = []
     for n in sys.argv[4:]:
-        f = pack.flat(pack.read(build / f'{kind}-{n}' / 'closed.png'), pack.DOTS); s = small(build, kind, n, f); w = 216 if s is None else s.shape[1]; h = round(f.shape[0] * w / f.shape[1]); big = cv2.resize(f, (w, h), interpolation=cv2.INTER_AREA); S.append(np.concatenate([big, cv2.resize(s, (w, h)) if s is not None else big], 0)); print(n, flush=True)
+        f, g = (pack.flat(pack.read(build / f'{kind}-{q}' / 'closed.png'), pack.DOTS) for q in (n, pack.shot(kind, n))); s = small(build, kind, n, g); w = 216; h = round(f.shape[0] * w / f.shape[1]); big = cv2.resize(f, (w, h), interpolation=cv2.INTER_AREA); S.append(np.concatenate([big, cv2.resize(s, (w, h), interpolation=cv2.INTER_AREA)], 0)); print(n, flush=True)
     a = np.concatenate(S, 1); a = a[..., :3] + np.float32([0.15, 0.14, 0.145]) * (1 - a[..., 3:]); b = cv2.resize(a, None, fx=88 / 216, fy=88 / 216, interpolation=cv2.INTER_AREA); s = np.full((a.shape[0] + b.shape[0], a.shape[1], 3), 0.14, np.float32); s[:a.shape[0]] = a; s[a.shape[0]:, :b.shape[1]] = b; cv2.imwrite(sys.argv[3], (np.clip(s, 0, 1) * 255).astype(np.uint8))

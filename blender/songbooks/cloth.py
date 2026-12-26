@@ -1,5 +1,6 @@
 """C. Illustrated cloth: woven boards printed with one picture that runs over the spine and the front, parts of it raised, its
-lights in silver or coloured foil, the title in a face that fits the song: python cloth.py <build> [song...]"""
+lights in silver or coloured foil, the title in a face that fits the song: python cloth.py <build> [song...]
+`idea1-smooth` is the same board without its threads, for the small pictures: threads and dots beat into a grid there."""
 import lacquer
 import math
 import sys
@@ -48,9 +49,11 @@ class Print(Paint):
     def foiled(self, m, tint=SILVER, rough=0.17):
         k = m[..., None]; self.rgb = self.rgb * (1 - k) + np.float32(tint) * k; self.metal = np.maximum(self.metal, m); self.rough += (rough - self.rough) * m; self.foil = np.maximum(self.foil, m)
 
-    def done(self, seed=1):
+    def done(self, seed=1, threads=True):
         """The weave under the inks: ink sits on the threads and thins between them, foil lies flat on top."""
-        w, h = self.w, self.h; up, own = weave(w, h, seed); f = self.foil; low = 1 - up; self.rgb = np.clip(self.rgb * (1 + 0.10 * (own - 1) * 2 * (1 - f) - 0.40 * low ** 1.4 * (1 - 0.75 * f) + 0.03 * noise(w, h, 330, 5, seed + 5))[..., None], 0, 1); self.up += up * 0.0017 * (1 - 0.80 * f) + f * (0.00075 * noise(w, h, 95, 3, seed + 9) + 0.00022 * noise(w, h, 26, 2, seed + 10)); self.rough = np.where(f > 0.5, self.rough + 0.10 * low, 0.86); self.metal *= 1 - 0.45 * smooth(0.45, 0.8, low)
+        w, h = self.w, self.h; up, own = weave(w, h, seed); f = self.foil; low = 1 - up
+        if not threads: low = np.full_like(up, (low ** 1.4).mean() ** (1 / 1.4)); up, own = 1 - low, np.ones_like(own)
+        self.rgb = np.clip(self.rgb * (1 + 0.10 * (own - 1) * 2 * (1 - f) - 0.40 * low ** 1.4 * (1 - 0.75 * f) + 0.03 * noise(w, h, 330, 5, seed + 5))[..., None], 0, 1); self.up += up * 0.0017 * (1 - 0.80 * f) + f * (0.00075 * noise(w, h, 95, 3, seed + 9) + 0.00022 * noise(w, h, 26, 2, seed + 10)); self.rough = np.where(f > 0.5, self.rough + 0.10 * low, 0.86); self.metal *= 1 - 0.45 * smooth(0.45, 0.8, low)
         x, y = grid(w, h); e = np.minimum(y, h - y); self.rgb *= (0.80 + 0.20 * smooth(0, 60, e))[..., None]
 
 
@@ -260,18 +263,18 @@ WORDS = {'golden-dreams': {'native': {'face': 'Noto Nastaliq Urdu:wght@600', 'te
 def make(out, names):
     from prints import BOOKS
     looks, draw, words = ({**mine, **{k: b[i] for k, b in BOOKS.items()}} for i, mine in ((1, SONGS), (0, DRAW), (2, WORDS)))
-    for n in names or [*looks, *PLAINS]:
-        d = out / f'cloth-{n}'; plain = n in PLAINS; q = PLAINS[n] if plain else looks[n]; c = Print(ALL, H_, q['cloth'])
+    for name in names or [*looks, *PLAINS]:
+        d = out / f'cloth-{name}'; n = name.removesuffix('-smooth'); plain = n in PLAINS; q = PLAINS[n] if plain else looks[n]; c = Print(ALL, H_, q['cloth'])
         if plain:
             f = lambda k, w: rim(rect(S0 + k, k, ALL - k, H_ - k), w); c.leafed([f(70, 8), f(92, 3)]); X = [(S0 + 180 + i * 155, 200 + j * 155) for i in range(9) for j in range(13)]; c.leafed([z for i, (a, b) in enumerate(X) for z in (flower(a, b, 30, 6) if i % 2 else [star(a, b, 20, 4, 0.3)])]); c.leafed([rect(0, a, S0, a + 6) for a in (90, 112, H_ - 118, H_ - 96)] + [star(S0 * 0.62, H_ * k, 26, 8, 0.5) for k in (0.2, 0.35, 0.5, 0.65, 0.8)])
         else:
             L = letters(out / 'letters', {f'c-{n}-{k}': v for k, v in words[n].items()} | {f'c-{n}-by': {'face': 'Jost:wght@500', 'text': SAID[n]['credit'], 'size': 130, 'space': 0.07}, f'c-{n}-back': {'face': q['face'], 'text': q['back'], 'size': 200, 'space': 0.02}, f'c-{n}-low': {'face': 'Jost:wght@500', 'text': SAID[n]['first'], 'size': 130, 'space': 0.06}}); L = {k.split('-')[-1]: v for k, v in L.items()}; draw[n](c, L)
             # The spine's own panel: the name down it, who wrote it at the foot.
             sx = S0 * 0.62; x0, x1 = sx - 72, sx + 72; y0, y1 = 0.27 * H_, 0.80 * H_; P = rect(x0, y0, x1, y1, 26); m = c.mask([P]); over(c.rgb, q['cloth'], m); c.metal *= 1 - m; c.foil *= 1 - m; dark = q['cloth'] in ('#f0d9c8',); c.leafed([rim(swell(P, -9), 4)]) if not dark else c.lines([rim(swell(P, -9), 4)], '#1f3f58'); t = fit(c, L['back'], sx, (y0 + y1) / 2 - 130, 780, 84, math.pi / 2); b = fit(c, L['low'], sx, y1 - 165, 250, 36, math.pi / 2); ink(c, np.maximum(t, b), '#1f3f58') if dark else c.foiled(np.maximum(t, b))
-        c.done(len(n)); a, b = Print(W, H_, '#000000'), Print(S0, H_, '#000000')
+        c.done(len(n), name == n); a, b = Print(W, H_, '#000000'), Print(S0, H_, '#000000')
         for o, cut in ((a, slice(S0, ALL)), (b, slice(0, S0))):
             for k in ('rgb', 'up', 'rough', 'metal', 'coat', 'foil'): setattr(o, k, getattr(c, k)[:, cut].copy())
-        a.write(d, 'front'); b.write(d, 'spine'); bound_with(d, n, q['hb'], q['ribbon']); print('drawn', n, flush=True)
+        a.write(d, 'front'); b.write(d, 'spine'); bound_with(d, n, q['hb'], q['ribbon']); print('drawn', name, flush=True)
 
 
 if __name__ == '__main__': make(Path(sys.argv[1]), sys.argv[2:])
