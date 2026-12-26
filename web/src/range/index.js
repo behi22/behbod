@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { b2t } from '../engine.js';
 import { U, patched } from './lit.js';
-import { loadRangeRoom, breathe, prepare } from './room.js';
+import { loadRangeRoom, breathe, hurry, prepare } from './room.js';
 import { breathe as breath } from '../pure/slices.js';
 import { makeGun } from './gun.js';
 import { makeFx } from './fx.js';
@@ -58,8 +58,10 @@ export function makeRange({ engine, camera, meta, canvas, coarse, visible, sfx, 
   // While rooms or guns are being built behind the scenes, the page's automatic quality does not judge the frames.
   let building = 0;
   const busy = job => { building++; return job.finally(() => { building--; }); };
-  function load() {
+  // `waited`: somebody stands at the bookcase for it.
+  function load(waited = false) {
     if (!built) return Promise.reject(new Error('this world file has no range rooms'));
+    if (waited && !room) hurry(true);
     loading ||= busy((async () => {
       const r = await loadRangeRoom(meta, engine.renderer, { small: coarse });
       await breathe();
@@ -102,7 +104,7 @@ export function makeRange({ engine, camera, meta, canvas, coarse, visible, sfx, 
       return r;
     })());
     // A fetch that failed can be tried again (the bookcase asks each time it is pulled).
-    loading.catch(() => { loading = null; });
+    loading.catch(() => { loading = null; }).then(() => hurry(false));
     return loading;
   }
 

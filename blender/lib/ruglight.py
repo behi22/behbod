@@ -24,19 +24,22 @@ def flat(name, box, at, mat, hung):
     return o
 
 
-def shoot(o, w, h):
+def shoot(o, w, h, uv='flat', colour=False):
     img = bpy.data.images.new('rug_light', w, h, float_buffer=True)
-    nt = o.data.materials[0].node_tree
-    n = nt.nodes.new('ShaderNodeTexImage')
-    n.image = img
-    nt.nodes.active = n
+    nodes = []
+    for m in o.data.materials:
+        n = m.node_tree.nodes.new('ShaderNodeTexImage')
+        n.image = img
+        m.node_tree.nodes.active = n
+        nodes.append((m.node_tree, n))
     bpy.ops.object.select_all(action='DESELECT')
     o.select_set(True)
     bpy.context.view_layer.objects.active = o
-    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, margin=4, use_clear=True, uv_layer='flat')
+    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT', 'COLOR'} if colour else {'DIRECT', 'INDIRECT'}, margin=4, use_clear=True, uv_layer=uv)
     a = np.empty(w * h * 4, np.float32)
     img.pixels.foreach_get(a)
-    nt.nodes.remove(n)
+    for nt, n in nodes:
+        nt.nodes.remove(n)
     bpy.data.images.remove(img)
     return a.reshape(h, w, 4)[:, :, :3]
 
@@ -95,16 +98,20 @@ def on_wall(rgb):
 
 
 def save(path, x):
-    # Light many times brighter than white still fits eight bits; a whisker of noise, so they never show as steps.
-    y = x / (1 + x)
+    # Light many times brighter than white still fits eight bits.
+    write(path, x / (1 + x), 92)
+
+
+def write(path, y, quality):
+    # A whisker of noise, so eight bits never show as steps.
     y = np.where(y <= 0.0031308, 12.92 * y, 1.055 * np.power(np.maximum(y, 0.0031308), 1 / 2.4) - 0.055)
     h, w = y.shape[:2]
     y = np.floor(np.clip(y * 255 + np.random.default_rng(3).random(y.shape), 0, 255)) / 255
     img = bpy.data.images.new('rug_light_out', w, h)
     img.pixels.foreach_set(np.concatenate([y, np.ones((h, w, 1))], axis=2).astype(np.float32).ravel())
     s = bpy.context.scene.render.image_settings
-    s.file_format, s.color_mode, s.quality = 'WEBP', 'RGB', 92
-    img.save_render(path, quality=92)
+    s.file_format, s.color_mode, s.quality = 'WEBP', 'RGB', quality
+    img.save_render(path, quality=quality)
     bpy.data.images.remove(img)
 
 

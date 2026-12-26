@@ -299,7 +299,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
   // opens by itself while you are within that many metres of it.
   for (const d of meta.doors || []) {
     const parts = named(d.parts);
-    if (d.ways) { doors[d.id] = makeSecretDoor(scene, d, parts.find(o => o.name.endsWith('_baked')), loose.find(o => o.name === 'library_baked')); continue; }
+    if (d.book) { doors[d.id] = makeSecretDoor(scene, d, parts.find(o => o.name.endsWith('_baked')), loose.find(o => o.name === 'library_baked')); continue; }
     const pivot = d.pivot || d.at;
     // Doors start shut and solid, as the collision starts; onDoor fires only when that changes.
     doors[d.id] = { ...d, group: gather(scene, parts, b2t(...pivot)), home: b2t(...pivot), open: false, k: 0, solid: true };

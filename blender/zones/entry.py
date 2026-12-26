@@ -6,54 +6,15 @@ dock) are in entry_props.py."""
 import math
 import bmesh
 from mathutils import Vector
-from lib.core import (zone, box, cyl, sphere, plane, tube, collider, point, screen, interact, seat, wallspot, rug, char_light,
+from lib.core import (zone, L, box, sphere, plane, tube, collider, point, screen, interact, seat, wallspot, rug, char_light,
                       lamp, link, P, META)
 from zones import entry_props as props, library, reading
-from zones.layout import SECRET_DOOR, FRONT_DOOR, DOOR_RECESS, DOOR_CASING, ENTRY_WALL_X, PARTITION_X, STAIRS
+from zones.layout import SECRET_DOOR, FRONT_DOOR, DOOR_CASING, ENTRY_WALL_X, PARTITION_X, STAIRS
 
 
 # The coats, the succulent and the sneakers bake into a small map of their own, so their folds and leaves get the texels.
 SOFT = 'entry_soft'
 UMBRELLA_HOOK = (1.72, 1.12)           # on the south wall: x, height (web/src/pure/umbrella.js hangs it there)
-
-
-def front_door(M, fa, fb, top=2.2):
-    """The front door, set into its wall: a black steel frame lining the opening with a casing on the wall's face, a
-    walnut leaf closed against the frame's stops, and its hardware. Nothing shows through: the stops stand behind the
-    leaf's edges all round, and the wall is solid behind the leaf (zones/shell.py)."""
-    jamb, reveal, leaf_t = 0.045, 0.003, 0.045
-    y_face = -0.02                      # the leaf's room side, a little behind the wall's face
-    y_back = y_face - leaf_t
-    for name, x0, x1 in (('w', fa - DOOR_CASING, fa + jamb), ('e', fb - jamb, fb + DOOR_CASING)):
-        box(f'door_casing_{name}', (x1 - x0, 0.02, top + DOOR_CASING), ((x0 + x1) / 2, 0.008, (top + DOOR_CASING) / 2), M['black'], bevel=0.003)
-    # The head casing fits between the two side casings, so no two of their faces lie in the same plane.
-    box('door_casing_head', (fb - fa - 2 * jamb, 0.02, jamb + DOOR_CASING), ((fa + fb) / 2, 0.008, top + (DOOR_CASING - jamb) / 2), M['black'], bevel=0.003)
-    for name, x in (('w', fa + jamb / 2), ('e', fb - jamb / 2)):
-        box(f'door_jamb_{name}', (jamb, DOOR_RECESS, top), (x, -DOOR_RECESS / 2, top / 2), M['black'])
-    box('door_jamb_head', (fb - fa, DOOR_RECESS, jamb), ((fa + fb) / 2, -DOOR_RECESS / 2, top - jamb / 2), M['black'])
-    # The stops the leaf closes against, behind its edges all round.
-    sd = DOOR_RECESS + y_back
-    for name, x in (('w', fa + jamb + 0.01), ('e', fb - jamb - 0.01)):
-        box(f'door_stop_{name}', (0.02, sd, top - jamb), (x, y_back - sd / 2, (top - jamb) / 2), M['black'])
-    box('door_stop_head', (fb - fa - 2 * jamb - 0.04, sd, 0.02), ((fa + fb) / 2, y_back - sd / 2, top - jamb - 0.01), M['black'])
-    box('door_sill', (fb - fa - 2 * jamb, DOOR_RECESS, 0.012), ((fa + fb) / 2, -DOOR_RECESS / 2, 0.006), M['steel'])
-    x0, x1, z0, z1 = fa + jamb + reveal, fb - jamb - reveal, 0.012 + reveal, top - jamb - reveal
-    box('front_door', (x1 - x0, leaf_t, z1 - z0), ((x0 + x1) / 2, (y_face + y_back) / 2, (z0 + z1) / 2), M['walnut'], bevel=0.004)
-    # Three shadow lines across the leaf and a steel kick plate along its foot.
-    for i, z in enumerate((0.62, 1.1, 1.58)):
-        box(f'front_door_line{i}', (x1 - x0 - 0.012, 0.004, 0.01), ((x0 + x1) / 2, y_face + 0.0005, z), M['black'])
-    box('front_door_kick', (x1 - x0 - 0.06, 0.004, 0.2), ((x0 + x1) / 2, y_face + 0.002, z0 + 0.13), M['steel'], bevel=0.001)
-    # Hinges on the west edge; the lever, its rose, the lock's turn and the spyhole on the east side.
-    for i, z in enumerate((0.25, 1.1, 1.95)):
-        cyl(f'front_door_hinge{i}', 0.009, 0.1, (x0 - reveal / 2, y_face + 0.006, z), M['steel'], seg=10)
-    hx = x1 - 0.085
-    cyl('front_door_rose', 0.027, 0.008, (hx, y_face + 0.004, 1.02), M['brass'], seg=24, axis='Y')
-    cyl('front_door_neck', 0.011, 0.045, (hx, y_face + 0.026, 1.02), M['brass'], seg=14, axis='Y')
-    box('front_door_lever', (0.135, 0.016, 0.02), (hx - 0.055, y_face + 0.05, 1.02), M['brass'], bevel=0.006, seg=3)
-    cyl('front_door_lock', 0.022, 0.008, (hx, y_face + 0.004, 1.2), M['brass'], seg=20, axis='Y')
-    box('front_door_turn', (0.012, 0.02, 0.04), (hx, y_face + 0.018, 1.2), M['brass'], bevel=0.004, seg=2)
-    cyl('front_door_spy', 0.012, 0.006, ((x0 + x1) / 2, y_face + 0.003, 1.55), M['brass'], seg=16, axis='Y')
-    cyl('front_door_spy_glass', 0.006, 0.007, ((x0 + x1) / 2, y_face + 0.003, 1.55), M['black'], seg=12, axis='Y')
 
 
 def bent_tube(name, pts, r, mat, seg=12):
@@ -86,10 +47,7 @@ def build(M, E, G):
     with zone('entry', px=2048, samples=2):
         fa, fb = FRONT_DOOR
         dc = (fa + fb) / 2
-        if reading.DOOR:
-            reading.front_door(M, fa, fb)
-        else:
-            front_door(M, fa, fb)
+        reading.front_door(M, fa, fb)
         # The welcome mat inside the door: coconut fibre in a rubber tray.
         rug('doormat', (dc, 0.42, 0), (0.17, 0.09, 0.035), size=(1.04, 0.62), thick=0.014)
         # Coat hooks over a shoe bench, on the south wall west of the door: his hoodie hung by its hood, a bomber jacket
@@ -154,28 +112,17 @@ def build(M, E, G):
         sa, sb = SECRET_DOOR
         library.build(M, E)
         interact('secret', 'Pull the red book', ((sa + sb) / 2, 0.95, 0), r=0.55)
-        # A reading chair with a side table and a lamp: today's, or the looks of zones/reading.py that were asked for.
+        # A reading chair with a side table and a lamp (reading.py); what he walks into is wider than any of them.
         RCX, RCY = 6.2, 3.2
-        if not reading.CHAIR:
-            box('read_chair_seat', (0.7, 0.7, 0.42), (RCX, RCY, 0.21), M['leather_brown'], bevel=0.06, seg=3)
-            box('read_chair_back', (0.7, 0.18, 0.55), (RCX, RCY + 0.3, 0.65), M['leather_brown'], bevel=0.06, seg=3)
-            for s in (-1, 1):
-                box(f'read_chair_arm{s}', (0.14, 0.62, 0.22), (RCX + s * 0.3, RCY - 0.02, 0.5), M['leather_brown'], bevel=0.05, seg=3)
+        reading.build(M, E, (RCX, RCY, 0), (RCX + 0.75, RCY + 0.1, 0), (RCX - 0.62, RCY + 0.25, 0))
         collider('read_chair', (RCX - 0.37, RCY - 0.37, -1), (RCX + 0.37, RCY + 0.4, 0.5))
         seat('read_chair', 'Sit and read', (RCX, RCY - 0.85, 0), (RCX, RCY + 0.06, 0.42), 270, 'lounge')
-        if not reading.TABLE:
-            cyl('read_table', 0.22, 0.5, (RCX + 0.75, RCY + 0.1, 0.25), M['walnut'], seg=24)
-        if not reading.LAMP:
-            cyl('read_lamp_pole', 0.012, 1.35, (RCX - 0.62, RCY + 0.25, 0.68), M['brass'])
-            cyl('read_lamp_base', 0.13, 0.02, (RCX - 0.62, RCY + 0.25, 0.01), M['brass'], seg=20)
-            cyl('read_lamp_shade', 0.17, 0.24, (RCX - 0.62, RCY + 0.25, 1.42), M['lampshade'], r2=0.12, cap=False)
-            sphere('read_lamp_bulb', 0.04, (RCX - 0.62, RCY + 0.25, 1.38), E['warm'], sub=1, kind='emit')
         collider('read_table', (RCX + 0.53, RCY - 0.12, -1), (RCX + 0.97, RCY + 0.32, 0.5))
         collider('read_lamp', (RCX - 0.77, RCY + 0.1, -1), (RCX - 0.47, RCY + 0.4, 1.5))
-        if not reading.LAMP:
-            lamp('L_read', 70, (RCX - 0.62, RCY + 0.25, 1.35), (1.0, 0.72, 0.45))
-        if reading.on():
-            reading.build(M, E, (RCX, RCY, 0), (RCX + 0.75, RCY + 0.1, 0), (RCX - 0.62, RCY + 0.25, 0))
+        # With the room's lamps off the reading lamp stays on: the floor and the wall it lights (lib/lamplight.py), and
+        # where the light on people comes from then.
+        wx = ENTRY_WALL_X + 0.075
+        META['reading_lamp'] = {'floor': [2.9, 0.72, 8.6, 6.2], 'wall': [0.72, 0.0, 3.2, 2.75], 'wall_x': wx, 'near': L((5.6, 2.75, 1.85))}
 
         # The keeper's corner against the partition: the BEHI 22 jersey in a frame, a mini goal, a ball.
         PX = PARTITION_X - 0.1

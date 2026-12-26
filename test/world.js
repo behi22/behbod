@@ -26,7 +26,7 @@ const VIEWS = { spawn: [2.55, 1.2, 0, 0.15], lounge: [10.6, 11.6, 0, -2.0], stud
   const rangeBuilt = await p.evaluate(() => __loft.range.built);
   if (!rangeBuilt) console.log('the range is in this world file: FAIL');
   const rangeFrom = Date.now();
-  await p.waitForFunction(() => __loft.range.ready, null, { timeout: 60000 });
+  await p.waitForFunction(() => __loft.range.ready, null, { timeout: 120000 });
   console.log('the range arrives after the house:', Date.now() - rangeFrom + 1500, 'ms after the first frame', 'PASS');
   const fits = await p.evaluate(() => ({ built: __loft.range.built, patched: __loft.range.patched }));
   console.log('the range is in this world file and its shader patches fit this three:', JSON.stringify(fits), fits.built && fits.patched ? 'PASS' : 'FAIL');

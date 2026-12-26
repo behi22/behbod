@@ -3,8 +3,8 @@ Persian arch over each, and a row of small arched niches with glazed ware on top
 the corners half as much, so the middle one, the secret door, is a case like all the others.
 
 The door is what stands inside the middle case, behind its upright boards and its arch, so no gap shows. It sinks back
-and then goes one of two ways (META doors 'ways'): `a` swings into the range, `b` slides behind the case west of it, into a
-pocket cut in the wall (layout.SECRET_POCKET). What only one way needs stands in the box META names under `only`."""
+and then slides behind the case west of it, into a pocket cut in the wall (layout.SECRET_POCKET). A board closes the pocket's
+mouth while the door is shut; the door pushes it in and it comes back with it (META doors 'flap')."""
 import bpy, math
 from mathutils import Matrix, Vector
 from lib.core import zone, box, collider, area, spot, node_mat, principled, P, META
@@ -22,15 +22,15 @@ TOE, TOP, UPPER, ROOF = 0.09, 2.035, 2.1, 2.7
 SPRING = 1.6                                  # where the arches begin
 SHELVES = (0.115, 0.499, 0.883, 1.267, 1.651)
 WARM = (1.0, 0.76, 0.5)
-# The door: how deep it is, where its back's west edge stands, and its east side, set so that turning on that edge it clears
-# the doorway's far side; how far it sinks back each way.
-LEAF, X0 = 0.2, SA + 0.04
-Y0 = SHELF - LEAF
-X1 = X0 + math.sqrt((SB - 0.0115 - X0) ** 2 - LEAF ** 2)
-SINK = {'a': 0.05, 'b': 0.208}
+# The door: how deep it is, its sides, its back; how far it sinks back before it goes aside.
+LEAF, X0, X1 = 0.2, SA + 0.04, SA + 0.96717
+Y0, SINK = SHELF - LEAF, 0.208
 LINING, HEAD = 0.007, 2.0695                  # the doorway's lining, and how high it is clear
 # When a face's light is baked: with the door shut, or as it is seen with the door open.
-SHUT, OPEN, LOOSE, GILT, LOOSE_GILT = range(5)
+SHUT, OPEN, LOOSE, GILT, LOOSE_GILT, FLAP = range(6)
+# The sill's top at the front, which one sees under the shut door: its light is baked with the door open, this much of it is
+# there while the door is shut (measured against the foot boards beside it).
+SILL_Y, SILL_SHUT = 0.29, (0.290, 0.258, 0.251)
 
 
 class Case:
@@ -185,18 +185,22 @@ def carcass(M):
 
 # ---------- the doorway and the door ----------
 def doorway(M):
-    """The way through: a lined opening with a sill and a casing on the range's side, and what each way of the door needs."""
+    """The way through: a lined opening with a sill and a casing on the range's side, the pocket, and the track in the sill.
+    Gives back the box of the sill's top at the front."""
     wood, toe, brass = M['lib_wood'], M['lib_toe'], M['lib_brass']
     out = -WALL - 0.05                      # the range's own face of the wall
     far, near, deep = out - 0.014, SHELF + 0.002, SECRET_POCKET[1]
     p = Pile('lib_way')
-    slot = (-deep + 0.006, Y0)              # where the leaf goes through the west side, when it slides
+    slot = (-deep + 0.006, Y0)              # where the leaf goes through the west side
     w, e = (SA, SA + LINING), (SB - LINING, SB)
-    p.slab(wood, w, (slot[1], near), (0.0, HEAD), hide='x0 z0 z1')
+    # In front of the slot the lining is as thick as the room beside the leaf: from the range no gap shows round it.
+    p.slab(wood, (SA, X0 - 0.002), (slot[1], near), (0.0, HEAD), 0.0015, hide='x0 z0 z1')
+    p.slab(wood, (X1 + 0.002, e[0] + 0.001), (slot[1], near - 0.0004), (0.0, HEAD), 0.0015, hide='x1 z0 z1')
     p.slab(wood, w, (out, slot[0]), (0.0, HEAD), hide='x0 z0 z1 y0')
     p.slab(wood, e, (out, near), (0.0, HEAD), hide='x1 z0 z1 y0')
     p.slab(wood, (SA, SB), (out, SHELF - 0.004), (HEAD, UPPER), hide='x0 x1 z1 y0')
-    p.slab(wood, (w[1], e[0]), (far, near), (0.0, 0.008), 0.0015, hide='x0 x1 z0')
+    p.slab(wood, (w[1], e[0]), (far, SILL_Y), (0.0, 0.008), 0.0015, hide='x0 x1 z0 y1')
+    p.slab(wood, (X0 - 0.002, X1 + 0.002), (SILL_Y, near), (0.0, 0.008), 0.0015, hide='x0 x1 z0 y0')
     # The casing round it in the range, and the wall's cut edge behind it.
     for x0, x1, z0, z1 in ((SA - 0.07, w[1], 0.0, HEAD), (e[0], SB + 0.07, 0.0, HEAD), (SA - 0.07, SB + 0.07, HEAD + 0.0004, HEAD + 0.085)):
         p.slab(wood, (x0, x1), (far, out - 0.0004), (z0, z1), 0.002, hide='y1 z0' if not z0 else 'y1')
@@ -208,18 +212,12 @@ def doorway(M):
     q.slab(toe, (px, SA), (-deep + 0.0035, Y0), (HEAD, UPPER), hide='x0 x1 y0 y1 z1')
     q.slab(toe, (px, px + 0.004), (-deep + 0.0035, Y0), (0.004, HEAD), hide='x0 y0 y1 z0 z1')
     when(q.put(), OPEN)
-    # Way a: the post it hangs on, which also shuts the pocket, with three brass plates.
-    post, a = (SA + LINING - 0.0005, X0 - 0.012), Pile('lib_way_a')
-    a.slab(wood, post, (out, Y0 - 0.002), (0.008, HEAD - 0.0004), 0.001, hide='x0 z0 z1')
-    for z in (0.22, 1.04, 1.86):
-        a.slab(brass, (post[1], post[1] + 0.0012), (Y0 - 0.128, Y0 - 0.012), (z - 0.05, z + 0.05), 0.0005, hide='x0')
-    when(a.put(), LOOSE)
-    # Way b: the brass track it runs along, let into the sill, back from both its ends and then west.
-    b, mid = Pile('lib_way_b'), Y0 + LEAF / 2 - SINK['b']
+    # The brass track it runs along, let into the sill, back from both its ends and then west.
+    b, mid = Pile('lib_way_track'), Y0 + LEAF / 2 - SINK
     for x0, x1, y0, y1 in ((w[1] + 0.001, 8.464, mid - 0.004, mid + 0.004), (7.746, 7.754, mid + 0.0044, Y0 + LEAF / 2), (8.456, 8.464, mid + 0.0044, Y0 + LEAF / 2)):
         b.slab(brass, (x0, x1), (y0, y1), (0.0082, 0.0094), hide='z0')
     when(b.put(), LOOSE)
-    return {'a': [post[0] - 0.0004, out - 0.0004, 0.007, X0, Y0, HEAD], 'b': [w[1], mid - 0.005, 0.0081, 8.47, Y0 + LEAF / 2 + 0.001, 0.0096]}
+    return [X0 - 0.002, SILL_Y, 0.006, X1 + 0.002, near, 0.0081]
 
 
 def door(M, fill):
@@ -245,10 +243,10 @@ def door(M, fill):
             skin.slab(M['lib_plank'], (X0 + 0.08, X1 - 0.08), (Y0 - 0.0074, Y0 - 0.0002), z, 0.0012, hide='x0 x1 y1')
         skin.slab(M['lib_plank'], (X0 + 0.08, X1 - 0.08), (Y0 - 0.0002, Y0 + 0.004), (0.14, 1.96), only='y0')
         skin.slab(brass, (X1 - 0.065, X1 - 0.015), (Y0 - 0.0092, Y0 - 0.0082), (0.96, 1.14), 0.0004, hide='y1')
-        # The hinges' knuckles, let into its corner.
-        for z in (0.22, 1.04, 1.86):
-            for k in range(3):
-                when([turned(f'secret_hinge{z}{k}', [(0, 0), (0.0062, 0), (0.0062, 0.0322), (0, 0.0322)], (X0 - 0.0002, Y0 - 0.0002, z - 0.05 + k * 0.0336), brass, 16)], OPEN)
+        # The board in the pocket's mouth, flush with the doorway's lining.
+        flap = Pile('secret_flap')
+        flap.slab(wood, (SA + 0.0005, SA + LINING), (-SECRET_POCKET[1] + 0.0065, Y0 - 0.0005), (0.0095, HEAD - 0.0015), 0.001)
+        when(flap.put(), FLAP)
         sh = fill(Case(DOOR, leaf, X0 + 0.012, X1 - 0.012, Y0 + 0.012), red)
         when(leaf.put(), SHUT)
         when(skin.put(), OPEN)
@@ -257,7 +255,7 @@ def door(M, fill):
         when(red.over.put(), LOOSE_GILT)
         hinge = Vector(sh.red['hinge'])
         tip = Matrix.Translation(hinge) @ Matrix.Rotation(math.radians(-TIP), 4, 'X') @ Matrix.Translation(-hinge)
-        g['poses'] = [{'faces': SHUT, 'without': [LOOSE, GILT, LOOSE_GILT]}, {'faces': OPEN, 'move': lift}, {'faces': LOOSE, 'part': tip, 'without': [LOOSE_GILT]}, {'faces': GILT, 'without': [LOOSE, LOOSE_GILT]}, {'faces': LOOSE_GILT, 'part': tip}]
+        g['poses'] = [{'faces': SHUT, 'without': [LOOSE, GILT, LOOSE_GILT]}, {'faces': OPEN, 'move': lift, 'without': [FLAP]}, {'faces': LOOSE, 'part': tip, 'without': [LOOSE_GILT]}, {'faces': GILT, 'without': [LOOSE, LOOSE_GILT]}, {'faces': LOOSE_GILT, 'part': tip}, {'faces': FLAP}]
     return sh.red
 
 
@@ -354,7 +352,7 @@ def build(M, E):
                 vessel(f'lib_china{n}', kind, (m, 0.22, zb + 0.031), M[glazes[n % 7] if k > 1 else 'lib_cobalt'], 1.05 if kind == 'dish' else 1.35 if k > 1 else 1.8)
                 area(f'L_china{n}', 1.5, (w - 0.08, 0.02), (m, 0.31, ROOF - T - 0.01), (math.radians(-14), 0, 0), WARM)
                 n += 1
-        only = doorway(M)
+        sill = doorway(M)
         wall.put()
         when(wall.over.put(), GILT)
         face.put()
@@ -379,18 +377,17 @@ def build(M, E):
         # shelves no longer shade them.
         mid, long = (WEST + EAST) / 2, EAST - WEST - 0.4
         box('lib_washer', (long, 0.045, 0.03), (mid, 1.0, MEZZ_UNDER - 0.0155), M['lib_black'], bevel=0.003)
-        # A lip on the room's side: from across the house the lamp itself would be a glaring line thinner than a dot.
+        # A lip on the room's side: from across the house the lamp itself would be a glaring line thinner than a dot. It shows
+        # from about 3 m, from below.
         box('lib_washer_lip', (long, 0.005, 0.018), (mid, 1.025, MEZZ_UNDER - 0.0305), M['lib_black'], bevel=0.001)
-        box('shelf_led', (long - 0.06, 0.016, 0.003), (mid, 0.996, MEZZ_UNDER - 0.0322), E['warm_soft'], kind='emit')
+        box('shelf_led', (long - 0.06, 0.012, 0.001), (mid, 1.006, MEZZ_UNDER - 0.0312), E['warm_soft'], kind='emit')
         area('L_washer', 68, (long - 0.1, 0.03), (mid, 0.99, MEZZ_UNDER - 0.035), (math.radians(-38), 0, 0), (1.0, 0.84, 0.66))
     META['doors'] = META.get('doors', []) + [{
         'id': 'secret', 'collider': 'secret_door', 'parts': 'secret_', 'at': [(SA + SB) / 2, round(Y0 + LEAF / 2, 4), 0], 'book': {**red, 'tip': TIP},
-        'ways': {'a': {'pivot': [round(X0, 4), round(Y0, 4), 0], 'sink': SINK['a'], 'turn': -90, 'solid': 'secret_leaf'},
-                 'b': {'sink': SINK['b'], 'aside': round(SA + LINING - 0.001 - X1, 4)}},
-        'only': {k: [round(v, 4) for v in b] for k, b in only.items()}}]
+        'sink': SINK, 'aside': round(SA + LINING - 0.001 - X1, 4),
+        'flap': {'box': [round(v, 4) for v in (SA, -SECRET_POCKET[1], 0.009, SA + LINING, Y0, HEAD)], 'gap': round(X0 - SA - LINING, 4)},
+        'sill': {'box': [round(v, 4) for v in sill], 'shut': SILL_SHUT}}]
     for name, (a, b) in {'w': (WEST, SA), 'e': (SB, EAST)}.items():
         collider(f'bookshelf_{name}', (a, 0.0, -1), (b, 0.38, MEZZ_UNDER), structure=True)
     collider('secret_door', (SA, 0.0, -1), (SB, 0.4, 2.1), structure=True)
-    # The leaf as it stands turned into the range, 5 cm slimmer, so there is a way past it on the walk grid too.
-    collider('secret_leaf', (SA, round(Y0 - SINK['a'] - (X1 - X0), 3), -1), (round(X0 + LEAF - 0.05, 3), round(Y0 - SINK['a'], 3), 2.06), structure=True)
     print(f'library: {sh.count} books', flush=True)

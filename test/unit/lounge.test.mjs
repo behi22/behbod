@@ -352,7 +352,7 @@ def run(zid):
             data=S(images=S(new=lambda *a, **k: S(save=lambda: None), remove=lambda im: None)),
             ops=S(object=S(select_all=lambda **k: None, bake=lambda **k: seen.extend(o.name for o in lights if o.hide_render))))
     ns = {'bpy': bpy, 'os': os, 'GROUPS': {zid: {'object': baked}}}
-    exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('shut_lights', 'bake')], []), 'bake.py', 'exec'), ns)
+    exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('shut_lights', 'own_pass', 'bake')], []), 'bake.py', 'exec'), ns)
     ns['bake'](zid, 64, 1, '.')
     return {'off': seen, 'still_off': [o.name for o in lights if o.hide_render], 'maps_held': sum(s.material.node_tree.nodes['bake_target'].image is not None for s in baked.material_slots)}
 tree = ast.parse(open(sys.argv[1], encoding='utf-8').read())

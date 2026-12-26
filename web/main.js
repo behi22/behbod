@@ -70,7 +70,7 @@ import { idlePlaces } from './src/idle/places.js';
 import { makePetHands } from './src/pethands.js';
 import { makeInteract, headingToFacing } from './src/pure/interact.js';
 import { makeNav } from './src/pure/nav.js';
-import { OFF, pickWay, prompt as bookcasePrompt } from './src/pure/secretdoor.js';
+import { OFF, prompt as bookcasePrompt } from './src/pure/secretdoor.js';
 import { makeProgress, ACHIEVEMENTS } from './src/pure/progress.js';
 import { makeSunbeams } from './src/sunbeams.js';
 import { makeMatchday } from './src/matchday.js';
@@ -127,13 +127,11 @@ const load = makeLoader(f => door.progress(f * 0.4)), built = k => door.progress
 let laid = 0;
 const setDown = job => job.finally(() => door.progress(0.6 + 0.025 * ++laid));
 const meta = await load.json('assets/world.json');
-// ?door=a|b tries the two ways the secret door can open.
-pickWay(meta, params.get('door'));
 const persiaAt = addPersia(meta, feastAt(new Date(), params.get('holiday')));
 // Where each sitting style puts the hips, and which poses build its motions.
 const sitInfo = await load.json('assets/sitposes.json').catch(() => null);
 // The house's zones come first; a lit zone (the range) is fetched once the house is up.
-const [zoneGltfs, meGltf] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb))), load.glb('assets/behbod_v3.glb'), fontsListed()]);
+const [zoneGltfs, meGltf, lampReading, lampPlant, lampRound] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb))), load.glb('assets/behbod_v3.glb'), ...['reading', 'entry_soft', 'round'].map(n => load.picture(`assets/zones/lamp_${n}.webp`)), fontsListed()]);
 // The backgammon set's file comes in while the house is built; it is set out last.
 const nard = makeNard({ renderer, camera, scene, day: () => out3d?.light.dayK ?? 0, calm: matchMedia('(prefers-reduced-motion: reduce)').matches }); window.__nard = nard;
 nard.ask({ small: coarse || tierName === 'low' });
@@ -146,7 +144,6 @@ screens.textures.video0 = wall.texture;
 const col = makeCollision(meta);
 const phys = await makePhysics(col);
 const setSolid = (name, on) => { col.setSolid(name, on); phys?.setSolid(name, on); };
-setSolid('secret_leaf', false);
 const physName = phys ? phys.name : 'boxes';
 let world = null, nav = null;
 // The sliding balcony door opens by itself for anyone who walks up, so the walk grid always treats it as open. Both
@@ -161,8 +158,7 @@ let doorsReady = false;
 // Doors tell the collision, the physics and the walk grid when they stop or start being solid.
 world = makeWorld(scene, zoneGltfs.map(g => g.scene), meta, screens, (name, on) => {
   setSolid(name, on);
-  // Swung into the range, the bookcase stands in the way there instead.
-  if (name === 'secret_door') { setSolid('secret_leaf', !on); buildNav(); }
+  if (name === 'secret_door') buildNav();
   const d = meta.doors.find(x => x.collider === name);
   if (doorsReady && d?.slide) audio.sfx.door('glass', b2t(...d.at));
 });
@@ -370,7 +366,7 @@ const knight = makeKnight(scene, meta, [scene], { renderer });
 knightReady();
 built(0.9); await pause();
 // The light switch by the front door; the knight's glass case keeps its own light.
-const lights = makeLights(scene, world, { sfx: audio.sfx, skip: [knight?.root] }); window.__lights = lights;
+const lights = makeLights(scene, world, { sfx: audio.sfx, skip: [knight?.root], stays: { at: meta.reading_lamp, own: { reading: lampReading, entry_soft: lampPlant }, round: lampRound } }); window.__lights = lights;
 widenLightLines(scene, o => lights.adopt(o));
 lightDownlights(scene, meta.downlights, lights.uniforms.bulb);
 // The shell's floors, walls, ceilings and glass finished over their baked light, on top of the light switch's change.
@@ -746,9 +742,9 @@ function act(it, close = false) {
   if (it.id === 'secret') {
     // The range behind it arrives a moment after the house; the bookcase waits for it.
     if (!range.built) return toast('This copy of the house is out of date. Reload the page, then pull the book again.');
-    if (!range.ready) { rangeAsked = true; range.load().then(() => { if (!world.doors.secret.open) act(it); }, e => { rangeFailed(e); toast('The range could not be fetched.'); }); return toast('One moment.'); }
+    if (!range.ready) { rangeAsked = true; range.load(true).then(() => { if (!world.doors.secret.open) act(it); }, e => { rangeFailed(e); toast('The range could not be fetched.'); }); return toast('One moment.'); }
     const from = world.doors.secret.t, d = world.toggleDoor('secret');
-    audio.sfx.door('bookcase', at, { way: d.way, open: d.open, from });
+    audio.sfx.door('bookcase', at, { open: d.open, from });
     Object.assign(it, bookcasePrompt(d.open));
     if (d.open) earn('secret');
     return toast(d.open ? 'The bookcase opens.' : 'The bookcase closes.');

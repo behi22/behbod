@@ -35,8 +35,10 @@ export function pulsing(material, P) {
 
 // The rooms are made ready while the visitor is walking about the house, so the work is done a piece at a time with
 // a breath between the pieces, taken in the page's spare time: on a slow machine a fixed pause put the pieces inside
-// frames.
-export const breathe = () => whenIdle();
+// frames. With somebody waiting at the bookcase no breath is longer than a short one.
+let waited = false;
+export const hurry = on => { waited = on; };
+export const breathe = () => whenIdle(waited ? 30 : 300);
 
 // Builds a scene's shaders ahead of its first frame. The graphics card needs a different program for drawing
 // straight to the screen (the lowest quality) than for drawing into a picture (every other quality, and the look

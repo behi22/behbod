@@ -155,8 +155,26 @@ def written():
     return dict(quality=asked.get('export_image_quality'), welded=welded, packed=corners(), at=np.round(flat[0] + (0, 0, 7), 4).tolist(), uv=np.round(flat[2].astype(float), 4).tolist())
 
 
+def alone():
+    """The house while one lamp is baked by itself, and after it: which lamps are out, how strong all that glows is."""
+    class Lamp(S):
+        def get(self, key, other=None):
+            return vars(self).get(key, other)
+    near, far, off = Lamp(type='LIGHT', hide_render=False, alone='reading shell'), Lamp(type='LIGHT', hide_render=False), Lamp(type='LIGHT', hide_render=True)
+    glow = [S(type=t, name=t, inputs={k: S(default_value=v, is_linked=False)}) for t, k, v in (('BSDF_PRINCIPLED', 'Emission Strength', 8), ('BACKGROUND', 'Strength', 0.4), ('MIX', 'Strength', 5))]
+    bake.bpy.context.scene.objects = [near, far, off, S(type='MESH', hide_render=False)]
+    bake.bpy.data.materials, bake.bpy.data.worlds = [S(node_tree=S(nodes=[glow[0], glow[2]])), S(node_tree=None)], [S(node_tree=S(nodes=[glow[1]]))]
+    now = lambda: [[o.hide_render for o in (near, far, off)], [next(iter(n.inputs.values())).default_value for n in glow]]
+    own = bake.own_pass([near, far, off], 'shell')
+    with bake.by_itself(own):
+        during = now()
+    none = [-1.0] * 4
+    return dict(own=[own == [near], bake.own_pass([near, far, off], 'entry')], during=during, after=now(),
+                added=bake.added(np.array([0.5, 0.25, 0, 1, *none]), np.array([0.25, 0.25, 0.5, 1, *none])).tolist())
+
+
 real, sys.stdout = sys.stdout, sys.stderr
-got = dict(finish=finished(lambda: bake.finish('t', 1.0, TMP)), lit=finished(lambda: bake.finish_lit('t', TMP)), order=[ordered(s) for s in range(4)], model=written(),
+got = dict(finish=finished(lambda: bake.finish('t', 1.0, TMP)), lit=finished(lambda: bake.finish_lit('t', TMP)), order=[ordered(s) for s in range(4)], model=written(), alone=alone(),
            off={z: [l['name'] for l in bake.shut_lights([dict(name='lamp'), dict(name='mine', zone='shell'), dict(name='hard', not_in='shell')], z)] for z in ('shell', 'mezz')})
 sys.stdout = real
 print(json.dumps(got))

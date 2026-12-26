@@ -111,12 +111,13 @@ def mottled(c1, c2, scale):
     return build
 
 
-def grain(c1, c2, along, rough=0.42):
-    """Wood whose grain runs along one axis."""
+def grain(c1, c2, along, rough=0.42, shift=0.0):
+    """Wood whose grain runs along one axis; `shift` takes it from another part of the tree."""
     def build(nt, b):
         n, l = nt.nodes, nt.links
         tc, mp, no, ramp = n.new('ShaderNodeTexCoord'), n.new('ShaderNodeMapping'), n.new('ShaderNodeTexNoise'), n.new('ShaderNodeValToRGB')
         mp.inputs['Scale'].default_value = {'x': (1.6, 34, 34), 'y': (34, 1.6, 34), 'z': (34, 34, 1.6)}[along]
+        mp.inputs['Location'].default_value = (shift, shift, shift)
         no.inputs['Scale'].default_value, no.inputs['Detail'].default_value, no.inputs['Roughness'].default_value = 1.0, 7, 0.62
         e = ramp.color_ramp.elements
         e[0].position, e[1].position, e[0].color, e[1].color = 0.36, 0.66, (*c2, 1), (*c1, 1)

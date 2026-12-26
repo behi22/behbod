@@ -125,6 +125,8 @@ const lines = (p, e0, e1, at, list, n = 6) => p.evaluate(async ([e0, e1, at, lis
   const L = __loft, r = L.renderer, THREE = await import('three'), W = 1280, H = 800, gl = r.getContext();
   const c = L.camera.clone(); c.fov = 60; c.aspect = W / H; c.updateProjectionMatrix();
   const pr = r.getPixelRatio(), size = r.getSize(new THREE.Vector2()), vis = L.me.root.visible, rgb = new Uint8Array(W * H * 4), rc = new THREE.Raycaster(), v = new THREE.Vector3();
+  // The railing is out of the way: where one of its bars crosses a line, the line is not broken.
+  const rail = []; L.scene.traverse(o => { if (/^rails?_/.test(o.name) && o.visible) rail.push(o); }); for (const o of rail) o.visible = false;
   const solid = []; L.scene.traverse(o => { if (o.isMesh && !o.isSkinnedMesh && o.visible && ![].concat(o.material).some(m => m.transparent) && /_baked$/.test(o.name)) solid.push(o); });
   r.setPixelRatio(1); r.setSize(W, H, false); L.me.root.visible = false;
   const out = list.map(() => []);
@@ -148,7 +150,7 @@ const lines = (p, e0, e1, at, list, n = 6) => p.evaluate(async ([e0, e1, at, lis
         out[i].push([seen, lit, behind, through]);
       });
     }
-  } finally { L.me.root.visible = vis; r.setPixelRatio(pr); r.setSize(size.x, size.y, false); }
+  } finally { for (const o of rail) o.visible = true; L.me.root.visible = vis; r.setPixelRatio(pr); r.setSize(size.x, size.y, false); }
   return out;
 }, [e0, e1, at, list, n]);
 

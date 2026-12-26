@@ -1,6 +1,7 @@
 """Bake every zone's light into its own lightmap, with the whole loft in the scene so light and shadow cross zones,
 then turn each raw bake into a runtime texture and export one model per zone plus the world metadata."""
 import bpy, bmesh, hashlib, json, math, os, time
+from contextlib import contextmanager
 import numpy as np
 from mathutils import Matrix
 from .core import GROUPS, META, SHADE, KNEE
@@ -123,6 +124,44 @@ def shut_lights(lights, zid):
     return [o for o in lights if o.get('zone') not in (None, zid) or o.get('not_in') == zid]
 
 
+def own_pass(lights, zid):
+    # A lamp right beside what it lights is one of a hundred a ray picks from, and leaves specks where it is picked too
+    # seldom. In the zones named in its `alone` it is baked by itself and added to the rest.
+    return [o for o in lights if zid in o.get('alone', '').split()]
+
+
+@contextmanager
+def by_itself(own):
+    # No light but these: the other lamps, all that glows and the sky are out until it ends.
+    was = []
+
+    def out(holder, key, v):
+        was.append((holder, key, getattr(holder, key)))
+        setattr(holder, key, v)
+    for o in bpy.context.scene.objects:
+        if o.type == 'LIGHT':
+            out(o, 'hide_render', o not in own)
+    for tree in [m.node_tree for m in bpy.data.materials if m.node_tree] + [w.node_tree for w in bpy.data.worlds if w.node_tree]:
+        for n in tree.nodes:
+            s = n.inputs.get('Emission Strength' if n.type == 'BSDF_PRINCIPLED' else 'Strength') if n.type in ('BSDF_PRINCIPLED', 'EMISSION', 'BACKGROUND') else None
+            if s:
+                assert not s.is_linked, f'{n.name}: its light is not a plain number'
+                out(s, 'default_value', 0.0)
+    try:
+        yield
+    finally:
+        for holder, key, v in reversed(was):
+            setattr(holder, key, v)
+
+
+def added(rest, alone):
+    # Two bakes of the same faces on top of each other; below 0 is what a bake of a few faces left alone, and the fourth
+    # number of a dot says only that it is there.
+    both = np.where(rest < 0, rest, rest + alone)
+    both[3::4] = rest[3::4]
+    return both
+
+
 def bake(zid, px, samples, raw_dir, only=None, fresh=False):
     # `only`: a piece of the zone's object, cut out of it, to be baked again into the zone's saved bake (`fresh`: into an
     # empty one).
@@ -155,12 +194,31 @@ def bake(zid, px, samples, raw_dir, only=None, fresh=False):
                 finish_was.append((b.inputs[key], b.inputs[key].default_value))
                 b.inputs[key].default_value = v
         scn.cycles.sample_clamp_indirect = 8.0
-    shut = shut_lights([o for o in scn.objects if o.type == 'LIGHT'], zid)
-    for light in shut:
+    lights = [o for o in scn.objects if o.type == 'LIGHT']
+    shut, own = shut_lights(lights, zid), own_pass(lights, zid)
+
+    def shoot():
+        bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'} if lit else {'DIRECT', 'INDIRECT', 'COLOR'}, margin=0 if only else 6, use_clear=not only)
+
+    def dots():
+        a = np.empty(px * px * 4, np.float32)
+        img.pixels.foreach_get(a)
+        return a
+    for light in shut + own:
         light.hide_render = True
-    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'} if lit else {'DIRECT', 'INDIRECT', 'COLOR'}, margin=0 if only else 6, use_clear=not only)
-    for light in shut:
+    shoot()
+    for light in shut + own:
         light.hide_render = False
+    if own:
+        rest = dots()
+        if only:
+            img.pixels.foreach_set(np.full(px * px * 4, -1, np.float32))
+        # A ray that comes off the inside of its shade is so bright that a few of them stand as dots.
+        scn.cycles.samples, scn.cycles.sample_clamp_indirect = max(1, samples // 4), 1.0
+        with by_itself(own):
+            shoot()
+        img.pixels.foreach_set(added(rest, dots()))
+        del rest
     for socket, v in finish_was:
         socket.default_value = v
     scn.cycles.sample_clamp_indirect = clamp
