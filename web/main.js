@@ -316,7 +316,7 @@ const pianoLamp = makePianoLamp({ scene, bulb: world.pianoParts.lamp });
 const sheetMusic = makeSheetMusic({ scene, meta, sheet: world.pianoParts.sheet, texture: screens.textures.sheet, leaf: screens.textures.sheet_leaf });
 const pianoLights = makePianoLights({ scene, meta }), pianoView = makePianoView({ meta, camera, front: pianoLights.front });
 const pianoMode = makePianoMode(audio.piano, { onExit: ({ keep }) => stand(keep), onPlay: () => earn('piano'), onSilent: () => toast('Turn the sound on (top right) to hear a song.'), onLearned: title => toast(`You played ${title} all the way through.`), toast, store,
-  panels: () => panels, lights: pianoLights, coarse, soundOn: () => sound.on, host: document.querySelector('.hud'), params });
+  panels: () => panels, lights: pianoLights, coarse, soundOn: () => sound.on, host: document.querySelector('.hud'), params, room: () => { engine.render(0); return canvas; } });
 window.__piano = { lamp: pianoLamp, sheet: sheetMusic, lights: pianoLights, mode: pianoMode };
 const panels = makePanels(store);
 const fleet = makeFleet(scene, meta);
