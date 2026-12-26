@@ -568,12 +568,16 @@ async function late(b) {
 }
 
 // ---------- in the house ----------
-async function house(b, opts, shelf = null) {
+// `lost`: a file that does not come while the house loads.
+async function house(b, opts, shelf = null, lost = null) {
   const ctx = await b.newContext(opts), p = await ctx.newPage(), errs = watch(p);
+  if (lost) await p.route(lost, r => r.abort());
+  if (shelf) await p.addInitScript(s => { if (!localStorage.getItem('home.story')) localStorage.setItem('home.story', s); }, JSON.stringify(shelf));
   await p.goto(`${BASE}/?auto&q=low`);
   await p.waitForFunction(() => window.__loft && __loft.renderer.info.render.calls > 0, null, { timeout: 120000 });
-  await p.evaluate(s => { const g = document.getElementById('gate'); if (g) g.style.display = 'none'; if (s) localStorage.setItem('home.story', JSON.stringify(s)); }, shelf);
+  await p.evaluate(() => { const g = document.getElementById('gate'); if (g) g.style.display = 'none'; });
   await p.waitForTimeout(1200);
+  if (lost) await p.unroute(lost);
   return { ctx, p, errs };
 }
 // The way out of a seat that shows: the button on a phone, the hint with its key on a computer.
@@ -640,11 +644,20 @@ async function fire(b) {
   await ctx.close();
 }
 
-// The storybook's own file on a bad line: BH-22 asks for it ever more slowly, and it never opens over something else.
+// The storybook's own file on a bad line, lost while the house loads: BH-22 asks for it ever more slowly, and it never opens over something else.
 async function line(b) {
   const FILE = '**/src/storybook.js', beside = p => p.evaluate(() => { __loft.pos.set(2.0, 0.05, -11.8); const r2 = __loft.creatures.bh22; r2.pos.set(2.3, 0, -11.5); Object.assign(r2, { state: 'pause', timer: 60, route: [] }); });
   {
-    const { ctx, p } = await house(b, SIZES['1280x720']), asked = []; let off = true;
+    const ctx = await b.newContext(SIZES['1280x720']), p = await ctx.newPage(); let go; const held = new Promise(ok => { go = ok; });
+    await p.route(FILE, async r => { await held; await r.continue().catch(() => {}); });
+    await p.addInitScript(() => { window.__over = 0; (function look() { if (document.querySelector('.sbk') && document.getElementById('gate')?.classList.contains('gone')) window.__over++; requestAnimationFrame(look); })(); });
+    await p.goto(`${BASE}/?auto&q=low`); await p.waitForFunction(() => document.getElementById('gate')?.classList.contains('gone'), null, { timeout: 120000 }); go();
+    await until(p, () => performance.getEntriesByType('resource').some(e => e.name.includes('/talepics.js') && e.responseEnd)); await p.waitForTimeout(2500);
+    check('its file here only once the house is open, nothing of it is seen over the house', await p.evaluate(() => __over) === 0, String(await p.evaluate(() => __over)));
+    await ctx.close();
+  }
+  {
+    const { ctx, p } = await house(b, SIZES['1280x720'], null, FILE), asked = []; let off = true;
     await p.route(FILE, r => { asked.push(Date.now()); return off ? r.abort() : r.continue(); });
     await p.evaluate(() => { const r2 = __loft.creatures.bh22; r2.pos.set(7, -0.45, -10.2); Object.assign(r2, { state: 'pause', timer: 1, route: [] }); __loft.act('couch_east'); });
     await p.waitForRequest(FILE, { timeout: 90000 }); await p.waitForTimeout(30000);
@@ -658,7 +671,7 @@ async function line(b) {
     ['the wardrobe opened meanwhile, no book opens over it', p => p.keyboard.press('KeyO'), false],
     ['still there, it opens, and a key let go under it is let go', p => p.keyboard.down('KeyD'), true],
   ]) {
-    const { ctx, p, errs } = await house(b, SIZES['1280x720']); let go; const held = new Promise(ok => { go = ok; });
+    const { ctx, p, errs } = await house(b, SIZES['1280x720'], null, FILE); let go; const held = new Promise(ok => { go = ok; });
     await p.route(FILE, async r => { await held; await r.continue().catch(() => {}); });
     await beside(p);
     const label = await until(p, () => document.getElementById('prompt').classList.contains('on') && /Ask BH-22 for a story/.test(document.getElementById('prompt').textContent));

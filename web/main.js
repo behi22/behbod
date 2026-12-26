@@ -236,7 +236,7 @@ function earn(id) {
   if (title && isGameOpen()) heldAch.push(title); else if (title) tellEarned(title);
 }
 function tellEarned(title) { setTimeout(() => { notes.push({ kind: 'ach', title, count: progress.list().length, of: Object.keys(ACHIEVEMENTS).length }); audio.sfx.achievement(); }, 400); }
-// The storybook, fetched the first time a story is offered or the reading chair is sat in. The room holds still under it.
+// The storybook, fetched behind the film, or if it did not come then, the first time a story is offered or the reading chair is sat in. The room holds still under it.
 let book = null, bookAsk = null;
 function fetchBook() {
   return bookAsk ||= import('./src/storybook.js').then(m => (book = m.makeStorybook({ store,
@@ -244,6 +244,12 @@ function fetchBook() {
     // The chair's reader gets up with the book shut; by the fire I stay sat.
     onClose: from => { restJudge(); if (from === 'chair') stand(); else { creatures.storyOver(!!book.left); earn('bh22'); } },
     onAll: () => earn('tales') })), e => { bookAsk = null; throw e; });
+}
+// Shown once behind the film. Coming later than that, it is not shown at all, or it would lie over the open house.
+async function rehearseBook() {
+  let late = false;
+  await Promise.race([fetchBook().then(b => late || b.rehearse(+getComputedStyle($('gate')).zIndex)).catch(() => {}), patience(4000)]);
+  late = true; book?.rehearsed();
 }
 // Something of its own lies over the house.
 const covered = () => film.playing || screening.isOpen || panels.open || wardrobe.open || isGameOpen() || plaqueOpen || !!book?.isOpen;
@@ -1390,7 +1396,7 @@ const asked = setDown(engine.askShaders()), looks = paintAhead(Object.keys(LIGHT
 // The backgammon set on the balcony gets 4 of them: after that it comes in later.
 const setOut = setOutNard().catch(e => { if (!e.late) console.warn('[loft] the backgammon set could not be set out', e); });
 await Promise.all([persia.setTable({ small: coarse || tierName === 'low' }), persia.hangWalls(), rugs.wait(4000), pause().then(railStars.make), Promise.race([setOut, patience(4000)])].map(setDown));
-await Promise.all([asked, looks, Promise.race([screens.painted, patience(4000)])]);
+await Promise.all([asked, looks, Promise.race([screens.painted, patience(4000)]), rehearseBook()]);
 await allDone();
 // The room warming up (the checks wait for this mark to lose the graphics context mid-way).
 $('gate').dataset.stage = 'warming';

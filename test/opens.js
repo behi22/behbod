@@ -14,7 +14,7 @@ const press = sel => p => p.evaluate(sel => { __go = performance.now(); document
 // `late`: the range, which the house fetches by itself 12 seconds in, is in before.
 const SCREENS = {
   // `most`: where 50 ms could not be had, what it must not go over again.
-  shelf: { name: 'the storybook', most: 160, at: 'read_chair', go: act('read_chair'), up: () => !!document.querySelector('.sbk.in'), rest: 3000 },
+  shelf: { name: 'the storybook', most: 75, at: 'read_chair', go: act('read_chair'), up: () => !!document.querySelector('.sbk.in'), rest: 3000 },
   page: { name: "a story's first page", from: 'shelf', go: press('.sbk-go'), up: () => !!document.querySelector('.sbk .turn.page'), rest: 2000 },
   turn: { name: 'its second turn', from: 'page', before: press('.sbk-row .next'), go: press('.sbk-row .next'), up: () => true, rest: 2000 },
   desk: { name: 'the desk', most: 100, at: 'desk', go: act('desk'), up: () => __loft.mode === 'desk' && !!document.querySelector('.dt.on'), rest: 2500 },
