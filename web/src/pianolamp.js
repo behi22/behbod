@@ -2,26 +2,30 @@ import * as THREE from 'three';
 import { warmth, glowColour, HOLD } from './pure/warmth.js';
 import { penOf } from './pure/pen.js';
 
-// The piano lamp glows warmer and brighter while the piano plays: a soft amber glow swells under its shade and eases
-// away after. Its bulb sits inside the shade, out of sight, so the glow is a soft patch of its own as long as the bar, turned
-// about it to face you, added over what is behind it. It is a 'bulb' on the light switch, so with the lamps off it stays as dim as every
-// other lamp. At rest it is not drawn at all, so the house looks exactly as before.
+const SOFT = 0.028;      // how far from the bar its light fades out, in metres
+
+// The piano lamp shines a little brighter while the piano plays: a thin warm line of light swells along its shade's lip and eases
+// away after. Its bulb sits inside the shade, out of sight, so the light is a strip of its own as long as the bar, turned about it to
+// face you, added over what is behind it. The lamp is not on the light switch. At rest the strip is not drawn at all.
 export function makePianoLamp({ scene, bulb }) {
-  if (!bulb) return { tick() {}, get k() { return 0; }, get glow() { return null; } };
+  if (!bulb) return { tick() {}, get k() { return 0; }, get glow() { return null; }, at: null };
   const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = penOf(c), grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  for (const [at, a] of [[0, 1], [0.25, 0.55], [0.5, 0.2], [0.75, 0.05], [1, 0]]) grad.addColorStop(at, `rgba(255,255,255,${a})`);
-  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  const box = new THREE.Box3().setFromObject(bulb), long = box.max.x - box.min.x, R = 32;
+  c.height = 2 * R; c.width = Math.round(2 * R * (1 + long / 2 / SOFT));
+  // The same all along the bar, and round at its two ends.
+  const g = penOf(c), w = c.width;
+  for (const [x, wide, grad, on] of [[0, R, g.createRadialGradient(R, R, 0, R, R, R)], [w - R, R, g.createRadialGradient(w - R, R, 0, w - R, R, R)], [R, w - 2 * R, g.createLinearGradient(0, 0, 0, 2 * R), 1]]) {
+    for (const [at, a] of [[0, 1], [0.2, 0.62], [0.45, 0.24], [0.7, 0.07], [1, 0]]) for (const s of on ? [-1, 1] : [1]) grad.addColorStop(on ? 0.5 + s * at / 2 : at, `rgba(255,255,255,${a})`);
+    g.fillStyle = grad; g.fillRect(x, 0, wide, 2 * R);
+  }
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.MeshBasicMaterial({ map, color: 0x000000, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: true });
-  mat.userData.lamp = 'bulb';
-  const box = new THREE.Box3().setFromObject(bulb), glow = new THREE.Mesh(new THREE.PlaneGeometry(box.max.x - box.min.x + 0.18, 0.2), mat);
-  // Named as one of the lamp's own glows, so everything that sorts the lamps on the switch counts it as this lamp.
+  mat.userData.lamp = 'glow';
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(long + 2 * SOFT, 2 * SOFT), mat);
   glow.name = 'pianolamp_glow_warm';
-  // Just under the shade's lip, where its light comes out.
-  box.getCenter(glow.position).y -= 0.035;
+  // Along the shade's lip, where its light comes out.
+  box.getCenter(glow.position).y -= 0.02;
   glow.renderOrder = 3;
   glow.visible = false;
   // Turned to whichever camera draws it (the view, a reflection, a test's picture) just before it is drawn.
@@ -29,6 +33,8 @@ export function makePianoLamp({ scene, bulb }) {
   scene.add(glow);
   let k = 0;
   return {
+    // Where its light falls from, a little under the bar.
+    at: box.getCenter(new THREE.Vector3()).add(new THREE.Vector3(0, -0.06, 0.013)),
     get k() { return k; },
     get glow() { return glow; },
     // song: a song is playing; struck: when a key was last struck by hand (performance.now()).

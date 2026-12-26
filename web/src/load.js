@@ -1,4 +1,4 @@
-import { Texture } from 'three';
+import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { arrived } from './pure/loadbar.js';
 import { floatJoints } from './joints.js';
@@ -29,7 +29,13 @@ export function makeLoader(onProgress) {
   }
   return {
     async glb(url) { const b = await bytes(url); return new Promise((ok, fail) => loader.parse(b.buffer, '', gltf => { floatJoints(gltf.scene); ok(gltf); }, fail)); },
-    async picture(url) { const t = new Texture(await createImageBitmap(new Blob([await bytes(url)], { type: 'image/webp' }), { imageOrientation: 'flipY' })); t.flipY = false; t.needsUpdate = true; return t; },
+    // A picture laid on by the page itself, its rows running downwards as a model's own do; without it the page does as well.
+    async picture(url) {
+      try {
+        const t = new THREE.Texture(await createImageBitmap(new Blob([await bytes(url)]), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
+        return Object.assign(t, { flipY: false, generateMipmaps: false, minFilter: THREE.LinearFilter, colorSpace: THREE.SRGBColorSpace, needsUpdate: true });
+      } catch (e) { console.error(`[loft] ${url} did not come`, e); return null; }
+    },
     // The metadata is tiny and arrives before the models start, so it stays off the progress bar.
     async json(url) { const res = await fetch(url); if (!res.ok) throw new Error(`could not load ${url} (${res.status})`); return res.json(); },
   };

@@ -2,6 +2,7 @@
 then turn each raw bake into a runtime texture and export one model per zone plus the world metadata."""
 import bpy, bmesh, hashlib, json, math, os, time
 import numpy as np
+from contextlib import contextmanager
 from . import finish as shine
 from .core import GROUPS, META, SHADE, KNEE
 from .glbtrim import strip_normals
@@ -127,6 +128,30 @@ def join(zid):
 def shut_lights(lights, zid):
     # A light kept for one zone's bake is off while any other zone bakes, and one kept out of a zone while that one does.
     return [o for o in lights if o.get('zone') not in (None, zid) or o.get('not_in') == zid]
+
+
+@contextmanager
+def by_itself(own):
+    # No light but these: the other lamps, all that glows and the sky are out until it ends.
+    was = []
+
+    def out(holder, key, v):
+        was.append((holder, key, getattr(holder, key)))
+        setattr(holder, key, v)
+    for o in bpy.context.scene.objects:
+        if o.type == 'LIGHT':
+            out(o, 'hide_render', o not in own)
+    for tree in [m.node_tree for m in bpy.data.materials if m.node_tree] + [w.node_tree for w in bpy.data.worlds if w.node_tree]:
+        for n in tree.nodes:
+            s = n.inputs.get('Emission Strength' if n.type == 'BSDF_PRINCIPLED' else 'Strength') if n.type in ('BSDF_PRINCIPLED', 'EMISSION', 'BACKGROUND') else None
+            if s:
+                assert not s.is_linked, f'{n.name}: its light is not a plain number'
+                out(s, 'default_value', 0.0)
+    try:
+        yield
+    finally:
+        for holder, key, v in reversed(was):
+            setattr(holder, key, v)
 
 
 def bake(zid, px, samples, raw_dir, only=None):

@@ -6,7 +6,7 @@
 // house steps from dot to dot alike where the quality has no smoothing.
 //   node test/shimmer.js http://127.0.0.1:8860 sun frame
 //   node test/shimmer.js http://127.0.0.1:8860 --object persia_sun --at 0.05,7.06,4.8 --eyes "2,7,4.6 8,9,1.65" [--name rug]
-//   more: --tiers ultra,high,medium  --when day,night  --phone  --samples 16  --query "&feast=haftsin"  --pictures <dir>
+//   more: --tiers ultra,high,medium  --when day,night,off (at night with the lamps off)  --phone  --samples 16  --query "&feast=haftsin"  --pictures <dir>
 //   The address must serve the house beside this file; for another copy of it, --web <its web folder>.
 // Places are the house's metres: x east, y north, z up. PLAYWRIGHT_CORE names the browser driver, as for the suites.
 const fs = require('fs'), path = require('path');
@@ -23,7 +23,7 @@ const TARGETS = {
 // and the frame before they were mended 3.1 to 6.7, and 6 to 27.
 const LIMIT = { stray: 2.0, blinking: 2.5 }, JUMP = 6;
 const WINDOW = 360, SCREEN = 900, FRAMES = 6;
-const DAYS = { day: '&date=2027-05-20&time=13:00', evening: '&date=2027-05-20&time=21:30', night: '&date=2027-05-20&time=23:30' };
+const DAYS = { day: '&date=2027-05-20&time=13:00', evening: '&date=2027-05-20&time=21:30', night: '&date=2027-05-20&time=23:30', off: '&date=2027-05-20&time=23:30' };
 
 // In the page: takes the clock and the frames into its own hands, so a frame can be drawn again exactly as it was.
 async function takeOver({ screen }) {
@@ -183,8 +183,8 @@ async function openHouse(browser, base, { when = 'day', phone = false, query = '
   await p.waitForFunction(() => window.__loft?.renderer.info.render.calls > 0, null, { timeout: 120000 });
   await p.waitForTimeout(2500);
   // The visitor waits at the front door, out of the picture.
-  await p.evaluate(() => { const L = __loft; L.pos.set(22, 0.05, -2); });
-  await p.waitForTimeout(400);
+  await p.evaluate(off => { const L = __loft; L.pos.set(22, 0.05, -2); if (off) __lights.set(false); }, when === 'off');
+  await p.waitForTimeout(when === 'off' ? 1500 : 400);
   await p.evaluate(takeOver, { screen: SCREEN });
   return p;
 }

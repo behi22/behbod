@@ -72,7 +72,7 @@ const region = (px, x0, y0, x1, y1) => {
 };
 // The lamp's bulb and the sheet music, from just off the piano.
 const LAMP_VIEW = [[18.75, 10.13, 1.42], [18.48, 10.58, 1.48]];
-const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]];
+const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]], KEYS_VIEW = [[18.55, 10.0, 1.7], [18.55, 10.3, 1.07]], WALL_VIEW = [[20, 9, 1.7], [21.9, 9, 1.9]];
 
 (async () => {
   const SH = await import('../web/src/pure/sheet.js');
@@ -161,28 +161,34 @@ const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]];
     if (want('lamp')) {
       const { ctx, p, errs } = await open(b, DESK, { extra: '&time=22:00' });
       const bulbs = () => p.evaluate(() => { const out = []; __loft.scene.traverse(o => { if (o.isMesh && o.material?.userData?.lamp === 'bulb' && o.name !== 'pianolamp_glow_warm') out.push(o.name + ':' + o.material.color.toArray().map(v => +v.toFixed(4)).join()); }); return out.join('|'); });
-      const rest = await p.evaluate(() => ({ k: __piano.lamp.k, shown: __piano.lamp.glow.visible, switched: __piano.lamp.glow.material.customProgramCacheKey?.() === 'lamp', built: !!__loft.renderer.properties.get(__piano.lamp.glow.material).currentProgram }));
-      check('at rest the warm glow is not drawn at all; it is on the light switch, its shader built with the rest of the house', rest.k === 0 && !rest.shown && rest.switched && rest.built, JSON.stringify(rest));
+      const rest = await p.evaluate(() => ({ k: __piano.lamp.k, shown: __piano.lamp.glow.visible, own: __piano.lamp.glow.material.userData.lamp === 'glow', built: !!__loft.renderer.properties.get(__piano.lamp.glow.material).currentProgram }));
+      check('at rest the line of light is not drawn at all; it is not on the light switch, its shader built with the rest of the house', rest.k === 0 && !rest.shown && rest.own && rest.built, JSON.stringify(rest));
       const bulbs0 = await bulbs();
       const cold = region(await picture(p, ...LAMP_VIEW), 120, 75, 180, 125);
       await sit(p);
       for (let i = 0; i < 8; i++) { await p.keyboard.press(['KeyA', 'KeyD', 'KeyG', 'KeyJ'][i % 4]); await p.waitForTimeout(180); }
       const warm = await p.evaluate(() => ({ k: __piano.lamp.k, shown: __piano.lamp.glow.visible, colour: __piano.lamp.glow.material.color.toArray() }));
       const hot = region(await picture(p, ...LAMP_VIEW), 120, 75, 180, 125);
-      check('playing warms it: an amber glow swells under the shade', warm.k > 0.8 && warm.shown && warm.colour[0] > warm.colour[1] && warm.colour[1] > warm.colour[2], JSON.stringify(warm));
-      check('the lamp shows brighter and warmer in the room', hot.lum > cold.lum + 8 && hot.r - hot.b > cold.r - cold.b + 8, `lum ${cold.lum.toFixed(0)} to ${hot.lum.toFixed(0)}, red over blue ${(cold.r - cold.b).toFixed(0)} to ${(hot.r - hot.b).toFixed(0)}`);
+      check('playing brightens it: a warm light swells under the shade', warm.k > 0.8 && warm.shown && warm.colour[0] > warm.colour[1] && warm.colour[1] > warm.colour[2], JSON.stringify(warm));
+      const line = await p.evaluate(() => { const m = __piano.lamp.glow, { width, height } = m.geometry.parameters, c = m.material.map.image, g = c.getContext('2d'), a = u => g.getImageData(Math.round(u * c.width), c.height / 2, 1, 1).data[3]; return { width, height, along: [0.12, 0.3, 0.5, 0.7, 0.88].map(a), end: a(0) }; });
+      check('that light is a thin line as long as the bar, the same all along it: no ball under its middle', line.width > 0.35 && line.width < 0.45 && line.height < 0.06 && line.along.every(a => a === line.along[0] && a > 200) && line.end < 20, JSON.stringify(line));
+      check('the lamp shows brighter in the room, and as warm as before', hot.lum > cold.lum + 8 && hot.r - hot.b > cold.r - cold.b - 3, `lum ${cold.lum.toFixed(0)} to ${hot.lum.toFixed(0)}, red over blue ${(cold.r - cold.b).toFixed(0)} to ${(hot.r - hot.b).toFixed(0)}`);
       check('no other lamp changes', (await bulbs()) === bulbs0);
       await p.waitForTimeout(3500);
       const cooling = await p.evaluate(() => __piano.lamp.k);
       check('it eases back once the playing stops', cooling < 0.75 && cooling > 0, cooling.toFixed(3));
-      // With the lamps off it stays dark, playing or not.
+      // With the lamps off it stays lit, and the pages and the keys with it; the room round it goes dark.
+      const seen = async () => { const at = async (v, ...r) => region(await picture(p, ...v), ...r); return { pages: await at(SHEET_VIEW, 90, 70, 210, 130), keys: await at(KEYS_VIEW, 90, 70, 210, 130), wall: await at(WALL_VIEW, 90, 50, 210, 150) }; };
+      const lit = await seen();
       await p.evaluate(() => __lights.set(false));
       // Played until it is warm again, then looked at straight away.
       for (let i = 0; i < 40 && (await p.evaluate(() => __piano.lamp.k)) < 0.9; i++) { await p.keyboard.press(['KeyA', 'KeyD', 'KeyG', 'KeyJ'][i % 4]); await p.waitForTimeout(120); }
       await p.waitForTimeout(400);
       const k = await p.evaluate(() => [__piano.lamp.k, __lights.k]);
       const dark = region(await picture(p, ...LAMP_VIEW), 120, 75, 180, 125);
-      check('with the lamps off the warm lamp stays dark', k[0] > 0.8 && k[1] === 0 && dark.lum < hot.lum * 0.35 && dark.lum < cold.lum, `lum ${hot.lum.toFixed(0)} lit, ${dark.lum.toFixed(0)} off; ${JSON.stringify(k)}`);
+      const off = await seen(), part = n => off[n].lum / lit[n].lum, say = Object.keys(lit).map(n => `${n} ${lit[n].lum.toFixed(0)} to ${off[n].lum.toFixed(0)}`).join(', ');
+      check('with the lamps off the piano\'s lamp stays lit', k[0] > 0.8 && k[1] === 0 && dark.lum > cold.lum * 0.35, `lum ${hot.lum.toFixed(0)} lit, ${dark.lum.toFixed(0)} off; ${JSON.stringify(k)}`);
+      check('it lights its pages and keys, warm, and nothing else in the room', part('pages') > 0.7 && part('keys') > 0.45 && part('wall') < 0.45 && off.pages.r > off.pages.b + 10, say);
       await p.evaluate(() => __lights.set(true));
       // It settles back to exactly nothing: not drawn again.
       await p.keyboard.press('Escape');
@@ -312,7 +318,8 @@ const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]];
       let changed = 0;
       for (let i = 0; i < flat.length; i += 4) if (Math.abs(flat[i] - lifted[i]) + Math.abs(flat[i + 1] - lifted[i + 1]) + Math.abs(flat[i + 2] - lifted[i + 2]) > 30) changed++;
       check('mid-turn the lifted page is plain to see from the bench', changed > 300, `${changed} pixels changed`);
-      check('with the lamps off the sheet and its turning page go dark with the room', region(liftedDark, 60, 30, 240, 170).lum < region(lifted, 60, 30, 240, 170).lum * 0.4, `${region(lifted, 60, 30, 240, 170).lum.toFixed(0)} to ${region(liftedDark, 60, 30, 240, 170).lum.toFixed(0)}`);
+      const [sheetLit, sheetOff] = [lifted, liftedDark].map(px => region(px, 60, 30, 240, 170));
+      check('with the lamps off the sheet and its turning page stay lit by the piano\'s lamp, warmer and no brighter', sheetOff.lum > sheetLit.lum * 0.7 && sheetOff.lum < sheetLit.lum && sheetOff.r / sheetOff.b > sheetLit.r / sheetLit.b, `lum ${sheetLit.lum.toFixed(0)} to ${sheetOff.lum.toFixed(0)}, red over blue ${(sheetLit.r / sheetLit.b).toFixed(2)} to ${(sheetOff.r / sheetOff.b).toFixed(2)}`);
       check('sheet at night: no page errors', n.errs.length === 0, n.errs.slice(0, 3).join(' | '));
       await n.ctx.close();
     }

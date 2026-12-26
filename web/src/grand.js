@@ -13,13 +13,23 @@ vec3 roomAt(vec3 from, vec3 way, float blur, float deep) {
   vec3 far = mix(vec3(0.0, -0.45, -15.0), vec3(22.0, 6.5, 0.0), step(0.0, way)), t = (far - from) / (way + (step(0.0, way) * 2.0 - 1.0) * 1e-5);
   vec3 d = normalize(from + way * max(0.0, min(t.x, min(t.y, t.z))) - uFrom);
   float turn = max(length(dFdx(way)), length(dFdy(way))), lod = max(blur, log2(max(turn, 1e-6) * ${(WIDE / 2 / Math.PI).toFixed(2)}));
-  vec2 at = vec2(0.5 + atan(d.x, -d.z) / 6.2831853, 0.5 + asin(clamp(d.y, -1.0, 1.0)) / 3.14159265);
+  vec2 at = vec2(0.5 + atan(d.x, -d.z) / 6.2831853, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / 3.14159265);
   vec3 c = textureLod(uRoom, at, lod).rgb;
   c = c / max(vec3(0.02), 1.0 - c);
   float light = dot(c, vec3(0.2126, 0.7152, 0.0722));
   if (deep > 0.0) c = mix(vec3(light), c, 0.45) * light / (light + deep);
   // The lamps go out over the whole piano afterwards; what stands in the windows does not go out with them.
   return c + uSky * textureLod(uGlass, at, max(0.0, lod - 1.0)).r / max(uLamp, vec3(0.05));
+}
+`;
+// The lamp's tube under its shade, a line of light in what shines near it, softer the duller the thing is.
+const TUBE = `uniform sampler2D uKeep; uniform float uKept; uniform vec3 uTube;
+vec3 tubeAt(vec3 from, vec3 way, float blur) {
+  vec3 to = uTube - from;
+  to.x += clamp((dot(to, way) * way.x - to.x) / max(0.02, 1.0 - way.x * way.x), -0.175, 0.175);
+  float far = length(to), wide = 0.0085 / far, soft = 0.06 + 0.07 * blur, lobe = soft * soft + wide * wide;
+  to /= far;
+  return vec3(8.5, 6.4, 3.8) * smoothstep(0.45, 0.75, to.y) * exp(2.0 * (dot(to, way) - 1.0) / lobe) * min(1.0, wide / sqrt(lobe));
 }
 `;
 const NIGHT = [0.016, 0.022, 0.05], DAY = [0.62, 0.78, 1.05];
@@ -71,7 +81,7 @@ vec3 turned(vec3 p, vec3 mid, float a) { float c = cos(a), s = sin(a); p -= mid;
     if ((mark & 4) > 0) { vBack = mix(vBack, uBack[1], gone); vHow.xw = mix(vHow.xw, uHow[1].xw, gone); vHow.y *= 1.0 - gone; }
   }
   vWay = facing;`);
-    sh.fragmentShader = `varying vec3 vWay, vAt, vBack, vGrain; varying vec4 vHow; uniform sampler2D uWood; uniform float uDot, uCalm;${soft ? ' varying float vSoft;' : ''}\n${LOOK}` + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+    sh.fragmentShader = `varying vec3 vWay, vAt, vBack, vGrain; varying vec4 vHow; uniform sampler2D uWood; uniform float uDot, uCalm;${soft ? ' varying float vSoft;' : ''}\n${LOOK}${TUBE}` + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
   {
     vec3 n = normalize(vWay), eye = normalize(cameraPosition - vAt);
     float on = dot(n, eye); if (on < 0.0) { n = -n; on = -on; }
@@ -81,13 +91,20 @@ vec3 turned(vec3 p, vec3 mid, float a) { float c = cos(a), s = sin(a); p -= mid;
     float open = clamp(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / (vHow.z * 0.55), 0.12, 1.0);
     vec3 way = reflect(-eye, n);
     // The map holds the light on plain walnut: taken back from the film's curve, given its grain, and put through it again.
-    vec2 g = vGrain.xy / vec2(${WOOD.long.toFixed(2)}, ${WOOD.wide.toFixed(2)}), gx = dFdx(g), gy = dFdy(g);
+    vec2 g = vec2(vGrain.x / ${WOOD.long.toFixed(2)}, 1.0 - vGrain.y / ${WOOD.wide.toFixed(2)}), gx = dFdx(g), gy = dFdy(g);
     if (vGrain.z > 0.5) {
       vec3 dark = 1.0 - diffuseColor.rgb, x = 3.0 * (sqrt(dark * dark + diffuseColor.rgb / 1.5) - dark) * textureGrad(uWood, g, gx, gy).rgb / ${WOOD.mean.toFixed(3)};
       diffuseColor.rgb = x * (1.0 + x / 6.0) / (1.0 + x);
     }
     diffuseColor.rgb = diffuseColor.rgb * vHow.y;
-    if (vHow.x < 8.5) diffuseColor.rgb += roomAt(vAt, way, vHow.x, vHow.w) * mix(vBack, max(vBack, vec3(1.0 - vHow.x * 0.14)), pow(1.0 - on, 5.0)) * open;
+    vec3 back = mix(vBack, max(vBack, vec3(1.0 - vHow.x * 0.14)), pow(1.0 - on, 5.0)), dim = max(uLamp, vec3(0.05)), tube = vec3(0.0);
+    // Its own lamp stays on: what it lights keeps that share of the light, and its tube stands in what shines.
+    if (uKept > 0.0) {
+      vec3 own = uKept * texture2D(uKeep, vMapUv).rgb;
+      diffuseColor.rgb *= min(vec3(1.0), dim + own) / dim;
+      tube = tubeAt(vAt, way, vHow.x) * smoothstep(0.02, 0.3, own.r) / dim;
+    }
+    if (vHow.x < 8.5) diffuseColor.rgb += (roomAt(vAt, way, vHow.x, vHow.w) * open + tube) * back;
     ${soft ? 'diffuseColor.a = vSoft;' : ''}
   }`);
   };
@@ -129,7 +146,7 @@ void main() {
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
 }`;
-const LINE_FRAG = `varying float vOff, vHalf, vDot, vOf; varying vec3 vAt, vSide; uniform vec3 uLamp;
+const LINE_FRAG = `varying float vOff, vHalf, vDot, vOf; varying vec3 vAt, vSide; uniform vec3 uLamp, uTube; uniform float uKept;
 ${LOOK}
 #include <fog_pars_fragment>
 void main() {
@@ -139,7 +156,9 @@ void main() {
   vec3 n = normalize(vSide * v + eye * sqrt(1.0 - v * v)), of = mix(vec3(0.62, 0.64, 0.68), vec3(0.72, 0.36, 0.17), vOf);
   gl_FragColor = vec4(of * (0.10 + roomAt(vAt, reflect(-eye, n), 5.0, 0.0)), cover);
   #include <tonemapping_fragment>
-  gl_FragColor.rgb *= uLamp;
+  // Its own lamp stays on over them, less and less of it the farther they are.
+  vec3 to = uTube - vAt; float near = max(to.y, 0.0) / pow(length(to), 3.0);
+  gl_FragColor.rgb *= min(vec3(1.0), uLamp + uKept * vec3(0.62, 0.44, 0.27) * near / (near + 0.8));
   #include <colorspace_fragment>
   #include <fog_fragment>
 }`;
@@ -157,14 +176,15 @@ function lines(rows, at, U) {
   return mesh;
 }
 
-// `pictures`: the room and its windows as seen from the piano, and the walnut's grain. `lamps`: the light switch's level for the
-// room. `plain`: 0 where the quality smooths the picture's edges, 1 where it does not, 2 where it can pay for the soft strips.
-export function makeGrand({ scene, meta, pictures: [room, glass, wood], lamps, day = () => 0, plain = () => 0 }) {
+// `pictures`: the room and its windows as seen from the piano, the walnut's grain, and what its own lamp gives by itself. `lamps`: the
+// light switch's level for the room; `kept`: how much of its own lamp (`tube`) shows over that. `plain`: 0 where the quality
+// smooths the picture's edges, 1 where it does not, 2 where it can pay for the soft strips.
+export function makeGrand({ scene, meta, pictures, lamps, kept, tube, day = () => 0, plain = () => 0 }) {
   const [px, py, z] = meta.grand.at, keys = new Float32Array(PARTS), sky = new THREE.Vector3();
-  for (const t of [room, glass]) { t.wrapS = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; }
-  wood.wrapS = wood.wrapT = THREE.MirroredRepeatWrapping; wood.anisotropy = 8;
-  room.colorSpace = wood.colorSpace = THREE.SRGBColorSpace; glass.colorSpace = THREE.NoColorSpace;
-  const U = { uRoom: { value: room }, uGlass: { value: glass }, uWood: { value: wood }, uFrom: { value: b2t(px, py, z + 1.1) }, uSky: { value: sky }, uKeys: { value: keys }, uLamp: lamps, uDot: { value: 0.001 }, uPix: { value: new THREE.Vector2(1, 1) }, uCalm: { value: 0 },
+  const all = pictures.map(t => t || new THREE.Texture()), [room, glass, wood, own] = all;
+  for (const t of all) { t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; }
+  room.wrapS = glass.wrapS = THREE.RepeatWrapping; wood.wrapS = wood.wrapT = THREE.MirroredRepeatWrapping; glass.colorSpace = THREE.NoColorSpace;
+  const U = { uRoom: { value: room }, uGlass: { value: glass }, uWood: { value: wood }, uFrom: { value: b2t(px, py, z + 1.1) }, uSky: { value: sky }, uKeys: { value: keys }, uLamp: lamps, uKept: kept, uKeep: { value: own }, uTube: { value: new THREE.Box3().setFromObject(tube).getCenter(new THREE.Vector3()) }, uDot: { value: 0.001 }, uPix: { value: new THREE.Vector2(1, 1) }, uCalm: { value: 0 },
     uBack: { value: SHINE.map(s => new THREE.Vector3(...s.back)) }, uHow: { value: SHINE.map(s => new THREE.Vector4(s.blur, s.keep, s.own, s.deep || 0)) } };
   const body = scene.getObjectByName('grand_baked'), bench = scene.getObjectByName('grand_bench_baked'), mat = lacquered(body.material.map, U, meta);
   for (const o of [body, bench]) { const g = o.geometry; g.setAttribute('aFinish', g.attributes.uv1); g.deleteAttribute('uv1'); o.material = mat; }

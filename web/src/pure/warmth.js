@@ -9,7 +9,6 @@ export function warmth(k, playing, dt) {
   return Math.abs(next - to) < 0.002 ? to : next;
 }
 
-// The extra glow under the shade at full warmth, in linear light before the light switch scales it: deep amber, so
-// the lamp both brightens and warms.
-export const GLOW = [1.5, 0.66, 0.2];
+// The extra light along the shade's lip at full warmth, in linear light: a faint warm white, as on the pages below it.
+export const GLOW = [0.5, 0.36, 0.2];
 export const glowColour = k => GLOW.map(v => v * k);

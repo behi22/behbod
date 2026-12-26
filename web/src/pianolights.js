@@ -65,7 +65,7 @@ export function makePianoLights({ scene, meta, grand }) {
   }
   const ray = new THREE.Raycaster(), at2 = new THREE.Vector2(), hit = new THREE.Vector3(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(back.y + 0.004));
   return {
-    root, light, middle: back.clone().add(new THREE.Vector3(0, 0, DEEP / 2)), front: back.clone().add(new THREE.Vector3(0, BED - TOP, DEEP)),
+    root, light, words, middle: back.clone().add(new THREE.Vector3(0, 0, DEEP / 2)), front: back.clone().add(new THREE.Vector3(0, BED - TOP, DEEP)),
     // The key under a pointer at (x, y) on the page, and how hard it is struck there: { m, y }, or null.
     keyUnder(x, y, camera) {
       at2.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2); ray.setFromCamera(at2, camera);

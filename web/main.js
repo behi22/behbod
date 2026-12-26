@@ -132,7 +132,7 @@ const persiaAt = addPersia(meta, feastAt(new Date(), params.get('holiday')));
 // Where each sitting style puts the hips, and which poses build its motions.
 const sitInfo = await load.json('assets/sitposes.json').catch(() => null);
 // The house's zones come first; a lit zone (the range) is fetched once the house is up.
-const [zoneGltfs, meGltf, grandPictures] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb))), load.glb('assets/behbod_v3.glb'), Promise.all(['grand_room.webp', 'grand_glass.webp', 'grand_wood.webp'].map(n => load.picture('assets/zones/' + n))), fontsListed()]);
+const [zoneGltfs, meGltf, grandPictures] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb))), load.glb('assets/behbod_v3.glb'), Promise.all(['grand_room.webp', 'grand_glass.webp', 'grand_wood.webp', 'lamp_grand.webp'].map(n => load.picture('assets/zones/' + n))), fontsListed()]);
 // The backgammon set's file comes in while the house is built; it is set out last.
 const nard = makeNard({ renderer, camera, scene, day: () => out3d?.light.dayK ?? 0, calm: matchMedia('(prefers-reduced-motion: reduce)').matches }); window.__nard = nard;
 nard.ask({ small: coarse || tierName === 'low' });
@@ -316,7 +316,7 @@ const scope = makeTelescope(scene, camera, meta, {
 // The piano lamp that warms while it plays and the sheet music that turns its pages.
 const pianoLamp = makePianoLamp({ scene, bulb: world.pianoParts.lamp });
 const sheetMusic = makeSheetMusic({ scene, meta, sheet: world.pianoParts.sheet, texture: screens.textures.sheet, leaf: screens.textures.sheet_leaf });
-const grand = makeGrand({ scene, meta, pictures: grandPictures, lamps: { get value() { return lights.uniforms.room.value; } }, day: () => out3d?.light.dayK ?? 0, plain: () => (TIERS[tierName]?.samples ? 0 : tierName === 'low' ? 1 : 2) });
+const grand = makeGrand({ scene, meta, pictures: grandPictures, lamps: { get value() { return lights.uniforms.room.value; } }, kept: { get value() { return lights.kept; } }, tube: world.pianoParts.lamp, day: () => out3d?.light.dayK ?? 0, plain: () => (TIERS[tierName]?.samples ? 0 : tierName === 'low' ? 1 : 2) });
 const pianoLights = makePianoLights({ scene, meta, grand }), pianoView = makePianoView({ meta, camera, front: pianoLights.front });
 const pianoMode = makePianoMode(audio.piano, { onExit: ({ keep }) => stand(keep), onPlay: () => earn('piano'), onSilent: () => toast('Turn the sound on (top right) to hear a song.'), onLearned: title => toast(`You played ${title} all the way through.`), toast, store,
   panels: () => panels, lights: pianoLights, coarse, soundOn: () => sound.on, host: document.querySelector('.hud'), params });
@@ -368,8 +368,8 @@ const knightReady = await readyKnight(renderer);
 const knight = makeKnight(scene, meta, [scene], { renderer });
 knightReady();
 built(0.9); await pause();
-// The light switch by the front door; the knight's glass case keeps its own light.
-const lights = makeLights(scene, world, { sfx: audio.sfx, skip: [knight?.root] }); window.__lights = lights;
+// The light switch by the front door; the knight's glass case keeps its own light, and the piano's lamp lights its pages and keys.
+const lights = makeLights(scene, world, { sfx: audio.sfx, skip: [knight?.root], stays: pianoLamp.at && { near: { at: pianoLamp.at, of: [...sheetMusic.mats, pianoLights.words.material] } } }); window.__lights = lights;
 widenLightLines(scene, o => lights.adopt(o));
 lightDownlights(scene, meta.downlights, lights.uniforms.bulb);
 // The shell's floors, walls, ceilings and glass finished over their baked light, on top of the light switch's change.

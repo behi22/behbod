@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { onSwitch, roomLight, bulbLight, fillLight, settle, lightRole, indoors, GLASS_Y, OFF, SWITCH, SPOT, label, said, lightsCommand, MOVIE, dimsLamps, SCENE_RATE } from '../../web/src/pure/lamps.js';
+import { keptLight, onSwitch, roomLight, bulbLight, fillLight, settle, lightRole, indoors, GLASS_Y, OFF, SWITCH, SPOT, label, said, lightsCommand, MOVIE, dimsLamps, SCENE_RATE } from '../../web/src/pure/lamps.js';
 import { checkLayout } from '../../web/src/pure/layoutcheck.js';
 import { makeInteract } from '../../web/src/pure/interact.js';
 
@@ -17,9 +17,9 @@ const MESHES = readdirSync(ZONES).filter(f => f.endsWith('.glb') && !f.startsWit
 // The three.js loader drops the dots from names (shelf_led.001 arrives as shelf_led001).
 const loaded = n => n.replace(/\./g, '');
 
-const ON = ['ceiling_light_sky', 'downlight_lens', 'read_lamp_bulb', 'console_lamp_bulb', 'lounge_lamp_bulb', 'arc_lamp_bulb', 'pianolamp_glow',
+const ON = ['ceiling_light_sky', 'downlight_lens', 'read_lamp_bulb', 'console_lamp_bulb', 'lounge_lamp_bulb', 'arc_lamp_bulb',
   'tea_lamp0_bulb', 'tea_lamp1_bulb', 'video_lamp0_glow', 'lightbar_glow', 'shelf_led', 'shelf_led.001', 'island_led', 'tea_cabinet_glow', 'kilim_light_glow', 'trophy_led0', 'trophy_led2'];
-const STAY = ['bulb2', 'bulb38', 'neon', 'lava_glass', 'aria_tip', 'tread0_led', 'tread15_led', 'dais_led', 'dais_led2', 'pit_edge_led', 'pit_step0_led', 'studio_step1_led', 'mezz_under_led'];
+const STAY = ['pianolamp_glow', 'bulb2', 'bulb38', 'neon', 'lava_glass', 'aria_tip', 'tread0_led', 'tread15_led', 'dais_led', 'dais_led2', 'pit_edge_led', 'pit_step0_led', 'studio_step1_led', 'mezz_under_led'];
 
 test('the switch works the lamps, the ceiling lights and the shelf and cove strips, and nothing that glows on its own', () => {
   const warm = MESHES.filter(m => m.mat === 'E_warm' || m.mat === 'E_warm_soft');
@@ -53,6 +53,17 @@ test('with the lamps off the room keeps the daylight: dark and cool at night, st
     for (let i = 0; i < 3; i++) assert.ok(roomLight(d, k + 0.1)[i] > roomLight(d, k)[i] && roomLight(Math.min(1, d + 0.1), k)[i] >= roomLight(d, k)[i]);
     assert.ok(bulbLight(d, k + 0.1) > bulbLight(d, k) && fillLight(d, k + 0.1) > fillLight(d, k));
   }
+});
+
+test('the piano\'s lamp stays on: its share of the light comes back just as the others go, and none of it before', () => {
+  assert.equal(keptLight(1), 0);
+  assert.equal(keptLight(0), 1);
+  for (let k = 0; k <= 1; k += 0.05) for (const d of [0, 0.4, 1]) for (const share of [0, 0.3, 0.7, 1]) {
+    const lit = roomLight(d, k).map(v => Math.min(1, v + share * keptLight(k)));
+    lit.forEach((v, i) => assert.ok(v <= 1 && v >= roomLight(d, k)[i]));
+    if (share === 1) lit.forEach(v => assert.ok(v > 1 - 1e-9, 'what only the piano\'s lamp lights never dims'));
+  }
+  assert.ok(keptLight(1, 1) > 0.5, 'the film\'s low light leaves it on too');
 });
 
 test('flipping it fades the lights out in a blink and back on a touch slower, landing exactly on off or on', () => {

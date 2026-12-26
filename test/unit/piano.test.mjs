@@ -28,13 +28,12 @@ test('the piano lamp warms quickly, cools slowly, and settles back to exactly no
   assert.equal(warmth(0.5, true, 10), 1);
   assert.equal(warmth(0.5, false, 10), 0);
   assert.ok(HOLD >= 1);
-  // Nothing at rest, deep amber at full warmth, in between in proportion.
+  // Nothing at rest, a faint warm white at full warmth, in between in proportion.
   assert.deepEqual(glowColour(0), [0, 0, 0]);
   assert.deepEqual(glowColour(1), GLOW);
   assert.deepEqual(glowColour(0.5), GLOW.map(v => v / 2));
-  // Warmer than the lamp's own light (more red against green and blue), and not so bright it outshines the room.
-  const own = [1.0, 0.62, 0.3];
+  // Warm, and whiter than the bulb's amber, as on the pages in the picture he picked; too faint for a ball of light.
+  const bulb = [1.0, 0.62, 0.3];
   assert.ok(GLOW[0] > GLOW[1] && GLOW[1] > GLOW[2]);
-  assert.ok(GLOW[1] / GLOW[0] < own[1] / own[0] && GLOW[2] / GLOW[0] < own[2] / own[0]);
-  assert.ok(Math.max(...GLOW) <= 2);
+  assert.ok(GLOW[1] / GLOW[0] > bulb[1] / bulb[0] && GLOW[2] / GLOW[0] > bulb[2] / bulb[0] && GLOW[0] <= 0.5);
 });

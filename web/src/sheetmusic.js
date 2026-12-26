@@ -12,7 +12,7 @@ const FACING = { '-Y': [0, 0, 1], '+Y': [0, 0, -1], '-X': [-1, 0, 0], '+X': [1, 
 // While nothing plays, nothing moves.
 export function makeSheetMusic({ scene, meta, sheet, texture, leaf: leafTex }) {
   const at = meta.screens.sheet;
-  if (!sheet || !at || !texture || !leafTex) return { tick() {}, get state() { return null; } };
+  if (!sheet || !at || !texture || !leafTex) return { tick() {}, get state() { return null; }, mats: [] };
   const W = at.w / 2, H = at.h, desk = texture.image, base = desk.getContext('2d');
   // The leaf being turned: its front (the page lifting) and its back (the next left page) are two meshes over the
   // same points, both reading one canvas, the back's page on its left half and the front's on its right. That canvas
@@ -142,6 +142,7 @@ export function makeSheetMusic({ scene, meta, sheet, texture, leaf: leafTex }) {
     // `ready`: the pages drawn ahead; `drawn`: how many pages it has drawn in all.
     get state() { return { song: sc.id, spread: shown, left: sheetState.left, right: sheetState.right, turn: turn ? { to: turn.to, p: turn.p } : null, ready: [...ready.keys()], drawn }; },
     get leaf() { return leaf; },
+    mats: [sheet.material, mat],
     // src: the song playing ({ id, run, at, live: true }) or the lesson ({ id, run, at, live: false }), or null;
     // seated: someone is at the piano, so a song may start.
     tick(dt, src, seated = false) {

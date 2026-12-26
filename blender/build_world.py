@@ -10,6 +10,7 @@ blender -b --factory-startup -P blender/build_world.py -- only=gallery,shell   (
 blender -b --factory-startup -P blender/build_world.py -- rugs cpu=12   (the light on each rug, about a quarter of an hour; only=rug_lounge,kilim for some)
 blender -b --factory-startup -P blender/build_world.py -- room cpu=10   (the picture of the room in the grand piano's lacquer)
 blender -b --factory-startup -P blender/build_world.py -- veneer   (the picture of its walnut's grain)
+blender -b --factory-startup -P blender/build_world.py -- lamp cpu=10   (what the piano's lamp gives by itself, for when the room's are off; after every bake of the piano)
 blender -b --factory-startup -P blender/build_world.py -- meta  (only write web/assets/world.json, for the layout checks)
 blender -b --factory-startup -P blender/build_world.py -- only=studio cpu=8   (bake on 8 processor cores instead of the graphics chip)
 blender -b --factory-startup -P blender/build_world.py -- sealed  (check that no ray gets through the walls, ceiling or floor; no bake)
@@ -62,6 +63,10 @@ from lib import wallpieces
 wallpieces.hang()
 BOX = next((tuple(float(v) for v in a[4:].split(',')) for a in ARGS if a.startswith('box=')), None)
 CPU = next((int(a[4:]) for a in ARGS if a.startswith('cpu=')), 0)
+if 'lamp' in ARGS:
+    from lib import lamplight
+    lamplight.bake_lamp(ROOT, EXPOSURE, ONLY, CPU)
+    sys.exit(0)
 if 'room' in ARGS:
     from lib import roompic
     roompic.take(ROOT, CPU)

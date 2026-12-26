@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { b2t } from './engine.js';
 import { makeKit } from './persia/kit.js';
-import { SWITCH, SPOT, GLASS_Y, OWN_LIGHT, SCENE_RATE, roomLight, bulbLight, fillLight, settle, dimsLamps, lightRole, label, said } from './pure/lamps.js';
+import { SWITCH, SPOT, GLASS_Y, OWN_LIGHT, SCENE_RATE, roomLight, bulbLight, fillLight, keptLight, settle, dimsLamps, lightRole, label, said } from './pure/lamps.js';
 
 // Scaled in linear light before the output conversion, so every quality setting dims alike.
 const VERT_HEAD = 'varying vec3 vLampW;\n';
@@ -15,9 +15,22 @@ const VERT_TAIL = `#include <project_vertex>
   }`;
 const FRAG_HEAD = 'uniform vec3 uLamp, uOwnLo, uOwnHi;\nvarying vec3 vLampW;\n';
 // Inside the PC's case (uOwnLo to uOwnHi) most of the light is the PC's own, so the lamps take only the rest of it.
-const FRAG_TAIL = `vec3 lampOwn = step(uOwnLo, vLampW) * step(vLampW, uOwnHi);
-  gl_FragColor.rgb *= mix(vec3(1.0), uLamp, step(-vLampW.z, ${GLASS_Y.toFixed(2)}) * (1.0 - ${OWN_LIGHT.toFixed(2)} * lampOwn.x * lampOwn.y * lampOwn.z));
+const tail = lamp => `vec3 lampOwn = step(uOwnLo, vLampW) * step(vLampW, uOwnHi);
+  gl_FragColor.rgb *= mix(vec3(1.0), ${lamp}, step(-vLampW.z, ${GLASS_Y.toFixed(2)}) * (1.0 - ${OWN_LIGHT.toFixed(2)} * lampOwn.x * lampOwn.y * lampOwn.z));
 #include <colorspace_fragment>`;
+// What a lamp that stays on keeps lit. The piano's own light is a picture (blender/lib/lamplight.py, drawn by grand.js); the loose
+// things by it, its pages and the words on its keys, take it from how near they lie to the lamp and how they face it.
+const KEPT = 'min(vec3(1.0), uLamp + uKept * lampKept())';
+const keptIn = {
+  near: `uniform float uKept;
+uniform vec3 uLampAt;
+vec3 lampKept() {
+  vec3 to = uLampAt - vLampW;
+  float far = length(to), light = abs(dot(normalize(cross(dFdx(vLampW), dFdy(vLampW))), to)) / (far * far * far);
+  return mix(vec3(0.42, 0.33, 0.25), vec3(1.0), light / (light + vec3(3.5, 5.6, 15.0)));
+}
+`,
+};
 const PLAIN_HOOK = THREE.Material.prototype.onBeforeCompile;
 
 // Other pieces' glows (screens, LEDs, candles) are brighter than white, which tells them from what should dim.
@@ -28,22 +41,24 @@ function kindOf(m) {
   return Math.max(m.color.r, m.color.g, m.color.b) > 1.3 ? null : 'room';
 }
 
-export function makeLights(scene, world, { sfx = null, skip = [] } = {}) {
+export function makeLights(scene, world, { sfx = null, skip = [], stays = null } = {}) {
   const U = { room: { value: new THREE.Vector3(1, 1, 1) }, bulb: { value: new THREE.Vector3(1, 1, 1) } };
   const own = world.ownLight, ownLo = { value: own ? own.min.clone() : new THREE.Vector3(1e9, 1e9, 1e9) }, ownHi = { value: own ? own.max.clone() : new THREE.Vector3(-1e9, -1e9, -1e9) };
+  const kept = { value: 0 }, keeps = new Map(stays ? stays.near.of.map(m => [m, { kind: 'near', code: keptIn.near }]) : []);
   const seen = new WeakSet(), skipped = new Set(skip.filter(Boolean));
   const count = { room: 0, bulb: 0 };
   function patch(m, u) {
-    const own = m.onBeforeCompile === PLAIN_HOOK ? null : m.onBeforeCompile, key = m.customProgramCacheKey;
+    const own = m.onBeforeCompile === PLAIN_HOOK ? null : m.onBeforeCompile, key = m.customProgramCacheKey, keep = keeps.get(m);
     m.onBeforeCompile = (sh, r) => {
       own?.call(m, sh, r);
       sh.uniforms.uLamp = u;
       sh.uniforms.uOwnLo = ownLo;
       sh.uniforms.uOwnHi = ownHi;
+      if (keep) { sh.uniforms.uKept = kept; sh.uniforms.uLampAt = { value: stays.near.at }; }
       sh.vertexShader = VERT_HEAD + sh.vertexShader.replace('#include <project_vertex>', VERT_TAIL);
-      sh.fragmentShader = FRAG_HEAD + sh.fragmentShader.replace('#include <colorspace_fragment>', FRAG_TAIL);
+      sh.fragmentShader = FRAG_HEAD + sh.fragmentShader.replace('#include <colorspace_fragment>', tail(keep ? KEPT : 'uLamp')).replace('void main() {', () => `${keep?.code || ''}void main() {`);
     };
-    m.customProgramCacheKey = own ? () => key.call(m) + '-lamp' : () => 'lamp';
+    m.customProgramCacheKey = own ? () => key.call(m) + '-lamp' : () => (keep ? `lamp-kept-${keep.kind}` : 'lamp');
     m.needsUpdate = true;
   }
   // Pieces added later (a holiday table) are adopted when they arrive; `root` limits it to one piece.
@@ -114,6 +129,7 @@ export function makeLights(scene, world, { sfx = null, skip = [] } = {}) {
     get on() { return on; },
     get k() { return k; },
     get movie() { return movie; },
+    get kept() { return kept.value; },
     poke(id) {
       if (id !== SPOT.id) return null;
       set(!on);
@@ -137,6 +153,7 @@ export function makeLights(scene, world, { sfx = null, skip = [] } = {}) {
       const r = roomLight(day, k, movie), b = bulbLight(day, k, movie), f = fillLight(day, k, movie);
       U.room.value.set(r[0], r[1], r[2]);
       U.bulb.value.setScalar(b);
+      kept.value = keptLight(k, movie);
       for (const x of lit) { const lv = x.role === 'fill' ? f : b; x.light.intensity = outK === 1 ? x.base : x.base * (lv + (1 - lv) * outK); }
     },
   };
