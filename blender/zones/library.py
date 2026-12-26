@@ -255,6 +255,7 @@ def door(M, fill):
         when(red.over.put(), LOOSE_GILT)
         hinge = Vector(sh.red['hinge'])
         tip = Matrix.Translation(hinge) @ Matrix.Rotation(math.radians(-TIP), 4, 'X') @ Matrix.Translation(-hinge)
+        g['grained'], g['far'] = {'of': {'lib_wood': 2, 'lib_plank': 0}, 'north': Y0 + 0.005}, FAR
         g['poses'] = [{'faces': SHUT, 'without': [LOOSE, GILT, LOOSE_GILT]}, {'faces': OPEN, 'move': lift, 'without': [FLAP]}, {'faces': LOOSE, 'part': tip, 'without': [LOOSE_GILT]}, {'faces': GILT, 'without': [LOOSE, LOOSE_GILT]}, {'faces': LOOSE_GILT, 'part': tip}, {'faces': FLAP}]
     return sh.red
 
@@ -298,6 +299,8 @@ def materials(M):
 
 
 CLOTHS = ((0.151, 0.022, 0.018), (0.094, 0.014, 0.022), (0.022, 0.068, 0.043), (0.022, 0.036, 0.108), (0.19, 0.099, 0.045), (0.025, 0.022, 0.022), (0.238, 0.184, 0.115), (0.025, 0.115, 0.122))
+BOUND = {*(f'lib_cloth{i}' for i in range(len(CLOTHS))), 'lib_leather', 'lib_black', 'lib_blue', 'lib_red'}      # what books are bound in
+FAR = {'books': BOUND, 'pages': {'lib_edges'}, 'band': 0.03}      # what goes over into its neighbours from afar (lib/faraway.py)
 
 
 def build(M, E):
@@ -305,6 +308,8 @@ def build(M, E):
     cloth = [principled(f'lib_cloth{i}', c, 0.5) for i, c in enumerate(CLOTHS)]
     pieces = lambda: zone('library_pieces', px=2048, samples=2, gap=4)
     with zone('library', px=4096, samples=2, gap=4) as g:
+        # The doorway's lining and its frame in the range.
+        g['grained'], g['far'] = {'of': {'lib_wood': 2, 'lib_plank': 0}, 'north': 0.1, 'head': HEAD}, FAR
         g['poses'] = [{'faces': SHUT, 'without': [GILT]}, {'faces': OPEN, 'without': [LOOSE], 'away': ['secret_door']}, {'faces': LOOSE, 'away': ['secret_door']}, {'faces': GILT}]
         wall, face, low, upper = carcass(M)
         sh = Shelver(M, 23, cloth, [M['lib_leather'], M['lib_black'], M['lib_blue']], styles=('lines', 'ribs', 'foot', 'ribs'), sets=0.65)
@@ -381,7 +386,7 @@ def build(M, E):
         # from about 3 m, from below.
         box('lib_washer_lip', (long, 0.005, 0.018), (mid, 1.025, MEZZ_UNDER - 0.0305), M['lib_black'], bevel=0.001)
         box('shelf_led', (long - 0.06, 0.012, 0.001), (mid, 1.006, MEZZ_UNDER - 0.0312), E['warm_soft'], kind='emit')
-        area('L_washer', 68, (long - 0.1, 0.03), (mid, 0.99, MEZZ_UNDER - 0.035), (math.radians(-38), 0, 0), (1.0, 0.84, 0.66))
+        area('L_washer', 68, (long - 0.1, 0.03), (mid, 0.99, MEZZ_UNDER - 0.035), (math.radians(-38), 0, 0), (1.0, 0.84, 0.66))['alone'] = 'shell'
     META['doors'] = META.get('doors', []) + [{
         'id': 'secret', 'collider': 'secret_door', 'parts': 'secret_', 'at': [(SA + SB) / 2, round(Y0 + LEAF / 2, 4), 0], 'book': {**red, 'tip': TIP},
         'sink': SINK, 'aside': round(SA + LINING - 0.001 - X1, 4),

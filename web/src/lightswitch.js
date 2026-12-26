@@ -13,7 +13,8 @@ const VERT_TAIL = `#include <project_vertex>
     #endif
     vLampW = (modelMatrix * lampW).xyz;
   }`;
-const FRAG_HEAD = 'uniform vec3 uLamp, uOwnLo, uOwnHi;\nvarying vec3 vLampW;\n';
+// LAMPS: how much of the light is on where this dot is, for a material that throws the room back (shine.js).
+const FRAG_HEAD = 'uniform vec3 uLamp, uOwnLo, uOwnHi;\nvarying vec3 vLampW;\n#define LAMPS uLamp\n';
 // Inside the PC's case (uOwnLo to uOwnHi) most of the light is the PC's own, so the lamps take only the rest of it.
 const tail = lamp => `vec3 lampOwn = step(uOwnLo, vLampW) * step(vLampW, uOwnHi);
   gl_FragColor.rgb *= mix(vec3(1.0), ${lamp}, step(-vLampW.z, ${GLASS_Y.toFixed(2)}) * (1.0 - ${OWN_LIGHT.toFixed(2)} * lampOwn.x * lampOwn.y * lampOwn.z));
@@ -58,7 +59,7 @@ export function makeLights(scene, world, { sfx = null, skip = [], stays = null }
   const kept = { value: 0 }, keeps = new Map();
   for (const [zone, kind, code, map] of stays ? [...Object.entries(stays.own).map(([zone, map]) => [zone, 'own', keptIn.own, map]), ['shell', 'round', keptIn.round(stays.at), stays.round]] : []) {
     const o = scene.getObjectByName(`${zone}_baked`);
-    if (o && map) keeps.set(o.material, { kind, code, map: { value: map } });
+    if (o && map) o.traverse(x => x.material && keeps.set(x.material, { kind, code, map: { value: map } }));
   }
   const seen = new WeakSet(), skipped = new Set(skip.filter(Boolean));
   const count = { room: 0, shelf: 0, bulb: 0 };
@@ -71,9 +72,9 @@ export function makeLights(scene, world, { sfx = null, skip = [], stays = null }
       sh.uniforms.uOwnHi = ownHi;
       if (keep) { sh.uniforms.uKept = kept; sh.uniforms.uKeep = keep.map; }
       sh.vertexShader = VERT_HEAD + sh.vertexShader.replace('#include <project_vertex>', VERT_TAIL);
-      sh.fragmentShader = FRAG_HEAD + sh.fragmentShader.replace('#include <colorspace_fragment>', tail(keep ? KEPT : 'uLamp')).replace('void main() {', () => `${keep?.code || ''}void main() {`);
+      sh.fragmentShader = FRAG_HEAD + sh.fragmentShader.replace('#include <colorspace_fragment>', tail(keep ? KEPT : 'uLamp')).replace('void main() {', () => `${keep ? `${keep.code}#undef LAMPS\n#define LAMPS ${KEPT}\n` : ''}void main() {`);
     };
-    m.customProgramCacheKey = own ? () => key.call(m) + '-lamp' : () => (keep ? `lamp-kept-${keep.kind}` : 'lamp');
+    m.customProgramCacheKey = own ? () => `${key.call(m)}-lamp${keep ? `-kept-${keep.kind}` : ''}` : () => (keep ? `lamp-kept-${keep.kind}` : 'lamp');
     m.needsUpdate = true;
   }
   // Pieces added later (a holiday table) are adopted when they arrive; `root` limits it to one piece.

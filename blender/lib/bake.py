@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import numpy as np
 from mathutils import Matrix
 from .core import GROUPS, META, SHADE, KNEE
+from . import faraway, finish as shine, grained
 from .glbtrim import pack, strip_normals
 from .mend import mend
 
@@ -63,7 +64,9 @@ def own_charts(me):
 
 
 def join(zid):
-    objs = GROUPS[zid]['baked']
+    objs, kinds = GROUPS[zid]['baked'], GROUPS[zid]['finish']
+    if kinds:
+        shine.mark(objs)
     if GROUPS[zid].get('poses'):
         for o in objs:
             if 'when' not in o.data.attributes:
@@ -110,11 +113,21 @@ def join(zid):
         bpy.ops.mesh.select_all(action='SELECT')
         bpy.ops.uv.select_all(action='SELECT')
         bpy.ops.uv.average_islands_scale()
+    if kinds:
+        bpy.ops.object.mode_set(mode='OBJECT')
+        shine.place(o, kinds['kinds'])
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_all(action='SELECT')
+        bpy.ops.uv.select_all(action='SELECT')
     if GROUPS[zid]['gap']:
         bpy.ops.uv.pack_islands(margin_method='FRACTION', margin=GROUPS[zid]['gap'] / GROUPS[zid]['px'], rotate=True)
     else:
         bpy.ops.uv.pack_islands(margin=0.002, rotate=True)
     bpy.ops.object.mode_set(mode='OBJECT')
+    if kinds:
+        shine.tell(o, kinds['kinds'])
+    if GROUPS[zid].get('grained'):
+        grained.mark(o, GROUPS[zid]['grained'])
     GROUPS[zid]['object'] = o
     return o
 
@@ -470,6 +483,8 @@ def finish(zid, exposure, out_dir):
     del x
     out = np.concatenate([np.clip(srgb, 0, 1), np.ones((h, w, 1), np.float32)], axis=2)
     del srgb
+    if GROUPS[zid].get('far'):
+        faraway.tell(GROUPS[zid]['object'], out, **GROUPS[zid]['far'])
     img = bpy.data.images.new(f'{zid}_lightmap', w, h)
     img.pixels.foreach_set(out.ravel())
     img.filepath_raw = os.path.join(out_dir, f'{zid}_lightmap.png')
@@ -492,13 +507,14 @@ def finish(zid, exposure, out_dir):
 
 
 # The zones with the most corners, all in one corner of the house.
-PACKED = ('library', 'library_pieces', 'secret_door', 'reading')
+PACKED = ('library', 'library_pieces', 'secret_door', 'reading', 'front_door')
 
 
 def export(zid, out_dir, raw_dir):
     g = GROUPS[zid]
     bpy.ops.object.select_all(action='DESELECT')
-    for o in [g.get('object'), *g['emit'], *g['glass']]:
+    own = shine.shaped(g['object'], g['finish']['moves']) if g['finish'] else grained.split(g['object'], f'{zid}_grain') if g.get('grained') else [g.get('object')]
+    for o in [*own, *g['emit'], *g['glass']]:
         if o:
             o.select_set(True)
     path = os.path.join(out_dir, f'{zid}.glb')
@@ -506,7 +522,10 @@ def export(zid, out_dir, raw_dir):
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True,
                               export_draco_mesh_compression_enable=False, export_image_format='WEBP', export_image_quality=92, export_yup=True, export_apply=True)
     # The page draws the baked mesh with its light map and works out which way a face looks for itself.
-    strip_normals(path)
+    if g['finish']:
+        shine.pack(path)
+    else:
+        strip_normals(path)
     if zid in PACKED:
         pack(path)
 

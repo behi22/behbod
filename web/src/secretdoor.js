@@ -29,14 +29,15 @@ function cutOut(mesh, [x0, y0, z0, x1, y1, z1]) {
 }
 
 // The secret door's case, its red book and the board that shuts its pocket, moved as pure/secretdoor.js says. `d`: its entry
-// in the world file; `leaf`: its mesh; `wall`: the mesh of the bookcases, which holds the sill.
-export function makeSecretDoor(scene, d, leaf, wall) {
+// in the world file; `leaf`: its mesh, `back`: the wood of its other side; `wall`: the mesh of the bookcases, which holds the sill.
+export function makeSecretDoor(scene, d, leaf, back, wall) {
   const pivot = b2t(...d.at), motion = makeMotion(), { min, max, hinge } = d.book;
   const group = new THREE.Group(), pull = new THREE.Group(), book = cutOut(leaf, [...min, ...max]), flap = cutOut(leaf, d.flap.box), sill = wall && cutOut(wall, d.sill.box);
   group.position.copy(pivot);
   scene.add(group);
-  leaf.applyMatrix4(new THREE.Matrix4().makeTranslation(...pivot.clone().negate().toArray()));
-  group.add(leaf, pull);
+  const own = [leaf, back].filter(Boolean);
+  for (const o of own) o.applyMatrix4(new THREE.Matrix4().makeTranslation(...pivot.clone().negate().toArray()));
+  group.add(...own, pull);
   pull.position.copy(b2t(...hinge)).sub(pivot);
   if (book) { book.name = 'secret_book'; book.position.sub(b2t(...hinge)); pull.add(book); }
   if (flap) { flap.name = 'secret_flap'; scene.add(flap); }

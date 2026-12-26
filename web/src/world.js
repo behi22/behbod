@@ -17,7 +17,7 @@ const EMISSIVE = { E_purple: [0.55, 0.15, 1.0, 3.2], E_teal: [0.1, 0.9, 0.8, 3.0
   // The PC's coolant: tinted liquid in clear tubes, a soft glow under the fans' and RAM's brighter lights.
   E_coolant: [0.1, 0.9, 0.8, 0.75] };
 // The library's shelves have lamps of their own, which stay on low when the room's go off (pure/lamps.js).
-const SHELVES = /^(library|library_pieces|secret_door)_baked$/;
+const SHELVES = /^(library|library_pieces|secret_door)_(baked|grain)$/;
 const DIM = new Set(['paper', 'oak', 'white', 'felt', 'kit_white']);
 const isScreen = n => n.startsWith('screen_') || n === 'backdrop' || n === 'postit' || n === 'onair' || n === 'desk_mat' || n === 'neon';
 const screenKey = n => (n === 'desk_mat' ? 'mat' : n.replace('screen_', '').replace(/_b$/, ''));
@@ -151,7 +151,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
       if (!o.isMesh) return;
       loose.push(o);
       const m = o.material, name = o.name;
-      if (name.endsWith('_baked')) {
+      if (/_(baked|grain)$/.test(name)) {
         o.material = new THREE.MeshBasicMaterial({ map: m.map, fog: true });
         baked.push(o.material);
         o.material.map.anisotropy = 4;
@@ -299,7 +299,7 @@ export function makeWorld(scene, zones, meta, screens, onDoor) {
   // opens by itself while you are within that many metres of it.
   for (const d of meta.doors || []) {
     const parts = named(d.parts);
-    if (d.book) { doors[d.id] = makeSecretDoor(scene, d, parts.find(o => o.name.endsWith('_baked')), loose.find(o => o.name === 'library_baked')); continue; }
+    if (d.book) { doors[d.id] = makeSecretDoor(scene, d, parts.find(o => o.name.endsWith('_baked')), parts.find(o => o.name.endsWith('_grain')), loose.find(o => o.name === 'library_baked')); continue; }
     const pivot = d.pivot || d.at;
     // Doors start shut and solid, as the collision starts; onDoor fires only when that changes.
     doors[d.id] = { ...d, group: gather(scene, parts, b2t(...pivot)), home: b2t(...pivot), open: false, k: 0, solid: true };

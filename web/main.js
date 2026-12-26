@@ -54,6 +54,7 @@ import { makeNard } from './src/nard/index.js';
 import { makePersia, addPersia, feastAt } from './src/persia/index.js';
 import { makeHello } from './src/hello.js';
 import { makeLights } from './src/lightswitch.js';
+import { makeShine } from './src/shine.js';
 import { widenLightLines } from './src/lightlines.js';
 import { lightDownlights } from './src/downlights.js';
 import { makeRugs } from './src/rugs.js';
@@ -131,7 +132,7 @@ const persiaAt = addPersia(meta, feastAt(new Date(), params.get('holiday')));
 // Where each sitting style puts the hips, and which poses build its motions.
 const sitInfo = await load.json('assets/sitposes.json').catch(() => null);
 // The house's zones come first; a lit zone (the range) is fetched once the house is up.
-const [zoneGltfs, meGltf, lampReading, lampPlant, lampRound] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb))), load.glb('assets/behbod_v3.glb'), ...['reading', 'entry_soft', 'round'].map(n => load.picture(`assets/zones/lamp_${n}.webp`)), fontsListed()]);
+const [zoneGltfs, meGltf, lampReading, lampPlant, lampRound, cornerRoom, cornerGlass, cornerWood] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb))), load.glb('assets/behbod_v3.glb'), ...['lamp_reading', 'lamp_entry_soft', 'lamp_round', 'corner_room', 'corner_glass', 'corner_wood'].map(n => load.picture(`assets/zones/${n}.webp`)), fontsListed()]);
 // The backgammon set's file comes in while the house is built; it is set out last.
 const nard = makeNard({ renderer, camera, scene, day: () => out3d?.light.dayK ?? 0, calm: matchMedia('(prefers-reduced-motion: reduce)').matches }); window.__nard = nard;
 nard.ask({ small: coarse || tierName === 'low' });
@@ -365,6 +366,9 @@ const knightReady = await readyKnight(renderer);
 const knight = makeKnight(scene, meta, [scene], { renderer });
 knightReady();
 built(0.9); await pause();
+// What shines in the reading corner and on the front door, the doorway's grain, and the soft edges of the corner's things.
+const shine = makeShine({ scene, pictures: [cornerRoom, cornerGlass, cornerWood], at: meta.shine, bulb: b2t(...meta.shine.bulb), day: () => out3d?.light.dayK ?? 0, plain: () => (TIERS[tierName]?.samples ? 0 : tierName === 'low' ? 1 : 2) });
+for (const n of ['reading_baked', 'front_door_baked', 'library_baked', 'library_grain', 'library_pieces_baked', 'secret_door_baked', 'secret_door_grain', 'secret_book']) { shine.dress(scene.getObjectByName(n)); await pause(); }
 // The light switch by the front door; the knight's glass case keeps its own light.
 const lights = makeLights(scene, world, { sfx: audio.sfx, skip: [knight?.root], stays: { at: meta.reading_lamp, own: { reading: lampReading, entry_soft: lampPlant }, round: lampRound } }); window.__lights = lights;
 widenLightLines(scene, o => lights.adopt(o));
@@ -1313,7 +1317,7 @@ function step(stamp) {
     world.daylight(k);
   }
   hello.tick(); rugs.tick();
-  lights.tick(dt, out3d ? out3d.light.dayK : 0, pos);
+  shine.tick(); lights.tick(dt, out3d ? out3d.light.dayK : 0, pos);
   // After the switch, so the sun takes this frame's lamp level back out, not the last one's.
   if (out3d) sunbeams.tick(dt);
   pianoLamp.tick(dt, audio.piano.playing, pianoMode.struck); sheetMusic.tick(dt, audio.piano.song || pianoMode.lesson, pianoMode.active);

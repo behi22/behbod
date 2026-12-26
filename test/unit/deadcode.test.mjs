@@ -62,7 +62,7 @@ const NAMED_AT_RUN_TIME = [
   [/^assets\/background\/[a-z]+\.mp3$/, 'audio/background.js builds each recording\'s name from its entry in pure/background.js'],
   [/^assets\/feet\/[a-z]+\.mp3$/, 'audio/feet.js builds each floor\'s name from pure/feet.js'],
   [/^assets\/residents\/[a-z-]+\.mp3$/, 'audio/residents.js builds each recording\'s name from its entry in pure/residentsound.js'],
-  [/^assets\/zones\/lamp_\w+\.webp$/, 'main.js builds each name from what the reading lamp lights'],
+  [/^assets\/zones\/(lamp|corner)_\w+\.webp$/, 'main.js builds each name from what the reading lamp lights and what the corner throws back'],
   [/^assets\/rugs\/(\w+)\.webp$/, 'rugs.js builds each rug\'s name and its light\'s from pure/rugs.js'],
   [/^assets\/screening\/loop-\w+\.(mp4|jpg)$/, 'pure/screening.js builds each loop\'s and still\'s name from its film'],
   [/^assets\/shah\/tales\/[a-z]+-(cover|\d+)(-[mt])?\.webp$/, 'pure/storybook.js builds each painting\'s name from its story, part and size'],

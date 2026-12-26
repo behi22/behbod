@@ -9,6 +9,8 @@ blender -b --factory-startup -P blender/build_world.py -- reuse only=shell box=-
 blender -b --factory-startup -P blender/build_world.py -- only=gallery,shell   (bake just these zones; the rest stay as they are)
 blender -b --factory-startup -P blender/build_world.py -- rugs cpu=12   (the light on each rug, about a quarter of an hour; only=rug_lounge,kilim for some)
 blender -b --factory-startup -P blender/build_world.py -- lamp  (what the reading lamp gives by itself, after the reading corner's bake; about three minutes)
+blender -b --factory-startup -P blender/build_world.py -- corner cpu=6  (the room all round the reading corner, which its brass, enamel and leather throw back; about a minute)
+blender -b --factory-startup -P blender/build_world.py -- walnut  (the sharp grain of the front door and of the range's side of the doorway)
 blender -b --factory-startup -P blender/build_world.py -- meta  (only write web/assets/world.json, for the layout checks)
 blender -b --factory-startup -P blender/build_world.py -- only=studio cpu=8   (bake on 8 processor cores instead of the graphics chip)
 blender -b --factory-startup -P blender/build_world.py -- sealed  (check that no ray gets through the walls, ceiling or floor; no bake)
@@ -68,5 +70,14 @@ if 'rugs' in ARGS:
 if 'lamp' in ARGS:
     from lib import lamplight
     lamplight.bake_lamp(ROOT, EXPOSURE, ONLY, CPU)
+    sys.exit(0)
+if 'corner' in ARGS:
+    from lib import around
+    from lib.core import META
+    around.take(ROOT, 'corner', META['shine']['from'], ('reading',), CPU)
+    sys.exit(0)
+if 'walnut' in ARGS:
+    from zones import reading
+    reading.veneer(ROOT)
     sys.exit(0)
 bake.build_all(ROOT, draft='draft' in ARGS, exposure=EXPOSURE, reuse='reuse' in ARGS, only=ONLY, cpu=CPU, mid='mid' in ARGS, box=BOX)

@@ -10,7 +10,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.geometry import delaunay_2d_cdt
 from lib import furnish, shapes, soft
-from lib.core import zone, at, box, cyl, lamp, link, node_mat, principled, sphere, P
+from lib.core import zone, at, box, cyl, lamp, link, node_mat, principled, sphere, L, META, P
 from lib.furnish import cord, pipe_seam, rod
 from zones.library import arch
 from zones.library_props import Pile, grain, tube
@@ -43,21 +43,66 @@ def materials(M):
     dark, light = (0.082, 0.036, 0.019), (0.150, 0.068, 0.034)
     for k in 'xyz':
         M['rd_wood_' + k] = node_mat('rd_wood_' + k, grain(light, dark, k, 0.35))
-    # The front door's boards, each cut from another part of the tree.
-    for k in range(4):
-        M[f'rd_door{k}'] = node_mat(f'rd_door{k}', grain((0.158, 0.085, 0.049), (0.100, 0.054, 0.031), 'x', 0.42, shift=7.3 * k))
+    # Baked in its plain colour: the light map is far too coarse for its grain, which the page lays on (veneer below).
+    M['rd_door'] = principled('rd_door', WALNUT, 0.42)
     M['rd_door_core'] = principled('rd_door_core', (0.020, 0.011, 0.007), 0.7)
-    M['rd_brass'] = principled('rd_brass', (0.62, 0.42, 0.16), 0.28, 0.6)
-    M['rd_gilt'] = principled('rd_gilt', (0.66, 0.45, 0.15), 0.35, 0.3)
-    M['rd_hide'] = node_mat('rd_hide', stuff((0.175, 0.050, 0.026), (0.110, 0.028, 0.017), 9, 0.4))
-    M['rd_hide_deep'] = principled('rd_hide_deep', (0.075, 0.020, 0.013), 0.5)
+    M['rd_brass'] = principled('rd_brass', (0.72, 0.47, 0.16), 0.5)
+    M['rd_gilt'] = principled('rd_gilt', (0.62, 0.40, 0.12), 0.5)
+    M['rd_hide'] = node_mat('rd_hide', stuff((0.128, 0.034, 0.022), (0.082, 0.021, 0.014), 9, 0.5))
+    M['rd_hide_deep'] = principled('rd_hide_deep', (0.055, 0.014, 0.010), 0.5)
     M['rd_red'] = principled('rd_red', (0.22, 0.026, 0.022), 0.8)
     M['rd_blue'] = principled('rd_blue', (0.016, 0.068, 0.155), 0.6)
     M['rd_bone'] = principled('rd_bone', (0.60, 0.52, 0.38), 0.5)
-    M['rd_edge'] = node_mat('rd_edge', furnish.bands((0.60, 0.42, 0.17), (0.42, 0.28, 0.10), 110))
+    M['rd_edge'] = principled('rd_edge', (0.56, 0.39, 0.155), 0.9)
     M['rd_binding'] = node_mat('rd_binding', stuff((0.150, 0.020, 0.016), (0.085, 0.012, 0.011), 26, 0.42))
-    M['rd_enamel'] = principled('rd_enamel', (0.010, 0.062, 0.070), 0.22)
+    M['rd_enamel'] = principled('rd_enamel', (0.008, 0.052, 0.042), 0.4)
     M['rd_white'] = principled('rd_white', (0.80, 0.78, 0.72), 0.6)
+
+
+# How the page shines each of them (web/src/pure/shine.js) and how fine its light is, 1 the finest. Metals are paints here, or the
+# bake would show them black. The third number: which way along `drawn` (along the grain) the page cannot tell for itself.
+FINISH = {'rd_enamel': (1, 0.6), 'rd_door': (2, 0.35, 0), 'rd_brass': (3, 0.9), 'rd_gilt': (4, 1), 'rd_edge': (5, 0.8), 'rd_hide': (7, 0.6), 'rd_hide_deep': (7, 0.5), 'rd_binding': (0, 1), 'rd_red': (0, 1), 'rd_blue': (0, 1),
+          'rd_bone': (0, 1), 'rd_white': (0, 0.5), 'rd_door_core': (0, 0.3), 'rd_wood_x': (0, 0.8), 'rd_wood_y': (0, 0.8), 'rd_wood_z': (0, 0.8), 'black': (0, 0.4), 'socket': (0, 0.8), 'steel': (0, 0.7)}
+WALNUT = (0.129, 0.0695, 0.040)
+
+
+def walnut():
+    """Straight-grained walnut along y: broad waves of light and dark, the finer lines in them, short dark pores."""
+    def build(nt, b):
+        n, l = nt.nodes, nt.links
+        tc = n.new('ShaderNodeTexCoord')
+
+        def noise(scale, detail, wave=0.0):
+            mp, no = n.new('ShaderNodeMapping'), n.new('ShaderNodeTexNoise')
+            mp.inputs['Scale'].default_value = scale
+            no.inputs['Scale'].default_value, no.inputs['Detail'].default_value, no.inputs['Distortion'].default_value = 1.0, detail, wave
+            l.new(tc.outputs['Object'], mp.inputs['Vector']); l.new(mp.outputs['Vector'], no.inputs['Vector'])
+            return no.outputs['Fac']
+
+        def ramp(fac, a, z, c0, c1):
+            r = n.new('ShaderNodeValToRGB')
+            e = r.color_ramp.elements
+            e[0].position, e[1].position, e[0].color, e[1].color = a, z, (*c0, 1), (*c1, 1)
+            l.new(fac, r.inputs['Fac'])
+            return r.outputs['Color']
+
+        def times(a, c):
+            m = n.new('ShaderNodeMix')
+            m.data_type, m.blend_type, m.inputs['Factor'].default_value = 'RGBA', 'MULTIPLY', 1.0
+            l.new(a, m.inputs['A']); l.new(c, m.inputs['B'])
+            return m.outputs['Result']
+        broad = ramp(noise((16, 0.7, 1), 3, 0.6), 0.3, 0.7, (0.112, 0.057, 0.031), (0.192, 0.107, 0.064))
+        lines = ramp(noise((230, 1.6, 1), 4, 0.3), 0.34, 0.62, (0.62, 0.58, 0.55), (1.08, 1.08, 1.08))
+        pores = ramp(noise((900, 26, 1), 1), 0.36, 0.43, (0.58, 0.54, 0.52), (1, 1, 1))
+        fibres = ramp(noise((1700, 11, 1), 2), 0.32, 0.68, (0.80, 0.79, 0.78), (1.16, 1.16, 1.16))
+        l.new(times(times(times(broad, lines), pores), fibres), b.inputs['Base Color'])
+    return build
+
+
+def veneer(root):
+    """The picture of the walnut's grain, for the front door and the range's side of the library's doorway."""
+    from lib import veneer as picture
+    picture.take(root, 'corner_wood', node_mat('rd_veneer', walnut()), WALNUT, (1.2, 0.6), (1024, 1280), 0.35)
 
 
 # ---------- shapes ----------
@@ -518,6 +563,8 @@ def reading_lamp(M, E):
     lean = Matrix.Rotation(-math.radians(TIP), 4, Vector((-u.y, u.x, 0)))
     aimed(hung, (hx, hy, zp), lean)
     glow = Vector((hx, hy, zp)) + lean @ Vector((0, 0, c + 0.053 - zp))
+    # What the page needs to let the room shine in it: where its picture is taken, the walls, floor and ceiling round it, the bulb.
+    META['shine'] = {'from': L((0.62, -0.25, 1.0)), 'low': [0.0, 0.0, 0.0], 'high': [22.0, 15.0, 2.75], 'bulb': L(glow)}
     lamp('L_read', 64, glow, (1.0, 0.72, 0.45), soft=0.03)['alone'] = 'reading shell'
     # The cord: out of the foot, along the floor to the entry wall and up it into its socket, as BH-22's dock has it.
     sy, r = -0.45, 0.003
@@ -573,15 +620,19 @@ def front_door(M, fa, fb, top=2.2):
     if 'rd_brass' not in M:
         materials(M)
     brass = M['rd_brass']
-    with zone('front_door', px=2048, samples=2, gap=8):
+    with zone('front_door', px=1024, samples=2, gap=6, finish={'kinds': FINISH, 'moves': {}}):
         x0, x1, z0, z1, y, yb = door_frame(M, fa, fb, top)
         leaf, gap, n = Pile('front_door'), 0.004, 4
         tall = (z1 - z0 - (n - 1) * gap) / n
         leaf.slab(M['rd_door_core'], (x0 + 0.0006, x1 - 0.0006), (yb, y - 0.007), (z0 + 0.0006, z1 - 0.0006), hide='y0')
+        leaf.put()
+        # Each board is cut from another part of the tree.
         for k in range(n):
             a = z0 + k * (tall + gap)
-            leaf.slab(M[f'rd_door{k}'], (x0, x1), (y - 0.0072, y), (a, a + tall), 0.0022, hide='y0')
-        leaf.put()
+            board = Pile(f'front_door_board{k}')
+            board.slab(M['rd_door'], (x0, x1), (y - 0.0072, y), (a, a + tall), 0.0022, hide='y0')
+            me = board.put()[0].data
+            me.attributes.new('drawn', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', [c for v in me.vertices for c in (v.co.x - x0 + 0.62 * k, 0, 0)])
         m = (x0 + x1) / 2
         box('front_door_kick', (x1 - x0 - 0.06, 0.004, 0.2), (m, y + 0.0017, z0 + 0.13), M['steel'], bevel=0.0012)
         for i, (sx, z) in enumerate((sx, z) for sx in (-1, 0, 1) for z in (0.05, 0.21)):
@@ -602,7 +653,8 @@ def build(M, E, chair_at, table_at, lamp_at):
     """The chair, the table with its book, and the lamp, in a light map of their own."""
     if 'rd_brass' not in M:
         materials(M)
-    with zone('reading', px=2048, samples=2):
+    with zone('reading', px=2048, samples=2, gap=3, finish={'kinds': FINISH, 'moves': {}}) as g:
+        g['far'] = {'flat': 0.04}      # the table's inlays, the gilding on the cover
         with at(chair_at):
             chair(M)
         with at(table_at):

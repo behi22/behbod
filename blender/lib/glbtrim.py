@@ -1,7 +1,7 @@
 """Makes a zone's baked mesh small. `strip_normals` drops its normals (the page draws it with its light map, and its sun patches
 work out for themselves which way each face looks) and welds the corners that were only kept apart by them. `pack` writes
 positions and light map places in 16 bits instead of 32, a tenth of a millimetre at most in a room of six metres; three
-reads both as they are (KHR_mesh_quantization). Both rewrite the .glb in place and drop the bytes nothing points at.
+reads both as they are (KHR_mesh_quantization), and lib/faraway.py's codes in the two bytes left over beside a position. Both rewrite the .glb in place and drop the bytes nothing points at.
     python blender/lib/glbtrim.py web/assets/zones/entry.glb [...]"""
 import json, struct, sys
 import numpy as np
@@ -118,16 +118,24 @@ def pack(path):
         if j['accessors'][at['POSITION']]['componentType'] != 5126:
             continue
         x, uv = _read(j, binc, at['POSITION']).astype(np.float64), _read(j, binc, at['TEXCOORD_0'])
-        if set(at) != {'POSITION', 'TEXCOORD_0'} or uv.min() < 0 or uv.max() > 1 or 'matrix' in node or 'rotation' in node:
+        if not {'POSITION', 'TEXCOORD_0'} <= set(at) <= {'POSITION', 'TEXCOORD_0', 'TEXCOORD_1', 'TEXCOORD_2', 'NORMAL'} or uv.min() < 0 or uv.max() > (1 if uv.dtype.kind == 'f' else 65535) or 'matrix' in node or 'rotation' in node:
             raise ValueError(f'{path}: not a mesh this knows how to pack')
         lo = x.min(0)
         size = np.maximum(x.max(0) - lo, 1e-6)
         q = np.round((x - lo) / size * 65535).astype('<u2')
+        key = 'TEXCOORD_2' if 'NORMAL' in at else 'TEXCOORD_1'
+        far = np.round(_read(j, binc, at.pop(key))[:, :1]).astype('<u2') if key in at and node.get('name', '').endswith('_baked') else None
         scale = np.array(node.get('scale', (1, 1, 1)))
         node['translation'] = (np.array(node.get('translation', (0, 0, 0))) + scale * lo).tolist()
         node['scale'] = (scale * size).tolist()
-        at['POSITION'] = _add(j, binc, q, 'VEC3', 34962, normalized=True, min=q.min(0).tolist(), max=q.max(0).tolist())
-        at['TEXCOORD_0'] = _add(j, binc, np.round(uv.astype(np.float64) * 65535).astype('<u2'), 'VEC2', 34962, normalized=True)
+        at['POSITION'] = _add(j, binc, q if far is None else np.hstack([q, far]), 'VEC3', 34962, normalized=True, min=q.min(0).tolist(), max=q.max(0).tolist())
+        if far is not None:
+            view = j['accessors'][at['POSITION']]['bufferView']
+            j['bufferViews'][view]['byteStride'] = 8
+            j['accessors'].append({'bufferView': view, 'byteOffset': 6, 'componentType': 5123, 'count': len(far), 'type': 'SCALAR'})
+            at['_FAR'] = len(j['accessors']) - 1
+        if uv.dtype.kind == 'f':
+            at['TEXCOORD_0'] = _add(j, binc, np.round(uv.astype(np.float64) * 65535).astype('<u2'), 'VEC2', 34962, normalized=True)
         for key in ('extensionsUsed', 'extensionsRequired'):
             j[key] = sorted({*j.get(key, []), 'KHR_mesh_quantization'})
     return len(b) - _tidy(path, j, binc)
