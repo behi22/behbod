@@ -2,6 +2,7 @@
 then turn each raw bake into a runtime texture and export one model per zone plus the world metadata."""
 import bpy, bmesh, hashlib, json, math, os, time
 import numpy as np
+from . import finish as shine
 from .core import GROUPS, META, SHADE, KNEE
 from .glbtrim import strip_normals
 from .mend import mend
@@ -61,7 +62,9 @@ def own_charts(me):
 
 
 def join(zid):
-    objs = GROUPS[zid]['baked']
+    objs, kinds = GROUPS[zid]['baked'], GROUPS[zid]['finish']
+    if kinds:
+        shine.mark(objs)
     for o in objs:
         # Cloth and other soft pieces bake with smooth normals, or their folds bake as facets.
         smooth = bool(o.get('smooth'))
@@ -104,11 +107,19 @@ def join(zid):
         bpy.ops.mesh.select_all(action='SELECT')
         bpy.ops.uv.select_all(action='SELECT')
         bpy.ops.uv.average_islands_scale()
+    if kinds:
+        bpy.ops.object.mode_set(mode='OBJECT')
+        shine.place(o, kinds['kinds'])
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_all(action='SELECT')
+        bpy.ops.uv.select_all(action='SELECT')
     if GROUPS[zid]['gap']:
         bpy.ops.uv.pack_islands(margin_method='FRACTION', margin=GROUPS[zid]['gap'] / GROUPS[zid]['px'], rotate=True)
     else:
         bpy.ops.uv.pack_islands(margin=0.002, rotate=True)
     bpy.ops.object.mode_set(mode='OBJECT')
+    if kinds:
+        shine.tell(o, kinds['kinds'])
     GROUPS[zid]['object'] = o
     return o
 
@@ -382,7 +393,8 @@ def finish(zid, exposure, out_dir):
 def export(zid, out_dir, raw_dir):
     g = GROUPS[zid]
     bpy.ops.object.select_all(action='DESELECT')
-    for o in [g.get('object'), *g['emit'], *g['glass']]:
+    own = shine.shaped(g['object'], g['finish']['moves']) if g['finish'] else [g.get('object')]
+    for o in [*own, *g['emit'], *g['glass']]:
         if o:
             o.select_set(True)
     path = os.path.join(out_dir, f'{zid}.glb')
@@ -390,7 +402,10 @@ def export(zid, out_dir, raw_dir):
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True,
                               export_draco_mesh_compression_enable=False, export_image_format='WEBP', export_image_quality=92, export_yup=True, export_apply=True)
     # The page draws the baked mesh with its light map and works out which way a face looks for itself.
-    strip_normals(path)
+    if g['finish']:
+        shine.pack(path)
+    else:
+        strip_normals(path)
 
 
 def layout_key(zid):

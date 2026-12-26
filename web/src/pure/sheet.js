@@ -201,19 +201,6 @@ export function barAt(sc, t) {
   return i;
 }
 
-// The music desk leans back (blender/zones/piano.py: 12 degrees, its centre 1.5 cm behind and 2 cm below the sheet's,
-// 2 cm thick), but the sheet was modelled upright in front of it, so the desk hid its lower half. This lays the sheet
-// along the desk's face, as close as it can be while it stays `clear` metres in front of both the desk and the piano's
-// body (whose front face is 5 mm behind the sheet's modelled centre, its top 2 cm above): the tilt about the x axis and
-// how far the centre moves (Blender axes).
-export const DESK = { tilt: -12, at: [0, 0.015, -0.02], thick: 0.02, body: [0.005, 0.02] };
-export function onDesk(clear = 0.002) {
-  const t = (DESK.tilt * Math.PI) / 180, n = [0, -Math.cos(t), -Math.sin(t)], up = [0, -Math.sin(t), Math.cos(t)];
-  const face = DESK.at.map((v, i) => v + n[i] * DESK.thick / 2);
-  // How far the modelled centre already is in front of the desk's face.
-  const d = -face.reduce((s, v, i) => s + v * n[i], 0);
-  // Where the sheet crosses the top of the body it must still be in front of the body's face: e = gap - d.
-  const [by, bz] = DESK.body, k = n[1] - (up[1] * n[2]) / up[2];
-  const e = Math.max(clear - d, (by - clear - (up[1] * bz) / up[2]) / k);
-  return { tilt: t, move: n.map(v => v * e), gap: d + e };
-}
+// The sheet is modelled upright (blender/zones/piano.py: screen_sheet); this lays it on the open pages of the book on the piano's
+// desk (blender/zones/grand.py: PAGE, UP): how far it leans back about the x axis and how far its middle moves (Blender axes).
+export const ON_PAGES = { tilt: -Math.PI / 15, move: [0, -0.0012, 0.0003] };

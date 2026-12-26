@@ -2,59 +2,26 @@
 crate, the album-art poster wall and the wall screen with weather and the calendar."""
 import math
 import bpy
-from lib.core import zone, box, cyl, sphere, plane, tube, prism, collider, point, screen, interact, seat, wallspot, char_light, area, lamp, potted, principled, META
+from lib.core import zone, box, cyl, plane, tube, collider, point, screen, interact, seat, wallspot, char_light, area, lamp, potted, META
+from lib.sitposes import FAMILIES
 from zones.layout import DAIS, DAIS_Z, W
-from zones import corner, piano_looks
-
-
-def grand_outline(cx, cy, s=1.0):
-    # The classic grand piano shape, keyboard side to the south (low y), the curved tail to the north.
-    pts = [(-0.74, -0.75), (0.74, -0.75), (0.74, -0.2), (0.7, 0.25), (0.55, 0.6), (0.3, 0.8), (0.05, 0.88), (-0.2, 0.8),
-           (-0.45, 0.55), (-0.62, 0.2), (-0.74, -0.1)]
-    return [(cx + x * s, cy + y * s) for x, y in pts]
+from zones import corner, grand
 
 
 def build(M, E, G):
-    M['lid_inside'] = principled('lid_inside', (0.25, 0.14, 0.07), 0.3)
     with zone('piano', px=2048):
         cx, cy, r1, r0 = DAIS
         z = DAIS_Z
-        # The grand piano: body, lid propped open, keyboard, legs, pedals, bench.
+        # The grand piano, its bench and its lamp have a light map of their own (zones/grand.py).
         px, py = cx + 0.05, cy + 0.38
-        prism('piano_body', grand_outline(px, py), z + 0.62, z + 0.98, M['piano'])
-        prism('piano_lid', grand_outline(px, py), z + 0.98, z + 1.0, M['piano'])
-        lift = math.tan(math.radians(32)) * 0.6
-        for v in bpy.data.objects['piano_lid'].data.vertices:
-            # Prop the lid open along the straight (east) side, like the real thing.
-            d = v.co.x - (px - 0.74)
-            v.co.z += d * lift
-        tube('piano_prop', [(px + 0.3, py + 0.2, z + 0.98), (px + 0.33, py + 0.21, z + 0.99 + 1.04 * lift)], 0.008, M['brass'])
-        box('piano_keybed', (1.48, 0.32, 0.12), (px, py - 0.9, z + 0.68), M['piano'], bevel=0.01)
-        box('piano_keys', (1.36, 0.16, 0.025), (px, py - 0.96, z + 0.75), M['ivory'])
-        for i in range(36):
-            if i % 7 in (2, 6):
-                continue
-            box(f'piano_black{i}', (0.012, 0.09, 0.02), (px - 0.66 + i * 0.0377, py - 0.92, z + 0.772), M['piano'])
-        box('piano_music_desk', (0.6, 0.02, 0.22), (px, py - 0.74, z + 0.94), M['piano'], tilt=(math.radians(-12), 0, 0))
+        lamp_at, watts = grand.build(M, E, px, py, z)
         plane('screen_sheet', 0.42, 0.28, (px, py - 0.755, z + 0.96), M['paper'], '-Y')
         screen('sheet', (px, py - 0.755, z + 0.96), 0.42, 0.28, normal='-Y')
-        for lx, ly in ((px - 0.65, py - 0.7), (px + 0.65, py - 0.7), (px + 0.1, py + 0.7)):
-            cyl(f'piano_leg{lx:.1f}{ly:.1f}', 0.045, 0.62, (lx, ly, z + 0.31), M['piano'], r2=0.035)
-        box('piano_pedals', (0.24, 0.12, 0.03), (px, py - 0.6, z + 0.05), M['brass'])
-        box('piano_bench', (0.85, 0.36, 0.06), (px, py - 1.35, z + 0.5), M['piano'], bevel=0.01)
-        box('piano_bench_cushion', (0.82, 0.33, 0.04), (px, py - 1.35, z + 0.55), M['leather'], bevel=0.015)
-        for sx in (-1, 1):
-            for sy in (-1, 1):
-                cyl(f'bench_leg{sx}{sy}', 0.022, 0.47, (px + sx * 0.37, py - 1.35 + sy * 0.14, z + 0.235), M['piano'])
         collider('piano', (px - 0.76, py - 1.07, z - 1), (px + 0.76, py + 1.05, z + 1.0))
-        collider('piano_bench', (px - 0.43, py - 1.53, z - 1), (px + 0.43, py - 1.17, z + 0.57))
-        # The piano lamp on the lid's flat edge.
-        cyl('pianolamp_base', 0.07, 0.02, (px + 0.55, py - 0.62, z + 0.99), M['brass'])
-        tube('pianolamp_neck', [(px + 0.55, py - 0.62, z + 1.0), (px + 0.5, py - 0.66, z + 1.25), (px + 0.3, py - 0.72, z + 1.28)], 0.008, M['brass'])
-        cyl('pianolamp_shade', 0.05, 0.12, (px + 0.26, py - 0.72, z + 1.26), M['brass'], axis='X', r2=0.035)
-        sphere('pianolamp_glow', 0.025, (px + 0.24, py - 0.72, z + 1.245), E['warm'], sub=1, kind='emit')
+        collider('piano_bench', (px - 0.43, py + grand.BMID - 0.18, z - 1), (px + 0.43, py + grand.BMID + 0.18, z + 0.57))
         point('piano_seat', (px, py - 1.35, z))
-        seat('piano', 'Play the piano', (px + 0.8, py - 1.43, z), (px, py - 1.38, z + 0.57), 90, 'piano')
+        # He stands at the bench's right end, and his hips end over the bench as he has pulled it in (lib/benchway.py).
+        seat('piano', 'Play the piano', (px + 0.74, py - 1.375, z), (px, py - 1.38, z + FAMILIES['piano']['seat']), 90, 'piano')
 
         # The records credenza by the glass: cubbies of vinyl, the turntable, the lava lamp, speakers either side.
         RX, RY = 19.5, 14.4
@@ -110,12 +77,10 @@ def build(M, E, G):
             corner.plant(M, [bpy.data.objects[n] for n in ('window_glass_e', 'glass_sill', 'mullion7', 'mullion8', 'mullion9')])
         potted('glass_plant', (21.45, 11.45, 0), M, r=0.22, h=0.6, mat='pot_white', leaves=12, size=0.24)
 
-        lamp('L_pianolamp', 30, (px + 0.25, py - 0.72, z + 1.22), (1.0, 0.75, 0.45), soft=0.05)
+        lamp('L_pianolamp', watts, lamp_at, (1.0, 0.75, 0.45), soft=0.05)
         lamp('L_records', 70, (RX, RY - 0.4, 1.4), (1.0, 0.7, 0.45))
         area('L_wallscreen', 25, (1.3, 0.7), (W - 0.08, 10.15, 1.6), (0, math.radians(90), 0), (0.6, 0.7, 1.0))
         char_light('point', '#b8c8ff', 1.8, (cx, cy, 3.2), 4.5)
         char_light('point', '#ffb070', 1.4, (RX, RY - 0.6, 1.2), 3.5)
         point('platter', (RX - 0.24, RY, 0.72))
         META['looks'] += [[px, py - 0.9, z + 0.75], [RX - 0.24, RY, 0.72], [W - 0.04, 10.15, 1.6]]
-        if piano_looks.LOOK:
-            piano_looks.swap(M, E, px, py, z)

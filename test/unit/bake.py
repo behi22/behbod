@@ -108,7 +108,7 @@ def ordered(seed):
     bm = MagicMock(faces=Faces(faces), to_mesh=lambda me: out.extend((sorted(v.index for v in f.verts), f.material_index) for f in bm.faces))
     bake.bmesh.new = lambda: bm
     bake.own_charts = lambda me: None
-    bake.GROUPS['t'] = dict(baked=[MagicMock()], gap=0, px=64)
+    bake.GROUPS['t'] = dict(baked=[MagicMock()], gap=0, px=64, finish=None)
     bake.join('t')
     return out
 
@@ -126,7 +126,7 @@ def written():
         with open(filepath, 'wb') as f:
             f.write(struct.pack('<III', 0x46546C67, 2, 28 + len(js) + 72) + struct.pack('<II', len(js), 0x4E4F534A) + js + struct.pack('<II', 72, 0x004E4942) + zero * 2)
     bake.bpy.ops.export_scene.gltf = gltf
-    bake.GROUPS['t'] = dict(object=MagicMock(), emit=[], glass=[])
+    bake.GROUPS['t'] = dict(object=MagicMock(), emit=[], glass=[], finish=None)
     with open(f'{TMP}/t_raw.json', 'w') as f:
         json.dump(dict(layout='', px=SIZE, samples=1), f)
     # The merged house gives export() the folder of the raw bakes as well.

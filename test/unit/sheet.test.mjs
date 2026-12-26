@@ -181,33 +181,16 @@ test('which pages are open: a song by its time (a turn counts from its start), a
   assert.equal(score('golden-dreams'), sc);
 });
 
-test('the sheet lies along the music desk as the house builds it, clear of the desk and of the piano\'s body', async () => {
-  const { DESK, onDesk } = await import('../../web/src/pure/sheet.js');
-  const { readFileSync } = await import('node:fs');
-  const py = readFileSync(new URL('../../blender/zones/piano.py', import.meta.url), 'utf8');
-  const desk = /box\('piano_music_desk', \(0\.6, ([\d.]+), [\d.]+\), \(px, py - ([\d.]+), z \+ ([\d.]+)\), M\['piano'\], tilt=\(math\.radians\((-?\d+)\)/.exec(py);
-  const sheet = /plane\('screen_sheet', [\d.]+, ([\d.]+), \(px, py - ([\d.]+), z \+ ([\d.]+)\)/.exec(py);
-  const body = /prism\('piano_body', grand_outline\(px, py\), z \+ [\d.]+, z \+ ([\d.]+)/.exec(py), front = /pts = \[\(-0\.74, (-[\d.]+)\)/.exec(py);
-  assert.ok(desk && sheet && body && front, 'the desk, the sheet and the body are where the house builds them');
-  assert.equal(+desk[4], DESK.tilt);
-  assert.ok(Math.abs(+desk[1] - DESK.thick) < 1e-9);
-  assert.ok(Math.abs((+sheet[2] - +desk[2]) - DESK.at[1]) < 1e-9, 'the desk sits behind the sheet');
-  assert.ok(Math.abs((+desk[3] - +sheet[3]) - DESK.at[2]) < 1e-9, 'and below it');
-  assert.ok(Math.abs((+sheet[2] + +front[1]) - DESK.body[0]) < 1e-9, 'the body\'s front face is behind the sheet');
-  assert.ok(Math.abs((+body[1] - +sheet[3]) - DESK.body[1]) < 1e-9, 'and its top above the sheet\'s centre');
-  const clear = 0.002, { tilt, move, gap } = onDesk(clear);
-  const n = [0, -Math.cos(tilt), -Math.sin(tilt)], up = [0, -Math.sin(tilt), Math.cos(tilt)], face = DESK.at.map((v, i) => v + n[i] * DESK.thick / 2);
-  // In front of the desk's face by the gap: at least the clearance, and only as much more as the body needs.
-  const off = move.reduce((s, v, i) => s + (v - face[i]) * n[i], 0);
-  assert.ok(Math.abs(off - gap) < 1e-9 && gap >= clear && gap < 0.015, `off the desk by ${off}`);
-  // Every point of the sheet no higher than the body's top is in front of the body's face (smaller y).
-  const h = +sheet[1];
-  for (let u = -h / 2; u <= h / 2 + 1e-9; u += h / 40) {
-    const y = move[1] + up[1] * u, z = move[2] + up[2] * u;
-    if (z <= DESK.body[1]) assert.ok(y <= DESK.body[0] - clear + 1e-9, `at ${u.toFixed(3)} the sheet is ${((DESK.body[0] - y) * 1000).toFixed(1)} mm in front of the body`);
-  }
-  // Only the sheet's own leaning: it moves less than a centimetre, not sideways, and its top leans back.
-  assert.ok(Math.hypot(...move) < 0.01 && Math.abs(move[0]) < 1e-12 && tilt < 0);
+test('the sheet lies on the open pages of the book as the house builds it', async () => {
+  const { ON_PAGES: { tilt, move } } = await import('../../web/src/pure/sheet.js'), { readFileSync } = await import('node:fs');
+  const read = f => readFileSync(new URL(`../../blender/zones/${f}.py`, import.meta.url), 'utf8'), grand = read('grand'), room = read('piano');
+  const vec = n => new RegExp(`PAGE, UP, OUT = .*`).exec(grand)[0].match(/Vector\(\((.*?)\)\)/g)[n].match(/-?[\d.]+/g).map(Number), [page, up, out] = [0, 1, 2].map(vec);
+  const sheet = /plane\('screen_sheet', [\d.]+, [\d.]+, \(px, py - ([\d.]+), z \+ ([\d.]+)\)/.exec(room), at = [0, -sheet[1] + move[1], +sheet[2] + move[2]];
+  const off = at.map((v, i) => v - page[i]), over = off.reduce((s, v, i) => s + v * out[i], 0);
+  assert.ok(Math.hypot(...off) < 0.0003 && Math.abs(over) < 0.0003, `its middle is ${off} from theirs`);
+  assert.ok(Math.hypot(up[1] + Math.sin(tilt), up[2] - Math.cos(tilt)) < 1e-3, 'it leans as they do');
+  // The paper under it stays behind it, and the ribbon and the fold too: the pages lie 0.6 mm back.
+  assert.match(grand, /c = -0\.0006 - 0\.0050 \* math\.exp/);
 });
 
 test('every song opens at its first two pages, which the piano draws ahead while you sit at it', () => {

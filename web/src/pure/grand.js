@@ -1,0 +1,33 @@
+// The grand piano as the page draws it over its baked light (blender/zones/grand.py builds it): how each thing it is made of
+// shines, and its strings, which are thinner than a dot of the picture from two steps away and so are drawn, not modelled.
+
+// By the number a corner of the model carries: how much of the room it throws back straight on (red, green, blue), how blurred it
+// does so (in halvings of the room's picture), how much of its baked colour stays, and how light that colour is by itself.
+export const SHINE = [
+  { back: [0, 0, 0], blur: 9, keep: 1, own: 0.3 },
+  { back: [0.075, 0.075, 0.078], blur: 0.5, keep: 1, own: 0.0061 },       // black lacquer
+  { back: [0.045, 0.045, 0.045], blur: 2, keep: 1, own: 0.075 },        // varnished walnut
+  { back: [0.86, 0.6, 0.26], blur: 3.2, keep: 0.42, own: 0.5 },         // brass
+  { back: [0.52, 0.33, 0.12], blur: 4.4, keep: 0.72, own: 0.39 },       // the gold frame
+  { back: [0.045, 0.045, 0.045], blur: 3, keep: 1, own: 0.81 },         // ivory
+  { back: [0.04, 0.04, 0.042], blur: 3.4, keep: 1, own: 0.0102 },       // ebony, and small dark things
+  { back: [0.035, 0.034, 0.033], blur: 4.8, keep: 1, own: 0.0152 },     // leather
+];
+
+const FROM = -0.36, IRON = 0.8452;
+// The strings and the pins that hold them, from each note's line ([where it starts, how far it runs aside for each metre along, how
+// long]): eight numbers each, its two ends (across, along, up), its radius and what it is of (0 steel, 1 copper).
+export function strings(lines) {
+  const out = [];
+  lines.forEach(([x, k, long], i) => {
+    const n = i + 1, low = n <= 20, count = n <= 8 ? 1 : low ? 2 : 3, r = n <= 8 ? 0.0021 : low ? 0.0015 : 0.0009, apart = low ? 0.0062 : 0.0046;
+    const [bridge, rest, start] = low ? [0.8885, 0.856, 0.8652] : [0.8685, 0.8545, 0.8638], f = low ? 0.94 : 0.8 + 0.08 * (88 - n) / 67, of = low ? 1 : 0;
+    for (let j = 0; j < count; j++) {
+      const at = x + (j - (count - 1) / 2) * apart, y = -0.397 - j * 0.034 - (n % 2) * 0.014;
+      const way = [[at, y, 0.86], [at, FROM, start + r], [at + k * long * f, FROM + long * f, bridge + r], [at + k * long, FROM + long, rest]];
+      for (let s = 0; s < 3; s++) out.push(...way[s], ...way[s + 1], r, of);
+      out.push(at, y, IRON, at, y, 0.8685, 0.0031, 0, ...way[3].slice(0, 2), IRON, ...way[3].slice(0, 2), 0.859, 0.0017, 0);
+    }
+  });
+  return new Float32Array(out);
+}

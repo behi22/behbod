@@ -27,6 +27,7 @@ import { makeRange } from './src/range/index.js';
 import { makeTelescope } from './src/telescope.js';
 import { makePianoMode } from './src/pianomode.js';
 import { makePianoLamp } from './src/pianolamp.js';
+import { makeGrand } from './src/grand.js';
 import { makePianoLights } from './src/pianolights.js';
 import { makePianoView } from './src/pianoview.js';
 import { makeSheetMusic } from './src/sheetmusic.js';
@@ -85,7 +86,7 @@ import { makeHearth } from './src/hearth.js';
 import { makeHoloBoard } from './src/holoboard.js';
 import { blendsOnScreen } from './src/softshadow.js';
 import { tierStep, ease, makeQualityNotice, refreshFrom } from './src/pure/tier.js';
-import { SIT_BACK, SIT_WAY, STAND_UP, moved } from './src/pure/sitway.js';
+import { SIT_BACK, SIT_WAY, STAND_UP, UP_IN, HURRY, moved, onPath } from './src/pure/sitway.js';
 import { dayCard } from './src/pure/calendar.js';
 import { lastMoved, waits } from './src/pure/still.js';
 import { makeCanvases } from './screens.js';
@@ -131,7 +132,7 @@ const persiaAt = addPersia(meta, feastAt(new Date(), params.get('holiday')));
 // Where each sitting style puts the hips, and which poses build its motions.
 const sitInfo = await load.json('assets/sitposes.json').catch(() => null);
 // The house's zones come first; a lit zone (the range) is fetched once the house is up.
-const [zoneGltfs, meGltf] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb))), load.glb('assets/behbod_v3.glb'), fontsListed()]);
+const [zoneGltfs, meGltf, grandPictures] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb))), load.glb('assets/behbod_v3.glb'), Promise.all(['grand_room.webp', 'grand_glass.webp'].map(n => load.picture('assets/zones/' + n))), fontsListed()]);
 // The backgammon set's file comes in while the house is built; it is set out last.
 const nard = makeNard({ renderer, camera, scene, day: () => out3d?.light.dayK ?? 0, calm: matchMedia('(prefers-reduced-motion: reduce)').matches }); window.__nard = nard;
 nard.ask({ small: coarse || tierName === 'low' });
@@ -315,10 +316,11 @@ const scope = makeTelescope(scene, camera, meta, {
 // The piano lamp that warms while it plays and the sheet music that turns its pages.
 const pianoLamp = makePianoLamp({ scene, bulb: world.pianoParts.lamp });
 const sheetMusic = makeSheetMusic({ scene, meta, sheet: world.pianoParts.sheet, texture: screens.textures.sheet, leaf: screens.textures.sheet_leaf });
-const pianoLights = makePianoLights({ scene, meta }), pianoView = makePianoView({ meta, camera, front: pianoLights.front });
+const grand = makeGrand({ scene, meta, pictures: grandPictures, lamps: { get value() { return lights.uniforms.room.value; } }, day: () => out3d?.light.dayK ?? 0 });
+const pianoLights = makePianoLights({ scene, meta, grand }), pianoView = makePianoView({ meta, camera, front: pianoLights.front });
 const pianoMode = makePianoMode(audio.piano, { onExit: ({ keep }) => stand(keep), onPlay: () => earn('piano'), onSilent: () => toast('Turn the sound on (top right) to hear a song.'), onLearned: title => toast(`You played ${title} all the way through.`), toast, store,
   panels: () => panels, lights: pianoLights, coarse, soundOn: () => sound.on, host: document.querySelector('.hud'), params });
-window.__piano = { lamp: pianoLamp, sheet: sheetMusic, lights: pianoLights, mode: pianoMode };
+window.__piano = { grand, lamp: pianoLamp, sheet: sheetMusic, lights: pianoLights, mode: pianoMode };
 const panels = makePanels(store);
 const fleet = makeFleet(scene, meta);
 const persia = makePersia(scene, { feast: persiaAt.feast, day: () => out3d?.light.dayK ?? 0, lamps: () => lights.uniforms.room, renderer, camera }); window.__persia = persia;
@@ -573,42 +575,53 @@ function seatPlace(it) {
   const face = headingToFacing(it.face), h = fam ? fam.hip : CHAIR_HIP, s = sitInfo?.scale || 0.9;
   // Blender's character axes (x, y back, z up) are three's (x, z up, -y).
   const off = new THREE.Vector3(h[0] * s, h[2] * s, -h[1] * s).applyAxisAngle(UP, face);
-  return { root: b2t(...it.seat).sub(off), face, down: fam?.way ? SIT_WAY : SIT_BACK, clips: fam ? [`Sit_${it.kind}_Enter`, `Sit_${it.kind}_Loop`, `Sit_${it.kind}_Exit`] : ['Sitting_Enter', 'Sitting_Idle_Loop', 'Sitting_Exit'] };
+  return { root: b2t(...it.seat).sub(off), face, down: fam?.way ? SIT_WAY : SIT_BACK, path: fam?.path, secs: fam?.secs, clips: fam ? [`Sit_${it.kind}_Enter`, `Sit_${it.kind}_Loop`, `Sit_${it.kind}_Exit`] : ['Sitting_Enter', 'Sitting_Idle_Loop', 'Sitting_Exit'] };
 }
-function sit(it) {
+// A seat with a path of its own is come to from where that begins, turned the way I will sit. E on the way there, or on the path,
+// and I am in it in no time.
+function comeTo(it, face) {
+  const to = standAt(it.at), begin = () => sit(it, true), how = { face, seat: it.id }, turn = () => { route = { points: [], then: begin, how }; };
+  if (route?.how.seat === it.id) { route = null; walkToken++; sit(it, true); sitMove.fast = true; } else if (Math.hypot(pos.x - to.x, pos.z - to.z) < 0.12) { walkToken++; turn(); } else walkTo(to, begin, turn, how);
+}
+function sit(it, there = false) {
   if (mode !== 'walk') return;
   const place = seatPlace(it);
+  if (place.path && !there) return comeTo(it, place.face);
   mode = 'sit'; seat = { ...it, ...place }; route = null; vel.set(0, 0, 0);
   makeRoom(along(pos, place.root), along(place.root, b2t(...it.at)));
-  sitMove = { clip: place.clips[0], from: pos.clone(), to: place.root, f0: facing, f1: place.face, t: 0, by: place.down, then: () => {
+  const move = sitMove = { clip: place.clips[0], from: pos.clone(), to: place.root, f0: facing, f1: place.face, t: 0, by: place.down, path: place.path, secs: place.secs, then: () => {
     if (mode !== 'sit') return;
     // Sat down, the way I came in is free again; only the way out is kept.
     makeRoom(along(place.root, b2t(...it.at)));
     me.holdPose(place.clips[1]);
+    $('use').textContent = 'Stand';
     if (it.id === 'read_chair') openBook('chair');
+    if (it.id === 'piano' && !move.thenStand) pianoMode.enter();
   } };
   // The camera swings round to a three-quarter front view, so I can see myself sit, whichever way the seat faces.
-  const sideA = place.face + 0.85, sideB = place.face - 0.85, gap = a => Math.abs(Math.atan2(Math.sin(a - yaw), Math.cos(a - yaw)));
+  // At the piano that is from behind, or the piano would be in the way.
+  const off = place.path ? 2 : 0.85, sideA = place.face + off, sideB = place.face - off, gap = a => Math.abs(Math.atan2(Math.sin(a - yaw), Math.cos(a - yaw)));
   yawGoal = gap(sideA) < gap(sideB) ? sideA : sideB;
   $('prompt').classList.remove('on');
-  $('use').textContent = 'Stand';
+  $('use').textContent = place.path ? 'Skip' : 'Stand';
   earn('seat');
-  if (it.id === 'piano') pianoMode.enter();
 }
 // `keep`: the song at the piano is left playing.
 function stand(keep = false) {
   // Asked to stand while still sitting down: finish sitting, then stand straight back up.
-  if (mode === 'sit' && sitMove) { sitMove.thenStand = true; sitMove.keep = keep; return; }
+  if (mode === 'sit' && sitMove) { sitMove.thenStand = sitMove.fast = true; sitMove.keep = keep; return; }
   if (mode !== 'sit') return;
   pianoMode.exit(keep); me.root.visible = true;
   mode = 'rising';
   // Up first, then a step back out to where I stood, clear of the seat.
-  sitMove = { clip: seat.clips[2], from: pos.clone(), to: standAt(seat.at), f0: facing, f1: facing, t: 0, by: STAND_UP, then: () => {
+  sitMove = { clip: seat.clips[2], from: pos.clone(), to: standAt(seat.at), f0: facing, f1: facing, t: 0, by: STAND_UP, path: seat.path, secs: seat.secs && seat.secs * UP_IN, up: true, then: () => {
     mode = 'walk'; seat = null; makeRoom(); me.endOneShot(); phys?.place(pos); physAt.copy(pos); $('use').textContent = 'Use';
   } };
 }
 // Brings the camera round me by itself, toward `to`, no faster than `most` (radians a second).
 function swing(to, dt, most = Infinity) { yaw += THREE.MathUtils.clamp(wrap(to - yaw) * 3, -most, most) * dt; lastLook = performance.now(); }
+// Asked again on the way down to a seat or up from it: the rest of that way in no time. False when there is none, or it is done already.
+const hurry = () => !!sitMove?.path && !sitMove.fast && (sitMove.fast = true);
 // Moves the character through a sit or a stand, turning and gliding as pure/sitway.js says. BH-22 in the way rolls out of it first.
 const BOT_WAIT = 3;
 function tickSit(dt) {
@@ -620,9 +633,15 @@ function tickSit(dt) {
     me.playOnce(m.clip, true);
     m.clip = null;
   }
-  m.t = Math.min(1, m.t + dt / SIT_TIME);
+  m.t = Math.min(1, m.t + (dt * (m.path && m.fast ? HURRY : 1)) / (m.secs || SIT_TIME));
   const { gone, turned } = moved(m.by, m.t);
-  pos.lerpVectors(m.from, m.to, gone);
+  if (m.path) {
+    const [out, ahead, pulled] = onPath(m.path, m.up ? 1 - m.t : m.t);
+    // Where I came to a stop is a hand off where the path begins: that goes in the first steps.
+    pos.set(out, 0, ahead).applyAxisAngle(UP, m.f1).add(m.up ? m.from : m.to);
+    if (!m.up) pos.addScaledVector(m.off ||= m.from.clone().sub(pos), 1 - moved(m.by, Math.min(1, m.t * 2)).gone);
+    me.setOnce(m.t); grand.pulled = pulled;
+  } else pos.lerpVectors(m.from, m.to, gone);
   let d = m.f1 - m.f0; d = Math.atan2(Math.sin(d), Math.cos(d));
   facing = prevFacing = m.f0 + d * turned;
   me.root.position.copy(pos);
@@ -636,7 +655,7 @@ function tickSit(dt) {
 // Seen from my place the painting is straight ahead of a camera turned to FRONT.
 const FRONT = Math.PI;
 let cameFrom = 0;
-const toGaze = () => mode === 'walk' && route?.how.face !== undefined;
+const toGaze = () => mode === 'walk' && route?.how.face !== undefined && !route.how.seat;
 function lookClose() {
   if (toGaze()) return leaveGaze();
   if (rollT > 0) return;
@@ -855,6 +874,7 @@ addEventListener('keydown', e => {
   }
   keys.add(e.code);
   if (mode === 'sit' && e.code === 'KeyE' && creatures.storyOffer()) { openBook('fire'); return; }
+  if (e.code === 'KeyE' && hurry()) return;
   if (mode === 'sit' && (e.code === 'KeyE' || e.code === 'Escape' || MOVES.test(e.code))) { stand(); return; }
   if (e.code === 'KeyE' && mode === 'walk' && near) act(near);
   if (e.code === 'KeyH' && mode === 'walk') me.nextHead();
@@ -986,6 +1006,7 @@ $('cmd').addEventListener('keydown', e => {
 });
 makeCmdFill($('cmd'), screens.commands);
 $('use').addEventListener('click', () => {
+  if (hurry()) return;
   if (mode === 'desk') leaveDesk(); else if (mode === 'sit') stand(); else if (mode === 'gaze') leaveGaze(); else if (mode === 'range') range.exit(); else if (mode === 'scope') scope.exit(); else if (mode === 'pens') pens.exit(); else if (mode === 'saber') saber.exit(); else if (near) act(near);
 });
 $('story').addEventListener('click', () => openBook('fire'));
@@ -1315,7 +1336,7 @@ function step(stamp) {
   lights.tick(dt, out3d ? out3d.light.dayK : 0, pos);
   // After the switch, so the sun takes this frame's lamp level back out, not the last one's.
   if (out3d) sunbeams.tick(dt);
-  pianoMode.tick(dt); pianoLamp.tick(dt, audio.piano.playing, pianoMode.struck); sheetMusic.tick(dt, pianoMode.sheet, pianoMode.active);
+  grand.tick(); pianoMode.tick(dt); pianoLamp.tick(dt, audio.piano.playing, pianoMode.struck); sheetMusic.tick(dt, pianoMode.sheet, pianoMode.active);
   audio.setListener(camera.position, camera.getWorldDirection(tmpP));
   audio.tick();
   ambience(dt);

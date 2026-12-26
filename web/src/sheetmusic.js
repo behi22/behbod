@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { score, spreadAt, spreadOfBar, barAt, onDesk, TURN } from './pure/sheet.js';
+import { score, spreadAt, spreadOfBar, barAt, ON_PAGES, TURN } from './pure/sheet.js';
 import { drawSide, sheetState, PAGE } from './sheetdraw.js';
 import { SONGS } from './audio/pure/songs.js';
 import { penOf } from './pure/pen.js';
@@ -40,8 +40,8 @@ export function makeSheetMusic({ scene, meta, sheet, texture, leaf: leafTex }) {
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, W / 2), W * 1.2);
     leaf.add(new THREE.Mesh(geo, mat));
   }
-  // The sheet was modelled upright in front of the leaning desk, which hid its lower half: it is laid on the desk.
-  const lay = onDesk(), b2t = ([x, y, z]) => new THREE.Vector3(x, z, -y);
+  // The sheet is modelled upright: it is laid on the open book.
+  const lay = ON_PAGES, b2t = ([x, y, z]) => new THREE.Vector3(x, z, -y);
   const from = b2t(at.center), to = b2t(at.center.map((v, i) => v + lay.move[i]));
   const tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), lay.tilt);
   sheet.updateMatrix();

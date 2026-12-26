@@ -1,3 +1,4 @@
+import { Texture } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { arrived } from './pure/loadbar.js';
 import { floatJoints } from './joints.js';
@@ -28,6 +29,7 @@ export function makeLoader(onProgress) {
   }
   return {
     async glb(url) { const b = await bytes(url); return new Promise((ok, fail) => loader.parse(b.buffer, '', gltf => { floatJoints(gltf.scene); ok(gltf); }, fail)); },
+    async picture(url) { const t = new Texture(await createImageBitmap(new Blob([await bytes(url)], { type: 'image/webp' }), { imageOrientation: 'flipY' })); t.flipY = false; t.needsUpdate = true; return t; },
     // The metadata is tiny and arrives before the models start, so it stays off the progress bar.
     async json(url) { const res = await fetch(url); if (!res.ok) throw new Error(`could not load ${url} (${res.status})`); return res.json(); },
   };

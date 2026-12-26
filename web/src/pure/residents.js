@@ -29,7 +29,7 @@ export const sightBoxes = meta => [...airBoxes(meta.colliders), ...CHAIR_BACK, S
 // she curls up. `pet`: where I walk to pet her there.
 export const SEATS = {
   chair: { reach: [20.7, 2.0, 0.45], step: [20.95, 1.9, 0.45], seat: [20.47, 1.2, 1.0], pet: [20.55, 1.7, 0.45] },
-  bench: { reach: [19.95, 9.35, 0], by: [19.3, 10.0, 0.3], seat: [18.5, 10.03, 0.87], pet: [19.0, 9.97, 0.3] },
+  bench: { reach: [19.95, 9.35, 0], by: [19.3, 9.8, 0.3], seat: [18.5, 9.83, 0.874], pet: [19.0, 9.77, 0.3] },
 };
 
 // The pen lying along the desk's front edge, in its one free corner (blender/zones/desklayout.json). `from`, `sit`, `face`,

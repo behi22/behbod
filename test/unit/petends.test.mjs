@@ -34,7 +34,7 @@ async function trot(S, who, from, to, speed, way = nav.path(from, to)) {
 }
 // No joint's step changes by more than this from one frame to the next; in a run over level floor it is 55.
 const JOLT = 70, WAYS = [['jessi', 0.6, [17.12, 10.2, 0.3], [18.52, 9.57, 0.3]], ['jessi', 1.3, [16.9, 10.98, 0.3], [18.9, 13.07, 0]], ['jessi', 1.3, [19.89, 10.21, 0.15], [17.49, 11.49, 0.3]], ['jessi', 2.6, [19.48, 12.4, 0.15], [15.95, 10.75, 0]], ['pishi', 1.3, [17.12, 10.2, 0.3], [18.52, 9.57, 0.3]], ['pishi', 2.6, [17.12, 10.2, 0.3], [18.52, 9.57, 0.3]],
-  ['pishi', 2.6, [19.5, 10.4, 0.3], [17.91, 9.75, 0.3]], ['pishi', 0.6, [18.71, 9.39, 0.15], [20.86, 11.92, 0]], ['jessi', 1.3, [19.5, 10.4, 0.3], [17.91, 9.75, 0.3]]];
+  ['pishi', 2.6, [19.5, 10.4, 0.3], [17.91, 9.75, 0.3]], ['pishi', 0.6, [18.71, 9.185, 0.15], [20.86, 11.92, 0]], ['jessi', 1.3, [19.5, 10.4, 0.3], [17.91, 9.75, 0.3]]];
 test('round and over the piano\'s round step at any pace: no paw drops off it in a frame, and no spring or edge throws her body up', { skip }, async () => {
   const S = await house([2, 2, 0], { ...PARKED, jessi: [[2, 13, 0], 'sniff'] });
   for (const [who, speed, from, to] of WAYS) { S.lay(who === 'jessi' ? 'pishi' : 'jessi', who === 'jessi' ? [14.5, 4, 0.45] : [2, 13, 0], who === 'jessi' ? 'sit' : 'sniff'); const { jolt } = await trot(S, who, from, to, speed); assert.ok(jolt.mm <= JOLT, `${who} at ${speed} from ${from} to ${to}: ${say(jolt)}`); }

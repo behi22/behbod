@@ -71,7 +71,7 @@ const region = (px, x0, y0, x1, y1) => {
   return { r: r / n, g: g / n, b: b / n, lum: (0.2126 * r + 0.7152 * g + 0.0722 * b) / n };
 };
 // The lamp's bulb and the sheet music, from just off the piano.
-const LAMP_VIEW = [[18.9, 10.25, 1.45], [18.59, 10.66, 1.51]];
+const LAMP_VIEW = [[18.75, 10.13, 1.42], [18.48, 10.58, 1.48]];
 const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]];
 
 (async () => {
@@ -118,7 +118,7 @@ const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]];
     if (want('keys')) {
       const { ctx, p, errs } = await open(b, DESK, { extra: '&way=keys' });
       await sit(p);
-      const down = m => p.evaluate(async k => { const T = await import('three'), i = __piano.lights.root, black = [1, 3, 6, 8, 10].includes(k % 12), mesh = i.getObjectByName(black ? 'piano_blacks' : 'piano_whites'); let n = 0; for (let j = 21; j < k; j++) if ([1, 3, 6, 8, 10].includes(j % 12) === black) n++; const M = new T.Matrix4(); mesh.getMatrixAt(n, M); return new T.Euler().setFromRotationMatrix(M).x; }, m);
+      const down = m => p.evaluate(k => __piano.grand.keys[k - 20], m);
       const before = [await down(60), await down(61)];
       await p.keyboard.down('KeyA'); await p.keyboard.down('KeyW'); await p.waitForTimeout(400);
       const held = [await down(60), await down(61), await down(62)];
@@ -132,7 +132,6 @@ const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]];
       const slid = await p.evaluate(() => __loft.pianoMode.state.lit); await p.mouse.up(); await p.waitForTimeout(80);
       const none = await p.evaluate(() => __loft.pianoMode.state.lit);
       check('the mouse plays the real keys and slides along them, one key at a time', one.length === 1 && slid.length === 1 && slid[0] > one[0] + 3 && !none.length, JSON.stringify({ one, slid, none }));
-      check('the old short keys are gone from under them', await p.evaluate(() => __piano.lights.cleared > 0));
       check('keys: no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
       await ctx.close();
     }

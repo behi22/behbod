@@ -7,7 +7,7 @@ import { makePierce, HEADS, CLOTHES } from './pierce.mjs';
 import { matrices, skinned } from './figure.mjs';
 import { seatShapes } from './seatshapes.mjs';
 import { ease } from '../../web/src/pure/tier.js';
-import { SIT_BACK, SIT_WAY, STAND_UP, moved } from '../../web/src/pure/sitway.js';
+import { SIT_BACK, SIT_WAY, STAND_UP, moved, onPath } from '../../web/src/pure/sitway.js';
 
 // Every clip of the library the page plays standing up: how far a hand, a finger or a sleeve goes into him or what he wears,
 // in millimetres, 30 times a second. SIT_FULL=1 looks at every point of his hands and at the whole of every loop.
@@ -29,11 +29,11 @@ const FRAME = 1 / 30;
 // first and only then pin the new one. On the seats his arms are left out: they lie on him, not in him (the tests after this).
 const tips = ['hand_l', 'hand_r', 'middle_03_l', 'middle_03_r', 'thumb_03_l', 'thumb_03_r'].map(n => fig.bones.findIndex(b => b.name === n));
 const ARM = /^(clavicle|upperarm|lowerarm|hand|index|middle|ring|pinky|thumb)_/, SEATS = Object.entries(info.families);
-test('he sits the way he chose', () => {
+for (const [what, chosen, pin] of [['on every seat and at the desk', SEATS.filter(([n]) => n !== 'piano'), '2102de824d628a07'], ['at the piano', SEATS.filter(([n]) => n === 'piano'), '7300851751a9f176']]) test(`he sits the way he chose ${what}`, () => {
   const sum = createHash('sha256'), add = (clip, times, all = true) => { for (const t of times) { const rig = fig.rig(); fig.clips[clip].pose(rig, t); rig.fk(); fig.bones.forEach((b, i) => (all || !ARM.test(b.name)) && sum.update(`${b.name} ${[...rig.WP[i]].map(v => Math.round(v * 2000))};`)); } };
-  add('SitPoses', [info.stand, 2, 3].map(f => f / info.fps)); add('SitPoses', SEATS.flatMap(([, f]) => [f.sat, f.a, f.b]).map(f => f / info.fps), false);
+  add('SitPoses', [info.stand, 2, 3].map(f => f / info.fps)); add('SitPoses', chosen.flatMap(([, f]) => [f.sat, f.a, f.b]).map(f => f / info.fps), false);
   for (const c of ['Sitting_Enter', 'Sitting_Idle_Loop', 'Sitting_Exit']) add(c, [0, 0.25, 0.5, 0.75, 1].map(k => k * fig.clips[c].secs));
-  assert.equal(sum.digest('hex').slice(0, 16), '986a08bb6b0b42e0');
+  assert.equal(sum.digest('hex').slice(0, 16), pin);
 });
 // Where his wrists and his middle fingers' tips lay on each seat before they were lifted out of what he wears, in millimetres
 // (out, up, ahead; left, then right): the gesture he likes, so each stays within WRIST and TIP of it.
@@ -62,10 +62,10 @@ for (const [seat, f] of SEATS) test(`${seat}: his hands lie on him and not in hi
 // The way down to each seat as the page plays it (me.js; up is the same way back): his body by way of the chair, or by a way of
 // its own in straight lines, and his arms by places of theirs.
 function along(keys, t, soft = ease) { const k = Math.max(0, keys.findIndex(q => q[1] >= t) - 1), [[a, ta], [b, tb]] = [keys[k], keys[k + 1]], rig = fig.rig(); fig.clips.SitPoses.pose(rig, a / info.fps); fig.clips.SitPoses.pose(rig, b / info.fps, soft((t - ta) / (tb - ta))); return rig; }
-function way(f, t) { const rig = along([[info.stand, 0], ...(f.way || (f.mid ? [[f.mid, 0.45]] : [])), [f.sat, 1]], t, f.way ? u => u : ease), arms = along([[info.stand, 0], ...(f.over || []), [f.sat, 1]], t); fig.bones.forEach((b, i) => ARM.test(b.name) && rig.Q[i].set(arms.Q[i])); rig.fk(); return rig; }
+function way(f, t) { const rig = along([[info.stand, 0], ...(f.way || (f.mid ? [[f.mid, 0.45]] : [])), [f.sat, 1]], t, f.way ? u => u : ease); if (!f.over?.length) { rig.fk(); return rig; } const arms = along([[info.stand, 0], ...(f.over || []), [f.sat, 1]], t); fig.bones.forEach((b, i) => ARM.test(b.name) && rig.Q[i].set(arms.Q[i])); rig.fk(); return rig; }
 for (const [seat, f] of SEATS) test(`down to ${seat} and up again his hands go through nothing and do not snap`, () => {
-  const r = worst(u => way(f, u), 1, 1 / 30, true); let most = 0, was = null;
-  for (let i = 0; i <= 30; i++) { const rig = way(f, i / 30), now = tips.map(n => [...rig.WP[n]]); if (was) now.forEach((p, n) => { most = Math.max(most, 100 * Math.hypot(...p.map((x, c) => x - was[n][c]))); }); was = now; }
+  const frames = Math.round(30 * (f.secs || 1)), r = worst(u => way(f, u), 1, 1 / frames, true); let most = 0, was = null;
+  for (let i = 0; i <= frames; i++) { const rig = way(f, i / frames), [out, ahead] = f.path ? onPath(f.path, i / frames) : [0, 0], now = tips.map(n => { const [x, y, z] = rig.WP[n]; return [x + out, y, z + ahead]; }); if (was) now.forEach((p, n) => { most = Math.max(most, 100 * Math.hypot(...p.map((x, c) => x - was[n][c]))); }); was = now; }
   console.log(`# way to ${seat}: worst ${r.top.toFixed(1)} mm (${r.where}), ${most.toFixed(1)} cm a frame`); assert.ok(r.top <= 6, `${r.top.toFixed(1)} mm, ${r.where}`); assert.ok(most <= 12.2, `${most.toFixed(1)} cm in a frame`);
 });
 // How deep his thighs, his shins and his shoes go into what he sits down into on the way there and back, in millimetres, turning

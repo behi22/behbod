@@ -9,7 +9,6 @@ the degrees it lies aside, from how it is made or `on_top` of the chair's. `over
 the part of the way.
 """
 BAR = ((0.12, 0.12), (0.22, 0.16), (0.25, 0.18), (0.28, 0.2), (0.3, 0.2))
-KEYS = ((0.15, 0.2), (0.6, 0.35), (0.65, 0.4), (0.65, 0.4), (0.5, 0.35))
 LAP = ((0.12, 0.15), (0.3, 0.2), (0.33, 0.23), (0.36, 0.25), (0.38, 0.24))
 KNEE = ((0.15, 0.18), (0.34, 0.26), (0.36, 0.28), (0.38, 0.28), (0.38, 0.26))
 
@@ -27,17 +26,16 @@ def past(wrist, palm, elbow=(0.6, -1, -0.5)):
     return dict(wrist=wrist, palm=palm, elbow=elbow)
 
 
-# The tea bar's top is at 0.95 m, the piano's keys at 0.7625 and 0.782: over the edge first, never through it.
+# The tea bar's top is at 0.95 m: over its edge first, never through it. The piano's keys are at 0.7625 and 0.782; the way to them
+# is benchway.py's.
 RESTS = {
     'stool': dict(
         l=dict(wrist=(0.190, 0.992, 0.250), palm=(-7, 10, 0), fore=0.03, fingers=flat((0.15, -0.255, -0.24, -0.284, -0.282), BAR)),
         r=dict(wrist=(0.186, 0.994, 0.226), palm=(-7, 10, 0), fore=0.045, fingers=flat((0.15, -0.235, -0.222, -0.266, -0.259), BAR)),
         over=((0.4, dict(l=past((0.190, 1.12, 0.14), (-8, 14, 0)), r=past((0.186, 1.12, 0.14), (-8, 14, 0)))),)),
     'piano': dict(
-        l=dict(wrist=(0.166, 0.832, -0.008), palm=(3, 6, 0), fingers=flat((-0.284, -0.117, -0.184, 0.036, 0.273), KEYS)),
-        r=dict(wrist=(0.174, 0.832, -0.012), palm=(3, 6, 0), fore=0.02, fingers=flat((-0.284, 0.107, -0.182, -0.196, 0.273), KEYS)),
-        over=((0.36, dict(l=past((0.2, 0.985, -0.09), (0, 8, 0), (1, -0.6, -0.4)), r=dict(past((0.208, 0.985, -0.09), (0, 8, 0), (1, -0.6, -0.4)), under=-30))),
-              (0.72, dict(l=past((0.166, 0.892, -0.012), (3, 6, 0)), r=past((0.174, 0.892, -0.012), (3, 6, 0)))))),
+        l=dict(wrist=(0.166, 0.832, -0.008), palm=(3, 6, 0), fingers=((-0.2781, 0.15, 0.2, 0), (-0.1372, 0.6, 0.35, 0), (-0.1779, 0.65, 0.4, 0), (-0.1873, 0.65, 0.4, 0), (0.2819, 0.5, 0.35, 0))),
+        r=dict(wrist=(0.171, 0.832, -0.012), palm=(3, 6, 0), fore=0.02, fingers=((-0.2784, 0.15, 0.2, 0), (0.1123, 0.6, 0.35, 0), (-0.1689, 0.65, 0.4, 0), (-0.191, 0.65, 0.4, 0), (0.2783, 0.5, 0.35, 0)))),
     'sofa': dict(
         l=dict(wrist=(0.1671, 0.7137, -0.2399), palm=(-26.3, 30.7, 13.9), elbow=(0.997, -0.08, 0.02), fore=0.0128, under=45.2, fingers=curled((-0.75, -0.218, -0.271, -0.363, -0.338), LAP)),
         r=dict(wrist=(0.1691, 0.7243, -0.2438), palm=(-30.9, 29.8, 14.6), elbow=(0.86, 0.365, 0.357), fore=0.0289, under=21.9, fingers=curled((-0.75, -0.336, -0.374, -0.45, -0.387), LAP)),

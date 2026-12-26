@@ -39,7 +39,8 @@ FAMILIES = {
     # The balcony's low deck chairs: the hips far enough forward that the knees clear the front board and the shins hang free
     # of it, the shoulders back against the chair's back.
     'recline': dict(seat=0.42, hip_back=0.32, lean=46, feet=(0.24, 0.076), spread=0.14, hands='belly', head=-22, mid='chair'),
-    'piano':   dict(seat=0.57, hip_back=0.30, lean=-7, feet=(0.12, 0.076), spread=0.13, hands='keys', head=-12, mid='chair'),
+    # The piano's bench, 0.574 m high, 0.1 m of it ahead of his hips as he has pulled it in (benchway.py has the way there).
+    'piano':   dict(seat=0.585, hip_back=0.30, lean=-7, feet=(0.12, 0.081), spread=0.13, hands='keys', head=-12, mid=None),
     # The window seat: back against the pillows on the glass, knees up, feet on the cushion.
     'nook':    dict(seat=0.53, hip_back=0.14, lean=14, feet=(0.06, 0.60), spread=0.10, hands='knees', head=-8, mid=None, knees_up=True),
     # The lounge's sofa and armchairs, sized to the character: a cushion 0.45 m high and 0.47 m deep to the back cushions,
@@ -437,6 +438,7 @@ def add_sitting(arm, out_json=None):
     and where each family's hips land. The page builds the sit-down, idle and stand-up motions from these poses: one
     clip of a few dozen frames instead of thirty clips, each of which the exporter would describe bone by bone."""
     import json
+    from . import benchway
     stand = pose_from_action(arm, 'Idle_Loop')
     chair = pose_from_action(arm, 'Sitting_Idle_Loop')
     crouch = pose_from_action(arm, 'Crouch_Idle_Loop')
@@ -452,6 +454,13 @@ def add_sitting(arm, out_json=None):
         f += 3
     for fam, spec in FAMILIES.items():
         sat = dict(keys)[frames[fam]['sat']]
+        if fam == 'piano':
+            _, *body, _ = steps = benchway.way(arm, stand, sat, spec['rest'])
+            frames[fam] |= {'secs': benchway.LONG, 'way': [[f + i, round(t / benchway.LONG, 5)] for i, (_, t, *_) in enumerate(body)],
+                            'path': [[round(v, 4) for v in (t / benchway.LONG, *root, k)] for _, t, root, k in steps]}
+            keys += [(f + i, pose) for i, (pose, *_) in enumerate(body)]
+            f += len(body)
+            continue
         if fam in WAYS:
             body, soft = body_way(arm, stand, sat, WAYS[fam]), lambda u: u
             frames[fam]['way'] = [[f + i, t] for i, (_, t) in enumerate(body[1:-1])]

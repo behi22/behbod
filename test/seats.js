@@ -27,17 +27,20 @@ const FEET_UP = { stool: 0.30, egg: 0.17, nook: 0.53, sofa: 0.065, club: 0.07 };
     await p.evaluate(q => { __loft.pos.set(q.x, q.y + 0.05, q.z); }, b2t(...s.at));
     await p.waitForTimeout(500);
     await p.evaluate(id => __loft.act(id), s.id);
-    await p.waitForTimeout(2200);
+    // To the piano he comes in from the bench's end.
+    const slow = s.kind === 'piano';
+    await p.waitForTimeout(slow ? 5500 : 2200);
     const r = await p.evaluate(([seat, at]) => {
       const L = __loft, w = n => L.me.bones[n].getWorldPosition(new L.me.root.position.constructor());
       const hip = w('pelvis'), fl = w('foot_l'), fr = w('foot_r');
       const target = { x: seat[0], y: seat[2], z: -seat[1] };
       return { mode: L.mode, hipOff: Math.hypot(hip.x - target.x, hip.y - target.y, hip.z - target.z), feet: Math.min(fl.y, fr.y) - at[2] };
     }, [s.seat, s.at]);
-    const deep = await p.evaluate(inSeat), most = Math.max(0, ...['body', 'legs'].map(k => deep[k]?.mm || 0));
+    // At the piano the view is through his own eyes, and he is hidden.
+    const deep = await p.evaluate(`__loft.me.root.visible = true; (${inSeat})()`), most = Math.max(0, ...['body', 'legs'].map(k => deep[k]?.mm || 0));
     await p.screenshot({ path: `${OUT}/seat-${s.id}.png` });
     await p.keyboard.press('Escape');
-    await p.waitForTimeout(1400);
+    await p.waitForTimeout(slow ? 4000 : 1400);
     const after = await p.evaluate(() => __loft.mode);
     // The ankle joint sits about 7 cm above the sole.
     const feetWant = (FEET_UP[s.kind] || 0) + 0.07, feetOff = Math.abs(r.feet - feetWant);

@@ -93,7 +93,7 @@ function sitClips(anims, info) {
   const out = [];
   for (const [fam, p] of Object.entries(info.families)) {
     // To each seat my arms take a way of their own, and back up the same way, so my hands go through nothing.
-    const over = p.over, body = p.way || (p.mid ? [[p.mid, 0.45]] : []), back = keys => keys.map(([frame, t]) => [frame, 1 - t]).reverse(), close = !!p.way;
+    const over = p.over?.length ? p.over : undefined, body = p.way || (p.mid ? [[p.mid, 0.45]] : []), back = keys => keys.map(([frame, t]) => [frame, 1 - t]).reverse(), close = !!p.way;
     out.push(clip(`Sit_${fam}_Enter`, [[info.stand, 0], ...body, [p.sat, 1]], over && [[info.stand, 0], ...over, [p.sat, 1]], close));
     out.push(clip(`Sit_${fam}_Exit`, [[p.sat, 0], ...back(body), [info.stand, 1]], over && [[p.sat, 0], ...back(over), [info.stand, 1]], close));
     out.push(clip(`Sit_${fam}_Loop`, [[p.sat, 0], [p.a, 1], [p.sat, 2], [p.b, 3], [p.sat, 4]]));
@@ -239,6 +239,8 @@ export function makeMe(scene, gltf, opts) {
   for (const [n] of [...LOCO, ...CROUCH]) if (STRIDE[n] && acts[n]) acts[n].timeScale = 0;
   const weight = new Map(Object.values(acts).map(a => [a, 0]));
   let phase = 0, layer = 1, oneShot = null, oneShotEnd = 0, crouchK = 0;
+  // The one-shot shown at `k` of its length, for one that goes by where I am and not by the clock.
+  function setOnce(k) { if (oneShot) { oneShot.paused = true; oneShot.time = k * oneShot.getClip().duration; } }
   // `cut`: seconds of it to play before the moves underneath take back over (0, all of it).
   function playOnce(name, hold = false, cut = 0) {
     const a = acts[name];
@@ -434,7 +436,7 @@ export function makeMe(scene, gltf, opts) {
 
   dress();
   return {
-    root, bones, acts, headNow, nextHead, dress, playOnce, holdPose, animate, kneel, placeShadow, lookAround, tickMosaic, drawFace, warm,
+    root, bones, acts, headNow, nextHead, dress, playOnce, setOnce, holdPose, animate, kneel, placeShadow, lookAround, tickMosaic, drawFace, warm,
     endOneShot() { oneShot = null; },
     get oneShot() { return oneShot; },
     get crouchK() { return crouchK; },
