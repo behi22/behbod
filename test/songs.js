@@ -1,8 +1,9 @@
 // The piano's screen on a computer and a phone: sitting down is free play on all 88 keys, with letters and a MIDI keyboard of
 // one's own; the songs are books, opened from there and back; a song played for you is on its open pages, every note lit as it
 // sounds, and can be moved in, slowed and repeated; a lesson waits or keeps time; standing up fades the song out, or leaves it
-// on with a way to stop it anywhere; the records (?songs=vinyl); everything whole at every size, in every look.
-//   LOFT_URL=http://127.0.0.1:8957 node test/songs.js [free|midi|books|listen|pages|learn|stand|fit|phone|mix|vinyl|all] [picture folder]
+// on with a way to stop it anywhere; the records (?songs=vinyl), the song book in both its
+// layouts (?menu=a|b) and every binding (?books=); everything whole at every size, in every look.
+//   LOFT_URL=http://127.0.0.1:8957 node test/songs.js [free|midi|books|bound|listen|pages|learn|stand|fit|phone|mix|vinyl|all] [picture folder]
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810', ONLY = process.argv[2] || 'all', SHOTS = process.argv[3] || null;
@@ -41,7 +42,7 @@ const fits = (p, finger) => p.evaluate(async touch => {
   const R = document.querySelector('.pn-books') || document.querySelector('.ps'), book = R.matches('.pn-books'), bad = [];
   const list = [...R.querySelectorAll(book ? 'h2, .up, .bk-info h3, .bk-info p, .bk-act button, .bk-shelf' : '.ps-song, .ps-turn button, .ps-up button, .ps-time, .ps-row button, .ps-keys, .ps-map, .ps:not([data-letters="light"]) .ps-rail')].filter(e => e.getClientRects().length).map(e => [e.className || e.textContent.slice(0, 20), e, e.getBoundingClientRect()]);
   if (!book) { const s = document.getElementById('snd'); list.push(['sound', s, s.getBoundingClientRect()]); }
-  const art = R.querySelector('.bk-item.on .bk-cover'); if (art) list.push(['cover', art, art.getBoundingClientRect()]);
+  const art = R.querySelector('.bk-item.on .bd-cover'); if (art) { const r = art.getBoundingClientRect(), painted = [0.019, 0.034, 0.019, 0.0135]; list.push(['cover', art, new DOMRect(r.x + r.width * painted[0], r.y + r.height * painted[1], r.width * (1 - painted[0] - painted[2]), r.height * (1 - painted[1] - painted[3]))]); } // the book itself, not the clear margin round it in its picture (ROUND in bookform.js)
   for (const [n, e, r] of list) {
     if (r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) bad.push(`${n} is off the screen`);
     if (e.matches('button') && e.scrollWidth > e.clientWidth + 1) bad.push(`"${e.textContent}" is cut`);
@@ -115,38 +116,65 @@ const RUN = {
     check('midi: no page errors', !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
   },
   async books(b) {
-    const { ctx, p, errs } = await sit(b, DESK, 'shelf=all');
+    const { ctx, p, errs } = await sit(b, DESK, '');
     await p.keyboard.press('Enter');
     await until(p, () => document.querySelector('.pn-books')); await p.waitForTimeout(900); await shot(p, 'books');
-    const at = await p.evaluate(() => { const R = document.querySelector('.pn-books'); return { parts: [...R.querySelectorAll('h4')].map(h => [h.textContent, h.nextSibling.children.length]), title: R.querySelector('h3').textContent, by: R.querySelector('.bk-info p').textContent, persian: /[\u0600-\u06ff]/.test(R.textContent), ribbons: R.querySelectorAll('.bk-rib').length, up: R.querySelector('.up').textContent }; });
-    check("books: Behbod's four favorites on a shelf of their own, thirteen others; the name in English, with who wrote it", JSON.stringify(at.parts) === '[["Closest to my heart",4],["All the others",13]]' && at.title === 'Golden Dreams' && /Javad Maroufi.*Arranged by Behbod/.test(at.by) && !at.persian && at.ribbons === 4 && at.up === 'EscBack', JSON.stringify(at));
-    const seen = []; for (let i = 0; i < 17; i++) { await p.keyboard.press('ArrowRight'); seen.push(await p.evaluate(() => [document.querySelector('.bk-info h3').textContent, document.querySelector('.bk-info b').textContent])); }
+    const at = await p.evaluate(() => { const R = document.querySelector('.pn-books'), names = [...R.querySelectorAll('.bk-row button')].map(e => e.getAttribute('aria-label')); return { names, parts: R.querySelectorAll('h4').length, title: R.querySelector('h3').textContent, by: R.querySelector('.bk-info p').textContent, persian: /[\u0600-\u06ff]/.test(R.textContent), up: R.querySelector('.up').textContent, over: R.querySelectorAll('.prompt, .pring').length, play: R.querySelector('.bk-main').textContent, key: !!R.querySelector('.bk-main kbd') }; });
+    const plain = at.names.map(n => n.replace(', a favorite', '')), az = [...plain].sort((x, y) => x.localeCompare(y, 'en', { numeric: true }));
+    check("books: one row of seventeen from A to Z, Behbod's four favorites marked; it opens at Golden Dreams, with who wrote it", at.names.length === 17 && plain.join() === az.join() && !at.parts && at.names.filter(n => /favorite/.test(n)).length === 4 && at.title === 'Golden Dreams' && /Javad Maroufi.*Arranged by Behbod/.test(at.by) && !at.persian && at.up === 'EscBack', JSON.stringify(at));
+    check('books: nothing hangs over the book; Enter is on the play button', !at.over && at.play === 'Play' && at.key, JSON.stringify(at));
+    const mark = await p.evaluate(() => [...document.querySelectorAll('.bk-row button')].map(t => { const s = t.querySelector('.bk-small'); return [t.getAttribute('aria-current') === 'true', getComputedStyle(s.querySelector('canvas')).opacity, getComputedStyle(s, '::after').opacity].join(); }));
+    check('books: the open one is marked on the shelf by a line round it, in full colour like the rest', mark.filter(m => m === 'true,1,1').length === 1 && mark.filter(m => m === 'false,1,0').length === 16, JSON.stringify(mark));
+    const seen = []; for (let i = 0; i < 17; i++) { await p.keyboard.press('ArrowRight'); seen.push(await p.evaluate(() => [document.querySelector('.bk-info h3').textContent, document.querySelector('.bk-by').textContent])); }
     check('books: the arrows go round all seventeen and home again, each with who wrote it', new Set(seen.map(s => s[0])).size === 17 && seen.at(-1)[0] === 'Golden Dreams' && seen.every(s => s[1].length > 5), JSON.stringify(seen.at(-1)));
-    // The ring on the open book's top edge, the E just over it.
-    await p.waitForTimeout(800);
-    const mark = await p.evaluate(() => { const q = document.querySelector('.bk .prompt').getBoundingClientRect(), o = document.querySelector('.bk .pring').getBoundingClientRect(), t = document.querySelector('.bk-item.on .bk-board').getBoundingClientRect(); return [o.x + 6 - (t.x + t.width / 2), o.y + 6 - t.y, o.y - q.bottom]; });
-    check('books: the ring is on the top edge of the open book, the E just over it', Math.abs(mark[0]) < 3 && Math.abs(mark[1]) < 3 && mark[2] > 0 && mark[2] < 40, JSON.stringify(mark));
     await p.locator('.bk-row button[aria-label="North Shore Lights"]').click(); await p.waitForTimeout(300);
-    const own = await p.evaluate(() => [document.querySelector('.bk-info p').textContent, document.querySelectorAll('.bk-act button').length, document.querySelectorAll('.bk-item.plays').length]);
-    check('books: every one of the seventeen can be heard and learned, his own pieces under his own name', /Behbod/.test(own[0]) && !/arranged/i.test(own[0]) && own[1] === 2 && own[2] === 17, JSON.stringify(own));
-    const tabs = []; for (let i = 0; i < 20; i++) { await p.keyboard.press('Tab'); tabs.push(await p.evaluate(() => (document.activeElement.closest('.pn-books') ? 1 : 0))); }
+    const own = await p.evaluate(() => [document.querySelector('.bk-info p').textContent, document.querySelectorAll('.bk-act button').length]);
+    check('books: his own pieces are under his own name, to hear and to learn', /By Behbod/.test(own[0]) && !/arranged/i.test(own[0]) && own[1] === 2, JSON.stringify(own));
+    const tabs = []; for (let i = 0; i < 12; i++) { await p.keyboard.press('Tab'); tabs.push(await p.evaluate(() => (document.activeElement.closest('.pn-books') ? 1 : 0))); }
     await p.keyboard.press('Escape');
     check('books: Tab stays in the menu, Esc goes back to the piano, still seated', tabs.every(Boolean) && await p.evaluate(() => !document.querySelector('.pn') && __loft.mode === 'sit'));
-    await ctx.close();
-    const site = await sit(b, DESK, '');
-    await site.p.keyboard.press('Enter'); await until(site.p, () => document.querySelector('.pn-books'));
-    check('books: on the site all seventeen are on the shelves, his favorites first', await site.p.evaluate(() => { const L = [...document.querySelectorAll('.bk-row button')].map(e => e.getAttribute('aria-label')); return L.length === 17 && L.slice(0, 4).join() === 'Golden Dreams,Clair de Lune,On the Nature of Daylight,Idea 10'; }));
-    check('books: no page errors', !errs.length && !site.errs.length, [...errs, ...site.errs].slice(0, 3).join(' | ')); await site.ctx.close();
+    // The other way of laying them out: his favorites on a shelf of their own, the arrows going up and down the rows too.
+    await p.evaluate(() => { __loft.pianoMode.set({ menu: 'b' }); __loft.pianoMode.songs(); }); await p.waitForTimeout(900); await shot(p, 'books-b');
+    const two = await p.evaluate(() => { const T = document.querySelector('.bk-shelf'); return [...T.querySelectorAll('.bk-part')].map(d => [d.querySelector('h4').textContent, [...d.querySelectorAll('button')].map(e => e.getAttribute('aria-label').replace(', a favorite', ''))]); });
+    const name = () => p.evaluate(() => document.querySelector('.bk-info h3').textContent), way = []; for (const k of ['ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowUp']) { await p.keyboard.press(k); way.push(await name()); }
+    check('books: favorites first, then the others, each from A to Z', two.length === 2 && two[0].join('|') === 'Closest to my heart|Clair de Lune,Golden Dreams,Idea 10,On the Nature of Daylight' && two[1][0] === 'All the others' && two[1][1].length === 13 && two[1][1][0] === 'Beanie', JSON.stringify(two));
+    check('books: up and down go to the row over and under, and stop at the ends', way[0] === two[1][1][1] && way[1] === two[1][1][6] && way[2] === way[0] && way[3] === 'Golden Dreams' && way[4] === 'Golden Dreams', JSON.stringify(way));
+    check('books: no page errors', !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
+  },
+  // Every book in every binding (?books=...): each picture in, the chosen one open and its pages out, the rest shut.
+  async bound(b) {
+    const { ctx, p, errs } = await sit(b, DESK, 'books=cloth');
+    const look = () => p.evaluate(() => {
+      const turned = e => { const m = new DOMMatrix(getComputedStyle(e).transform); return Math.round(Math.atan2(-m.m13, m.m11) * 180 / Math.PI); }, items = [...document.querySelectorAll('.bk-item')], on = document.querySelector('.bk-item.on');
+      const blank = [...document.querySelectorAll('.bd-cover > canvas, .bd-body canvas, .bk-row canvas')].filter(c => { const g = c.getContext('2d').getImageData(c.width >> 1, c.height >> 1, 1, 1).data; return c.width < 100 || g[3] < 250; }).length;
+      const c = on.querySelector('.bd-cover').getBoundingClientRect(), s = document.querySelector('.bk-stage').getBoundingClientRect(), pages = [...on.querySelectorAll('.bd-page')].map(e => e.getBoundingClientRect());
+      // What is painted, not the clear margin round it in the picture.
+      const drawn = e => { const r = e.getBoundingClientRect(), v = e.querySelector('canvas'); if (e.matches('.bd-page')) return r; const q = document.createElement('canvas'); q.width = 100; q.height = 100; const g = q.getContext('2d'); g.drawImage(v, 0, 0, 100, 100); const d = g.getImageData(0, 0, 100, 100).data, X = [], Y = []; for (let k = 0; k < 1e4; k++) if (d[k * 4 + 3] > 128) { X.push(k % 100); Y.push(k / 100 | 0); } const x0 = Math.min(...X), y0 = Math.min(...Y), x1 = Math.max(...X) + 1, y1 = Math.max(...Y) + 1; return { left: r.left + r.width * x0 / 100, right: r.left + r.width * x1 / 100, top: r.top + r.height * y0 / 100, bottom: r.top + r.height * y1 / 100 }; };
+      const out = [...on.querySelectorAll('.bd-body, .bd-cover, .bd-page')].map(e => [e.className, drawn(e)]).filter(([, r]) => r.left < 2 || r.right > innerWidth - 2 || r.left < s.left - 2 || r.right > s.right + 2 || r.top < s.top - 2 || r.bottom > s.bottom + 2).map(([n, r]) => [n, r.left - s.left, r.top - s.top, s.right - r.right, s.bottom - r.bottom].map(v => (v > 0 || v < 0 ? Math.round(v) : v)).join(' '));
+      const others = [...new Set(items.filter(i => i !== on).map(i => turned(i.querySelector('.bd-cover'))))];
+      return { title: document.querySelector('.bk-info h3').textContent, blank, others: others.length, open: turned(on.querySelector('.bd-cover')) - others[0], pages: Math.round(Math.max(...pages.map(r => r.right)) - c.right), out };
+    });
+    for (const set of ['cloth', 'lacquer']) {
+      await p.evaluate(s => { const m = __loft.pianoMode; document.querySelector('.pn-books .up')?.click(); m.set({ books: s }); return m.warm(); }, set); await p.evaluate(() => __loft.pianoMode.songs()); await p.waitForTimeout(1600); await shot(p, `bound-${set}`);
+      const at = await look(); check(`bound: ${set}: every book has its pictures, Golden Dreams stands open with its pages out and the others are shut`, at.title === 'Golden Dreams' && !at.blank && at.others === 1 && Math.abs(at.open) > 30 && at.pages > 100 && !at.out.length, JSON.stringify(at));
+    }
+    await p.keyboard.press('ArrowRight'); await p.waitForTimeout(1500); const next = await look();
+    check('bound: the arrow shuts it and opens the next one', next.title === 'Hotline Bling' && next.others === 1 && Math.abs(next.open) > 30, JSON.stringify(next));
+    for (const menu of ['a', 'b']) {
+      await p.evaluate(m => { document.querySelector('.pn-books .up').click(); __loft.pianoMode.set({ menu: m }); __loft.pianoMode.songs(); }, menu); await p.waitForTimeout(900);
+      for (const [w, h] of [...SIZES, ...PHONES]) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(900); const at = await look(); check(`bound: ${menu}, ${w}x${h}: the open book is whole`, !at.out.length, JSON.stringify(at.out)); }
+    }
+    check('bound: no page errors', !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
   },
   async listen(b) {
     const { ctx, p, errs } = await sit(b, DESK, '');
-    await p.keyboard.press('Enter'); await until(p, () => document.querySelector('.pn-books')); await p.keyboard.press('KeyE');
+    await p.keyboard.press('Enter'); await until(p, () => document.querySelector('.pn-books')); await p.keyboard.press('Enter');
     const plays = await until(p, () => __loft.audio.piano.playing && document.querySelector('.ps-k.on'));
     // The first bars are the left hand's alone: looked at where both play, for three seconds.
     await p.evaluate(() => __loft.audio.piano.seek(20)); await p.waitForTimeout(300);
     const both = await p.evaluate(async () => { const seen = new Set(), wrong = [], D = __loft.audio.piano.song.data, until = performance.now() + 3000; while (performance.now() < until) { await new Promise(requestAnimationFrame); const t = __loft.audio.piano.song.at, lit = __loft.pianoMode.state.lit; for (const k of document.querySelectorAll('.ps-k.on')) seen.add(getComputedStyle(k).getPropertyValue('--rgb')); const due = D.notes.filter(n => n.t + 0.06 < t && t < n.t + n.hold - 0.12).map(n => n.midi); for (const m of due) if (!lit.includes(m)) wrong.push([m, +t.toFixed(2)]); } return { hands: seen.size, wrong: wrong.slice(0, 5), title: document.querySelector('.ps-song b').textContent }; });
     await shot(p, 'listen');
-    check('listen: E in the books plays it; both hands light in their own colour, and every note due is lit', plays && both.hands === 2 && !both.wrong.length && both.title === 'Golden Dreams', JSON.stringify(both));
+    check('listen: Enter in the books plays it; both hands light in their own colour, and every note due is lit', plays && both.hands === 2 && !both.wrong.length && both.title === 'Golden Dreams', JSON.stringify(both));
     await p.keyboard.press('Space'); await p.waitForTimeout(200); const a = await state(p); await p.waitForTimeout(500); const c = await state(p);
     await p.keyboard.press('ArrowRight'); const f = await state(p); await p.keyboard.press('Space'); await p.waitForTimeout(500); const g = await state(p);
     check('listen: Space pauses where it is and goes on from there, the arrows move five seconds', !a.playing && a.at === c.at && Math.abs(f.at - c.at - 5) < 0.3 && g.playing && g.at > f.at, JSON.stringify([a.at, c.at, f.at, g.at]));
@@ -247,11 +275,11 @@ const RUN = {
   },
   async fit(b) {
     for (const look of LOOKS) {
-      const { ctx, p } = await sit(b, DESK, `shelf=all&${look}`);
+      const { ctx, p } = await sit(b, DESK, look);
       for (const [w, h] of SIZES) {
         await p.setViewportSize({ width: w, height: h }); const bad = [];
         for (const to of ['free', 'listen', 'learn']) { if (to === 'free') await p.locator('[data-do="free"]').click(); else await take(p, 'golden-dreams', to); await p.waitForTimeout(500); bad.push(...(await fits(p, false)).map(x => `${to}: ${x}`)); }
-        if (!look) { await p.keyboard.press('Enter'); await p.waitForTimeout(700); for (let i = 0; i < 4; i++) { bad.push(...(await fits(p, false)).map(x => `books: ${x}`)); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(650); } await p.keyboard.press('Escape'); }
+        if (!look) for (const menu of ['a', 'b']) { await p.evaluate(m => __loft.pianoMode.set({ menu: m }), menu); await p.keyboard.press('Enter'); await p.waitForTimeout(700); for (let i = 0; i < 4; i++) { bad.push(...(await fits(p, false)).map(x => `books, ${menu}: ${x}`)); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(650); } await p.keyboard.press('Escape'); }
         check(`fit, ${w} by ${h}${look && `, ${look}`}: everything whole and clear of the rest`, !bad.length, [...new Set(bad)].slice(0, 6).join('; '));
       }
       await ctx.close();
@@ -267,11 +295,11 @@ const RUN = {
       }
       await ctx.close();
     }
-    const { ctx, p, errs } = await sit(b, PHONE, 'shelf=all');
+    const { ctx, p, errs } = await sit(b, PHONE, '');
     for (const [w, h] of PHONES) {
       await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(400); const bad = [];
       for (const to of ['free', 'listen', 'learn']) { if (to === 'free') await p.locator('[data-do="free"]').tap(); else await take(p, 'golden-dreams', to); await p.waitForTimeout(500); bad.push(...(await fits(p, true)).map(x => `${to}: ${x}`)); if (w === 390 || w === 844) await shot(p, `phone-${w}-${to}`); }
-      await p.locator('.ps-song').tap(); await p.waitForTimeout(700); for (let i = 0; i < 4; i++) { bad.push(...(await fits(p, true)).map(x => `books: ${x}`)); if (!i && (w === 390 || w === 844)) await shot(p, `phone-${w}-books`); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(650); } await p.locator('.pn-books .up').tap();
+      for (const menu of ['a', 'b']) { await p.evaluate(m => __loft.pianoMode.set({ menu: m }), menu); await p.locator('.ps-song').tap(); await p.waitForTimeout(700); for (let i = 0; i < 4; i++) { bad.push(...(await fits(p, true)).map(x => `books, ${menu}: ${x}`)); if (!i && (w === 390 || w === 844)) await shot(p, `phone-${w}-books-${menu}`); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(650); } await p.locator('.pn-books .up').tap(); }
       check(`phone, ${w} by ${h}: everything whole, clear of the rest and a finger's size`, !bad.length, [...new Set(bad)].slice(0, 6).join('; '));
     }
     await p.setViewportSize(PHONE.viewport); await p.waitForTimeout(400); await take(p, 'golden-dreams', 'learn'); await p.waitForTimeout(500);
