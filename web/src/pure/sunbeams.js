@@ -5,7 +5,7 @@ import { astro, makeAstro, vanDate } from './outside.js';
 
 export const GLASS = { z: -15.06, x0: 0, x1: 22, y0: 0, y1: 6.5 };
 // Every room and piece inside the glass: the sun falls on them and they shade each other.
-export const SUNLIT = /^(shell|steps|ceiling|studio|lounge|lounge_soft|corner|piano|teabar|entry|entry_soft|library|library_pieces|secret_door|mezz|rails|gallery)_baked$/;
+export const SUNLIT = /^(shell|steps|edging|ceiling|studio|lounge|lounge_soft|corner|piano|teabar|entry|entry_soft|library|library_pieces|secret_door|mezz|rails|gallery)_baked$/;
 const RAD = Math.PI / 180;
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 

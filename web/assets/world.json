@@ -9,6 +9,10 @@
    "glb": "zones/steps.glb"
   },
   {
+   "id": "edging",
+   "glb": "zones/edging.glb"
+  },
+  {
    "id": "ceiling",
    "glb": "zones/ceiling.glb"
   },

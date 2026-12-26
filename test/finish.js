@@ -92,6 +92,19 @@ const VIEWS = {
   await p.evaluate(() => { __finish.on = true; }); await p.waitForTimeout(500);
   check('the floor shows boards: clearly more fine detail than the flat floor it was', on > off * 1.3, `detail ${on.toFixed(2)} with the finish, ${off.toFixed(2)} without`);
 
+  // The sunken lounge's walls were left plain once: every one of the four must show its boards.
+  const plain = [];
+  for (const [side, eye, at] of [['north', [6.5, 12.1, 0.2], [6.5, 13.6, -0.24]], ['south', [8.3, 8.5, 0.2], [8.3, 7.0, -0.24]], ['west', [3.9, 12.4, 0.2], [2.4, 12.4, -0.24]], ['east', [8.3, 7.9, 0.2], [9.8, 7.9, -0.24]]]) {
+    await look(eye, at); await p.waitForTimeout(700);
+    const boards = await spread(483, 350, 400, 70);
+    await p.screenshot({ path: path.join(OUT, `finish-lounge-${side}.jpg`), quality: 88 });
+    await p.evaluate(() => { __finish.on = false; }); await p.waitForTimeout(400);
+    const bare = await spread(483, 350, 400, 70);
+    await p.evaluate(() => { __finish.on = true; });
+    if (!(boards > bare * 1.3)) plain.push(`${side} ${boards.toFixed(2)} against ${bare.toFixed(2)}`);
+  }
+  check("the sunken lounge's four walls show boards too, none of them plain", plain.length === 0, plain.join(', '));
+
   // The light switch still dims the finished shell.
   const lum = async () => {
     const png = (await p.screenshot({ clip: { x: 0, y: 0, width: 1366, height: 768 }, scale: 'css' })).toString('base64');
