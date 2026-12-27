@@ -17,31 +17,23 @@ export const KEYS_CSS = `
 .ps-k.on { transition-duration: .045s; } .ps-k.on i { --lit: 1; transition-duration: .04s; } .ps-k.on::after { transition-duration: .045s; }
 .ps-w.on { height: calc(100% - .5px); box-shadow: inset 4px 0 6px -3px rgba(20, 18, 12, .55), inset -4px 0 6px -3px rgba(20, 18, 12, .55), inset 0 9px 10px -6px rgba(20, 18, 12, .5); }
 .ps-x.on { top: 3px; box-shadow: 0 1px 2px rgba(0, 0, 0, .7); } .ps-x.on::after { height: 3px; }
-.ps[data-press="wash"] .ps-w i { background: linear-gradient(transparent 8%, rgba(var(--rgb), calc(.34 * var(--lit))) 46%, rgba(var(--rgb), calc(.78 * var(--lit)))); }
-.ps[data-press="wash"] .ps-x i { background: linear-gradient(transparent 26%, rgba(var(--rgb), calc(.45 * var(--lit))) 62%, rgba(var(--rgb), var(--lit)) 97%); }
-.ps[data-press="under"] .ps-w i { box-shadow: inset 2.5px 0 0 -.5px rgba(var(--rgb), var(--lit)), inset -2.5px 0 0 -.5px rgba(var(--rgb), var(--lit)), inset 0 -6px 0 -1px rgba(var(--rgb), var(--lit)), inset 0 -26px 22px -18px rgba(var(--rgb), calc(.7 * var(--lit))); }
-.ps[data-press="under"] .ps-x.on { box-shadow: 0 0 0 2px rgb(var(--rgb)), 0 3px 12px 2px rgba(var(--rgb), .8); }
-.ps[data-press="touch"] .ps-k i { inset: auto auto 15px 50%; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, calc(.5 * var(--lit))), rgba(var(--rgb), var(--lit)) 40%, rgba(var(--rgb), var(--lit)) 58%, transparent 71%); transition: --lit .25s, width .25s, height .25s, margin .25s, bottom .25s; }
-.ps[data-press="touch"] .ps-w.on i { bottom: 9px; width: 20px; height: 20px; margin-left: -10px; } .ps[data-press="touch"] .ps-x.on i { bottom: 11px; width: 15px; height: 15px; margin-left: -7.5px; } .ps[data-press="touch"] .ps-k.on i { transition: --lit .04s, width .13s, height .13s, margin .13s, bottom .13s; }
+.ps-w i { background: linear-gradient(transparent 8%, rgba(var(--rgb), calc(.34 * var(--lit))) 46%, rgba(var(--rgb), calc(.78 * var(--lit)))); }
+.ps-x i { background: linear-gradient(transparent 26%, rgba(var(--rgb), calc(.45 * var(--lit))) 62%, rgba(var(--rgb), var(--lit)) 97%); }
 .ps-k.next i { --lit: 1; animation: ps-ask 1.2s ease-in-out infinite; } .ps-k.given i { --lit: .55; }
-.ps .ps-w.next i, .ps .ps-w.given i { inset: 0; width: auto; height: auto; margin: 0; border-radius: inherit; background: linear-gradient(transparent 20%, rgba(var(--rgb), calc(.46 * var(--lit)))); box-shadow: inset 0 0 0 2.5px rgba(var(--rgb), var(--lit)); }
-.ps .ps-x.next i, .ps .ps-x.given i { inset: 0; width: auto; height: auto; margin: 0; border-radius: inherit; background: linear-gradient(transparent 30%, rgba(var(--rgb), calc(.5 * var(--lit)))); box-shadow: inset 0 0 0 2px rgba(var(--rgb), var(--lit)); }
+.ps-w.next i, .ps-w.given i { background: linear-gradient(transparent 20%, rgba(var(--rgb), calc(.46 * var(--lit)))); box-shadow: inset 0 0 0 2.5px rgba(var(--rgb), var(--lit)); }
+.ps-x.next i, .ps-x.given i { background: linear-gradient(transparent 30%, rgba(var(--rgb), calc(.5 * var(--lit)))); box-shadow: inset 0 0 0 2px rgba(var(--rgb), var(--lit)); }
 @keyframes ps-ask { 50% { --lit: .55; } }
-.ps-k span { position: absolute; left: 0; right: 0; bottom: 8px; z-index: 1; text-align: center; font-weight: 700; font-size: 14px; line-height: 1; color: #1b222d; pointer-events: none; } .ps-x span { bottom: 14px; font-size: 12px; color: #fff; }
-.ps-rail { position: relative; height: 43px; background: #0b0f16; border-top: 1px solid rgba(255, 255, 255, .07); overflow: hidden; }
-.ps-part { position: absolute; top: 0; bottom: 0; box-sizing: border-box; transition: left .22s cubic-bezier(.2, .8, .3, 1), width .22s; touch-action: none; }
-.ps-part > button { position: absolute; top: 0; bottom: 0; width: 30px; padding: 0; border: 0; background: none; color: #dfe6f0; font-size: 19px !important; line-height: 1; display: grid; place-items: center; z-index: 3; } .ps-part > button:hover { color: var(--a); } .ps-part > button:disabled { opacity: .25; cursor: default; }
+.ps-k span { position: absolute; left: 0; right: 0; bottom: 9px; z-index: 1; text-align: center; font-weight: 700; font-size: 17px; line-height: 1; color: #1b222d; pointer-events: none; } .ps-x span { bottom: 14px; font-size: 13px; color: #fff; }
+/* The part of the keyboard the letters play stands in the light, the rest in the shade. */
+.ps-rail { position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; } .ps-map:not([hidden]) + .ps-rail { top: 40px; }
+.ps-part { position: absolute; top: 0; bottom: 0; box-shadow: inset 0 3px 0 var(--c); transition: left .22s cubic-bezier(.2, .8, .3, 1), width .22s; }
+.ps-part > button { position: absolute; top: 50%; width: 32px; height: 32px; margin: -16px 6px 0; padding: 0; border: 0; border-radius: 50%; background: #0b0f16; box-shadow: 0 0 0 1px rgba(255, 255, 255, .22); color: #dfe6f0; font-size: 19px; line-height: 1; display: grid; place-items: center; pointer-events: auto; } .ps-part > button:hover { color: var(--a); } .ps-part > button:disabled { opacity: .25; cursor: default; }
 .ps-part > button:first-of-type { right: 100%; } .ps-part > button:last-of-type { left: 100%; }
-.ps[data-letters="rail"] .ps-part { background: rgba(255, 255, 255, .07); border-radius: 7px 7px 0 0; box-shadow: inset 0 2px 0 var(--c); cursor: grab; } .ps[data-letters="rail"] .ps-part.moving { cursor: grabbing; }
-.ps-part b { position: absolute; top: 22px; width: 18px; margin-left: -9px; text-align: center; font-size: 13px; line-height: 18px; border-radius: 4px; color: #10151d; background: #ece8dd; pointer-events: none; } .ps-part b.k { top: 5px; color: #fff; background: #000; box-shadow: 0 0 0 1px rgba(255, 255, 255, .28); }
-.ps[data-letters="keys"] .ps-rail { height: 26px; background: linear-gradient(rgba(6, 9, 14, 0), rgba(6, 9, 14, .8)); border: 0; } .ps[data-letters="keys"] .ps-part::before { content: ''; position: absolute; inset: 14px 1px 0; border: 2px solid var(--c); border-bottom: 0; border-radius: 5px 5px 0 0; }
-.ps-part em { display: none; font-style: normal; font-weight: 700; font-size: 12px; white-space: nowrap; } .ps[data-letters="keys"] .ps-part em { display: grid; place-items: center; position: absolute; left: 50%; top: 2px; height: 24px; padding: 0 9px; transform: translateX(-50%); border-radius: 7px; background: #0b0f16; color: #eef3fa; cursor: grab; }
-.ps[data-letters="light"] .ps-rail { position: absolute; inset: 0; height: auto; z-index: 4; background: none; border: 0; pointer-events: none; } .ps[data-letters="light"] .ps-part { box-shadow: inset 0 3px 0 var(--c); } .ps-veil { display: none; } .ps[data-letters="light"] .ps-veil { display: block; position: absolute; top: 0; bottom: 0; box-shadow: 0 0 0 4000px rgba(5, 7, 11, .56); transition: left .22s cubic-bezier(.2, .8, .3, 1), width .22s; } .ps[data-letters="light"] .ps-part > button { pointer-events: auto; top: 50%; bottom: auto; width: 32px; height: 32px; margin: -16px 6px 0; border-radius: 50%; background: #0b0f16; box-shadow: 0 0 0 1px rgba(255, 255, 255, .22); }
-.ps[data-letters="light"] .ps-w span { font-size: 17px; bottom: 9px; } .ps[data-letters="light"] .ps-x span { font-size: 13px; }
+.ps-veil { position: absolute; top: 0; bottom: 0; box-shadow: 0 0 0 4000px rgba(5, 7, 11, .56); transition: left .22s cubic-bezier(.2, .8, .3, 1), width .22s; }
 .ps-map { position: relative; height: 40px; margin: 0 8px; } .ps-map canvas { position: absolute; left: 0; right: 0; top: 9px; width: 100%; height: 22px; border-radius: 3px; }
 .ps-map input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: none; } .ps-map:focus-within { outline: 2px solid var(--a); border-radius: 6px; }
-@media (prefers-reduced-motion: reduce) { .ps-k.next i { animation: none; } .ps-k, .ps-k i, .ps-k::after, .ps-part { transition-duration: .01s !important; } }
-@media (max-height: 520px) and (orientation: landscape) { .ps-keys { height: 88px; } .ps-map { height: 30px; } .ps-map canvas { top: 5px; height: 20px; } }
+@media (prefers-reduced-motion: reduce) { .ps-k.next i { animation: none; } .ps-k, .ps-k i, .ps-k::after, .ps-part, .ps-veil { transition-duration: .01s !important; } }
+@media (max-height: 520px) and (orientation: landscape) { .ps-keys { height: 88px; } .ps-map { height: 30px; } .ps-map:not([hidden]) + .ps-rail { top: 30px; } .ps-map canvas { top: 5px; height: 20px; } }
 `;
 const make = (tag, cls = '', ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
 
@@ -56,7 +48,7 @@ function drawMap(c, lit, lo, hi) {
 }
 
 // `on.down(key, how hard)`, `on.up(key)`, `on.shift(octaves, hand)`; `ink`: the colour of each hand's keys.
-export function makeKeyboard({ on, ink, look, wide }) {
+export function makeKeyboard({ on, ink, wide }) {
   const rgb = Object.fromEntries(Object.entries(ink).map(([who, hex]) => [who, [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', ')]));
   const keys = make('div', 'ps-keys'), little = make('canvas'), slide = make('input'), map = make('div', 'ps-map', little, slide), rail = make('div', 'ps-rail'), root = make('div', 'ps-board', map, rail, keys);
   keys.setAttribute('role', 'group'); keys.setAttribute('aria-label', 'Piano keys');
@@ -75,32 +67,23 @@ export function makeKeyboard({ on, ink, look, wide }) {
     }
     print(); if (small) drawMap(little, new Map(), board.lo, board.hi);
   }
-  // The letters, on the keys or on the rail over them, and the part of the keyboard each hand's row reaches.
+  // The part of the keyboard each hand's row of letters plays, with a way to move it at both its ends.
   const parts = [0, 1].map(row => {
     const move = (d, say) => { const b = make('button', '', d < 0 ? '\u2039' : '\u203a'); b.type = 'button'; b.setAttribute('aria-label', say); b.addEventListener('click', e => { on.shift(d, row); if (e.detail) b.blur(); }); return b; };
-    const el = make('div', 'ps-part'), name = make('em'), lower = move(-1, 'Letters an octave lower'), higher = move(1, 'Letters an octave higher');
-    // Drawn along by its middle it goes from octave to octave under the hand.
-    let grip = null;
-    el.addEventListener('pointerdown', e => { if (e.target.closest('button') || e.button > 0) return; e.preventDefault(); grip = e.clientX; el.setPointerCapture(e.pointerId); el.classList.add('moving'); });
-    el.addEventListener('pointermove', e => { if (grip === null) return; const octave = (7 / board.whites) * keys.clientWidth, d = Math.round((e.clientX - grip) / octave); if (d) { grip += d * octave; on.shift(d, row); } });
-    const drop = () => { grip = null; el.classList.remove('moving'); }; el.addEventListener('pointerup', drop); el.addEventListener('pointercancel', drop);
-    return { el, name, lower, higher };
+    const lower = move(-1, 'Letters an octave lower'), higher = move(1, 'Letters an octave higher');
+    return { el: make('div', 'ps-part', lower, higher), lower, higher };
   });
   const veil = make('div', 'ps-veil');
   function print() {
-    const room = wide() / board.whites, id = `${keys.dataset.board} ${room} ${[...letters].map(([m, l]) => m + l.letter + l.row).join()}`;
-    rail.hidden = !letters.size; if (id === printed) return; printed = id;
-    const onKeys = look.letters !== 'rail';
-    for (const [m, d] of dom) { const l = onKeys && letters.get(m), was = d.querySelector('span'); if (l) { if (was) was.textContent = l.letter; else d.append(make('span', '', l.letter)); } else was?.remove(); }
-    const two = [...letters.values()].some(l => !l.row);
-    const reach = [...letters.keys()].map(m => board.at(m)).filter(Boolean), left = Math.min(...reach.map(k => k.x)), right = Math.max(...reach.map(k => k.x + k.w));
-    veil.style.left = `${left * 100}%`; veil.style.width = `${(right - left) * 100}%`;
+    const id = `${keys.dataset.board} ${[...letters].map(([m, l]) => m + l.letter + l.row).join()}`; if (id === printed) return; printed = id;
+    for (const [m, d] of dom) { const l = letters.get(m), was = d.querySelector('span'); if (l) { if (was) was.textContent = l.letter; else d.append(make('span', '', l.letter)); } else was?.remove(); }
+    const lit = [...letters].filter(([m]) => board.at(m)), two = [...letters.values()].some(l => !l.row);
+    const over = (el, list) => { const ks = list.map(([m]) => board.at(m)), a = Math.min(...ks.map(k => k.x)), z = Math.max(...ks.map(k => k.x + k.w)); el.style.left = `${a * 100}%`; el.style.width = `${(z - a) * 100}%`; };
+    rail.hidden = !lit.length; if (rail.hidden) return;
+    over(veil, lit);
     rail.replaceChildren(veil, ...parts.flatMap((p, row) => {
-      const mine = [...letters].filter(([m, l]) => l.row === row && board.at(m)); if (!mine.length) return [];
-      const xs = mine.map(([m]) => board.at(m)), a = Math.min(...xs.map(k => k.x)), z = Math.max(...xs.map(k => k.x + k.w));
-      p.el.style.left = `${a * 100}%`; p.el.style.width = `${(z - a) * 100}%`; p.el.style.setProperty('--c', two ? (row ? 'var(--r)' : 'var(--l)') : 'var(--a)');
-      p.name.textContent = two ? (row ? 'Upper letters' : 'Lower letters') : 'Your letters';
-      p.el.replaceChildren(p.lower, p.name, p.higher, ...(onKeys ? [] : mine.map(([m, l]) => { const k = board.at(m), b = make('b', k.black ? 'k' : '', l.letter); b.style.left = `${((k.x + k.w / 2 - a) / (z - a)) * 100}%`; return b; })));
+      const mine = lit.filter(([, l]) => l.row === row); if (!mine.length) return [];
+      over(p.el, mine); p.el.style.setProperty('--c', two ? (row ? 'var(--r)' : 'var(--l)') : 'var(--a)');
       return [p.el];
     }));
   }

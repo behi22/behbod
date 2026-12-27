@@ -5,7 +5,6 @@ import { makeKeyMap, octaveFor } from '../../web/src/audio/pure/notes.js';
 import { keyboard, keyAt, rangeOf, windowFor, windowEnd, isBlack, saidName, LOW, HIGH } from '../../web/src/pure/pianokeys.js';
 import { makeLesson, PARTS, stepsOf } from '../../web/src/pure/lesson.js';
 import { SONGS } from '../../web/src/audio/pure/songs.js';
-import { choose, DEFAULTS } from '../../web/src/pure/pianolooks.js';
 
 // A song made up for the tests: long, hard, both hands, from the lowest key to the highest.
 const long = (() => {
@@ -76,12 +75,6 @@ test('a lesson waits for you, repeats a part, and when it keeps time counts what
   let round = 0; const again = makeLesson(d, { part: 'left', waits: false, loop: [0, 4], tell: k => { if (k === 'again') round++; } });
   for (let i = 0; i < 300; i++) again.tick(0.05);
   assert.ok(round >= 3 && !again.ended && again.misses > 0 && again.hits === 0);
-});
-
-test('the page may ask for another look, and anything it does not know is left as it was', () => {
-  const ask = q => choose(k => new URLSearchParams(q).get(k));
-  assert.deepEqual(ask(''), DEFAULTS);
-  assert.deepEqual(ask('top=dial&foot=islands&press=nope&letters=light&leave=2&songs=vinyl&way=fall'), { ...DEFAULTS, top: 'dial', foot: 'islands', letters: 'light', leave: 2, songs: 'vinyl' });
 });
 
 test('a lesson says from where on its notes are heard: where it began, or was moved to', () => {

@@ -4,9 +4,9 @@ import { score } from './pure/sheet.js';
 import { following } from './pure/follow.js';
 import { drawSide, PAGE } from './sheetdraw.js';
 import { drawNotePage, placeNotes, headAt, NOTEPAGE, SPAN } from './notepage.js';
-import { WORLDS, WORLD } from './pure/pianolooks.js';
+import { COLOURS } from './pure/pianolooks.js';
 
-const INK = WORLDS[WORLD].ink, AHEAD = 6;     // pages kept drawn: two open, two under the turn, and one each way on a phone
+const INK = COLOURS.ink, AHEAD = 6;     // pages kept drawn: two open, two under the turn, and one each way on a phone
 const el = (cls, ...kids) => { const e = document.createElement('div'); e.className = cls; e.append(...kids); return e; };
 const calm = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 

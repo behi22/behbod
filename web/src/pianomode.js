@@ -5,7 +5,7 @@ import { octaveFor } from './audio/pure/notes.js';
 import { songData, finder } from './audio/pure/songdata.js';
 import { LOW, HIGH, saidName } from './pure/pianokeys.js';
 import { makeLesson, PARTS, stepsOf } from './pure/lesson.js';
-import { WORLDS, WORLD, HEART, choose } from './pure/pianolooks.js';
+import { COLOURS } from './pure/pianolooks.js';
 import { makeShuffle } from './pure/shuffle.js';
 import { SONGS } from './audio/pure/songs.js';
 import { settle } from './pace.js';
@@ -15,11 +15,11 @@ import { makeMidiKeys } from './midikeys.js';
 import { makeKeySigns } from './keysigns.js';
 import { songBooks, bookThumb, warmBooks } from './songbooks.js';
 
-const RATES = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5], BREATH = 2500, PAUSE = 1.6, COLOURS = WORLDS[WORLD];
+const RATES = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5], BREATH = 2500, PAUSE = 1.6;
 const SHOWN = 'loft.piano.letters', LOUD = 'loft.piano.loud', FORGOTTEN = ['loft.piano.mine', 'loft.notenames'];
 
 export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, toast = () => {}, store = null, panels = null, lights = null, coarse = false, soundOn = () => true, host = document.body, params = null, room = null }) {
-  let look = choose(k => params?.get(k) ?? null), records = null, active = false, screen = null, stage = null, mode = 'free', shown = 0;
+  let records = null, active = false, screen = null, stage = null, mode = 'free', shown = 0;
   let song = null, rest = 0, rate = 1, loop = null, loopFrom = null, duet = false;
   let lesson = null, part = 'tune', waits = true, held = true, by = coarse ? 'pointer' : 'letters', struck = -1e9, drawnAt = 0, foot = false, asked = '';
   let shuffle = makeShuffle(SONGS.map(s => s.id)), coming = 0, own = [], ownFrom = 0, ownRun = 0, ownSeen = 0, quietAt = 0;
@@ -27,7 +27,7 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, toas
   // The letters: not shown, for one hand, or for two.
   let hands = store?.get(SHOWN) === '2' ? 2 : 1, showLetters = store?.get(SHOWN) !== '0';
   for (const k of FORGOTTEN) store?.drop(k);
-  const chip = makeSongChip({ host, stop: () => { wait(); piano.fadeSong(0.8); chip.show(null); } });
+  const chip = makeSongChip({ host: host.querySelector('.corner'), skip, stop: () => { wait(); piano.fadeSong(0.8); chip.show(null); } });
   const secs = () => performance.now() / 1000, finders = new WeakMap();
   const find = d => { let f = finders.get(d); if (!f) finders.set(d, f = finder(d.notes, n => Math.max(0.06, n.hold - 0.04))); return f; };
   const data = () => (song ? songData(song, duet && mode === 'listen') : null);
@@ -63,11 +63,17 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, toas
   const playing = () => (lesson ? !held : piano.playing);
   function partsOf(d) { const sizes = new Map(PARTS.map(p => [p, stepsOf(d.notes, p).reduce((n, s) => n + s.notes.length, 0)])); return PARTS.filter(p => sizes.get(p) && !(p === 'tune' && sizes.get('tune') === sizes.get('right'))); }
   // One song after another until told to stop: a breath after the last note, the next begins, sitting there or gone.
-  function wait(then) { clearTimeout(coming); coming = then ? setTimeout(() => { coming = 0; then(); }, BREATH) : 0; }
+  function wait(then, ms = BREATH) { clearTimeout(coming); coming = then ? setTimeout(() => { coming = 0; then(); }, ms) : 0; }
+  function onward() { song = shuffle.after(song); rest = 0; loop = loopFrom = null; }
   function another() {
     if (!soundOn()) { chip.show(null); if (active) say(); return; }
-    song = shuffle.after(song); rest = 0; loop = loopFrom = null;
-    listen(0); if (!active) chip.show(data().title);
+    onward();
+    listen(0); if (!active) chip.show(data());
+  }
+  // From the bar: the name turns at once, the old song fades under it, and pressed again before the next begins it goes one further.
+  function skip() {
+    if (!soundOn()) { another(); return; }
+    onward(); chip.show(data()); piano.fadeSong(0.3); wait(() => listen(0), 350);
   }
   function letGo() { wait(); if (lesson) rest = lesson.at; else if (piano.song) rest = piano.song.at; piano.stopSong(); lesson = null; pedal(false); screen?.pedal(false); }
   function listen(from = rest) {
@@ -150,17 +156,15 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, toas
   function say() {
     if (!screen) return;
     const d = data();
-    screen.show({ mode, data: d, playing: playing(), music: piano.playing || !!coming, part, parts: d && mode === 'learn' ? partsOf(d) : [], waits, rate, loop, loopFrom, duet, level: piano.level, plugged: midi.names.length > 0, ...letters(),
-      cover: id => bookThumb(id, look.books) });
+    screen.show({ mode, data: d, playing: playing(), music: piano.playing || !!coming, part, parts: d && mode === 'learn' ? partsOf(d) : [], waits, rate, loop, loopFrom, duet, level: piano.level, plugged: midi.names.length > 0, ...letters(), cover: bookThumb });
     if (d) screen.clockTo(at(), d);
     if (mode !== 'learn') screen.word();
   }
-  const shelf = () => ({ binding: look.books, menu: look.menu, heart: HEART });
   function songs() {
     if (!panels || panels().open) return;
     const close = () => panels().close(), listen_ = id => { close(); take(id, 'listen'); }, learn_ = id => { close(); take(id, 'learn'); };
     if (records) { const view = records({ playing: piano.song?.id, start: song, onBack: close, onListen: listen_, onLearn: learn_ }); panels().show('Choose a record', () => view.nodes, 'songs', null, view.key); return; }
-    const view = songBooks({ ...shelf(), start: song, room, onBack: close, onListen: listen_, onLearn: learn_ });
+    const view = songBooks({ start: song, room, onBack: close, onListen: listen_, onLearn: learn_ });
     panels().show('Song book', () => view.nodes, 'books', null, view.key);
   }
   // The first shadow, slant or light of its kind costs the browser up to half a second, a stutter if it came at the piano. So
@@ -169,26 +173,28 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, toas
     const room = document.createElement('div'); room.inert = true; room.setAttribute('aria-hidden', 'true'); room.style.cssText = 'position:fixed;inset:0;z-index:31;opacity:.01;pointer-events:none'; document.body.append(room);
     const seen = async (frames = 2) => { for (let i = 0; i < frames; i++) await new Promise(r => { requestAnimationFrame(r); setTimeout(r, 100); }); await settle(); };
     const d = songData(SONGS[0].id), t = d.notes[20].t + 0.05, on = new Map([[60, 'left'], [73, 'right']]);
+    const nook = document.createElement('div'), left = makeSongChip({ host: nook, stop: null, skip: null }); nook.className = 'corner'; nook.style.zIndex = 40; room.append(nook);
     try {
-      const st = makePages(), s = makePianoScreen({ look, stage: st, on: act, coarse, midi: true, host: room });
-      const base = { data: null, playing: false, music: false, part: 'both', parts: [], waits: true, rate: 1, loop: null, loopFrom: null, letters: letterKeys.letters(signs.say), reach: letterKeys.octaves, rows: 1, level: 1, cover: id => bookThumb(id, look.books) };
+      const st = makePages(), s = makePianoScreen({ stage: st, on: act, coarse, midi: true, host: room });
+      const base = { data: null, playing: false, music: false, part: 'both', parts: [], waits: true, rate: 1, loop: null, loopFrom: null, letters: letterKeys.letters(signs.say), reach: letterKeys.octaves, rows: 1, level: 1, cover: bookThumb };
       s.show({ ...base, mode: 'free' }); st.fit(); await seen(10);
       // One key alone going down and up on a keyboard already drawn is a drawing of its own.
       const still = new Map(); for (const m of [61, 60]) { s.light(new Map([[m, 'left']]), still, still); st.draw({ song: null, own: [{ t: 0, hold: 0, midi: m, open: true }], run: 1, seen: m }); await seen(5); s.light(still, still, still); await seen(5); }
       s.light(on, new Map([[64, 'right'], [66, 'right']]), new Map([[67, 'left']])); s.word('A'); await seen();
+      left.show(SONGS[0]);
       const lit = new Map(d.notes.slice(12, 22).map((n, i) => [i + 12, 'right']));
       s.show({ mode: 'listen', data: d, playing: true, music: true }); s.clockTo(t, d); st.draw({ song: d, at: t, lit }); await seen();
       // The page half turned, and the pages after it drawn.
       const next = d.notes.map(n => n.t).find((x, i) => { st.draw({ song: d, at: x - 0.1, lit }); return st.open.turned > 0; }); if (next) await seen(3);
-      s.show({ mode: 'learn', parts: partsOf(d) }); st.draw({ song: d, at: t, lit }); await seen();
+      left.show(SONGS[1]); left.at(0.5); s.show({ mode: 'learn', parts: partsOf(d) }); st.draw({ song: d, at: t, lit }); await seen();
       s.stop();
-      const none = () => {}, view = songBooks({ ...shelf(), room: () => bookThumb(null, look.books), onBack: none, onListen: none, onLearn: none }), box = document.createElement('div'), wall = document.createElement('div');
+      const none = () => {}, view = songBooks({ room: () => bookThumb(null), onBack: none, onListen: none, onLearn: none }), box = document.createElement('div'), wall = document.createElement('div');
       box.className = 'pn-box'; wall.className = 'pn pn-books'; box.append(...view.nodes); wall.append(box); room.append(wall); await seen(); view.key({ key: 'ArrowRight' }); await seen();
     } finally { room.remove(); }
   }
   function open() {
     stage = makePages(); asked = '';
-    screen = makePianoScreen({ look, stage, on: act, coarse, midi: midi.can });
+    screen = makePianoScreen({ stage, on: act, coarse, midi: midi.can });
     say(); stage.fit(); if (foot) screen.pedal(true);
   }
   function shut() { screen?.stop(); screen = stage = null; }
@@ -201,12 +207,12 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, toas
   }
 
   return {
-    get active() { return active; }, get look() { return look; }, get mode() { return mode; }, songs, take,
-    // Shows it another way at once (the options page).
-    set(change) { look = { ...look, ...change }; this.warm(); if (active) { shut(); open(); } },
-    warm() { if (look.songs === 'vinyl') import('./recordpick.js').then(m => { m.warm(); records = o => m.recordPick(o); }); else records = null; return warmBooks(look.books); },
-    // While the house loads.
-    async ahead() { signs.ask(); await this.warm(); await rehearse(); },
+    get active() { return active; }, get mode() { return mode; }, songs, take,
+    // While the house loads. ?songs=vinyl: the songs as records.
+    async ahead() {
+      if (params?.get('songs') === 'vinyl') import('./recordpick.js').then(m => { m.warm(); records = o => m.recordPick(o); });
+      signs.ask(); await warmBooks(); await rehearse();
+    },
     enter() {
       if (active) return;
       wait(); active = true; shown = 0; chip.show(null); letterKeys.setRows(hands); midi.known();
@@ -219,8 +225,8 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, toas
     exit(keep = false) {
       if (!active) return;
       midi.release(); letAll(); lesson = null; pedal(false);
-      if ((piano.playing || coming) && keep) chip.show(data().title); else { wait(); piano.fadeSong(); }
-      active = false; mode = 'free'; shut();
+      const left = keep && (piano.playing || coming) ? data() : null; if (!left) { wait(); piano.fadeSong(); }
+      active = false; mode = 'free'; shut(); if (left) chip.show(left);
     },
     stopSong() { wait(); piano.fadeSong(0.8); chip.show(null); }, get left() { return chip.on; },
     // For the sheet music on the piano's desk: the song on now or the lesson under way, at the moment the screen draws.
@@ -229,6 +235,7 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, toas
     get struck() { return struck; },
     get state() { return { mode, song, at: at(), playing: playing(), lit: [...lit.keys()], sounds: [...sounds.keys()], page: stage?.open, next: [...next.keys()], given: [...given.keys()], need: lesson?.need || [], hits: lesson?.hits ?? 0, step: lesson?.index ?? 0, steps: lesson?.count ?? 0, ended: !!lesson?.ended, rate, loop, part, waits, foot, by, letters: showLetters ? letterKeys.rows : 0, octaves: letterKeys.octaves }; },
     tick(dt) {
+      if (chip.on && piano.song) chip.at(piano.song.at / piano.song.data.duration);
       const t = drawnAt = at(), d = lesson ? lesson.data : piano.song?.data || (mode === 'free' ? null : data());
       if (!active && !piano.song) { if (lit.size) lit.clear(); realKeys(dt); return; }
       if (lesson && !held) { lesson.tick(dt); pedal(lesson.data.pedal.some(([a, b]) => lesson.at >= a && lesson.at < b)); }
