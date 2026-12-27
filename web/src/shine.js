@@ -59,11 +59,11 @@ const FAR_ON = 'diffuseColor.rgb = mix(diffuseColor.rgb, vGap > 0.5 ? max(diffus
 // How wide a dot is, a metre away, and 1 where nothing smooths the picture.
 export const DOT = `uniform float uDot, uCalm;
 `;
-// The strips (softened() below). A look may move `one`, `two` and the ways their faces look, and say in `ends` how wide a dot is, in
-// metres, where a strip ends.
+// The strips (softened() below). A look may move `one`, `two` and the ways their faces look, say in `ends` how wide a dot is, in metres,
+// where a strip ends, and in `lift` how much nearer the strips lie the farther off they are.
 export const EDGE = `attribute vec3 pA, pB; attribute vec4 fA, fB, uvs; uniform vec2 uPix; varying float vSoft;
 `;
-export const EDGE_AT = 'vec3 transformed = mix(pA, pB, position.x), one = pA, two = pB, faceA = fA.xyz, faceB = fB.xyz; float ends = 1e3;';
+export const EDGE_AT = 'vec3 transformed = mix(pA, pB, position.x), one = pA, two = pB, faceA = fA.xyz, faceB = fB.xyz; float ends = 1e3, lift = 0.0;';
 export const EDGE_OUT = `#include <project_vertex>
   one = (modelMatrix * vec4(one, 1.0)).xyz; two = (modelMatrix * vec4(two, 1.0)).xyz;
   vec4 a = projectionMatrix * viewMatrix * vec4(one, 1.0), b = projectionMatrix * viewMatrix * vec4(two, 1.0);
@@ -75,8 +75,12 @@ export const EDGE_OUT = `#include <project_vertex>
     gl_Position = mix(a, b, position.x);
     gl_Position.xy += (vec2(run.y, -run.x) * position.y + run * (position.x - 0.5)) * 2.0 / uPix * gl_Position.w;
     // So many metres nearer than its rim. Of two books that touch only one fades out over the other, the one on the left or below.
-    gl_Position.z += projectionMatrix[3][2] * (fA.w > 0.5 || run.y - 0.3 * run.x > 0.0 ? 0.0008 : 0.0001) / gl_Position.w;
+    gl_Position.z += projectionMatrix[3][2] * (fA.w > 0.5 || run.y - 0.3 * run.x > 0.0 ? max(0.0008, lift * gl_Position.w * gl_Position.w) : 0.0001) / gl_Position.w;
   }`;
+// A strip takes the colour of the face beside it, not of the one dark line where two things touch.
+const BESIDE = 'diffuseColor *= texture2D(map, vMapUv, 3.0);';
+// Its share is laid on as light, or a bright edge on a dark floor beats from dot to dot.
+const SHARE = '{ float own = dot(diffuseColor.rgb * LAMPS, vec3(0.2126, 0.7152, 0.0722)); diffuseColor.a = vSoft * (sqrt(own) + 0.25) / (0.25 + sqrt(mix(0.0625, own, vSoft))); }';
 // Where nothing smooths the picture, a rounded edge or a bead finer than its dots goes over into the face it lies on, whose way of
 // looking its corners carry in `mark` (blender/lib/finish.py).
 export const INTO = `
@@ -104,9 +108,16 @@ const SHINY_ON = `{
     on = max(on, 0.4 * smoothstep(0.0032 - 0.0012 * uCalm, 0.005, uDot * distance(cameraPosition, vAt)));
     // Where little light reaches it, it has little to throw back either.
     float open = clamp(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / (vHow.z * 0.55), 0.12, 1.0);
-    vec3 way = reflect(-eye, n);
     // How far a round thing turns within one dot, at the least: what it throws back is as soft.
-    float bent = uDot * distance(cameraPosition, vAt) / vBack.w;
+    float wide = uDot * distance(cameraPosition, vAt), bent = wide / vBack.w;
+    // From a few steps off, where nothing smooths the picture: up to three times that where a fold turns away, and its rim is never
+    // seen along itself.
+    if (uCalm > 0.5) {
+      float off = smoothstep(0.0014, 0.003, wide), rim = off * min(0.8, 0.7 * sqrt(3.0 * bent));
+      if (on < rim) { n = normalize(n + eye * (rim - on)); on = rim; }
+      bent *= 1.0 + 2.0 * off * (1.0 - on * on); bent /= mix(1.0, max(on, sqrt(0.5 * bent)), off);
+    }
+    vec3 way = reflect(-eye, n);
     diffuseColor.rgb = grained(diffuseColor.rgb) * vHow.y;
     if (vPages > 0.5) {
       float p = vAt.y / ${PAGES} + 0.05 * sin(37.0 * (vAt.x + vAt.z)), finer = fwidth(p), line = 0.5 + 0.5 * cos(6.2831853 * p), fine = 0.5 + 0.5 * cos(6.2831853 * (3.0 * p + 0.3 * sin(p * 1.7)));
@@ -131,11 +142,11 @@ function paint(map, U, look, soft) {
     const head = { '': '', far: FAR, grain: 'varying vec3 vGrain;\n', shine: 'varying vec3 vGrain;\n' + FAR + SHINY }[look];
     const fars = soft ? 'attribute vec2 fars;\n#define at_far (position.x < 0.5 ? fars.x : fars.y)\n' : 'attribute float _far;\n#define at_far _far\n';
     const given = { '': '', far: fars, grain: soft ? 'attribute vec4 gs;\n' : 'attribute vec2 uv1;\n', shine: fars + (soft ? 'attribute vec4 nA, nB, tA, tB;\n' : 'attribute vec4 aFinish;\n') }[look];
-    const at = { '': '', far: farAt('far'), grain: `\n  vGrain = vec3(${soft ? 'mix(gs.xy, gs.zw, position.x)' : 'uv1'}, 1.0);`, shine: (soft ? '\n  vec4 aFinish = position.x < 0.5 ? tA : tB; vec3 facing = mix(nA.xyz, nB.xyz, position.x);' : '\n  vec3 facing = normal;') + farAt('shine') + SHINY_AT }[look];
+    const at = { '': '', far: farAt('far'), grain: `\n  vGrain = vec3(${soft ? 'mix(gs.xy, gs.zw, position.x)' : 'uv1'}, 1.0);`, shine: (soft ? '\n  vec4 aFinish = position.x < 0.5 ? tA : tB; vec3 facing = mix(nA.xyz, nB.xyz, position.x);' : '\n  vec3 facing = normal;') + farAt('shine') + SHINY_AT + (soft ? '\n  lift = 0.0002;' : '') }[look];
     sh.vertexShader = DOT + (soft ? EDGE : '') + given + head + sh.vertexShader.replace('#include <begin_vertex>', (soft ? EDGE_AT : '#include <begin_vertex>') + at)
       .replace('#include <uv_vertex>', soft ? 'vMapUv = mix(uvs.xy, uvs.zw, position.x);' : '#include <uv_vertex>').replace('#include <project_vertex>', soft ? EDGE_OUT : '#include <project_vertex>');
     const on = { '': '', far: `\n  ${FAR_ON}`, grain: '\n  diffuseColor.rgb = grained(diffuseColor.rgb);', shine: '\n  ' + SHINY_ON }[look];
-    sh.fragmentShader = DOT + { '': '', far: FAR, grain: grainCode(WOOD), shine: FAR + SHINY + roomCode(4) + BULB + grainCode(WOOD) }[look] + (soft ? 'varying float vSoft;\n' : '') + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>${on}${soft ? '\n  diffuseColor.a = vSoft;' : ''}`);
+    sh.fragmentShader = DOT + { '': '', far: FAR, grain: grainCode(WOOD), shine: FAR + SHINY + roomCode(4) + BULB + grainCode(WOOD) }[look] + (soft ? 'varying float vSoft;\n' : '') + sh.fragmentShader.replace('#include <map_fragment>', `${soft ? BESIDE : '#include <map_fragment>'}${on}${soft ? `\n  ${look === 'shine' ? SHARE : 'diffuseColor.a = vSoft;'}` : ''}`);
   };
   m.customProgramCacheKey = () => `corner-${look}${soft ? '-soft' : ''}`;
   return m;
