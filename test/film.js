@@ -3,6 +3,8 @@
 // keeps the loading line off the picture, ends at the door on the drawing (in, or watch again) and lets you in.
 // Skipped after 9 s while the house still loads at high quality, it has lost next to no picture, its sound never waited, and
 // the wait at the door is short (run it with the machine otherwise quiet).
+// Watched on, the loading line under it comes to a hundred and says that home is ready, and never keeps saying one thing.
+//   LOFT_URL=http://127.0.0.1:8815 node test/film.js           all of it, or one part: smooth, watched, chrome, ending, firefox, webkit
 // Firefox and WebKit under Playwright may lack the video's codec, so there it must either play or say it cannot.
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
@@ -309,8 +311,44 @@ async function smooth() {
   // It lost 20 of 228 before the house's pictures were painted by the processor.
   check('behind the story: it loses next to none of its pictures while the house loads', film.all > 180 && film.lost <= 4, `${film.lost} of ${film.all}`);
   check('behind the story: its sound never waits, its clock never jumps, and no other sound starts', !film.waits.length && film.jump < 60 && !film.sound, JSON.stringify(film));
-  check('behind the story: skipped after 9 s, home is open within 4 s', wait < 4, `${wait.toFixed(1)} s`);
+  // The same house takes 3.0 to 4.4 s from one run to the next, so the limit stands above that.
+  check('behind the story: skipped after 9 s, home is open within 5 s', wait < 5, `${wait.toFixed(1)} s`);
   check('behind the story: no page errors', !errs.length, errs.join(' | '));
+  await ctx.close();
+  await b.close();
+}
+
+// Regression: what is shown once behind the door waits for the story's end, and for that long the line stood at 99 % and said
+// "Almost home" every two seconds.
+async function watched() {
+  const b = await launch(pw.chromium, CHROME);
+  const { ctx, p, errs } = await page(b, { viewport: { width: 1280, height: 800 } });
+  await p.addInitScript(() => {
+    window.__told = []; let was = '', at = '', from = 0; window.__still = 0;
+    const look = now => {
+      const say = document.querySelector('#loading .say'), pct = document.querySelector('#loading .pct')?.textContent, on = !!document.querySelector('.video.film video') && !document.querySelector('.i-end');
+      if (say?.classList.contains('out')) was = ''; else if (say && say.textContent !== was && say.textContent) { was = say.textContent; __told.push([was, on]); }
+      if (pct !== at) { at = pct; from = now; } else if (at !== '100%') window.__still = Math.max(__still, now - from);
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await p.goto(BASE + '/?q=high');
+  await p.waitForSelector('#film');
+  await p.waitForTimeout(700);
+  await p.keyboard.press('k');
+  await playing(p);
+  const home = await p.waitForFunction(() => document.querySelector('#loading .say')?.textContent === 'Home is ready' && document.querySelector('#loading .pct').textContent === '100%', null, { timeout: 75000 }).then(() => true, () => false);
+  const r = await p.evaluate(() => ({ told: __told, still: __still / 1000, film: !!document.querySelector('.video.film video') && !document.querySelector('.i-end') }));
+  const lines = r.told.map(t => t[0]);
+  check('watched on: the line comes to a hundred and says that home is ready while the story still plays', home && r.film, `${lines.length} lines, last "${lines.at(-1)}"`);
+  check('watched on: "Almost home" once at most, and no line twice in a row', lines.filter(l => l === 'Almost home').length <= 1 && lines.every((l, i) => l !== lines[i - 1]), lines.slice(-6).join(' | '));
+  check('watched on: the number never stands still for long', r.still < 8, `${r.still.toFixed(1)} s`);
+  const at = await p.evaluate(() => performance.now());
+  await p.keyboard.press('Escape');
+  const inside = await p.waitForFunction(() => document.getElementById('gate').classList.contains('gone') && performance.now(), null, { timeout: 30000 }).then(h => h.jsonValue(), () => 1e9);
+  check('watched on: left then, I am in within 4 s', inside - at < 4000, `${((inside - at) / 1000).toFixed(1)} s`);
+  check('watched on: no page errors', !errs.length, errs.join(' | '));
   await ctx.close();
   await b.close();
 }
@@ -335,11 +373,8 @@ async function other(name, type) {
 }
 
 (async () => {
-  await smooth();
-  await chrome();
-  await ending();
-  await other('firefox', pw.firefox);
-  await other('webkit', pw.webkit);
+  const parts = { smooth, watched, chrome, ending, firefox: () => other('firefox', pw.firefox), webkit: () => other('webkit', pw.webkit) };
+  for (const [name, part] of Object.entries(parts)) if (!process.argv[2] || process.argv[2] === name) await part();
   console.log(rows.join('\n'));
   process.exit(rows.every(r => r.startsWith('PASS')) ? 0 : 1);
 })().catch(e => { console.log(rows.join('\n')); console.error('FAILED', e.message); process.exit(1); });

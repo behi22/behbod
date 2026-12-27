@@ -1,4 +1,4 @@
-import { stepBar } from './pure/loadbar.js';
+import { makeLines, stepBar } from './pure/loadbar.js';
 
 // The door in blueprint ink: the house drawn line by line as the site loads, BH-22 riding the loading line and saying
 // what it is doing, my story offered on any key (on a phone, a tap), and a way straight in once home is ready.
@@ -43,9 +43,9 @@ export function makeBH(el) {
   };
 }
 
-// The door itself. progress(f) as the files arrive, ready(onIn) once the room is warmed up; any key or a tap on the
-// press plays the story (its sound starting once it is on screen; without any where `muted()`, the visitor having turned
-// the house's off), Enter goes straight in once home is ready.
+// The door itself. progress(f) as the files arrive, home() once all that is left waits for my story to end, ready(onIn) once
+// that is done too; any key or a tap on the press plays the story (its sound starting once it is on screen; without any where
+// `muted()`, the visitor having turned the house's off), Enter goes straight in once it is ready.
 export function makeDoor({ gate, loading, film, coarse, muted, startSound }) {
   gate.querySelector('.i-house').innerHTML = HOUSE;
   loading.innerHTML = '<div class="i-gauge"><div class="base"></div><div class="done"></div><div class="ticks">'
@@ -55,10 +55,8 @@ export function makeDoor({ gate, loading, film, coarse, muted, startSound }) {
   const fill = loading.querySelector('.done'), say = loading.querySelector('.say'), pct = loading.querySelector('.pct'), bhEl = loading.querySelector('.i-bh'), rider = loading.querySelector('.i-rider');
   const bh = makeBH(bhEl), press = gate.querySelector('#film'), enter = gate.querySelector('#enter');
   press.textContent = coarse ? 'TAP TO START' : 'PRESS ANY KEY';
-  let f = 0, bar = { shown: 0, speed: 0.1, soon: 0 }, isReady = false, onIn = null, inside = false, lineAt = 0, lineIdx = 0, hopped = false, going = false, last = performance.now(), sent = 0, lead = 0;
-  // The lines in a new order every visit, none said twice before all have been.
-  const order = [...LINES];
-  for (let i = order.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [order[i], order[j]] = [order[j], order[i]]; }
+  let f = 0, bar = { shown: 0, speed: 0.1, soon: 0 }, isHome = false, isReady = false, onIn = null, inside = false, lineAt = 0, hopped = false, going = false, last = performance.now(), sent = 0, lead = 0;
+  const nextLine = makeLines(LINES);
   let readyNow; const whenReady = new Promise(r => { readyNow = r; });
   // The story playing, short of its closing card (its last 4 s, a still picture), and whether it is on screen yet.
   const story = () => film.playing && film.scene === 'film' && film.left >= 4;
@@ -67,9 +65,7 @@ export function makeDoor({ gate, loading, film, coarse, muted, startSound }) {
   function draw(now) {
     if (inside) return;
     const dt = Math.max(0, Math.min(2.5, (now - last) / 1000)); last = now;
-    // "Almost home" only once the last stretch has begun; while the house waits for my story it keeps telling what
-    // it is doing.
-    bar = stepBar(bar, f, isReady, dt);
+    bar = stepBar(bar, f, isHome, dt);
     const { shown, soon } = bar;
     const p = Math.round(shown * 100);
     // The compositor carries the line and BH-22 toward where they will be in 2 s, never back, so the house's busiest
@@ -78,21 +74,22 @@ export function makeDoor({ gate, loading, film, coarse, muted, startSound }) {
     pct.textContent = p + '%';
     ticks.forEach((t, i) => t.classList.toggle('lit', i * 10 <= p));
     paths.forEach((el, i) => { el.style.strokeDashoffset = String(1 - Math.max(0, Math.min(1, shown * paths.length - i))); });
-    const done = isReady && shown >= 0.999;
+    const home = isHome && shown >= 0.999, done = isReady && home;
     // Skipped before home was ready: in as soon as it is, nothing more to press.
     if (done && going) { goIn(); return; }
-    if (!done && now - lineAt > 1900) {
+    if (!home && now - lineAt > 1900) {
       lineAt = now; say.classList.add('out');
-      setTimeout(() => { if (!isReady) { say.textContent = shown > 0.9 && f >= 0.95 ? 'Almost home' : order[lineIdx++ % order.length]; say.classList.remove('out'); } }, 250);
+      setTimeout(() => { if (!isHome) { say.textContent = nextLine(shown, f); say.classList.remove('out'); } }, 250);
     }
-    if (done) { say.textContent = 'Home is ready'; say.classList.remove('out'); enter.setAttribute('aria-disabled', 'false'); enter.textContent = 'Skip it and go in'; }
+    if (home) { say.textContent = going ? 'Opening the door' : 'Home is ready'; say.classList.remove('out'); }
+    if (done) { enter.setAttribute('aria-disabled', 'false'); enter.textContent = 'Skip it and go in'; }
     else enter.textContent = `You can skip it once home is ready · ${p}%`;
-    bh.move(!done);
-    if (done && !hopped) { hopped = true; bh.hop(); }
+    bh.move(!home || going);
+    if (home && !hopped) { hopped = true; bh.hop(); }
     bh.tick(now);
     // Over the story the loader sits in its black bar; at the story's end, once home is ready, it has said all it had to.
     loading.classList.toggle('over', film.playing);
-    loading.hidden = film.playing && film.scene === 'end' && done;
+    loading.hidden = film.playing && film.scene === 'end' && home;
     requestAnimationFrame(draw);
   }
   requestAnimationFrame(draw);
@@ -120,7 +117,8 @@ export function makeDoor({ gate, loading, film, coarse, muted, startSound }) {
 
   return {
     progress(v) { f = Math.max(f, Math.min(0.98, v)); },
-    ready(fn) { onIn = fn; isReady = true; f = 1; readyNow(); },
+    home() { isHome = true; f = 1; },
+    ready(fn) { onIn = fn; isHome = isReady = true; f = 1; readyNow(); },
     get story() { return story() ? (on ? 'on' : 'starting') : null; },
     // Straight in, no door (?auto, for the checks).
     skip() { inside = true; loading.hidden = true; },

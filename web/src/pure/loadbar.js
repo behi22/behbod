@@ -6,6 +6,14 @@ export function arrived(files) {
   return all ? files.reduce((n, f) => n + Math.min(f.got, f.total || mean), 0) / all : 0;
 }
 
+// What BH-22 says while the house loads: the lines in a new order every visit, none twice before all have been, and "Almost home"
+// once, when the last stretch has begun. That stretch can be long behind my story, so after it the lines go on.
+export function makeLines(lines, random = Math.random) {
+  const order = [...lines]; let next = 0, near = false;
+  for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  return (shown, done) => { if (!near && shown > 0.9 && done >= 0.9) { near = true; return 'Almost home'; } return order[next++ % order.length]; };
+}
+
 // The bar's next step, `dt` seconds on: `shown` and `speed` where it is and how fast it goes, `done` how much of the loading
 // really is. It keeps close to that at a pace that changes gently, and while nothing comes in creeps on, a per cent in under a
 // second, but never far ahead. Once home is ready it rolls straight to the end. `soon`: where it is bound for in two seconds.

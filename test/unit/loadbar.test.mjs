@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { arrived, stepBar } from '../../web/src/pure/loadbar.js';
+import { arrived, makeLines, stepBar } from '../../web/src/pure/loadbar.js';
 
 // Regression: every file counted the same, so with the small ones in and the biggest still coming the bar said nearly done.
 test('the files count by their size, and one the server has said nothing of yet counts as an average one', () => {
@@ -38,4 +38,14 @@ test('a page held for a second and a half does not throw it far ahead of what is
   let bar = { shown: 0.2, speed: 0.3 };
   bar = stepBar(bar, 0.25, false, 1.5);
   assert.ok(bar.shown <= 0.25 + 0.161, `${bar.shown}`);
+});
+
+// Regression: behind my story the last stretch took a while, and "Almost home" was said again every two seconds.
+test('"Almost home" is said once, when the last stretch begins, and then the other lines go on, none twice before all have been', () => {
+  const lines = ['a', 'b', 'c', 'd', 'e'], next = makeLines(lines), said = [];
+  for (let k = 0; k < 14; k++) said.push(next(k < 3 ? 0.5 : 0.97, k < 3 ? 0.5 : k < 4 ? 0.85 : 0.95));
+  assert.equal(said.filter(s => s === 'Almost home').length, 1); assert.equal(said[4], 'Almost home');
+  const rest = said.filter(s => s !== 'Almost home');
+  for (let k = 0; k + 5 <= rest.length; k += 5) assert.deepEqual([...rest.slice(k, k + 5)].sort(), lines);
+  assert.ok(said.every((s, k) => s !== said[k - 1]), 'never the same twice in a row');
 });

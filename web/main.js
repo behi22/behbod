@@ -1434,14 +1434,17 @@ const asked = setDown(engine.askShaders()), looks = paintAhead(Object.keys(LIGHT
 // seconds at most, all of them together.
 // The backgammon set on the balcony gets 4 of them: after that it comes in later.
 // Shown once behind the door beside all the rest: leaving my story early then waits for the longest, not for the sum.
-const shown = Promise.all([rehearseBook(), Promise.race([Promise.all([pianoOnce, pianoMode.ahead()]).catch(e => console.warn('[loft] the piano was not made ready ahead', e)), patience(6000)])]);
+// The door waits for both, so both count in its number: the room warming up, and what is shown once behind it.
+let warmed = 0, showings = 0;
+const lastStretch = () => { if (warmed) door.progress(0.75 + 0.15 * warmed + 0.08 * showings); };
+const shown = Promise.all([rehearseBook(), Promise.race([Promise.all([pianoOnce, pianoMode.ahead()]).catch(e => console.warn('[loft] the piano was not made ready ahead', e)), patience(6000)])].map((job, _, all) => job.finally(() => { showings += 1 / all.length; lastStretch(); })));
 const setOut = setOutNard().catch(e => { if (!e.late) console.warn('[loft] the backgammon set could not be set out', e); });
 await Promise.all([persia.setTable({ small: coarse || tierName === 'low' }), persia.hangWalls(), rugs.wait(4000), Promise.race([pause().then(railStars.make).catch(e => console.warn('[loft] the railing has no stars', e)), patience(4000)]), Promise.race([setOut, patience(4000)])].map(setDown));
 await Promise.all([asked, looks, Promise.race([screens.painted, patience(4000)])]);
 await allDone();
 // The room warming up (the checks wait for this mark to lose the graphics context mid-way).
 $('gate').dataset.stage = 'warming';
-await engine.warmUp(k => door.progress(0.75 + 0.25 * k));
+await engine.warmUp(k => { warmed = k; lastStretch(); });
 // Where my story plays, only the door waits for what is left of it.
 await orStory(shown);
 endPacing();
@@ -1457,6 +1460,7 @@ function goIn() { $('gate').classList.add('gone'); qualityNotice.opened(); sound
 $('enter').classList.add('ready');
 const matchday = makeMatchday({ world, store, clock: () => (out3d ? out3d.clock() : new Date()) }); matchday.start(); window.__matchday = matchday;
 // In through the door: straight from Enter, or from my story's end; the sound comes up as I step in.
+door.home();
 shown.then(() => door.ready(() => { sound.hush(false); goIn(); }));
 if (params.has('auto')) { door.skip(); $('gate').classList.add('gone'); qualityNotice.opened(); sound.startOnInput(); controls.start(); rangeLater(); }
 window.__loft = { pos, keys, gaze, useDesk, leaveDesk, nextHead: () => me.nextHead(), renderer, camera, scene, meta, world, me, progress, creatures, range, scope, audio, out3d, pianoMode, wall, screening, printer, rubik, act: id => act(things.items.find(i => i.id === id)), stand,
