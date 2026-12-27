@@ -77,6 +77,10 @@
    "glb": "zones/entry_soft.glb"
   },
   {
+   "id": "jade",
+   "glb": "zones/jade.glb"
+  },
+  {
    "id": "library",
    "glb": "zones/library.glb"
   },
@@ -1337,14 +1341,28 @@
   {
    "name": "entry_plant",
    "min": [
-    4.83,
-    4.28,
+    4.845,
+    4.295,
     -1.0
    ],
    "max": [
-    5.27,
-    4.72,
-    0.6
+    5.255,
+    4.705,
+    0.362
+   ],
+   "kind": "solid"
+  },
+  {
+   "name": "entry_plant",
+   "min": [
+    4.8026,
+    4.2198,
+    0.5594
+   ],
+   "max": [
+    5.318,
+    4.748,
+    0.9954
    ],
    "kind": "solid"
   },

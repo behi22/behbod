@@ -155,13 +155,13 @@ def grow(name, part, mats_, t):
     return o
 
 
-def soil(R, z, mat, rnd, rings=7, seg=28, lump=0.006):
-    # Earth: lumpy, a little hollow round its edge, its skirt sunk in the pot's wall.
-    ph = [rnd.uniform(0, 6.28) for _ in range(6)]
+def soil(R, z, mat, rnd, rings=7, seg=28, lump=0.006, crown=0.010, at=SPOT, name='glass_plant_soil', ph=None):
+    # Earth: lumpy, a little hollow round its edge, its skirt sunk in the pot's wall. `ph`: where its lumps lie.
+    ph = ph or [rnd.uniform(0, 6.28) for _ in range(6)]
     h = lambda x, y: lump * (0.5 * math.sin(41 * x + ph[0]) * math.cos(37 * y + ph[1]) + 0.35 * math.sin(83 * x + 29 * y + ph[2]) + 0.3 * math.cos(71 * y - 47 * x + ph[3]))
-    top = lambda x, y: z + h(x, y) + 0.010 * (1 - (math.hypot(x, y) / R) ** 2)
+    top = lambda x, y: z + h(x, y) + crown * (1 - (math.hypot(x, y) / R) ** 2)
     bm = bmesh.new()
-    mid = bm.verts.new((SPOT.x, SPOT.y, top(0, 0)))
+    mid = bm.verts.new((at.x, at.y, top(0, 0)))
     prev = None
     for i in range(1, rings + 1):
         r = R * i / rings
@@ -169,15 +169,15 @@ def soil(R, z, mat, rnd, rings=7, seg=28, lump=0.006):
         for k in range(seg):
             a = 2 * math.pi * k / seg
             x, y = r * math.cos(a), r * math.sin(a)
-            row.append(bm.verts.new((SPOT.x + x, SPOT.y + y, top(x, y))))
+            row.append(bm.verts.new((at.x + x, at.y + y, top(x, y))))
         for k in range(seg):
             j = (k + 1) % seg
             bm.faces.new((mid, row[k], row[j]) if prev is None else (prev[k], row[k], row[j], prev[j]))
         prev = row
-    o = link('glass_plant_soil', bm, mat, 'baked')
+    o = link(name, bm, mat, 'baked')
     cad.smooth(o, 80)
     o['smooth'] = True
-    return lambda x, y: top(x - SPOT.x, y - SPOT.y)
+    return lambda x, y: top(x - at.x, y - at.y)
 
 
 def moss(R, on, mat, rnd, n, size, avoid, flat=0.34):

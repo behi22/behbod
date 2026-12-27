@@ -20,14 +20,14 @@ function meshes(zone) {
 }
 
 test('every way a thing can shine says all it has to, within what a picture can hold', () => {
-  assert.ok(Object.keys(KINDS).every(k => +k < COUNT)); assert.equal(kind(8), KINDS[0]); assert.equal(kind(6), KINDS[0]);
-  for (const [n, { back, blur, keep, own, deep = 0 }] of Object.entries(KINDS)) {
+  assert.ok(Object.keys(KINDS).every(k => +k < COUNT)); assert.equal(kind(COUNT), KINDS[0]);
+  for (const [n, { back, blur, keep, own, deep = 0, even = 0 }] of Object.entries(KINDS)) {
     assert.ok(back.length === 3 && back.every(v => v >= 0 && v < 1), `${n}: back`);
-    assert.ok(blur >= 0 && blur <= 9 && keep > 0 && keep <= 1 && own > 0 && own < 1 && deep >= 0, `${n}: the rest`);
+    assert.ok(blur >= 0 && blur <= 9 && keep > 0 && keep <= 1 && own > 0 && own < 1 && deep >= 0 && even >= 0 && even < 1, `${n}: the rest`);
   }
 });
-test('the corner and the front door ask only for ways to shine that the page knows', () => {
-  const asked = [...reading.match(/^FINISH = \{[\s\S]*?\}/m)[0].matchAll(/'(\w+)': \((\d)/g)].map(([, name, n]) => [name, +n]);
+test('the corner, the front door and the jade tree ask only for ways to shine that the page knows', () => {
+  const asked = [reading, text('blender/zones/jade.py')].flatMap(t => [...t.match(/^FINISH = \{[\s\S]*?\}/m)[0].matchAll(/'(\w+)': \((\d+)/g)]).map(([, name, n]) => [name, +n]);
   assert.ok(asked.length > 15); for (const [name, n] of asked) assert.ok(KINDS[n], name);
   for (const zone of ['reading', 'front_door']) {
     const m = meshes(zone)[`${zone}_baked`], used = new Set(m.each('TEXCOORD_1', 1).flat());

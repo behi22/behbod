@@ -1,5 +1,5 @@
 // What a light map cannot hold: the room in what is polished, the sharp grain of a wood, and, for a quality that smooths no edges
-// by itself, soft strips along a model's edges. Made at the start for the reading corner, the front door and the bookcases; the piano,
+// by itself, soft strips along a model's edges. Made at the start for the reading corner, the front door, the bookcases and the jade tree; the piano,
 // the plant behind it and the stand under the fish tank (grand.js) are drawn with the same parts.
 import * as THREE from 'three';
 import { KINDS, COUNT, WOOD, PAGES, kind } from './pure/shine.js';
@@ -90,13 +90,13 @@ export const INTO = `
     far.z = 1.0 - abs(far.x) - abs(far.y);
     if (far.z < 0.0) far.xy = (1.0 - abs(far.yx)) * vec2(far.x < 0.0 ? -1.0 : 1.0, far.y < 0.0 ? -1.0 : 1.0);
     facing = normalize(mix(facing, vec3(far.x, far.z, -far.y), gone));`;
-const SHINY = `uniform vec4 uBack[${COUNT}], uHow[${COUNT}];
-varying vec3 vWay, vAt; varying vec4 vBack, vHow; varying float vPages;
+const SHINY = `uniform vec4 uBack[${COUNT}], uHow[${COUNT}]; uniform float uEven[${COUNT}];
+varying vec3 vWay, vAt; varying vec4 vBack, vHow; varying float vPages, vEven;
 `;
 const SHINY_AT = `
   int kind = int(aFinish.x + 0.5), mark = kind == 2 ? 0 : int(aFinish.z + 0.5) + 256 * int(aFinish.w + 0.5);
   vGrain = kind == 2 ? vec3((aFinish.z + 256.0 * aFinish.w) / 8192.0, transformed.y, 1.0) : vec3(0.0);
-  vAt = (modelMatrix * vec4(transformed, 1.0)).xyz; vBack = uBack[kind]; vHow = uHow[kind]; vPages = kind == 5 ? 1.0 : 0.0;
+  vAt = (modelMatrix * vec4(transformed, 1.0)).xyz; vBack = uBack[kind]; vHow = uHow[kind]; vPages = kind == 5 ? 1.0 : 0.0; vEven = uCalm * uEven[kind];
   if (mark > 0 && uCalm > 0.5) {${INTO}
   }
   vBack.rgb *= 1.0 - (vGap > 0.5 ? 0.0 : vFar.w);
@@ -119,6 +119,7 @@ const SHINY_ON = `{
     }
     vec3 way = reflect(-eye, n);
     diffuseColor.rgb = grained(diffuseColor.rgb) * vHow.y;
+    if (vEven > 0.0) diffuseColor.rgb *= mix(1.0, vEven / max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.25 * vEven), 0.5 * smoothstep(0.003, 0.009, wide));
     if (vPages > 0.5) {
       float p = vAt.y / ${PAGES} + 0.05 * sin(37.0 * (vAt.x + vAt.z)), finer = fwidth(p), line = 0.5 + 0.5 * cos(6.2831853 * p), fine = 0.5 + 0.5 * cos(6.2831853 * (3.0 * p + 0.3 * sin(p * 1.7)));
       diffuseColor.rgb *= 1.0 - 0.34 * line * line * (1.0 - smoothstep(0.35, 0.8, finer)) - 0.2 * fine * (1.0 - smoothstep(0.12, 0.27, finer));
@@ -216,7 +217,7 @@ export function makeShine({ scene, pictures, at, bulb, day = () => 0, plain = ()
   const [room, glass, wood] = laidOut(pictures, WOOD.mean), sky = new THREE.Vector3(), edges = [], all = Array.from({ length: COUNT }, (_, i) => kind(i));
   const [x, y, z] = at.from, [lx, ly, lz] = at.low, [hx, hy, hz] = at.high;
   const U = { uRoom: { value: room }, uGlass: { value: glass }, uWood: { value: wood }, uFrom: { value: new THREE.Vector3(x, z, -y) }, uLow: { value: new THREE.Vector3(lx, lz, -hy) }, uHigh: { value: new THREE.Vector3(hx, hz, -ly) }, uSky: { value: sky }, uBulb: { value: bulb }, uDot: { value: 0.001 }, uPix: { value: new THREE.Vector2(1, 1) }, uCalm: { value: 0 },
-    uBack: { value: all.map(k => new THREE.Vector4(...k.back, k.round || 9)) }, uHow: { value: all.map(k => new THREE.Vector4(k.blur, k.keep, k.own, k.deep || 0)) } };
+    uBack: { value: all.map(k => new THREE.Vector4(...k.back, k.round || 9)) }, uHow: { value: all.map(k => new THREE.Vector4(k.blur, k.keep, k.own, k.deep || 0)) }, uEven: { value: all.map(k => k.even || 0) } };
   const measure = measurer(U);
   let dayK = -1;
   return {

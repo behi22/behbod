@@ -1,7 +1,7 @@
 """The entry's finer pieces, each modelled at the size a visitor sees it: the hoodie and the bomber jacket hanging on
 the coat hooks by their neck loops and the scarf on the last hook, the umbrella's hook by the door, the slatted shoe
 bench with a pair of sneakers, the console desk under the holiday screen, the wall mailbox, the resume's clipboard, the
-guestbook's lectern with its open book and pen, the succulent in its pot, and BH-22's charging dock."""
+guestbook's lectern with its open book and pen, and BH-22's charging dock."""
 import math
 import bmesh
 from mathutils import Vector
@@ -21,11 +21,6 @@ def materials(M):
     M['zip'] = principled('zip', (0.16, 0.16, 0.17), 0.35, 0.8)
     M['wool'] = principled('wool', (0.8, 0.77, 0.7), 0.95)
     M['mailbox'] = principled('mailbox', (0.022, 0.024, 0.028), 0.5, 0.3)
-    M['succ'] = principled('succ', (0.29, 0.45, 0.4), 0.5)
-    M['succ_young'] = principled('succ_young', (0.4, 0.56, 0.44), 0.5)
-    M['succ_tip'] = principled('succ_tip', (0.56, 0.33, 0.35), 0.5)
-    M['pebble'] = principled('pebble', (0.64, 0.62, 0.58), 0.7)
-    M['pebble_dark'] = principled('pebble_dark', (0.24, 0.23, 0.22), 0.7)
     M['sneaker'] = principled('sneaker', (0.82, 0.82, 0.8), 0.6)
     M['sneaker_grey'] = principled('sneaker_grey', (0.4, 0.41, 0.43), 0.6)
     M['sneaker_in'] = principled('sneaker_in', (0.05, 0.05, 0.055), 0.9)
@@ -624,55 +619,6 @@ def lectern(M, gx, gy, tilt=18):
     c = Vector(piv) + Matrix.Rotation(math.radians(tilt), 3, 'Y') @ (Vector((bx, by, top + 0.016)) - Vector(piv))
     screen('guestbook', tuple(c), 0.356, 0.25, normal='+Z')
     return 0.17, 0.26
-
-
-def succulent(M, x, y):
-    # A big echeveria in a terracotta pot: a rolled rim, soil, a few pebbles, and a rosette of plump pointed leaves in
-    # layers, blue-green, the young ones paler, every tip blushing red.
-    prof = [(0.0, 0.0), (0.158, 0.0), (0.166, 0.012), (0.186, 0.37), (0.192, 0.392), (0.211, 0.398), (0.219, 0.414), (0.212, 0.43),
-            (0.198, 0.434), (0.189, 0.424), (0.184, 0.395), (0.18, 0.375)]
-    _lathe('entry_succ_pot', prof, (x, y, 0), [M['pot']], seg=56)
-    soil = [(0.181, 0.38), (0.14, 0.388), (0.08, 0.393), (0.0, 0.395)]
-    _lathe('entry_succ_soil', soil, (x, y, 0), [M['soil']], seg=40)
-    rnd = __import__('random').Random(22)
-    for i in range(18):
-        a = rnd.uniform(0, 2 * math.pi)
-        r = rnd.uniform(0.125, 0.168)
-        s = rnd.uniform(0.009, 0.016)
-        sphere(f'entry_succ_pebble{i}', s, (x + r * math.cos(a), y + r * math.sin(a), 0.39 + s * 0.35), M['pebble' if i % 3 else 'pebble_dark'], sub=2,
-               scale=(1.3, 1.0, 0.62), rot=(0, 0, a))
-    layers = [(9, 0.2, 12, 0.07, 0.0), (9, 0.172, 27, 0.054, 0.02), (8, 0.14, 43, 0.037, 0.038), (7, 0.105, 59, 0.021, 0.054), (5, 0.066, 74, 0.008, 0.068)]
-    k = 0
-    for li, (n, L, elev, r0, dz) in enumerate(layers):
-        for j in range(n):
-            az = math.radians(137.5 * k + 11 * li)
-            k += 1
-            e = math.radians(elev)
-            d = Vector((math.cos(az), math.sin(az), 0))
-            side = Vector((-math.sin(az), math.cos(az), 0))
-            base = Vector((x, y, 0.397 + dz)) + d * r0
-            W, T = 0.38 * L, 0.18 * L
-            spine = [base + d * (L * s * math.cos(e)) + Vector((0, 0, L * s * math.sin(e) + 0.2 * L * s * s)) for s in (i / 17 for i in range(18))]
-            rings = []
-            for i, p in enumerate(spine):
-                s = i / 17
-                a_, b_ = spine[max(0, i - 1)], spine[min(17, i + 1)]
-                t = (b_ - a_).normalized()
-                nrm = t.cross(side).normalized()
-                if nrm.z < 0:
-                    nrm = -nrm
-                w = W * 1.9 * max(s, 0.02) ** 0.55 * (1 - s) ** 0.62 + 0.004
-                th = T * (1 - 0.7 * s) + 0.002
-                pts = []
-                for q in range(12):
-                    ang = 2 * math.pi * q / 12
-                    cx_, sz = math.cos(ang), math.sin(ang)
-                    lift = (0.5 if sz > 0 else 1.0) * sz * th - 0.22 * th * cx_ * cx_ * (1 if sz > 0 else 0)
-                    pts.append(p + side * (w * cx_) + nrm * lift)
-                rings.append(pts)
-            mat = M['succ_young'] if li >= 3 else M['succ']
-            _solid(f'entry_succ_leaf{li}_{j}', rings, [mat, M['succ_tip']], lambda i: 1 if i >= 15 else 0)
-    return 0.22, 0.6
 
 
 def charging_dock(M, E, dx, dy, wall_x=0.0):
