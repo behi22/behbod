@@ -858,7 +858,9 @@ function playFilm(muted = !sound.on) {
 // ---------- input ----------
 const MOVES = /^(Key[WASD]|Arrow)/;
 addEventListener('keydown', e => {
-  if (e.target && (e.target.id === 'cmd' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  // A slider at the piano keeps only the keys that move it; the rest still play.
+  const slider = e.target?.type === 'range' && mode === 'sit' && pianoMode.active && !/^(Arrow|Home|End|Page)/.test(e.key);
+  if (e.target && (e.target.id === 'cmd' || (e.target.tagName === 'INPUT' && !slider) || e.target.tagName === 'TEXTAREA')) return;
   if (mode === 'desk') { if (e.key.length === 1 || e.key === 'Enter') sound.key(); return screens.terminalKey(e, () => leaveDesk()); }
   // A held key repeats; the action keys only count the first press, or holding E would sit, stand, sit.
   if (e.repeat && (e.code === 'Escape' || e.code === 'KeyE' || e.code === 'KeyO' || e.code === 'KeyH' || e.code === 'KeyG')) return;
@@ -887,6 +889,8 @@ addEventListener('keydown', e => {
   // At the piano the letter keys play it; Esc stands up. With a song left playing, P stops it from anywhere in the house.
   if (mode === 'sit' && pianoMode.active) {
     if (e.code === 'Escape') { stand(); return; }
+    // A button reached with Tab is pressed by the browser.
+    if (e.target?.tagName === 'BUTTON' && (e.key === 'Enter' || e.code === 'Space')) return;
     if (pianoMode.key(e)) { e.preventDefault(); return; }
   }
   if (e.code === 'Escape' && wardrobe.open) { wardrobe.hide(); return; }
@@ -910,7 +914,7 @@ addEventListener('keydown', e => {
   // Pressed and let go within one long frame it is a jump all the same.
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat && mode === 'walk' && door.inside) leap = true; }
 });
-addEventListener('keyup', e => { keys.delete(e.code); if (pianoMode.active) pianoMode.keyup(e); if (mode === 'range') range.key(e, false); if (mode === 'saber') saber.key(e, false); });
+addEventListener('keyup', e => { keys.delete(e.code); pianoMode.keyup(e); if (mode === 'range') range.key(e, false); if (mode === 'saber') saber.key(e, false); });
 addEventListener('blur', () => { keys.clear(); if (pianoMode.active) pianoMode.release(); });
 canvas.addEventListener('pointerdown', e => {
   // At the firing line the range reads the mouse itself, and so does the saber.
@@ -1033,7 +1037,7 @@ $('use').addEventListener('click', () => {
 });
 $('story').addEventListener('click', () => openBook('fire'));
 $('up').addEventListener('click', () => { if (mode === 'gaze') leaveGaze(); else stand(); });
-$('closet').addEventListener('click', () => wardrobe.toggle());
+$('closet').addEventListener('click', e => { if (e.detail) $('closet').blur(); wardrobe.toggle(); });
 const ray = new THREE.Raycaster(), floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 // What a click can land on to walk there: the house's zones, and the range's rooms once they are in.
 const walkable = zoneGltfs.map(g => g.scene);
@@ -1399,7 +1403,7 @@ function setQuality(next) {
 }
 // The sound button is an icon; its words are for screen readers (and say which way it is set).
 function soundShown(on) { const b = $('snd'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.querySelector('.sr').textContent = on ? 'Sound on' : 'Sound off'; }
-$('snd').addEventListener('click', () => sound.toggle());
+$('snd').addEventListener('click', e => { sound.toggle(); if (e.detail) $('snd').blur(); });
 if (showStats) $('stats').style.display = 'block';
 
 // Full sharpness on a capable computer; weaker machines and phones start lower instead of stuttering through the first

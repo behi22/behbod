@@ -5,6 +5,7 @@ import { makeKeyMap, octaveFor } from '../../web/src/audio/pure/notes.js';
 import { keyboard, keyAt, rangeOf, windowFor, windowEnd, isBlack, saidName, LOW, HIGH } from '../../web/src/pure/pianokeys.js';
 import { makeLesson, PARTS, stepsOf } from '../../web/src/pure/lesson.js';
 import { SONGS } from '../../web/src/audio/pure/songs.js';
+import { makePiano } from '../../web/src/audio/piano.js';
 
 // A song made up for the tests: long, hard, both hands, from the lowest key to the highest.
 const long = (() => {
@@ -88,4 +89,59 @@ test('wherever the letters are moved to, enough of them play, and between them t
     for (let i = 0; i < 12; i++, k.shift(1)) { const l = k.letters(); assert.ok(l.size >= 8, `${rows} row(s) at ${k.octaves}: ${l.size}`); for (const m of l.keys()) all.add(m); }
     assert.equal(all.size, 88);
   }
+});
+
+test('a lesson was played all the way through only from its first note, with none jumped over', () => {
+  const d = songData('fur-elise'), play = (l, until = Infinity) => { for (let i = 0; i < 200000 && !l.ended && l.at < until; i++) { l.tick(1 / 20); if (l.waiting) for (const m of l.need) l.press(m); } return l; };
+  assert.equal(play(makeLesson(d, { part: 'tune' })).whole, true);
+  const jumped = makeLesson(d, { part: 'tune' }); jumped.seek(d.duration - 1); play(jumped);
+  assert.deepEqual([jumped.ended, jumped.whole], [true, false]);
+  assert.equal(play(makeLesson(d, { part: 'tune', from: d.duration / 2 })).whole, false);
+  const back = play(makeLesson(d, { part: 'tune' }), 20); back.seek(5); assert.equal(play(back).whole, true, 'a part played twice is still all of it');
+  jumped.seek(0); assert.equal(play(jumped).whole, true, 'and from the start again it counts');
+});
+
+// The sound engine without a sound: its clock, and how loud each part is at any moment.
+function standIn() {
+  let now = 0;
+  const jobs = new Set(), sources = [];
+  const param = (from = 1) => {
+    let set = [];
+    const at = t => { let v = from, s = null; const till = x => s ? s.to + (v - s.to) * Math.exp(-(x - s.t) / s.tau) : v; for (const e of set) { if (e.t > t) break; v = till(e.t); s = e; } return till(t); };
+    return { at, get value() { return at(now); }, set value(v) { from = v; set = []; }, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {},
+      setTargetAtTime(to, t, tau) { set = [...set, { to, t, tau }].sort((a, b) => a.t - b.t); }, cancelScheduledValues(t) { set = set.filter(e => e.t < t); } };
+  };
+  const node = () => ({ connect: n => n, disconnect() {}, gain: param(), frequency: param(), Q: param(), detune: param() });
+  const source = () => { const s = { ...node(), setPeriodicWave() {}, start(t) { s.from = t; }, stop(t) { s.till = t; } }; sources.push(s); return s; };
+  const ctx = { get currentTime() { return now; }, createGain: node, createBiquadFilter: node, createOscillator: source, createBufferSource: source, createPeriodicWave: () => ({}) };
+  const e = { ctx, pianoIn: node(), pianoLevel: node(), waves: new Map(), noise: { duration: 1 } };
+  const env = { eng: () => env.up && e, up: true, sound: { on: true }, clock: { add: j => jobs.add(j), remove: j => jobs.delete(j) } };
+  // `sounding`: what still makes a sound at `t`, or starts after it.
+  return { env, e, sounding: (t = now) => sources.filter(s => s.from < s.till && s.till > t), get now() { return now; }, on(s) { for (const to = now + s; now < to - 1e-9;) { now += 0.02; for (const j of [...jobs]) j.pump(); } } };
+}
+test('a paused song takes back the notes set down ahead, and moved or slowed none is heard twice', () => {
+  const s = standIn(), piano = makePiano(s.env);
+  piano.playSong('golden-dreams'); s.on(6);
+  assert.ok(s.sounding().some(x => x.from > s.now), 'some are set down ahead');
+  piano.pause();
+  assert.deepEqual(s.sounding().filter(x => x.from > s.now), []);
+  piano.resume(); s.on(0.2);
+  piano.setRate(0.5); const ahead = s.sounding().filter(x => x.from > s.now); assert.deepEqual(ahead, [], 'the new speed sets them down again itself');
+  piano.stopSong();
+});
+test('a song that faded out does not come back as a blip, and the next one starts at its full level', async () => {
+  const s = standIn(), piano = makePiano(s.env), level = s.e.pianoLevel.gain;
+  piano.setLevel(0.8); piano.playSong('golden-dreams'); s.on(6); assert.ok(Math.abs(level.value - 0.8) < 1e-3);
+  piano.fadeSong(0.06); s.on(0.06); await new Promise(r => setTimeout(r, 120));
+  assert.equal(piano.playing, false);
+  const over = Math.max(...s.sounding().map(x => x.till)) - s.now; assert.ok(over < 0.1, `its strings are still after ${over.toFixed(3)} s`);
+  // The damper's own fall under the level coming back: never louder than a fiftieth.
+  for (let t = 0; t < 0.3; t += 0.005) assert.ok(level.at(s.now + t) * Math.exp(-Math.max(0, t - 0.004) / 0.012) < 0.8 / 50, `${Math.round(t * 1000)} ms after`);
+  piano.playSong('fur-elise'); assert.ok(level.at(s.now + 0.15) > 0.78, 'at its first note');
+  piano.stopSong();
+});
+test('how loud it was left holds even when it was chosen before there was a sound engine', () => {
+  const s = standIn(), piano = makePiano(s.env); s.env.up = false;
+  piano.setLevel(0.3); s.env.up = true; piano.playSong('fur-elise'); s.on(1);
+  assert.equal(s.e.pianoLevel.gain.value, 0.3); piano.stopSong();
 });

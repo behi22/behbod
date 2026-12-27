@@ -1,6 +1,5 @@
 // The seventeen songs of the piano, in the order Behbod gave them. `by` wrote it, `arranged` it for the piano; `favorite`
-// marks one of his favorites; `native`, its title in its own language, stands on its cover. One whose notes are in songs.js
-// opens and plays, the others are only shown when the whole shelf is asked for.
+// marks one of his favorites; `native`, its title in its own language, stands on its cover. Their notes are in songs.js.
 export const BOOKS = [
   { id: 'golden-dreams', title: 'Golden Dreams', by: 'Javad Maroufi', arranged: 'Behbod', native: 'خواب\u200cهای طلایی', favorite: true },
   { id: 'experience', title: 'Experience', by: 'Ludovico Einaudi' },

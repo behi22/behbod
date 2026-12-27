@@ -2,7 +2,7 @@
 // one's own; the songs are books, opened from there and back; a song played for you is on its open pages, every note lit as it
 // sounds, and can be moved in, slowed and repeated; a lesson waits or keeps time; standing up fades the song out, or leaves it
 // on with a way to stop it anywhere; the records (?songs=vinyl); everything whole at every size.
-//   LOFT_URL=http://127.0.0.1:8957 node test/songs.js [free|midi|books|bound|listen|pages|learn|stand|fit|phone|vinyl|all] [picture folder]
+//   LOFT_URL=http://127.0.0.1:8957 node test/songs.js [free|keys|midi|books|bound|listen|pages|learn|stand|fit|phone|vinyl|all] [picture folder]
 const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { launch } = require('./quiet');
 const BASE = process.env.LOFT_URL || 'http://127.0.0.1:8810', ONLY = process.argv[2] || 'all', SHOTS = process.argv[3] || null;
@@ -105,6 +105,33 @@ const RUN = {
     await p.evaluate(() => document.querySelector('.ps-turn [aria-checked="true"]').focus()); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(700); const F = await turned();
     check('free: what is picked stands in the middle, the two others faded beside it; pressed or by the arrows, they move round', [[L, 'free,listen,learn'], [N, 'listen,learn,free'], [F, 'learn,free,listen']].every(([r, order]) => r.map(x => x[0]).join() === order && Math.abs(r[1][1]) < 3 && r[1][2] === 1 && r[1][3] === 'true' && r[0][2] < 0.8 && r[2][2] < 0.8), JSON.stringify([L, N, F]));
     check('free: no page errors', !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
+  },
+  // After any press or drag of the mouse the keys still play the piano; a button reached with Tab is pressed by the browser.
+  async keys(b) {
+    const { ctx, p, errs } = await sit(b, DESK, ''), S = () => p.evaluate(() => { const P = __loft.audio.piano; return { mode: __loft.mode, plays: P.playing, song: P.song?.id, at: P.song?.at, level: P.level, book: !!document.querySelector('.pn-books'), sound: document.querySelector('#snd').getAttribute('aria-pressed'), on: document.activeElement?.id || document.activeElement?.className || document.activeElement?.tagName }; });
+    const press = async k => { await p.keyboard.press(k); await p.waitForTimeout(250); return S(); };
+    const drag = async (q, to) => { const r = await p.locator(q).boundingBox(), y = r.y + r.height / 2; await p.mouse.move(r.x + r.width * 0.2, y); await p.mouse.down(); await p.mouse.move(r.x + r.width * to, y, { steps: 4 }); await p.mouse.up(); await p.waitForTimeout(200); return S(); };
+    await p.locator('.ps-song').click(); await until(p, () => document.querySelector('.pn-books .bk-main')); await p.waitForTimeout(600); await p.locator('.bk-main').click(); await until(p, () => __loft.audio.piano.playing); await p.waitForTimeout(400);
+    const picked = await S(), still = await press('Space'), again = await press('Space');
+    check('keys: a song picked with the mouse, Space stops it and sets it going again', picked.plays && !still.plays && still.song === picked.song && !still.book && again.plays, JSON.stringify([picked, still, again]));
+    const moved = await drag('.ps-wave input', 0.5), stopped = await press('Space'), on = await press('Space'), heard = await p.evaluate(() => { window.__struck = []; const P = __loft.audio.piano, f = P.noteOn; P.noteOn = (m, v) => { __struck.push(m); f(m, v); }; }).then(() => press('KeyD')).then(() => p.evaluate(() => __struck));
+    check('keys: the song moved along its line with the mouse, Space and the letters still work', moved.at > picked.at + 20 && !stopped.plays && on.plays && heard.length === 1, JSON.stringify([moved, stopped, on, heard]));
+    const back = await press('ArrowLeft'); check('keys: the arrows move the line that was dragged, and I stay sitting', back.mode === 'sit' && back.at < on.at + 2, JSON.stringify([on, back]));
+    const book = await press('Enter'); await p.keyboard.press('Escape'); await until(p, () => !document.querySelector('.pn-books')); await p.waitForTimeout(400); const shut = await S();
+    check('keys: Enter still opens the songs, and Esc shuts them, not the piano', book.book && !shut.book && shut.mode === 'sit', JSON.stringify([book, shut]));
+    await button(p, 'Loudness').click(); const quiet = await drag('.ps-pop input', 0.6), paused = await press('Space'); await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+    check('keys: the same after Loudness is dragged', quiet.level !== moved.level && !paused.plays && await p.evaluate(() => document.querySelector('.ps-pop').hidden && __loft.mode === 'sit'), JSON.stringify([quiet, paused]));
+    await p.evaluate(() => document.querySelector('.ps-main').focus()); const run = await press('Space');
+    await p.evaluate(() => document.querySelector('#snd').focus()); const off = await press('Enter'), sounds = await press('Enter');
+    check('keys: a button reached with Tab does what it says, in the piano and beside it', run.plays && off.sound === 'false' && !off.book && sounds.sound === 'true' && !sounds.book, JSON.stringify([run, off, sounds]));
+    await p.locator('#snd').click(); await p.locator('#snd').click(); await p.locator('[data-do="free"]').click(); await p.waitForTimeout(300); const pedal = await p.keyboard.down('Space').then(() => state(p)); await p.keyboard.up('Space');
+    check('keys: after the sound button is clicked, Space is the pedal, not that button', pedal.foot && (await S()).sound === 'true', JSON.stringify(pedal.foot));
+    // A letter still down as I get up is let go of all the same.
+    await p.evaluate(() => { document.activeElement?.blur(); __struck.length = 0; }); await p.keyboard.down('KeyD'); await p.keyboard.press('Escape'); await until(p, () => __loft.mode === 'walk'); await p.keyboard.up('KeyD'); await p.waitForTimeout(300);
+    await p.evaluate(() => __loft.pos.set(16, 0.05, -8.9)); await p.waitForTimeout(300); await p.evaluate(() => __loft.act('piano')); await until(p, () => __loft.mode === 'sit' && document.querySelector('.ps')); await p.waitForTimeout(1500);
+    await press('ArrowRight'); await press('KeyD'); const two = await p.evaluate(() => __struck);
+    check('keys: held as I get up and played again later, a letter plays its key of now', two.length === 2 && two[1] === two[0] + 12, JSON.stringify(two));
+    check('keys: no page errors', !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
   },
   async midi(b) {
     // A made-up MIDI keyboard, in place of the browser's own way to one.

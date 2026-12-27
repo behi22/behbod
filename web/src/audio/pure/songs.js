@@ -20,7 +20,7 @@ import { winterWaltz } from './played/winter-waltz.js';
 
 // The songs that play. Golden Dreams is written out: `parts` is the written music, the tune (`lead`), what goes on around it
 // on the same staff (`fill`) and the left hand (any other name), and `take` the playing, every note with its own time and
-// strength. The others are the playing alone, in played/, each file as convert.py wrote it.
+// strength. The others are the playing alone, in played/.
 // For its pages, a song written out has `pages`, the bars on each, every break on a phrase end; `sharps`, the key signature;
 // `beam`, the beats one beam may join (1 if not given); `gap`, the staff spaces between the two staves (6 if not given);
 // `high`, the bars [from, to) written an octave down under an 8va. One played alone may have `keys`, the key signature from
@@ -49,13 +49,10 @@ const PLAYED = {
     marking: 'Freely, then flowing', beam: 3, gap: 8.5, high: [[4, 8], [9, 11], [108, 111]], ...GOLDEN_DREAMS,
   },
 };
-export const SONGS = BOOKS.filter(b => PLAYED[b.id]).map(b => ({ ...b, ...PLAYED[b.id] }));
+export const SONGS = BOOKS.map(b => ({ ...b, ...PLAYED[b.id] }));
 
-// The books on the shelves: Behbod's favorites first, then all the others; `whole` for those that do not play yet too.
-export function bookList(whole = false) {
-  const on = BOOKS.map(b => ({ ...b, plays: !!PLAYED[b.id] })).filter(b => whole || b.plays);
-  return [...on.filter(b => b.favorite), ...on.filter(b => !b.favorite)];
-}
+// The books on the shelves: Behbod's favorites first, then all the others.
+export const bookList = () => [...BOOKS.filter(b => b.favorite), ...BOOKS.filter(b => !b.favorite)];
 
 // Tokens are NOTE:beats, NOTE+NOTE:beats for a chord (with a ~ after it, rolled), NOTE/NOTE/NOTE:beats for a triplet,
 // NOTE>NOTE:beats for a quick run spread over those beats, r:beats for a rest, s:beats for a silence that is not

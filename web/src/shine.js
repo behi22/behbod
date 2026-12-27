@@ -219,7 +219,7 @@ export function makeShine({ scene, pictures, at, bulb, day = () => 0, plain = ()
       if (!mesh) return;
       const g = mesh.geometry, was = mesh.material, look = g.attributes.normal && g.attributes.uv1 ? 'shine' : g.attributes.uv1 ? 'grain' : g.attributes._far ? 'far' : '';
       if (look === 'shine') { g.setAttribute('aFinish', g.attributes.uv1); g.deleteAttribute('uv1'); }
-      if (look) { mesh.material = paint(was.map, U, look); mesh.material.userData.lamp = was.userData.lamp || 'room'; mesh.onBeforeRender = measure; }
+      if (look) { mesh.material = paint(was.map, U, look); mesh.material.color = was.color; mesh.material.userData.lamp = was.userData.lamp || 'room'; mesh.onBeforeRender = measure; }
       const soft = paint(was.map, U, look, true); soft.userData.lamp = was.userData.lamp || 'room'; soft.color = was.color;
       const e = softened(mesh, soft); e.onBeforeRender = measure; edges.push(e);
     },

@@ -4,6 +4,8 @@ import { songData } from './pure/songdata.js';
 import { stats, ahead, heard } from './core.js';
 
 const MAX_VOICES = 40;
+// How fast the strings are damped when the song has faded already, in seconds.
+const HUSH = 0.012;
 // The recorded grand: one file every third semitone from A0 (21) to C8 (108), in web/assets/piano.
 const NOTE = ['C', 'Cs', 'D', 'Ds', 'E', 'F', 'Fs', 'G', 'Gs', 'A', 'As', 'B'];
 const SAMPLED = Array.from({ length: 30 }, (_, i) => 21 + i * 3);
@@ -12,9 +14,11 @@ const fileFor = m => `assets/piano/${NOTE[m % 12]}${Math.floor(m / 12) - 1}.mp3`
 export function makePiano(env) {
   const keymap = makeKeyMap(60);
   const down = new Map(), live = new Set();
-  let sustain = false, song = null, bank = null, loading = null, lastNote = -1e9, runs = 0, level = 1, fading = 0;
+  let sustain = false, song = null, bank = null, loading = null, lastNote = -1e9, runs = 0, level = 1, fading = 0, levelled = false;
   // The recordings load the first time the sound engine is up; until they arrive the piano plays its synth voice.
   function load(e) {
+    // How loud it was left, chosen before there was an engine to tell.
+    if (!levelled) { levelled = true; e.pianoLevel.gain.value = level; }
     if (loading || typeof fetch === 'undefined') return;
     loading = Promise.all(SAMPLED.map(m => fetch(fileFor(m)).then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
       .then(b => e.ctx.decodeAudioData(b)).then(buf => [m, buf])))
@@ -72,26 +76,27 @@ export function makePiano(env) {
     track(voice(e, now, midi, vel)).release(now + dur);
   }
 
-  function stopSong() {
+  // `tau`: how fast its strings are damped, when not as a key let go would.
+  function stopSong(tau) {
     if (!song) return;
     const s = song;
     song = null;
-    s.finish(false);
+    s.finish(false, tau);
   }
 
   // `from`: where to start, in seconds; `rate`: 1 as written, less is slower; `loop`: a part
-  // [from, to] played over and over; `hold`: made ready, but it waits for resume().
-  function playSong(id, { duet = false, from = 0, rate = 1, loop = null, hold = false, onEnd = null } = {}) {
-    stopSong(); unfade();
+  // [from, to] played over and over.
+  function playSong(id, { duet = false, from = 0, rate = 1, loop = null, onEnd = null } = {}) {
+    stopSong(fading ? HUSH : undefined); unfade();
     const e = env.eng(), data = e && songData(id, duet);
     if (!data) return 0;
     load(e);
     const ctx = e.ctx, { notes } = data, voices = new Set();
     // Song time `at0` is heard at `t0` on the sound's clock.
-    let at0 = from, t0 = ctx.currentTime + 0.15, ni = 0, done = false, still = hold;
+    let at0 = from, t0 = ctx.currentTime + 0.15, ni = 0, done = false, still = false;
     const place = t => { ni = 0; while (ni < notes.length && notes[ni].t < t - 1e-6) ni++; };
     const songAt = now => (still ? at0 : at0 + (now - t0) * rate);
-    const quiet = (now, tau) => { for (const v of voices) v.release(now, tau); };
+    const quiet = (now, tau) => { for (const v of voices) if (v.start > now) v.S.stop(now); else v.release(now, tau); };
     // Whatever was set down ahead of a jump, a pause or a new speed is taken back and set down again from there.
     const anchor = (t, wait = 0.06) => { const now = ctx.currentTime; quiet(now, 0.05); at0 = t; t0 = now + wait; place(t); };
     place(from);
@@ -102,12 +107,12 @@ export function makePiano(env) {
       // From where on its notes are set down: what began before that is not heard.
       get since() { return at0; },
       get paused() { return still; }, get rate() { return rate; }, get loop() { return loop; },
-      finish(natural) {
+      finish(natural, tau) {
         if (done) return;
         done = true;
         stats.songs--;
         env.clock.remove(job);
-        if (!natural) quiet(ctx.currentTime);
+        if (!natural) quiet(ctx.currentTime, tau);
         if (song === job) song = null;
         if (onEnd) try { onEnd({ id: data.id, completed: natural }); } catch (err) { console.error(err); }
       },
@@ -146,18 +151,19 @@ export function makePiano(env) {
     const e = env.eng();
     if (e && !fading) e.pianoLevel.gain.setTargetAtTime(level, e.ctx.currentTime, 0.03);
   }
+  // The level comes back once the strings of the song that faded are still, or its last chord would be heard again.
   function unfade() {
     if (!fading) return;
     clearTimeout(fading); fading = 0;
     const e = env.eng();
-    if (e) { e.pianoLevel.gain.cancelScheduledValues(e.ctx.currentTime); e.pianoLevel.gain.setTargetAtTime(level, e.ctx.currentTime, 0.02); }
+    if (e) { e.pianoLevel.gain.cancelScheduledValues(e.ctx.currentTime); e.pianoLevel.gain.setTargetAtTime(level, e.ctx.currentTime + HUSH * 6, 0.015); }
   }
   // A song fades out over `seconds` and is then stopped.
   function fadeSong(seconds = 1.4) {
     const e = env.eng();
     if (!song || !e || fading) return;
     e.pianoLevel.gain.setTargetAtTime(0, e.ctx.currentTime, seconds / 4);
-    fading = setTimeout(() => { stopSong(); unfade(); }, seconds * 1000);
+    fading = setTimeout(() => { stopSong(HUSH); unfade(); }, seconds * 1000);
   }
 
   return {

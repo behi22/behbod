@@ -104,7 +104,7 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, toas
     lesson = makeLesson(d, { part, waits, rate, loop, from: from >= d.duration - 0.1 ? 0 : from, reach, play: n => piano.strike(n.midi, n.vel, n.dur / rate),
       tell: kind => {
         if (kind === 'step') tellNext();
-        if (kind === 'end') { const all = lesson.hits + lesson.misses; if (waits && lesson.count) { screen.word(`You played ${d.title} all the way through`); onLearned?.(d.title); } else screen.word(`You had ${lesson.hits} of ${all} notes`); held = true; rest = 0; say(); }
+        if (kind === 'end') { if (!waits) screen.word(`You had ${lesson.hits} of ${lesson.hits + lesson.misses} notes`); else if (lesson.whole) { screen.word(`You played ${d.title} all the way through`); onLearned?.(d.title); } else screen.word(`That was the end of ${d.title}`); held = true; rest = 0; say(); }
       } });
     // Its first note waits before there is a lesson to tell of.
     say(); tellNext();
@@ -260,10 +260,9 @@ export function makePianoMode(piano, { onExit, onPlay, onSilent, onLearned, toas
     key(e) {
       // With Ctrl, Cmd or Alt held the key is the browser's (its zoom, a new window), not the piano's.
       if (e.ctrlKey || e.metaKey || e.altKey) return false;
-      const on = document.activeElement, mineToo = screen.root.contains(on), slider = mineToo && on.matches('input'), button = mineToo && on.matches('button');
-      if (e.key === 'Enter' && !button) { if (!e.repeat) songs(); return true; }
-      if (e.code === 'Space' && !button) { if (!e.repeat) { if (mode === 'free') pedal(true); else act.play(); } return true; }
-      if (e.key.startsWith('Arrow') && !slider) {
+      if (e.key === 'Enter') { if (!e.repeat) songs(); return true; }
+      if (e.code === 'Space') { if (!e.repeat) { if (mode === 'free') pedal(true); else act.play(); } return true; }
+      if (e.key.startsWith('Arrow')) {
         const d = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
         if (d) { if (mode === 'free') { if (!e.repeat) act.shift(d); } else act.seek(Math.max(0, at() + d * 5)); } else act.loud(Math.max(0, Math.min(1.5, Math.round((piano.level + (e.key === 'ArrowUp' ? 0.1 : -0.1)) * 10) / 10)));
         return true;

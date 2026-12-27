@@ -107,7 +107,7 @@ export function makePianoScreen({ stage, on, coarse, midi, host = null }) {
   pianoStyle();
   const root = el('section', 'ps'); root.setAttribute('aria-label', 'The piano');
   for (const [k, v] of [['--a', COLOURS.accent], ['--r', COLOURS.right], ['--l', COLOURS.left]]) root.style.setProperty(k, v);
-  const btn = (cls, fn, ...kids) => { const b = el('button', cls, ...kids); b.type = 'button'; b.addEventListener('click', e => { fn(); if (e.detail) b.blur(); }); return b; };
+  const btn = (cls, fn, ...kids) => { const b = el('button', cls, ...kids); b.type = 'button'; b.addEventListener('click', e => { if (e.detail) b.blur(); fn(); }); return b; };
   // A button's words may not fit a small screen: its name stays.
   const say = (b, label) => { b.setAttribute('aria-label', label); return b; }, name_ = (b, text) => { const w = b.querySelector('.w'); if (w.textContent !== text) { w.textContent = text; say(b, text); } }, press = (b, v) => b.setAttribute('aria-pressed', String(!!v)), kbd = t => el('kbd', '', t);
   // One of a few, as radio buttons are: one stop for Tab, the arrows go from one to the next.

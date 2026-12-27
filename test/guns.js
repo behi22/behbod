@@ -55,7 +55,7 @@ const run = (p, sec) => p.evaluate(async n => { for (let i = 0; i < n; i++) { __
     const { p, errs, files } = await open(b, { viewport: { width: 1280, height: 800 } });
     const all = await p.evaluate(async () => Object.keys((await import('/src/pure/rigs.js')).RIGS));
     const ids = all.filter(id => id !== 'pistol' && (!ONLY.length || ONLY.includes(id)));
-    check('only the pistol is fetched with the range', JSON.stringify(files) === '["p22"]', JSON.stringify(files));
+    check('only the pistol and what hangs in the loadout room are fetched with the range', [...files].sort().join() === 'kit,p22', JSON.stringify(files));
     await toLine(p);
     const row = await p.evaluate(() => [...document.querySelectorAll('.rg-guns button')].map(x => x.textContent));
     check('the stage card offers every gun built so far (with ?allguns)', row.length === all.length && row[0] === 'P-22', JSON.stringify(row));

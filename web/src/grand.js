@@ -125,10 +125,13 @@ export function makeGrand({ scene, meta, pictures, lamps, kept, tube, day = () =
   const body = scene.getObjectByName('grand_baked'), bench = scene.getObjectByName('grand_bench_baked'), mat = lacquered(body.material.map, U, meta);
   // What only shines the same way: no lamp of its own to keep, no keys.
   const UO = { ...U, uWood: { value: planks }, uKeys: { value: new Float32Array(PARTS) } }, [plant, stand] = ['monstera_baked', 'tankstand_baked'].map(n => scene.getObjectByName(n));
-  for (const o of [body, bench, plant, stand]) { const g = o.geometry; g.setAttribute('aFinish', g.attributes.uv1); g.deleteAttribute('uv1'); o.material = o === body || o === bench ? mat : lacquered(o.material.map, UO, meta); }
+  // Each keeps its baked colour, which the daylight lifts with the rest of the house.
+  mat.color = body.material.color;
+  for (const o of [body, bench, plant, stand]) { const g = o.geometry, was = o.material; g.setAttribute('aFinish', g.attributes.uv1); g.deleteAttribute('uv1'); o.material = mat; if (o === plant || o === stand) { o.material = lacquered(was.map, UO, meta); o.material.color = was.color; } }
   const wires = lines(strings(meta.grand.strings), meta.grand.at, { ...U, uLamp: lamps, uKept: kept });
   scene.add(wires);
-  const softMat = lacquered(mat.map, U, meta, true), edges = [body, bench].map(o => softened(o, softMat)), leafEdges = softened(plant, lacquered(plant.material.map, UO, meta, true));
+  const softMat = lacquered(mat.map, U, meta, true), edges = [body, bench].map(o => softened(o, softMat)), leafMat = lacquered(plant.material.map, UO, meta, true), leafEdges = softened(plant, leafMat);
+  softMat.color = mat.color; leafMat.color = plant.material.color;
   const measure = measurer(U);
   for (const o of [body, bench, plant, stand, wires, leafEdges, ...edges]) o.onBeforeRender = measure;
   let dayK = -1, pulled = 0;

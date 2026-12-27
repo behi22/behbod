@@ -12,7 +12,7 @@ test('the page puts a book together with the measures it was bound and photograp
 });
 
 test('every song has a book of its own, its pictures there and together no more than 90 KB, and no picture is left over', () => {
-  const ids = [null, ...bookList(true).map(b => b.id)].map(bindingOf), parts = ['', '-body', '-small'];
+  const ids = [null, ...bookList().map(b => b.id)].map(bindingOf), parts = ['', '-body', '-small'];
   for (const id of ids) {
     const size = parts.reduce((sum, k) => sum + statSync(at(`web/assets/songbooks/cloth/${id}${k}.webp`)).size, 0);
     assert.ok(size > 20000 && size <= 90000, `${id}: ${size} bytes`);
