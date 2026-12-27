@@ -135,7 +135,7 @@ const persiaAt = addPersia(meta, feastAt(new Date(), params.get('holiday')));
 // Where each sitting style puts the hips, and which poses build its motions.
 const sitInfo = await load.json('assets/sitposes.json').catch(() => null);
 // The house's zones come first; a lit zone (the range) is fetched once the house is up.
-const PICTURES = ['corner_room', 'corner_glass', 'corner_wood', 'grand_room', 'grand_glass', 'grand_wood', 'tank_wood', 'lamp_reading', 'lamp_entry_soft', 'lamp_round', 'lamp_grand'];
+const PICTURES = ['corner_room', 'corner_glass', 'corner_wood', 'grand_room', 'grand_glass', 'grand_wood', 'tank_wood', 'lamp_reading', 'lamp_jade', 'lamp_round', 'lamp_grand'];
 const [zoneGltfs, meGltf, pictures] = await Promise.all([Promise.all(meta.zones.filter(z => !z.lit).map(z => load.glb('assets/' + z.glb))), load.glb('assets/behbod_v3.glb'), Promise.all(PICTURES.map(n => load.picture(`assets/zones/${n}.webp`))), fontsListed()]);
 const picture = n => pictures[PICTURES.indexOf(n)];
 // The backgammon set's file comes in while the house is built; it is set out last.
@@ -382,9 +382,9 @@ knightReady();
 built(0.9); await pause();
 // What shines in the reading corner and on the front door, the doorway's grain, and the soft edges of the corner's things.
 const shine = makeShine({ scene, pictures: ['corner_room', 'corner_glass', 'corner_wood'].map(picture), at: meta.shine, bulb: b2t(...meta.shine.bulb), day: () => out3d?.light.dayK ?? 0, plain: () => (TIERS[tierName]?.samples ? 0 : tierName === 'low' ? 1 : 2) });
-for (const n of ['reading_baked', 'front_door_baked', 'library_baked', 'library_grain', 'library_pieces_baked', 'secret_door_baked', 'secret_door_grain', 'secret_book']) { shine.dress(scene.getObjectByName(n)); await pause(); }
+for (const n of ['reading_baked', 'front_door_baked', 'library_baked', 'library_grain', 'library_pieces_baked', 'secret_door_baked', 'secret_door_grain', 'secret_book', 'jade_baked']) { shine.dress(scene.getObjectByName(n)); await pause(); }
 // The light switch by the front door; the knight's glass case keeps its own light, and so do the reading lamp and the piano's, which lights its pages.
-const lights = makeLights(scene, world, { sfx: audio.sfx, skip: [knight?.root], stays: { at: meta.reading_lamp, own: { reading: picture('lamp_reading'), entry_soft: picture('lamp_entry_soft'), grand: picture('lamp_grand') }, round: picture('lamp_round'), near: pianoLamp.at && { at: pianoLamp.at, of: sheetMusic.mats } } }); window.__lights = lights;
+const lights = makeLights(scene, world, { sfx: audio.sfx, skip: [knight?.root], stays: { at: meta.reading_lamp, own: { reading: picture('lamp_reading'), jade: picture('lamp_jade'), grand: picture('lamp_grand') }, round: picture('lamp_round'), near: pianoLamp.at && { at: pianoLamp.at, of: sheetMusic.mats } } }); window.__lights = lights;
 widenLightLines(scene, o => lights.adopt(o));
 lightDownlights(scene, meta.downlights, lights.uniforms.bulb);
 // The shell's floors, walls, ceilings and glass finished over their baked light, on top of the light switch's change.

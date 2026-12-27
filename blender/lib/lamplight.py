@@ -12,7 +12,7 @@ from .ruglight import calm, flat, shoot, write
 
 # Each zone's lamp, and what glows in it where that is a light of its own: the reading corner, the plant at the end of the fish
 # tank, the piano.
-LAMPS = {'reading': ('L_read',), 'entry_soft': ('L_read',), 'grand': ('L_pianolamp', 'pianolamp_glow')}
+LAMPS = {'reading': ('L_read',), 'jade': ('L_read',), 'grand': ('L_pianolamp', 'pianolamp_glow')}
 TEXEL = 0.01
 FADE = 0.45         # the last stretch of the picture goes out to nothing, in metres
 PAINT = 0.35        # a middling floor and wall, for the curve the house's light is shown on

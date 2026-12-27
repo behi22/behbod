@@ -1,18 +1,18 @@
 """The entry hall and the library under the mezzanine: the mat, coat hooks and shoe bench, the holiday corner, the
 departure-board about panel with the neon over it, the resume clipboard, the guestbook, the mailbox and the umbrella's
 hook; the library's wall of books with its secret door (library.py), a reading chair, the keeper's corner, and BH-22's dock under the stairs. The
-finer pieces (the coats, the shoe bench, the holiday desk, the mailbox, the clipboard, the lectern, the succulent, the
-dock) are in entry_props.py."""
+finer pieces (the coats, the shoe bench, the holiday desk, the mailbox, the clipboard, the lectern, the dock) are
+in entry_props.py, the plant by the fish tank in jade.py."""
 import math
 import bmesh
 from mathutils import Vector
 from lib.core import (zone, L, box, sphere, plane, tube, collider, point, screen, interact, seat, wallspot, rug, char_light,
                       lamp, link, P, META)
-from zones import entry_props as props, library, reading
+from zones import entry_props as props, jade, library, reading
 from zones.layout import SECRET_DOOR, FRONT_DOOR, DOOR_CASING, ENTRY_WALL_X, PARTITION_X, STAIRS
 
 
-# The coats, the succulent and the sneakers bake into a small map of their own, so their folds and leaves get the texels.
+# The coats and the sneakers bake into a small map of their own, so their folds get the texels.
 SOFT = 'entry_soft'
 UMBRELLA_HOOK = (1.72, 1.12)           # on the south wall: x, height (web/src/pure/umbrella.js hangs it there)
 
@@ -104,9 +104,7 @@ def build(M, E, G):
         collider('guestbook', (gx - hx_, gy - hy_, -1), (gx + hx_, gy + hy_, 1.06))
         interact('guestbook', 'Sign the guestbook', (gx + 0.65, gy, 0), r=0.45)
         # The plant stands at the fish tank's east end, clear of the way through to the library.
-        with zone(SOFT, px=1024, samples=2):
-            pr, ph = props.succulent(M, 5.05, 4.5)
-        collider('entry_plant', (5.05 - pr, 4.5 - pr, -1), (5.05 + pr, 4.5 + pr, ph))
+        jade.build((5.05, 4.5))
 
         # The library: the bookcases along the south wall with their secret door, a reading chair by a lamp.
         sa, sb = SECRET_DOOR
