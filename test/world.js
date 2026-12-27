@@ -426,30 +426,23 @@ const VIEWS = { spawn: [2.55, 1.2, 0, 0.15], lounge: [10.6, 11.6, 0, -2.0], stud
   const fovBack = await p.evaluate(() => [__loft.mode, __loft.camera.fov, __loft.camera.near]);
   console.log('telescope aimed at', JSON.stringify(aimed), 'spotted', spotted, '| back to', fovBack.slice(0, 2).join(' fov '), 'near', fovBack[2], spotted && fovBack[0] === 'walk' && fovBack[1] > 40 && fovBack[2] < 0.1 ? 'PASS' : 'FAIL');
 
-  // The piano: sitting down opens the keys, A plays and lights one, Esc stands up.
-  await spot('piano');
-  await p.evaluate(() => __loft.act('piano')); await p.waitForTimeout(600);
-  await p.keyboard.down('KeyA'); await p.waitForTimeout(150);
-  const lit = await p.evaluate(() => document.querySelectorAll('.pm .on').length);
-  await p.keyboard.up('KeyA'); await p.waitForTimeout(150);
-  const played = await p.evaluate(() => __loft.progress.has('piano'));
-  // Learn: the first song's next keys glow gold; hitting one moves the lesson on.
-  await p.click('.pm-song button');
-  await p.waitForTimeout(200);
-  const step1 = await p.evaluate(() => [document.querySelector('.pm .grow').textContent, document.querySelectorAll('.pm .next').length]);
-  const nk = await p.locator('.pm .next').first().boundingBox();
-  if (nk) { await p.mouse.move(nk.x + nk.width / 2, nk.y + nk.height - 8); await p.mouse.down(); await p.waitForTimeout(80); await p.mouse.up(); }
-  await p.waitForTimeout(200);
-  const step2 = await p.evaluate(() => document.querySelector('.pm .grow').textContent);
-  console.log('piano learn:', step1[0], '| gold keys', step1[1], '| after hitting one:', step2, / 1 of /.test(step1[0]) && step1[1] > 0 && / 2 of /.test(step2) ? 'PASS' : 'FAIL');
-  await p.keyboard.press('Escape'); await p.waitForTimeout(1600);
-  const pianoOut = await p.evaluate(() => [__loft.mode, !!document.querySelector('.pm')]);
-  console.log('piano: key lit', lit, 'played', played, '| after Esc', pianoOut.join(' overlay '), lit === 1 && played && pianoOut[0] === 'walk' && !pianoOut[1] ? 'PASS' : 'FAIL');
-
-  // Records: with the sound on, the crate puts on the first record and the platter spins.
+  // The piano: sitting down opens its pages, A goes down and is heard, Esc stands up. Its songs and lessons: test/piano.js, songs.js.
   const sndBefore = await p.evaluate(() => document.getElementById('snd').textContent);
   if (sndBefore !== 'Sound on') await p.click('#snd');
-  await p.waitForTimeout(300);
+  await spot('piano');
+  await p.evaluate(() => __loft.act('piano'));
+  await p.waitForFunction(() => __loft.mode === 'sit' && document.querySelector('.ps-k'), null, { timeout: 8000 }).catch(() => {});
+  await p.waitForTimeout(800);
+  await p.keyboard.down('KeyA'); await p.waitForTimeout(250);
+  const lit = await p.evaluate(() => document.querySelectorAll('.ps-k.on').length);
+  await p.keyboard.up('KeyA'); await p.waitForTimeout(150);
+  const played = await p.evaluate(() => __loft.progress.has('piano'));
+  await p.keyboard.press('Escape');
+  await p.waitForFunction(() => __loft.mode === 'walk', null, { timeout: 8000 }).catch(() => {});
+  const pianoOut = await p.evaluate(() => [__loft.mode, !!document.querySelector('.ps')]);
+  console.log('piano: key lit', lit, 'played', played, '| after Esc', pianoOut.join(' pages '), lit === 1 && played && pianoOut[0] === 'walk' && !pianoOut[1] ? 'PASS' : 'FAIL');
+
+  // Records: with the sound on, the crate puts on the first record and the platter spins.
   await spot('records');
   await p.evaluate(() => __loft.act('records')); await p.waitForTimeout(800);
   const rec = await p.evaluate(() => [__loft.audio.music.current, __loft.progress.has('record'), document.getElementById('snd').textContent, document.getElementById('toast').textContent]);

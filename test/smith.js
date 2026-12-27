@@ -67,7 +67,7 @@ const onGun = p => p.evaluate(() => {
     // ---------- desktop ----------
     const { p, errs, files } = await open(b, { viewport: { width: 1280, height: 800 } });
     await p.evaluate(() => localStorage.removeItem('loft.range.kit'));
-    check('only the pistol is fetched with the range, no attachment kit yet', JSON.stringify(files) === '["p22"]', JSON.stringify(files));
+    check('the pistol and the attachments on the board come with the range, no other gun', JSON.stringify([...files].sort()) === '["kit","p22"]', JSON.stringify(files));
     await toLine(p);
     const btns = await p.evaluate(() => [...document.querySelectorAll('.rg-acts button')].map(x => x.textContent));
     check('with ?gunsmith the stage card offers the bench', btns.join() === 'Start,Gunsmith,Leave', btns.join());

@@ -82,6 +82,8 @@ def _range_sides(wall_step, top_step):
 def leaks(W, D, H, wall, floor_under=1.0, past=0.06):
     # `past`: how far beyond a side's inner face a ray may go before it counts as through. A door or a bookcase
     # standing against the wall stops it; furniture further into the room does not hide a hole behind it.
+    from zones.layout import SECRET_DOOR
+    from zones.library import FACE
     tree = _tree()
     X, Y, Z = 0, 1, 2
     sides = [
@@ -98,7 +100,9 @@ def leaks(W, D, H, wall, floor_under=1.0, past=0.06):
     for name, ray, (a0, a1, b0, b1), step in sides:
         holes = []
         for a, b in _grid(a0, a1, b0, b1, step):
-            o, d, far = ray(a, b, past)
+            # The secret door stands in the bookcases, in front of its doorway: there a ray may go as far as the shelves' front.
+            deep = name == 'south wall' and SECRET_DOOR[0] < a < SECRET_DOOR[1] and b < 2.1
+            o, d, far = ray(a, b, FACE if deep else past)
             if tree.ray_cast(o, d, far)[0] is None:
                 holes.append((round(a, 3), round(b, 3)))
         if holes:
