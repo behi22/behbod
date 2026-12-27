@@ -322,18 +322,21 @@ function stager(p) {
     if (want('blocked')) {
       const { ctx, p, errs, asked } = await open(b, { block: true });
       const tried = await until(p, () => performance.getEntriesByType('resource').length > 0) && await p.waitForTimeout(4000).then(() => asked.length);
-      const r = await p.evaluate(async () => {
+      const day = q => q.evaluate(async () => {
         const wait = ms => new Promise(f => setTimeout(f, ms)), C = __loft.creatures;
         __put('pishi', [6, 10, 0], 'sit'); __me([6.7, 10, 0]); __act('pishi'); await wait(300);
         const petted = C.pishi.state;
         __put('jessi', [16.8, 9.4, 0], 'sniff', { timer: 60 }); __me([15, 7.5, 0]); C.force('howl');
-        for (let i = 0; i < 60 && !C.jessi.howls; i++) await wait(100);
-        const t0 = performance.now();
-        for (let i = 0; i < 90 && C.jessi.state === 'howl'; i++) await wait(100);
-        __jar.shake(); await wait(500);
-        return { petted, howls: C.jessi.howls, secs: (performance.now() - t0) / 1000, plays: __plays.length };
+        for (let i = 0; i < 150 && !C.jessi.howls; i++) await wait(100);   // she walks there first, about 8 s
+        // In the house's own time (main.js counts at most 1/20 s a frame): a busy computer slows both, not one of them.
+        let secs = 0, last = performance.now(), on = true;
+        requestAnimationFrame(function tick(now) { secs += Math.min(Math.max(now - last, 0) / 1000, 1 / 20); last = now; if (on) requestAnimationFrame(tick); });
+        for (let i = 0; i < 200 && C.jessi.state === 'howl'; i++) await wait(100);
+        on = false; __jar.shake(); await wait(500);
+        return { petted, howls: C.jessi.howls, secs, plays: __plays.length };
       });
-      check('with every file blocked, the animals do all they do, in silence, at the same pace', tried === ALL.length && r.petted === 'petted' && r.howls === 1 && r.secs > 3.5 && r.secs < 6 && r.plays === 0, JSON.stringify({ tried, ...r }));
+      const r = await day(p), other = await open(b, {}), heard = await day(other.p); await other.ctx.close();
+      check('with every file blocked, the animals do all they do, in silence, at the same pace', tried === ALL.length && r.petted === 'petted' && r.howls === 1 && r.secs > 3.5 && Math.abs(r.secs - heard.secs) < 0.5 && r.plays === 0 && heard.plays > 0, JSON.stringify({ tried, ...r, heard }));
       const shown = await p.evaluate(() => document.body.innerText);
       check('and a visitor is told of no error', errs.every(e => /Failed to load resource|assets\/residents|NetworkError|access control/i.test(e)) && !/error|failed/i.test(shown), errs.filter(e => !/Failed to load resource/.test(e)).slice(0, 3).join(' | '));
       await ctx.close();

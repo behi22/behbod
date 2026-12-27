@@ -36,7 +36,7 @@ const VIEWS = {
       lines: ['light_lines', 'light_lines_sky'].map(n => L.scene.getObjectByName(n)?.material.customProgramCacheKey() || '') };
   });
   check('the finish maps arrive from their worker and switch on together', arrived === true && st.on, JSON.stringify({ arrived, on: st.on }));
-  check("the shell keeps the light switch's change and adds its own", st.key === 'lamp+finish', st.key);
+  check("the shell keeps the light switch's change, the reading lamp that stays lit, and adds its own", st.key === 'lamp-kept-round+finish', st.key);
   check('the 39 downlights in the roof and the 8 under the mezzanine are all there, each a baked fitting with its lens', st.trim?.[0] === 47 && st.trim[1] && st.lens?.[0] === 47, JSON.stringify([st.trim, st.lens]));
   // Read back from what the page draws: each one's middle, size and height against the house's list.
   const spots = await p.evaluate(async () => {

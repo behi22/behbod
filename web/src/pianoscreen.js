@@ -5,9 +5,10 @@ import { COLOURS } from './pure/pianolooks.js';
 import { makeKeyboard, KEYS_CSS } from './pianokeyboard.js';
 
 const CSS = `
-body[data-piano] .tag, body[data-piano] #closet, body[data-piano] .touch, body[data-piano] .kpill { display: none; }
-body[data-piano] .lane { top: calc(74px + env(safe-area-inset-top, 0px)); z-index: 32; }
-body[data-piano] .corner { z-index: 33; top: calc(10px + env(safe-area-inset-top, 0px)); padding: 0; border: 0; background: none; } body[data-piano] .corner .ib { width: 44px; height: 44px; }
+body[data-piano] .hud :is(.tag, #closet, .touch, .kpill, .ctl, .up, .prompt, .pring, .joy) { display: none; }
+body[data-piano] .hud { z-index: 31; } body[data-piano] .pn { z-index: 32; }
+body[data-piano] .lane { top: calc(74px + env(safe-area-inset-top, 0px)); align-items: flex-start; } body[data-piano] .nt { padding-right: 18px; background: rgba(8, 11, 17, .94); border-radius: 0 10px 10px 0; }
+body[data-piano] .corner { z-index: 1; top: calc(10px + env(safe-area-inset-top, 0px)); padding: 0; border: 0; background: none; } body[data-piano] .corner .ib { width: 44px; height: 44px; }
 .ps { --edge: rgba(255, 255, 255, .13); --dim: #aeb9c9; position: fixed; inset: 0; z-index: 30; pointer-events: none; display: flex; flex-direction: column;
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); font: 500 13px/1.3 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; color: #e8edf5; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
 .ps::before { content: ''; position: absolute; inset: 0; background: linear-gradient(rgba(5, 7, 11, .74), rgba(5, 7, 11, .22) 90px, rgba(5, 7, 11, .22) 62%, rgba(5, 7, 11, .7)); }
@@ -38,7 +39,7 @@ body[data-piano] .corner { z-index: 33; top: calc(10px + env(safe-area-inset-top
 .ps-pages { position: absolute; inset: 2px 16px 12px; display: flex; justify-content: center; align-items: center; perspective: 2400px; }
 .ps-book { position: relative; flex: none; } .ps-slot { position: absolute; top: 0; bottom: 0; background: #f4f1e8; box-shadow: 0 16px 34px -16px rgba(0, 0, 0, .8); } .ps-sheet, .ps-slot canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ps-flip { position: absolute; top: 0; bottom: 0; transform-style: preserve-3d; transform-origin: 0 50%; visibility: hidden; } .ps-flip .ps-slot { left: 0; right: 0; backface-visibility: hidden; } .ps-flip .ps-slot + .ps-slot { transform: rotateY(180deg); } .ps-flip .ps-slot::after { content: ''; position: absolute; inset: 0; background: #1b1a16; opacity: var(--shade, 0); }
-.ps-word { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 2; padding: 8px 15px; border-radius: 10px; background: rgba(8, 11, 17, .9); font-weight: 700; white-space: nowrap; text-align: center; } .ps-word b { color: var(--a); }
+.ps-told { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 2; padding: 8px 15px; border-radius: 10px; background: rgba(8, 11, 17, .9); font-weight: 700; white-space: nowrap; text-align: center; } .ps-told b { color: var(--a); }
 
 .ps-foot { position: relative; z-index: 4; pointer-events: auto; display: flex; flex-direction: column; gap: 4px; padding: 6px 18px 9px; background: #080b11; }
 .ps-time { display: flex; align-items: center; gap: 10px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--dim); }
@@ -100,7 +101,7 @@ const I = { play: '<path d="M7 4.6v14.8a1 1 0 0 0 1.5.86l12-7.4a1 1 0 0 0 0-1.72
   midi: '<path fill-rule="evenodd" d="M4.500 5h15A1.500 1.500 0 0 1 21 6.500v11a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17.500v-11A1.500 1.500 0 0 1 4.500 5zM5 7v10h3.300v-4H7.200V7zm4.800 0v6H9v4h6v-4h-.8V7zM16.800 7v6h-1.100v4H19V7z"/>', letters: '<path fill-rule="evenodd" d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm5.700 4L7 17h2.400l.7-2.100h3.800l.7 2.100H17L13.300 7zM12 9.500l1.200 3.500h-2.400z"/>', robot: '<path fill-rule="evenodd" d="M12 3a6 6 0 0 1 6 6v1H6V9a6 6 0 0 1 6-6zm1.500 3a1.300 1.300 0 1 0 0 2.600 1.300 1.300 0 0 0 0-2.600zM12 11.200a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2.600a2.400 2.400 0 1 0 0 4.800 2.400 2.400 0 0 0 0-4.800z"/>' };
 const DO = [['free', 'Free play'], ['listen', 'Listen'], ['learn', 'Learn']];
 
-export function pianoStyle() { if (!document.getElementById('ps-css')) { const s = el('style', '', CSS); s.id = 'ps-css'; document.head.append(s); } }
+export function pianoStyle() { if (!document.getElementById('piano-css')) { const s = el('style', '', CSS); s.id = 'piano-css'; document.head.append(s); } }
 
 // `stage`: the pages; `on`: what each press does.
 export function makePianoScreen({ stage, on, coarse, midi, host = null }) {
@@ -126,7 +127,7 @@ export function makePianoScreen({ stage, on, coarse, midi, host = null }) {
   up.setAttribute('role', 'group'); up.setAttribute('aria-label', 'Stand up');
   const top = el('header', 'ps-top', song, turn, up);
 
-  const place = el('div', 'ps-stage', stage.el), word = el('div', 'ps-word'), live = el('div', 'ps-live'); live.setAttribute('aria-live', 'polite'); word.hidden = true; place.append(word, live);
+  const place = el('div', 'ps-stage', stage.el), word = el('div', 'ps-told'), live = el('div', 'ps-live'); live.setAttribute('aria-live', 'polite'); word.hidden = true; place.append(word, live);
   const wide = () => root.clientWidth || innerWidth, keys = makeKeyboard({ on, ink: COLOURS.ink, wide });
 
   // At the foot: where one is in the song, and what goes with each thing to do, the pedal in the middle under the keys.

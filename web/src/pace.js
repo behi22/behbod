@@ -74,6 +74,12 @@ export async function patience(ms) {
   for (let left = ms, was = performance.now(); left > 0;) { await frame(); const now = performance.now(); if (!story()) left -= Math.min(now - was, STILL); was = now; }
 }
 
+// Work that would cost the story pictures however small its pieces: it waits for the closing card, or for the visitor to leave.
+export async function offstage() { while (playing()) await frame(); }
+
+// `job` done, or the story begun, whichever is first.
+export async function orStory(job) { let done = false; const end = () => { done = true; }; job.then(end, end); while (!done && !playing()) await frame(); }
+
 // Once nothing waits its turn any more.
 export async function allDone() { while (waiting.size || pumping) await frame(); }
 

@@ -1,6 +1,7 @@
 // The songs' books as real bindings: a picture of the book without its cover, the song's pages, and the cover on its hinge, each
 // put where the camera that took them stood. All of it is fetched and laid out while the house loads.
 import { FORM, ROUND, bindingOf, keptAt } from './pure/bookform.js';
+import { soon } from './pace.js';
 
 const DIR = 'assets/songbooks/', F = FORM, w = n => `calc(var(--w) * ${+n.toFixed(5)})`, T = F.board * 2 + F.pages;
 const CAM = `perspective(${w(F.far)}) rotateX(${-F.tilt}deg) rotateY(${F.yaw}deg) translate3d(${w(-F.midx)}, ${w(-F.h / 2)}, ${w(T / 2)})`;
@@ -27,13 +28,17 @@ function opened(url) {
   if (!f) { f = { users: 0, img: fetch(DIR + url).then(r => { if (!r.ok) throw new Error(`${url} ${r.status}`); return r.blob(); }).then(b => createImageBitmap(b)) }; files.set(url, f); }
   f.users++; return f;
 }
-// Every picture keeps its own canvas, drawn while the house loads, so none is decoded in front of anyone.
+// Every picture keeps its own canvas, drawn while the house loads, so none is decoded in front of anyone: by the processor,
+// for the card shows my story then.
 function picture(key, url, px, draw = (g, img, c) => g.drawImage(img, 0, 0, c.width, c.height)) {
   let c = kept.get(key);
   if (!c) {
     c = el('canvas'); kept.set(key, c);
     const f = opened(url);
-    all.push(f.img.then(img => { [c.width, c.height] = px(img); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; draw(g, img, c); if (!--f.users) { img.close(); files.delete(url); } })
+    all.push(f.img.then(img => new Promise(done => {
+      [c.width, c.height] = px(img);
+      soon(c, () => { try { const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; draw(g, img, c); } finally { if (!--f.users) { img.close(); files.delete(url); } done(); } });
+    }))
       .catch(e => { files.delete(url); console.warn('[loft] a book is missing its picture', e.message); }));
   }
   return c;

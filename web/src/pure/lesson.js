@@ -18,6 +18,12 @@ export function stepsOf(notes, part) {
   return steps;
 }
 
+// The parts a song has to learn: those with notes in them, and the tune only where it is not just the right hand.
+export function partsOf(d) {
+  const sizes = new Map(PARTS.map(p => [p, stepsOf(d.notes, p).reduce((n, s) => n + s.notes.length, 0)]));
+  return PARTS.filter(p => sizes.get(p) && !(p === 'tune' && sizes.get('tune') === sizes.get('right')));
+}
+
 // `reach(midis, step)`: of the keys a step asks for, the ones you can get at (the letters or the keys on the screen may not go
 // that far). `play(note)`: the house plays one of its own. `tell(kind, step)`: 'step' a new one waits, 'hit', 'miss', 'end', 'again'.
 export function makeLesson(data, { part = 'tune', waits = true, rate = 1, loop = null, from = 0, reach = m => m, play = () => {}, tell = () => {} } = {}) {

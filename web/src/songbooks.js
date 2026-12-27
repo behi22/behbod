@@ -7,6 +7,7 @@ import { songData } from './audio/pure/songdata.js';
 import { score } from './pure/sheet.js';
 import { drawFront, drawSide, FRONT, PAGE } from './sheetdraw.js';
 import { fontsListed } from './fonts.js';
+import { pause } from './pace.js';
 import { ROUND } from './pure/bookform.js';
 import { boundBook, boundSmall, boundFront, boundStyle, boundReady } from './boundbooks.js';
 
@@ -60,14 +61,14 @@ const icon = (d, s = 16) => { const i = el('i'); i.innerHTML = `<svg viewBox="0 
 const FONTS = [["900 40px 'Archivo'", 'A'], ["700 15px 'JetBrains Mono'", 'A']];
 let letters = null, line = Promise.resolve();
 const lettersIn = () => letters ||= fontsListed().then(() => Promise.race([Promise.allSettled(FONTS.map(([f, t]) => document.fonts.load(f, t))), new Promise(r => setTimeout(r, 4000))]));
-const kept = new Map(), rest = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
+const kept = new Map();
 // A song's first pages: its title page, and the one after it.
 function sheet(b, n) {
   const key = `${b.id}:${n}`; let c = kept.get(key);
   if (!c) {
     c = Object.assign(document.createElement('canvas'), { width: SHEET, height: Math.round((SHEET * FRONT.h) / FRONT.w) }); kept.set(key, c);
-    line = line.then(lettersIn).then(rest).then(() => {
-      const g = c.getContext('2d'), sc = score(b.id), k = c.width / PAGE.w;
+    line = line.then(lettersIn).then(pause).then(() => {
+      const g = c.getContext('2d', { willReadFrequently: true }), sc = score(b.id), k = c.width / PAGE.w;
       if (!n) { drawFront(g, sc, c.width); return; }
       g.fillStyle = PAPER; g.fillRect(0, 0, c.width, c.height);
       g.setTransform(k, 0, 0, k, 0, (c.height - PAGE.h * k) / 2); drawSide(g, sc, n, 'right', 0);

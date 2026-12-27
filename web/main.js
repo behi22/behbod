@@ -26,6 +26,7 @@ import { makeOutside3d } from './src/outside3d.js';
 import { makeRange } from './src/range/index.js';
 import { makeTelescope } from './src/telescope.js';
 import { makePianoMode } from './src/pianomode.js';
+import { showPianoOnce } from './src/pianofirst.js';
 import { makePianoLamp } from './src/pianolamp.js';
 import { makeGrand } from './src/grand.js';
 import { makePianoLights } from './src/pianolights.js';
@@ -50,7 +51,7 @@ import { makeDoor } from './src/intro.js';
 import { breathe } from './src/pure/slices.js';
 import { LOOKS as LIGHTS } from './src/pure/looks.js';
 import { paintAhead } from './src/matcap.js';
-import { paceWith, settle, soon, pause, patience, allDone, endPacing } from './src/pace.js';
+import { paceWith, settle, soon, pause, patience, allDone, endPacing, orStory, offstage } from './src/pace.js';
 import { makeKnight, readyKnight, makeSaber } from './src/saber.js';
 import { makeSpots } from './src/spots.js';
 import { makeNard } from './src/nard/index.js';
@@ -126,6 +127,7 @@ const door = makeDoor({ gate: $('gate'), loading: $('loading'), film, coarse, mu
 $('film').classList.add('ready');
 // While it plays, the house waits for it to come on screen, then hands its graphics work over a piece at a time.
 paceWith(renderer, () => door.story);
+const pianoOnce = showPianoOnce({ coarse }); pianoOnce.catch(() => {});
 // The bar by what each part takes: the files, the building of the house, what is set out in it last, then the warming up.
 const load = makeLoader(f => door.progress(f * 0.4)), built = k => door.progress(0.4 + 0.2 * k);
 let laid = 0;
@@ -250,10 +252,11 @@ function fetchBook() {
     onClose: from => { restJudge(); if (from === 'chair') stand(); else { creatures.storyOver(!!book.left); earn('bh22'); } },
     onAll: () => earn('tales') })), e => { bookAsk = null; throw e; });
 }
-// Shown once behind the film. Coming later than that, it is not shown at all, or it would lie over the open house.
+// Shown once behind the door, but not under my story, which lost pictures to it. Too late for the door, it is not shown at all, or it
+// would lie over the open house.
 async function rehearseBook() {
   let late = false;
-  await Promise.race([fetchBook().then(b => late || b.rehearse(+getComputedStyle($('gate')).zIndex)).catch(() => {}), patience(4000)]);
+  await Promise.race([fetchBook().then(async b => { await offstage(); return late || b.rehearse(+getComputedStyle($('gate')).zIndex); }).catch(() => {}), patience(4000)]);
   late = true; book?.rehearsed();
 }
 // Something of its own lies over the house.
@@ -382,7 +385,9 @@ knightReady();
 built(0.9); await pause();
 // What shines in the reading corner and on the front door, the doorway's grain, and the soft edges of the corner's things.
 const shine = makeShine({ scene, pictures: ['corner_room', 'corner_glass', 'corner_wood'].map(picture), at: meta.shine, bulb: b2t(...meta.shine.bulb), day: () => out3d?.light.dayK ?? 0, plain: () => (TIERS[tierName]?.samples ? 0 : tierName === 'low' ? 1 : 2) });
-for (const n of ['reading_baked', 'front_door_baked', 'library_baked', 'library_grain', 'library_pieces_baked', 'secret_door_baked', 'secret_door_grain', 'secret_book']) { shine.dress(scene.getObjectByName(n)); await pause(); }
+for (const n of ['reading_baked', 'library_baked', 'library_pieces_baked']) { shine.dress(scene.getObjectByName(n)); await pause(); }
+for (const n of ['front_door_baked', 'library_grain', 'secret_door_baked', 'secret_door_grain', 'secret_book']) shine.dress(scene.getObjectByName(n));
+await pause();
 // The light switch by the front door; the knight's glass case keeps its own light, and so do the reading lamp and the piano's, which lights its pages.
 const lights = makeLights(scene, world, { sfx: audio.sfx, skip: [knight?.root], stays: { at: meta.reading_lamp, own: { reading: picture('lamp_reading'), entry_soft: picture('lamp_entry_soft'), grand: picture('lamp_grand') }, round: picture('lamp_round'), near: pianoLamp.at && { at: pianoLamp.at, of: sheetMusic.mats } } }); window.__lights = lights;
 widenLightLines(scene, o => lights.adopt(o));
@@ -615,7 +620,7 @@ function sit(it, there = false) {
     me.holdPose(place.clips[1]);
     $('use').textContent = 'Stand';
     if (it.id === 'read_chair') openBook('chair');
-    if (it.id === 'piano' && !move.thenStand) pianoMode.enter();
+    if (it.id === 'piano' && !move.thenStand) { wardrobe.hide(); pianoMode.enter(); }
   } };
   // The camera swings round to a three-quarter front view, so I can see myself sit, whichever way the seat faces.
   // At the piano that is from behind, or the piano would be in the way.
@@ -1428,13 +1433,17 @@ const asked = setDown(engine.askShaders()), looks = paintAhead(Object.keys(LIGHT
 // The coffee table is laid, the wall pieces are up and the rugs lie before anyone comes in; a file that is slow holds the door for 8
 // seconds at most, all of them together.
 // The backgammon set on the balcony gets 4 of them: after that it comes in later.
+// Shown once behind the door beside all the rest: leaving my story early then waits for the longest, not for the sum.
+const shown = Promise.all([rehearseBook(), Promise.race([Promise.all([pianoOnce, pianoMode.ahead()]).catch(e => console.warn('[loft] the piano was not made ready ahead', e)), patience(6000)])]);
 const setOut = setOutNard().catch(e => { if (!e.late) console.warn('[loft] the backgammon set could not be set out', e); });
-await Promise.all([persia.setTable({ small: coarse || tierName === 'low' }), persia.hangWalls(), rugs.wait(4000), pause().then(railStars.make), Promise.race([setOut, patience(4000)])].map(setDown));
-await Promise.all([asked, looks, Promise.race([screens.painted, patience(4000)]), rehearseBook(), Promise.race([pianoMode.ahead().catch(e => console.warn('[loft] the piano was not made ready ahead', e)), patience(6000)])]);
+await Promise.all([persia.setTable({ small: coarse || tierName === 'low' }), persia.hangWalls(), rugs.wait(4000), Promise.race([pause().then(railStars.make).catch(e => console.warn('[loft] the railing has no stars', e)), patience(4000)]), Promise.race([setOut, patience(4000)])].map(setDown));
+await Promise.all([asked, looks, Promise.race([screens.painted, patience(4000)])]);
 await allDone();
 // The room warming up (the checks wait for this mark to lose the graphics context mid-way).
 $('gate').dataset.stage = 'warming';
 await engine.warmUp(k => door.progress(0.75 + 0.25 * k));
+// Where my story plays, only the door waits for what is left of it.
+await orStory(shown);
 endPacing();
 // What else is fetched once the house is open comes in behind my story, if that still plays and has enough of its own by now.
 (async () => {
@@ -1448,7 +1457,7 @@ function goIn() { $('gate').classList.add('gone'); qualityNotice.opened(); sound
 $('enter').classList.add('ready');
 const matchday = makeMatchday({ world, store, clock: () => (out3d ? out3d.clock() : new Date()) }); matchday.start(); window.__matchday = matchday;
 // In through the door: straight from Enter, or from my story's end; the sound comes up as I step in.
-door.ready(() => { sound.hush(false); goIn(); });
+shown.then(() => door.ready(() => { sound.hush(false); goIn(); }));
 if (params.has('auto')) { door.skip(); $('gate').classList.add('gone'); qualityNotice.opened(); sound.startOnInput(); controls.start(); rangeLater(); }
 window.__loft = { pos, keys, gaze, useDesk, leaveDesk, nextHead: () => me.nextHead(), renderer, camera, scene, meta, world, me, progress, creatures, range, scope, audio, out3d, pianoMode, wall, screening, printer, rubik, act: id => act(things.items.find(i => i.id === id)), stand,
   walkTo: (x, y, z) => walkTo(b2t(x, y, z)), goTo, chair, get route() { return route ? route.points.length : 0; }, wardrobe,

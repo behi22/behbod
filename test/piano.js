@@ -76,7 +76,11 @@ const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]], KEYS_VIEW = [[18
     // ---------- the real keys ----------
     if (want('keys')) {
       const { ctx, p, errs } = await open(b, DESK);
+      // The wardrobe opened while I sit down is shut by the time the pages come.
+      await p.evaluate(() => { const L = __loft, look = () => { if (L.mode !== 'sit') return requestAnimationFrame(look); dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyO', key: 'o', bubbles: true })); window.__opened = !!document.querySelector('.wd'); }; requestAnimationFrame(look); });
       await sit(p);
+      const locker = await p.evaluate(() => [window.__opened, !!document.querySelector('.wd')]);
+      check('the wardrobe opened on the way down to the bench is shut when the pages come', locker[0] && !locker[1], JSON.stringify(locker));
       const down = m => p.evaluate(k => __piano.grand.keys[k - 20], m);
       const before = [await down(60), await down(61)];
       await p.keyboard.down('KeyA'); await p.keyboard.down('KeyW'); await p.waitForTimeout(400);
@@ -101,7 +105,9 @@ const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]], KEYS_VIEW = [[18
       await take(p, 'fur-elise', 'listen');
       await p.waitForTimeout(700);
       const off = await song();
-      const clear = await p.evaluate(() => { const r = [...document.querySelectorAll('#lane .nt .tx')].find(e => e.textContent === document.getElementById('toast').textContent)?.getBoundingClientRect() || {}, under = [...document.querySelectorAll('.ps-top > *, .ps-foot, .ps-keys, #snd')].map(e => e.getBoundingClientRect()).filter(q => q.width && r.left < q.right && q.left < r.right && r.top < q.bottom && q.top < r.bottom); return r.width > 0 && r.left >= 0 && r.right <= innerWidth && !under.length; });
+      // What lies in front at three places along its words, the pages too.
+      const front = await p.evaluate(() => { const st = document.head.appendChild(Object.assign(document.createElement('style'), { textContent: '* { pointer-events: auto !important }' })), t = [...document.querySelectorAll('#lane .nt .tx')].find(e => e.textContent === document.getElementById('toast').textContent), r = t?.getBoundingClientRect(), hit = r ? [0.1, 0.5, 0.9].map(k => { const q = document.elementFromPoint(r.left + r.width * k, r.top + r.height / 2); return !!q?.closest('#lane'); }) : [false]; st.remove(); return hit; });
+      const clear = front.every(Boolean) && await p.evaluate(() => { const r = [...document.querySelectorAll('#lane .nt .tx')].find(e => e.textContent === document.getElementById('toast').textContent)?.getBoundingClientRect() || {}, under = [...document.querySelectorAll('.ps-top > *, .ps-foot, .ps-keys, #snd')].map(e => e.getBoundingClientRect()).filter(q => q.width && r.left < q.right && q.left < r.right && r.top < q.bottom && q.top < r.bottom); return r.width > 0 && r.left >= 0 && r.right <= innerWidth && !under.length; });
       if (OUT) await p.screenshot({ path: `${OUT}/piano-silent-${what}.png` });
       check(`${what}: a song asked for with the sound left off says to turn it on, where it can be read, and earns nothing`, !off.made && !off.playing && !off.earned && off.says === 'Turn the sound on (top right) to hear a song.' && clear, JSON.stringify({ ...off, clear }));
       await p.click('#snd');
@@ -171,8 +177,9 @@ const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]], KEYS_VIEW = [[18
       check('the desk opens at the first song\'s first two pages, nothing turning', st0.song === 'golden-dreams' && st0.spread === 0 && st0.left === 0 && st0.right === 1 && !st0.turn && !st0.leaf && st0.w === 840 && st0.h === 560, JSON.stringify(st0));
       await sit(p);
       // Sitting at the piano, the first two pages of every song are drawn ahead in spare time, so starting one draws none.
-      const firsts = ['golden-dreams', 'clair-de-lune', 'fur-elise'].flatMap(id => [id + ':0', id + ':1']);
-      await p.waitForFunction(f => f.every(k => __piano.sheet.state.ready?.includes(k)), firsts, { timeout: 8000 }).catch(() => {});
+      // All of them first: one page a second at the slowest, on a busy computer, and only then the next pages of a song.
+      const firsts = (await import('../web/src/audio/pure/songs.js')).SONGS.flatMap(s => [s.id + ':0', s.id + ':1']);
+      await p.waitForFunction(f => f.every(k => __piano.sheet.state.ready?.includes(k)), firsts, { timeout: 45000 }).catch(() => {});
       const pre = await p.evaluate(() => __piano.sheet.state);
       await take(p, 'fur-elise', 'listen');
       await p.waitForTimeout(200);
@@ -183,7 +190,7 @@ const SHEET_VIEW = [[18.35, 9.95, 1.62], [18.35, 10.62, 1.26]], KEYS_VIEW = [[18
       check('seated, the first pages of every song are drawn ahead, and starting one draws no page', firsts.every(k => pre.ready?.includes(k)) && later.every(k => !firsts.includes(k)) && st1.drawn - pre.drawn === later.length, JSON.stringify({ ready: pre.ready, later, drawn: [pre.drawn, st1.drawn] }));
       // Golden Dreams, from a little before its first pages are played out.
       const turns = turnsOf('golden-dreams'), [first] = turns;
-      await take(p, 'golden-dreams', 'listen'); await p.evaluate(t => __loft.audio.piano.seek(t), first.from - 1.5); await p.waitForTimeout(600);
+      await take(p, 'golden-dreams', 'listen'); await p.evaluate(t => __loft.audio.piano.seek(t), first.from - 4); await p.waitForTimeout(600);
       const log = await p.evaluate(async until => {
         const out = [];
         while (true) {

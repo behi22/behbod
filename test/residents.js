@@ -1439,7 +1439,7 @@ const solid = async (p, how) => {
       // Put there sitting, a pet gets up first and is at the floor's height once she has gone the few steps.
       // On the bare floor: how high my ankle is over what I stand on, and that everyone's shadow is clear of it.
       for (const who of Object.keys(off)) { const r = await stand(who, off[who]); flat[who] = r.foot - r.top; }
-      for (const [rug, at, edge] of [['the studio rug', [19.45, 2.35, 0.45], [18.8, 2.35, 0.45]], ['the lounge rug', [3.7, 9.0, -0.45], [2.7, 9.0, -0.45]], ['the mezzanine rug', [3.7, 2.1, 3], [4.85, 1.75, 3]], ['the welcome mat', [2.55, 0.5, 0], [2.0, 0.95, 0]]]) for (const who of Object.keys(off)) {
+      for (const [rug, at, edge] of [['the studio rug', [19.45, 2.35, 0.45], [18.8, 2.35, 0.45]], ['the lounge rug', [3.7, 9.0, -0.45], [3.9, 8.1, -0.45]], ['the mezzanine rug', [3.7, 2.1, 3], [4.85, 1.75, 3]], ['the welcome mat', [2.55, 0.5, 0], [2.0, 0.95, 0]]]) for (const who of Object.keys(off)) {
         const r = await stand(who, at), e = await stand(who, edge);
         check(`rugs: ${who === 'me' ? 'I stand' : who + ' stands'} on ${rug}, not in it, the shadow clear of it there and at its edge`, Math.abs(r.foot - r.top - flat[who]) < 0.004 && Math.min(r.shadow, e.shadow) > 0.008, JSON.stringify({ sunk: +(flat[who] - (r.foot - r.top)).toFixed(4), shadow: +r.shadow.toFixed(4), edge: +e.shadow.toFixed(4) }));
       }

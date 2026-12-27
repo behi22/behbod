@@ -82,6 +82,7 @@ import { pianoVoice } from './src/audio/synths.js';
 import { makeSfx } from './src/audio/sfx.js';
 import { SOUNDS as BACKGROUND } from './src/audio/pure/background.js';
 import { RECORDS } from './src/audio/pure/records.js';
+import { SONGS } from './src/audio/pure/songs.js';
 
 const $ = id => document.getElementById(id);
 const sound = new Sound();
@@ -137,7 +138,7 @@ const onNote = n => {
   if (n.on) { songNotes++; lit++; } else lit--;
   if (k) k.classList.toggle(n.who === 'bh22' ? 'bh22' : 'lit', n.on);
 };
-for (const s of audio.piano.songs) btn($('songs'), s.title, () => audio.piano.playSong(s.id, { duet: $('duet').checked, onNote }));
+for (const s of SONGS) btn($('songs'), s.title, () => audio.piano.playSong(s.id, { duet: $('duet').checked, onNote }));
 $('stopsong').onclick = () => audio.piano.stopSong();
 
 const pos = () => posVal();

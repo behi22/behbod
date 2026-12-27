@@ -155,29 +155,36 @@ function paint(map, U, look, soft) {
 // A mesh's edges as strips: one for each side of a face, a dot of the picture wide past it. Its corners are where they stand in
 // the mesh's parent, for a mesh whose numbers are packed by its own scale; they go wherever the mesh goes.
 export function softened(mesh, material) {
-  const { position, normal, uv, uv1, aFinish, _far } = mesh.geometry.attributes, at = new Float32Array(position.count * 3), v = new THREE.Vector3();
+  const { position, normal, uv, uv1, aFinish, _far } = mesh.geometry.attributes, at = new Float32Array(position.count * 3);
   mesh.updateMatrix();
-  for (let i = 0; i < position.count; i++) v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrix).toArray(at, i * 3);
-  const all = rims(at, mesh.geometry.index.array), { normals } = all, g = new THREE.InstancedBufferGeometry();
+  const e = mesh.matrix.elements;
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+    at[i * 3] = e[0] * x + e[4] * y + e[8] * z + e[12]; at[i * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; at[i * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+  }
+  const { strips, normals } = rims(at, mesh.geometry.index.array), g = new THREE.InstancedBufferGeometry();
   // A gap gets none: they would lie over the books on both sides of it.
-  const strips = _far ? all.strips.filter((_, i, s) => (_far.getX(s[i - i % 5]) & 3) !== 3) : all.strips, n = strips.length / 5;
+  let n = 0;
+  for (let i = 0; i < strips.length; i += 5) if (!_far || (_far.getX(strips[i]) & 3) !== 3) { if (n * 5 < i) strips.copyWithin(n * 5, i, i + 5); n++; }
   const sets = { pA: [Float32Array, 3], pB: [Float32Array, 3], fA: [Int8Array, 4], fB: [Int8Array, 4], uvs: [Uint16Array, 4], ...(uv1 && { gs: [Float32Array, 4] }), ...(_far && { fars: [Uint16Array, 2] }), ...(aFinish && { nA: [Int8Array, 4], nB: [Int8Array, 4], tA: [Uint8Array, 4], tB: [Uint8Array, 4] }) };
   for (const [k, [T, size]] of Object.entries(sets)) g.setAttribute(k, new THREE.InstancedBufferAttribute(sets[k] = new T(n * size), size, T === Int8Array || k === 'uvs'));
+  const { pA, pB, fA, fB, uvs, gs, fars, nA, nB, tA, tB } = sets, way = normal?.array, w = normal?.itemSize, told = aFinish?.array;
+  const along = (c, f) => way[c * w] / 127 * normals[f * 3] + way[c * w + 1] / 127 * normals[f * 3 + 1] + way[c * w + 2] / 127 * normals[f * 3 + 2];
   for (let i = 0; i < n; i++) {
-    const [a, b, f, over, angle] = strips.subarray(i * 5, i * 5 + 5);
+    const a = strips[i * 5], b = strips[i * 5 + 1], f = strips[i * 5 + 2], over = strips[i * 5 + 3];
     // A round thing of flat faces is drawn round: between two of them nothing shows that could blink.
-    const both = angle && !(normal && [a, b].every(c => [0, 1, 2].reduce((v, k) => v + normal.array[c * normal.itemSize + k] / 127 * normals[f * 3 + k], 0) < 0.995)) ? 1 : 0;
+    const both = strips[i * 5 + 4] && !(normal && along(a, f) < 0.995 && along(b, f) < 0.995) ? 1 : 0;
     for (let k = 0; k < 3; k++) {
-      sets.pA[i * 3 + k] = at[a * 3 + k]; sets.pB[i * 3 + k] = at[b * 3 + k];
-      sets.fA[i * 4 + k] = Math.round(normals[f * 3 + k] * 127); if (over >= 0) sets.fB[i * 4 + k] = Math.round(normals[over * 3 + k] * 127);
+      pA[i * 3 + k] = at[a * 3 + k]; pB[i * 3 + k] = at[b * 3 + k];
+      fA[i * 4 + k] = Math.round(normals[f * 3 + k] * 127); if (over >= 0) fB[i * 4 + k] = Math.round(normals[over * 3 + k] * 127);
     }
-    sets.fA[i * 4 + 3] = both * 127; sets.fB[i * 4 + 3] = over >= 0 ? 127 : 0;
-    [uv.getX(a), uv.getY(a), uv.getX(b), uv.getY(b)].forEach((x, k) => { sets.uvs[i * 4 + k] = Math.round(x * 65535); });
-    if (_far) { sets.fars[i * 2] = _far.getX(a); sets.fars[i * 2 + 1] = _far.getX(b); }
-    if (uv1) sets.gs.set([uv1.getX(a), uv1.getY(a), uv1.getX(b), uv1.getY(b)], i * 4);
-    if (aFinish) for (let k = 0; k < 4; k++) {
-      sets.tA[i * 4 + k] = aFinish.array[a * 4 + k]; sets.tB[i * 4 + k] = aFinish.array[b * 4 + k];
-      if (k < 3) { sets.nA[i * 4 + k] = normal.array[a * normal.itemSize + k]; sets.nB[i * 4 + k] = normal.array[b * normal.itemSize + k]; }
+    fA[i * 4 + 3] = both * 127; fB[i * 4 + 3] = over >= 0 ? 127 : 0;
+    uvs[i * 4] = Math.round(uv.getX(a) * 65535); uvs[i * 4 + 1] = Math.round(uv.getY(a) * 65535); uvs[i * 4 + 2] = Math.round(uv.getX(b) * 65535); uvs[i * 4 + 3] = Math.round(uv.getY(b) * 65535);
+    if (fars) { fars[i * 2] = _far.getX(a); fars[i * 2 + 1] = _far.getX(b); }
+    if (gs) { gs[i * 4] = uv1.getX(a); gs[i * 4 + 1] = uv1.getY(a); gs[i * 4 + 2] = uv1.getX(b); gs[i * 4 + 3] = uv1.getY(b); }
+    if (told) for (let k = 0; k < 4; k++) {
+      tA[i * 4 + k] = told[a * 4 + k]; tB[i * 4 + k] = told[b * 4 + k];
+      if (k < 3) { nA[i * 4 + k] = way[a * w + k]; nB[i * 4 + k] = way[b * w + k]; }
     }
   }
   g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = n;

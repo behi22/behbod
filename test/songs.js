@@ -88,6 +88,10 @@ const RUN = {
     for (let i = 0; i < 6; i++) await p.keyboard.press('ArrowLeft');
     for (let i = 0; i < 9; i++) { await tryAll(); await p.keyboard.press('ArrowRight'); }
     check('free: in every part of the piano each letter plays the key it stands on, from the lowest to the highest', !wrong.length && reached.size === 88, JSON.stringify({ wrong: wrong.slice(0, 5), reached: reached.size }));
+    // At both ends some letters of the row have no key: they do nothing, and I stay where I sit.
+    const ends = async codes => { const out = []; for (const c of codes) { await p.keyboard.press(c); await p.waitForTimeout(60); const s = await p.evaluate(() => [__loft.mode, __loft.pianoMode.active, !!document.querySelector('.wd')].join()); if (s !== 'sit,true,false') { out.push(`${c}: ${s}`); return out; } } return out; }, ROW = ['KeyA', 'KeyW', 'KeyS', 'KeyE', 'KeyD', 'KeyF', 'KeyT', 'KeyG', 'KeyY', 'KeyH', 'KeyU', 'KeyJ', 'KeyK', 'KeyO', 'KeyL', 'KeyP', 'Semicolon'];
+    const high = await ends(ROW); for (let i = 0; i < 9; i++) await p.keyboard.press('ArrowLeft'); const low = await ends(ROW);
+    check('free: at the lowest and the highest end a letter without a key does nothing, I stay seated and the wardrobe shut', !high.length && !low.length, JSON.stringify({ high, low }));
     await button(p, 'Two hands').click(); for (let i = 0; i < 9; i++) await p.keyboard.press('ArrowLeft'); for (let i = 0; i < 4; i++) await p.keyboard.press('ArrowRight'); await tryAll(); await p.locator('.ps-part button[aria-label="Letters an octave higher"]:visible').last().click(); await tryAll();
     const two = (await state(p)).octaves; check('free: for two hands the same, and one hand is moved without the other', !wrong.length && two[1] - two[0] === 2, JSON.stringify({ wrong: wrong.slice(0, 5), two }));
     await button(p, 'Off').click(); await p.waitForTimeout(100); const none = await seen(); await p.keyboard.down('KeyQ'); await p.waitForTimeout(80); const still = (await state(p)).lit.length; await p.keyboard.up('KeyQ');
@@ -155,6 +159,8 @@ const RUN = {
     await p.keyboard.press('Enter');
     await until(p, () => document.querySelector('.pn-books')); await p.waitForTimeout(900); await shot(p, 'books');
     const at = await p.evaluate(() => { const R = document.querySelector('.pn-books'), names = [...R.querySelectorAll('.bk-row button')].map(e => e.getAttribute('aria-label')); return { names, parts: R.querySelectorAll('h4').length, title: R.querySelector('h3').textContent, by: R.querySelector('.bk-info p').textContent, persian: /[\u0600-\u06ff]/.test(R.textContent), up: R.querySelector('.up').textContent, over: R.querySelectorAll('.prompt, .pring').length, play: R.querySelector('.bk-main').textContent, key: !!R.querySelector('.bk-main kbd') }; });
+    const back = await p.evaluate(() => { const q = document.querySelector('.pn-books .up'), r = q?.getBoundingClientRect(); return r?.width > 0 && !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.up'); });
+    check('books: the way back stands at the top, nothing over it', back);
     const plain = at.names.map(n => n.replace(', a favorite', '')), az = [...plain].sort((x, y) => x.localeCompare(y, 'en', { numeric: true }));
     check("books: one row of seventeen from A to Z, Behbod's four favorites marked; it opens at Golden Dreams, with who wrote it", at.names.length === 17 && plain.join() === az.join() && !at.parts && at.names.filter(n => /favorite/.test(n)).length === 4 && at.title === 'Golden Dreams' && /Javad Maroufi.*Arranged by Behbod/.test(at.by) && !at.persian && at.up === 'EscBack', JSON.stringify(at));
     check('books: nothing hangs over the book; Enter is on the play button', !at.over && at.play === 'Play' && at.key, JSON.stringify(at));

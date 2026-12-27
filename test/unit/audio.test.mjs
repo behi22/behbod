@@ -78,6 +78,8 @@ test('keyboard: A to K plays C4 to C5, Z and X shift the octave, and a key relea
   for (let i = 0; i < 10; i++) k.keyToMidi('KeyZ');
   assert.equal(Math.min(...k.letters().keys()), 21);
   assert.equal(k.keyToMidi('KeyA'), null);
+  assert.ok(k.holds('KeyA'), 'below the lowest key the letter is still the piano\'s, not a step');
+  assert.ok(!k.holds('KeyM') && !k.holds('KeyQ'), 'letters outside the row keep their own work');
   for (let i = 0; i < 12; i++) k.keyToMidi('KeyX');
   assert.equal(Math.max(...k.letters().keys()), 108);
   assert.equal(k.keyToMidi('KeyQ'), null);

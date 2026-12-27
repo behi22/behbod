@@ -716,7 +716,8 @@ async function chair(b) {
     await p.evaluate(s => __loft.act(s), seat);
     check(`${seat}: away from the fire Stand is on the screen too, and a click on it gets me up`, await until(p, () => document.getElementById('up').getClientRects().length) && await p.click('#up').then(() => walks(p)));
   }
-  await p.evaluate(() => __loft.act('piano')); await p.waitForTimeout(1500);
+  // I walk there, right through the house, before I sit.
+  await p.evaluate(() => __loft.act('piano')); await until(p, () => __loft.mode === 'sit'); await p.waitForTimeout(1500);
   check('at the piano it keeps to the piano\'s own way out', await mode(p) === 'sit' && !(await standShown(p)));
   noErrors('chair', errs);
   await ctx.close();

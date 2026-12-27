@@ -8,7 +8,7 @@ globalThis.requestAnimationFrame = f => frames.push(f);
 // Only frames move the time here: on a busy machine the page's 100 ms rescue for a tab that draws none counted as one.
 globalThis.setTimeout = () => 0;
 const tick = async () => { for (const f of frames.splice(0)) f(); await new Promise(r => setImmediate(r)); };
-const { paceWith, settle, pause, soon, patience, allDone, endPacing } = await import('../../web/src/pace.js');
+const { paceWith, settle, pause, soon, patience, allDone, endPacing, offstage, orStory } = await import('../../web/src/pace.js');
 const { whenIdle } = await import('../../web/src/pure/slices.js');
 const { makeLaying } = await import('../../web/src/pure/laying.js');
 function rig({ lag = 2, lost = false } = {}) {
@@ -235,4 +235,38 @@ test('a page that stands still for its own work does not use up the wait, and my
     come(); await drain(); assert.deepEqual([laid, over], ['everyday', true]);
     set(); await pass(790, 10); assert.equal(over, false); await pass(20, 10); assert.equal(over, true, 'a table that never comes holds the door for eight seconds of a page that runs');
   } finally { performance.now = real; endPacing(); }
+});
+
+// Regression: the piano's first drawing, made while the story played, cost it 14 to 27 of its first 268 pictures.
+test('what would cost the story pictures waits till it is over, and goes at once when none plays', async () => {
+  let story = 'on', done = false;
+  paceWith(rig().renderer, () => story);
+  offstage().then(() => { done = true; });
+  await drain();
+  assert.equal(done, false);
+  story = null;
+  await tick();
+  assert.equal(done, true);
+  done = false; offstage().then(() => { done = true; });
+  await new Promise(r => setImmediate(r));
+  assert.equal(done, true, 'no story: not a frame of waiting');
+});
+
+test('the loading goes on once the job is done or the story begins, and a job that fails holds nobody', async () => {
+  let story = null, went = 0, finish;
+  paceWith(rig().renderer, () => story);
+  const job = new Promise(r => { finish = r; });
+  orStory(job).then(() => { went++; });
+  await drain();
+  assert.equal(went, 0, 'neither yet');
+  story = 'starting';
+  await tick();
+  assert.equal(went, 1, 'the story began');
+  story = null;
+  orStory(job).then(() => { went++; });
+  finish(); await tick(); await tick();
+  assert.equal(went, 2, 'the job done');
+  orStory(Promise.reject(new Error('no'))).then(() => { went++; });
+  await tick(); await tick();
+  assert.equal(went, 3, 'the job failed');
 });

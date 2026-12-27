@@ -86,6 +86,8 @@ export function makeKeyMap(base = 60) {
     shift,
     // What each letter plays now: each key with its letter as `say` has it and its row (0 left, 1 right), the right hand's where both reach a key.
     letters(say = sign) { const out = new Map(); for (const code of rows === 1 ? HAND : [...RIGHT, ...LEFT]) { const m = place(code); if (m >= LOW && m <= HIGH && !out.has(m)) out.set(m, { code, letter: say(code), row: rows === 1 || RIGHT.includes(code) ? 1 : 0 }); } return out; },
+    // A letter of the rows as they lie now, also past the last key, where it plays nothing.
+    holds: code => place(code) !== null,
     keyToMidi(code, type = 'keydown', repeat = false) {
       if (code && typeof code === 'object') { type = code.type || type; repeat = !!code.repeat; code = code.code; }
       const up = type === 'keyup';
