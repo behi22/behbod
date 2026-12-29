@@ -127,7 +127,7 @@ const door = makeDoor({ gate: $('gate'), loading: $('loading'), film, coarse, mu
 $('film').classList.add('ready');
 // While it plays, the house waits for it to come on screen, then hands its graphics work over a piece at a time.
 paceWith(renderer, () => door.story);
-const pianoOnce = showPianoOnce({ coarse }); pianoOnce.catch(() => {});
+const pianoOnce = showPianoOnce({ coarse, door: $('gate') }); pianoOnce.catch(() => {});
 // The bar by what each part takes: the files, the building of the house, what is set out in it last, then the warming up.
 const load = makeLoader(f => door.progress(f * 0.4)), built = k => door.progress(0.4 + 0.2 * k);
 let laid = 0;

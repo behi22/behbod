@@ -9,12 +9,13 @@ import { songBooks, bookThumb } from './songbooks.js';
 import { offstage } from './pace.js';
 
 // The first shadow, slant or light of its kind costs the browser up to half a second: a stutter at the piano, and pictures lost
-// if my story plays. So everything the piano's screens are drawn with is shown once, too faint to see, a piece at a time: at the
-// door, and never while the story plays.
-export async function showPianoOnce({ coarse }) {
+// if my story plays. So everything the piano's screens are drawn with is shown once, a piece at a time: under the door, never
+// over it (white pages shine through even at a hundredth), and never while the story plays.
+export async function showPianoOnce({ coarse, door }) {
   const keys = makeKeyMap(60), { say } = makeKeySigns();
-  const room = document.createElement('div'); room.inert = true; room.setAttribute('aria-hidden', 'true'); room.style.cssText = 'position:fixed;inset:0;z-index:31;opacity:.01;pointer-events:none'; document.body.append(room);
-  const seen = async (frames = 2) => { for (let i = 0; i < frames; i++) await new Promise(r => { requestAnimationFrame(r); setTimeout(r, 100); }); await offstage(); };
+  const room = document.createElement('div'); room.inert = true; room.setAttribute('aria-hidden', 'true'); room.style.cssText = 'position:fixed;inset:0;opacity:.01;pointer-events:none'; room.style.zIndex = getComputedStyle(door).zIndex - 1; document.body.append(room);
+  const open = () => { if (door.classList.contains('gone')) throw new Error('the door is open'); };
+  const seen = async (frames = 2) => { for (let i = 0; i < frames; i++) await new Promise(r => { requestAnimationFrame(r); setTimeout(r, 100); }).then(open); await offstage(); open(); };
   const d = songData(SONGS[0].id), t = d.notes[20].t + 0.05, on = new Map([[60, 'left'], [73, 'right']]);
   const nook = document.createElement('div'), left = makeSongChip({ host: nook, stop: null, skip: null }); nook.className = 'corner'; nook.style.zIndex = 40; room.append(nook);
   try {

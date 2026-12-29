@@ -318,6 +318,34 @@ async function smooth() {
   await b.close();
 }
 
+// Regression: the piano's pages were shown once over the door at a hundredth, and shone through the drawing as pale sheets.
+async function bare() {
+  const b = await launch(pw.chromium, CHROME);
+  const { ctx, p, errs } = await page(b, { viewport: { width: 1280, height: 800 } });
+  await p.addInitScript(() => {
+    window.__over = new Set(); window.__under = new Set();
+    const look = () => {
+      const gate = document.getElementById('gate');
+      if (gate && !gate.classList.contains('gone')) for (const e of document.body.children) {
+        const c = getComputedStyle(e), r = e.getBoundingClientRect(), name = e.id || e.className || e.firstElementChild?.className || e.tagName;
+        if (e === gate || c.position !== 'fixed' || c.display === 'none' || c.visibility === 'hidden' || +c.opacity === 0 || r.width * r.height < innerWidth * innerHeight / 20) continue;
+        (+c.zIndex >= +getComputedStyle(gate).zIndex ? __over : __under).add(name);
+      }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await p.goto(BASE + '/?q=high');
+  const home = await p.waitForFunction(() => document.querySelector('#loading .say')?.textContent === 'Home is ready', null, { timeout: 75000 }).then(() => true, () => false);
+  await p.waitForTimeout(1500);
+  const r = await p.evaluate(() => ({ over: [...__over], under: [...__under] }));
+  check('the door: nothing lies over it while the house loads', home && !r.over.length, r.over.join(' | '));
+  check('the door: what is shown once is shown under it', r.under.length > 1, r.under.join(' | '));
+  check('the door: no page errors', !errs.length, errs.join(' | '));
+  await ctx.close();
+  await b.close();
+}
+
 // Regression: what is shown once behind the door waits for the story's end, and for that long the line stood at 99 % and said
 // "Almost home" every two seconds.
 async function watched() {
@@ -373,7 +401,7 @@ async function other(name, type) {
 }
 
 (async () => {
-  const parts = { smooth, watched, chrome, ending, firefox: () => other('firefox', pw.firefox), webkit: () => other('webkit', pw.webkit) };
+  const parts = { bare, smooth, watched, chrome, ending, firefox: () => other('firefox', pw.firefox), webkit: () => other('webkit', pw.webkit) };
   for (const [name, part] of Object.entries(parts)) if (!process.argv[2] || process.argv[2] === name) await part();
   console.log(rows.join('\n'));
   process.exit(rows.every(r => r.startsWith('PASS')) ? 0 : 1);
